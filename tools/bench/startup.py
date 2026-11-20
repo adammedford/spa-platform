@@ -58,9 +58,11 @@ Fargate task, whose containers share one namespace under awsvpc. Both kinds run 
 floor and the gateway see the same network.
 
 The stand-in's authority is https://127.0.0.1:9000 (#1112). The platform configuration schema admits
-only an https authority, and once the gateway validates its configuration at start-up (#544) a
-plain-http one would stop it before any clock: ADR-0033's reversal trigger for this stand-in. So at
-`up` the run issues its own CA and, under it, a certificate for IP 127.0.0.1 (the `trust`
+an https authority, or plain http on 127.0.0.1 and [::1] (ADR-0042 decision 3), so a plain-http
+stand-in at this address would pass #544's start-up validation of the configuration as well. It
+serves TLS because a deployed gateway reaches its provider over TLS, trusting a bundle, and the
+app-host clock times that first discovery fetch: a plain-http stand-in would leave the handshake and
+the chain build out of the clock ADR-0033 budgets. So at `up` the run issues its own CA and, under it, a certificate for IP 127.0.0.1 (the `trust`
 subcommand, in the moto image, into a Docker volume of the run's own, removed at `down`); the
 stand-in serves TLS with it, and the gateway trusts that CA alone through SSL_CERT_FILE, as a
 deployed gateway trusts the image's bundle to reach Cognito. The issuing happens once, before any
@@ -120,9 +122,9 @@ from typing import Dict, List, NamedTuple, Optional
 
 MOTO_IMAGE = "motoserver/moto:5.2.4"   # the research's pin (#170)
 DISCOVERY_PORT = 9000
-# https, because the platform configuration schema admits no other authority (#1112, ADR-0033's
-# reversal trigger): the gateway validating its configuration at start-up (#544) would refuse a plain
-# http one, and the benchmark would time a gateway that never starts.
+# https, as a deployed gateway's provider is (#1112): the app-host clock then includes the TLS
+# handshake a deployed first discovery fetch makes. The schema would admit plain http here too
+# (ADR-0042 decision 3); the docstring's "The discovery stand-in" says why the bench does not use it.
 DISCOVERY_AUTHORITY = f"https://127.0.0.1:{DISCOVERY_PORT}"
 TRUST_MOUNT = "/bench-trust"           # the run's CA and the stand-in's certificate, a volume of the run's own
 APP_PORT = 8080                        # ASPNETCORE_HTTP_PORTS in both Dockerfiles
