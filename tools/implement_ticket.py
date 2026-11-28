@@ -891,15 +891,17 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # "Failure! <n> passed, <m> failed.", with m at least 1, where a configuration error prints no summary.
 # script: unittest's summary, "FAILED (failures=..." or "FAILED (errors=...", which every script
 # companion prints through unittest.main or tools/companion_runner.py, where a SyntaxError or an
-# import error before the tests prints none. workflow: a Node companion's exit 1 with its FAILED
-# verdict line, where 2 is "the script cannot run", as the companions' headers say.
+# import error before the tests prints none. workflow: a Node companion's exit 1 with a failed
+# check's line, its "FAILED, <n> failure(s)" verdict or gate-evidence_tests.mjs's "FAIL: <check>",
+# where 2 is "the script cannot run" and an uncaught throw exits 1 with neither line.
 FAILED_A_TEST = {
     "dotnet": lambda code, out: code == 2,
     "terraform": lambda code, out: code != 0 and re.search(
         r"^Failure! \d+ passed, [1-9]\d* failed", out, re.MULTILINE) is not None,
     "script": lambda code, out: code != 0 and re.search(
         r"^FAILED \((failures|errors)=", out, re.MULTILINE) is not None,
-    "workflow": lambda code, out: code == 1 and re.search(r"\bFAILED\b", out) is not None,
+    "workflow": lambda code, out: code == 1 and re.search(
+        r"\bFAILED\b|^FAIL: ", out, re.MULTILINE) is not None,
 }
 # How long the throwaway worktree's removal may take, after the call's deadline if need be: a project
 # that hung is the case that most needs it.
