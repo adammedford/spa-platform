@@ -142,11 +142,12 @@ public sealed class DependencyUnavailableContractTests
         // standing auth.session, the discard at GET /bff/login and the callback's Logged clause until a
         // composed test proves them. Mutation: drop one of the three ways, the 503 page, the 401, the
         // gate.navigation refusal, the callback's 400 under auth.callback, the Warning's category or one
-        // of its exclusions, or write "Is replaced", and this fails on it; put a dropped clause back, and
-        // it fails on that.
+        // of its exclusions, "when a login starts", "as every refused callback" or "that caused the
+        // failure", or write "Is replaced", and this fails on it; put a dropped clause back, and it fails
+        // on that.
         IReadOnlyList<string> cells = Cells(TableHeading, "The identity provider's discovery document cannot be read");
 
-        Assert.Contains("at `GET /bff/login` or the shell gate's challenge, or when a login callback needs it", cells[0]);
+        Assert.Contains("cannot be read when a login starts, at `GET /bff/login` or the shell gate's challenge, or when a login callback needs it", cells[0]);
         Assert.Contains("the connection is refused", cells[0]);
         Assert.Contains("the provider does not answer within the provider deadline (the backchannel's timeout)", cells[0]);
         Assert.Contains("or it answers `5xx`", cells[0]);
@@ -155,10 +156,9 @@ public sealed class DependencyUnavailableContractTests
         Assert.Contains("Anything else the shell gate challenges: `401` `unauthenticated`, as a fetch always gets", cells[1]);
         Assert.Contains("a `GET /bff/login` that is not a navigation is refused earlier, under `gate.navigation`", cells[1]);
         Assert.Contains("The outage writes no rule id.", cells[1]);
-        Assert.Contains("A login callback that meets it: `400` with the static failure page under `auth.callback`", cells[1]);
+        Assert.Contains("A login callback that meets it: `400` with the static failure page under `auth.callback`, as every refused callback.", cells[1]);
         Assert.Contains("A browser gone before the read ended is not answered", cells[1]);
-        Assert.Contains("One Warning per challenge under `Platform.Identity.ProviderDiscovery` naming the issuer and the type of the exception", cells[2]);
-        Assert.Contains("(`HttpRequestException`, `TaskCanceledException`, `IOException`)", cells[2]);
+        Assert.Contains("One Warning per challenge under `Platform.Identity.ProviderDiscovery` naming the issuer and the type of the exception that caused the failure (`HttpRequestException`, `TaskCanceledException`, `IOException`)", cells[2]);
         Assert.Contains("never the discovery URL, the provider's answer or the exception's message", cells[2]);
         Assert.Contains("no such Warning for a browser gone first", cells[2]);
         Assert.DoesNotContain("auth.session", string.Join(" | ", cells));
