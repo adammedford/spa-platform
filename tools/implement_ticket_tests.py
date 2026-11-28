@@ -997,14 +997,18 @@ class FailedATest(unittest.TestCase):
                          (2, "x tests: the script did not run: SyntaxError\n")),
         }
         # gate-evidence_tests.mjs prints each failed check as "FAIL: <check>" and no FAILED verdict;
-        # an uncaught throw exits 1 with neither line.
-        also = {"workflow": ((1, "FAIL: a check\ngate-evidence_tests: 1 failure(s) across 9 "
-                                 "checks\n"),
-                             (1, "file:///x_tests.mjs:3\nSyntaxError: Unexpected token\n"))}
+        # an uncaught throw exits 1 with neither line. A Node companion's exit 2 is "the script
+        # cannot run" even when its output holds FAILED, so the exit decides there, not the text.
+        also = [("workflow", ((1, "FAIL: a check\ngate-evidence_tests: 1 failure(s) across 9 "
+                                  "checks\n"),
+                              (1, "file:///x_tests.mjs:3\nSyntaxError: Unexpected token\n"))),
+                ("workflow", ((1, "x tests: FAILED, 1 failure(s) in 9 checks, on x.js:\n"),
+                              (2, "x tests: the script did not run: FAILED to read the "
+                                  "fixture\n")))]
         runnable = [kind for kind, command in tool.KINDS if command is not None]
         self.assertEqual(sorted(runnable), sorted(tool.FAILED_A_TEST))
         self.assertEqual(sorted(runnable), sorted(cases))
-        for kind, (failed, broken) in [*cases.items(), *also.items()]:
+        for kind, (failed, broken) in [*cases.items(), *also]:
             with self.subTest(kind=kind, failed=failed[1][:20]):
                 self.assertTrue(tool.FAILED_A_TEST[kind](*failed))
                 self.assertFalse(tool.FAILED_A_TEST[kind](*broken))
