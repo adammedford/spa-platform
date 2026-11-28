@@ -2,9 +2,11 @@ namespace Platform.Abstractions;
 
 /// <summary>
 /// The one writer of audit events (contracts/telemetry.md -> "Audit events"; GLOSSARY.md, Audit
-/// event). The project that raises an event calls it, and <c>Platform.Telemetry</c> implements it,
-/// owning the line's shape, the instance's sequence and the <c>auth.logins</c> and
-/// <c>auth.refreshes</c> counters, so no other project formats an audit event.
+/// event). The project that raises an event calls it, and <c>Platform.Telemetry</c>'s writer, under a
+/// workstream ticket the P2-7 spec writes (ADR-0045, Consequences), is to implement it, owning the
+/// line's shape, the instance's sequence and the <c>auth.logins</c> and <c>auth.refreshes</c>
+/// counters, so no other project formats an audit event. Until then only <c>Platform.Testing</c>'s
+/// double implements it.
 ///
 /// <para>The caller passes what only it knows: the event, its outcome, and, where the contract's
 /// table gives them, the reason, app id, session reference and subject. The writer supplies

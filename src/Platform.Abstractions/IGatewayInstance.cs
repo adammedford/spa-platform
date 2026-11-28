@@ -6,9 +6,11 @@ namespace Platform.Abstractions;
 /// may reference no other workstream's: the audit-event writer in <c>Platform.Telemetry</c> puts it
 /// on every line as <c>instance</c> (contracts/telemetry.md -> "Audit events").
 ///
-/// <para><c>Platform.Hosting</c>'s <c>GatewayInstance</c> implements it. The id is read once at
-/// start-up and may not be known yet, so it is a task: complete once the read has answered, failed
-/// or fallen back, and never faulted, so a reader awaits it at most once.</para>
+/// <para><c>Platform.Hosting</c>'s <c>GatewayInstance</c> is to implement it, under a workstream
+/// ticket the P2-7 spec writes (ADR-0045, Consequences); until then only <c>Platform.Testing</c>'s
+/// double does. The id is read once at start-up and may not be known yet, so it is a task: complete
+/// once the read has answered, failed or fallen back, and never faulted, so a reader awaits it at
+/// most once.</para>
 ///
 /// <para>Source: change request #1275, decided 2026-11-20 (ADR-0045). Freezes on landing, with no
 /// marker, as <see cref="IRequestTelemetryFeature"/> did. <c>Platform.Testing</c> holds a fixed-id
