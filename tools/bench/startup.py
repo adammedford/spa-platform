@@ -68,11 +68,10 @@ the chain build out of the clock ADR-0033 budgets. So at `up` the run issues its
 it, a certificate for IP 127.0.0.1 (the `trust` subcommand, in the moto image, into a Docker volume
 of the run's own, removed at `down`); the stand-in serves TLS with it, and the gateway trusts that
 CA alone through SSL_CERT_FILE, as a deployed gateway trusts the image's bundle to reach Cognito.
-The issuing happens once, before any start, so no clock includes it; the gateway's first discovery
-fetch now includes a TLS handshake and a chain build, as a deployed one's does. Since #908 a fetch
-is answered 401 even when discovery cannot be read, so a gateway that failed to trust the stand-in
-would still stop the app-host clock, on its failure path: the stand-in prints a line each time it
-serves the document, and a gateway start whose 401 came without that line stops the run
+The issuing happens once, before any start, so no clock includes it. Since #908 a fetch is answered
+401 even when discovery cannot be read, so a gateway that failed to trust the stand-in would still
+stop the app-host clock, on its failure path: the stand-in prints a line each time it serves the
+document, and a gateway start whose 401 came without that line stops the run
 (`check_discovery_read`).
 
 The same file runs inside the containers, mounted read-only at /bench, as the subcommands `probe`,
