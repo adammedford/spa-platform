@@ -257,6 +257,10 @@ Kestrel refuses before any stage runs, the 431 for oversized headers, is the ser
 a rejection. The code's log messages say "refused"; the contracts and the metric say "rejection".
 _Avoid_: refusal in contracts, tests and metric names; error.
 
+**Audit event** — a record, on the gateway's log stream, that the gateway changed or refused to
+change security-relevant state: a login, a refresh, a logout or a registry swap, with its outcome.
+Not a request line, which records traffic, and not a rejection, which a request line carries.
+
 **Answer** — a response the application ends a request with under no rule id: an absent asset's
 404, the proxy's 401 `session_ended`, the 503 `idp_unavailable`, 502 and 504, and the 401 for a
 request that presented no cookie. The 503 `session_store_unavailable` is not one: it ends under

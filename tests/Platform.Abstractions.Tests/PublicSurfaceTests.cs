@@ -35,9 +35,11 @@ public sealed class PublicSurfaceTests
         "FreezeAttribute",
         "IAccessTokenSource",
         "IAppFeature",
+        "IAuditEvents",
         "IClientSecretSource",
         "ICsrfTokens",
         "IFragmentFeature",
+        "IGatewayInstance",
         "IIdpProfile",
         "IObjectStore",
         "IRefreshLeases",
@@ -73,6 +75,7 @@ public sealed class PublicSurfaceTests
         // Mutation (#160): drop "Problems" or "Rejection" from Contracted, and this fails, 1 of 108 each.
         // Mutation (#337): drop "IRefreshLeases" or "RefreshLease" from Contracted, and this fails.
         // Mutation (#427): drop "ObjectReadRefusedException" from Contracted, and this fails.
+        // Mutation (#1275): drop "IAuditEvents" or "IGatewayInstance" from Contracted, and this fails.
         Assert.Equal(Contracted, PublicTypes().Select(Name).Order().ToArray());
     }
 

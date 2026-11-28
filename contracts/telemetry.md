@@ -4,15 +4,17 @@
 - **Read by:** the gateway, and whoever reads its log stream, traces and metrics
 - **Source:** ADR-0007 → Logging rules this forces
 
-One JSON log line per request, and one event line for each login, refresh, logout and registry
-swap, a logout's being one line per token set (below). Traces carry W3C context to upstreams,
-and metrics are tagged by app, and `gateway.requests` and `security.rejections` by fragment as
+One JSON log line per request; one audit event, an event line of one fixed shape (below), for each
+login, refresh, logout, back-channel logout and registry swap, and for the sessions a swap purges;
+and a logout's revocation line for each token set it finds (below). Traces carry W3C context to
+upstreams, and metrics are tagged by app, and `gateway.requests` and `security.rejections` by fragment as
 well, for a request that resolved one.
 
 | Kind | Names |
 | --- | --- |
 | Log fields | `ts`, `level`, `msg`, `trace_id`, `span_id`, `cell`, `app_id`, `fragment_id`, `registry_rev`, `route`, `rule`, `session_ref`, `read_refused`, `status`, `duration_ms` |
 | `route` values | `asset`, `api`, `bff`, `callback`, `health` |
+| Audit event fields | `ts`, `level`, `msg`, `trace_id`, `span_id`, `cell`, `event`, `outcome`, `reason`, `app_id`, `registry_rev`, `session_ref`, `sub`, `instance`, `seq` |
 | Logout revocation line | One per token set a logout finds in the record, the shell's and each fragment's, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of: `revoked`; `http_{status}`, the provider's refusal; `unreachable`; `deadline_exceeded`, `ProviderDeadline` ran out; `no_refresh_token`; `no_revocation_endpoint`; `no_scheme`, the set's fragment has no live scheme; `client_changed`, the set was recorded to a client the entry no longer names; `gate_timeout`, the set's session gate was not entered within `LogoutGateBudget`. Every outcome but `revoked` is a set left to expire at the provider. |
 | Orphaned successor line | One per refresh whose write finds the session gone, written by the task that made the refresh, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of the logout revocation line's: `revoked`, `http_{status}`, `unreachable`, `deadline_exceeded`, `no_revocation_endpoint`, `no_scheme` or `client_changed`. Every outcome but `revoked` is a successor left to expire at the provider. |
 | Metrics | `gateway.requests`, `auth.logins`, `auth.refreshes`, `auth.sessions.active`, `security.rejections`, `registry.revision`, `registry.age_seconds`, `registry.rejected`, `proxy.upstream.duration`, `storage.read_refusals` |
@@ -80,12 +82,12 @@ starts the activity before any stage runs, so the order of these two stages does
 ## The instruments
 
 Every platform `Meter` and `ActivitySource` is named `Platform.<Project>` — `Platform.Registry` for
-`registry.*`, `Platform.Identity` for `auth.*` — and a `Meter` is created through `IMeterFactory`
+`registry.*`, `Platform.Identity` for `auth.sessions.active` — and a `Meter` is created through `IMeterFactory`
 rather than with `new Meter(...)`. `Platform.Telemetry` subscribes metrics to `Platform.*` and
 nothing else, and traces to `Platform.*` plus the proxy's own `Yarp.ReverseProxy`, so an instrument
 named outside that shape is one nobody sees.
 
-`security.rejections` is the first of two exceptions to "the instrument belongs to the project that
+`security.rejections` is the first of three exceptions to "the instrument belongs to the project that
 raises the event": `UsePlatformTelemetry` counts it, from the same feature field it logs as `rule`,
 on its own `Platform.Telemetry` meter. One owner then guarantees that the count equals the request
 lines carrying a rule. It is tagged `rule` and `app_id`, and `app_id` is null for a request rejected
@@ -101,6 +103,84 @@ is. What one owner guarantees is one emission decision per request, not that two
 agree in production. The evidence is tiered to what Phase 1 exports: hermetically, the count and the
 line's field agree over an in-memory metric exporter with Information logging on; deployed,
 `read_refused` appears on the log stream, since Phase 1 exports no metrics.
+
+## Audit events
+
+An audit event records that the gateway changed, or refused to change, security-relevant state: a
+login, a refresh, a logout, a back-channel logout, a registry swap or the sessions a swap purges,
+with its outcome. It is one line of the fields in the "Audit event fields" row, on the same log
+stream as the request line. It is not a request line, which records traffic, and a rejection is
+not one: a rejection stays on its request line under its rule id.
+
+| `event` | `outcome` | `reason` | `sub` |
+| --- | --- | --- | --- |
+| `login` | `succeeded` | none | the subject |
+| `login` | `failed` | `provider_error`, the provider returned an error to the callback; `state_invalid`, the login state or correlation cookie was missing or did not match; `exchange_failed`, the code exchange was refused or the provider was unreachable; `token_invalid`, the ID token failed validation; `store_failed`, the session could not be written | none: no subject is known |
+| `refresh` | `refreshed`; `refused`, the provider refused the refresh token and the session has ended; `failed`, no token was had and the session is kept | none | none |
+| `logout` | `session_removed`, the session store confirmed the record's removal; `removal_not_confirmed`, the store did not confirm it by its deadline | none | the subject |
+| `backchannel_logout` | `sessions_removed`; `none_found`; `token_invalid` | none | the subject, except on `token_invalid` |
+| `registry_swap` | `applied` | none | none |
+| `registry_swap` | `rejected` | `invalid`, the document failed validation; `secrets_unreadable`, a client secret it names could not be read | none |
+| `sessions_purged` | `purged`; `failed`, the session store did not remove them | `removed`, the swap removed the app; `client_replaced`, the swap named a new client for it | none |
+
+Every audit event carries every field from `event` to `seq`, null where the table gives none, as
+the request line carries `rule` and `session_ref`. `ts`, `level`, `msg`, `trace_id`, `span_id` and
+`cell` are written as on every line: `trace_id` and `span_id` only when the line is written inside
+a trace, which a registry event or a purge is not, and `cell` only where a cell is configured.
+Beside the row, as on every line, the formatter writes its own `category`, whose value this
+contract does not fix. `msg` is the constant `audit`, as the request line's is `request`, so a
+reader that can match a field only against a value can select the lines. `level` is `information`
+on every audit event: `outcome` says how it went. `app_id` and `session_ref` are null on a
+`registry_swap`, `app_id` is set and `session_ref` null on a `sessions_purged`, and `session_ref` is
+null wherever no session exists. `registry_rev` is the live revision when the line is written: for
+`applied` and `sessions_purged` the revision now live, for `rejected` the one that stays, null when
+none is live, as at a cold start. `sub` is the provider's subject identifier and the only thing an
+audit event says about a user: never an email address, a name or another claim. The provider's own
+error text is never written; `reason` is the whole of what a line says about a failure.
+
+A logout writes one `logout` audit event for its attempt to remove the session, carrying the
+session's `app_id`, `session_ref` and `sub`, whatever the number of token sets the record holds. A
+request that never reaches a removal attempt writes none. What the provider answered to each token
+set's revocation is that set's logout revocation line (above), with its `fragment_id` where the set
+is a fragment's, and not the audit event's: a provider's refusal does not change the session
+removal's outcome.
+
+A `rejected` line is written when a document version, named by its ETag, is first refused, and
+again when the reason it is refused for changes; a poll that refuses the same version for the same
+reason writes none. A cold start that leaves out the apps whose secrets cannot be read and puts
+the rest live is `applied`; the apps left out are reported on their own line, which is not an
+audit event.
+
+`instance` names the gateway instance that wrote the line, the id `/readyz` reports
+(`contracts/pipeline.md` → Health endpoints). An audit event raised before the instance's id is
+known is held and written once it is, and holding it delays no caller. `seq` starts at 1 when the
+instance starts and rises by one with each audit event it writes.
+
+An audit event is written whatever log level is configured: no configuration value turns it off.
+Writing one never decides a request: a line that cannot be written or delivered fails no request
+and delays none. Delivery from the gateway's log stream to the P2-7 security-tooling stand-in is at
+least once, within that path's retry limits, so an event can arrive more than once. A consumer
+identifies a duplicate by its `instance` and `seq`, and looks for gaps after allowing for late
+arrivals: a missing `seq` becomes visible when a later event from that instance arrives, and a
+restart is a new `instance`, not a gap. The sequence alone cannot reveal events lost at the end of
+an instance's stream. This contract promises no more.
+
+One type writes every audit event. `IAuditEvents` in `src/Platform.Abstractions` is what the
+project that raises the event calls, and `Platform.Telemetry` implements it, owning the shape, the
+sequence and the two counters below; no other project formats an audit event. The writer reads the
+instance's id through `IGatewayInstance` in `src/Platform.Abstractions`, which `Platform.Hosting`
+implements, since the writer may reference no other workstream's project. A refresh's other lines,
+about its lease and its retries, are diagnostic lines and not audit events, and this contract says
+nothing of their shape.
+
+`auth.logins` and `auth.refreshes` are the third exception to "the instrument belongs to the
+project that raises the event": the writer counts each, tagged `app_id` and `outcome`, from the
+call that writes the `login` or `refresh` line, on the `Platform.Telemetry` meter, so the count
+equals the lines.
+
+The request line's fields do not move: a field is added by a decided change request and none is
+renamed or removed, so a supporter may depend on the "Log fields" and "Audit event fields" rows as
+written.
 
 ## Why query strings are dropped
 
