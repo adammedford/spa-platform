@@ -87,10 +87,11 @@ as a fault in its own stage has found this stub instead.
 
 ## Health endpoints
 
-| Path | Answer |
-| --- | --- |
-| `/healthz` | 200 while the process runs |
-| `/readyz` | `200` with `{"revision": N, "instance": "<id>"}` once a snapshot is live, `503` before that. `instance` names the gateway instance that answered: in a cell, its ECS task id; anywhere else, an id unique to that instance. A reader takes the members it names and ignores the rest. |
+`UsePlatformHealth` answers `/healthz` and `/readyz` as `contracts/runtime-contract.md` → "The
+health paths" states them: the status codes, the `/readyz` body's `revision` and `instance`
+members, and what `instance` names. The promise is that contract's, because a load balancer's
+health check and `spactl wait` rest on it; this one places the stage that answers, third, before
+host resolution.
 
 The ALB health check and `spactl wait` both read `/readyz`. `spactl wait` can be given the instances a
 cell runs, and then returns only when each has answered at the revision asked for or later

@@ -63,7 +63,8 @@ public sealed class ContractIndexTests
 
     public static TheoryData<string> EveryProseContract() => new(
         "pipeline.md", "http-contract.md", "request-gate.md", "upstream-contract.md",
-        "identity-provider-contract.md", "s3-layout.md", "telemetry.md", "resource-tags.md");
+        "identity-provider-contract.md", "s3-layout.md", "telemetry.md", "runtime-contract.md",
+        "resource-tags.md");
 
     // The project's own prose contracts that came from the plan. The unit's (http-contract.md,
     // upstream-contract.md, identity-provider-contract.md, s3-layout.md, telemetry.md) name no
