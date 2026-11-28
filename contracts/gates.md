@@ -108,11 +108,11 @@ The gate of roadmap stage S8a, closed by the tag `g9-fragments` after its own de
 (#961's T11), which runs after G6's (#348) because it needs durable sessions and two tasks. G7 does
 not wait on it: S8a before S9 is ladder order only, and whichever of G7 and G9 closes second carries
 the per-client key question (#776). Its ids are the functional core and obligations O3, O5 to O8 and
-O10 to O13 of the fragments spec (#961), numbered by #989 and #1158.
+O10 to O13 of the fragments spec (#961), numbered by #989, #1158 and #1543.
 
 | Gate | Proves | Exit test | Unblocks | Recorded by |
 | --- | --- | --- | --- | --- |
-| G9 | Composition: one host serves one shell and its fragments with N + 1 OAuth clients at one issuer, one sign-in and one sign-out, each fragment's API seeing only its own client's token, and each fragment's release activated by its owner with no restart and the shell's release untouched (S8a) | F-24 to F-30, F-32 to F-36, F-38, F-43, N-36, N-37 and N-39 to N-45, hermetic. F-31, F-37, F-39 to F-42, N-38 and N-46, deployed. The three acceptance sentences of #961 signed off against the ids mapped to them. O1, O2, O4 and O9 in the sitting record, O1's count replacing the fragments-per-shell placeholder and O2's figures setting `MergeBudget`. | Nothing waits on it: S9 follows on the ladder, and fragments under PingFederate is decided at S9 | #776; #961, accepted in https://github.com/adammedford/spa-platform/issues/961#issuecomment-6645455906; the ids numbered by #989 and #1158 |
+| G9 | Composition: one host serves one shell and its fragments with N + 1 OAuth clients at one issuer, one sign-in and one sign-out, each fragment's API seeing only its own client's token, and each fragment's release activated by its owner with no restart and the shell's release untouched (S8a) | F-24 to F-30, F-32 to F-36, F-38, F-43, F-48, N-36, N-37 and N-39 to N-45, hermetic. F-31, F-37, F-39 to F-42, N-38 and N-46, deployed. The three acceptance sentences of #961 signed off against the ids mapped to them. O1, O2, O4 and O9 in the sitting record, O1's count replacing the fragments-per-shell placeholder and O2's figures setting `MergeBudget`. | Nothing waits on it: S9 follows on the ladder, and fragments under PingFederate is decided at S9 | #776; #961, accepted in https://github.com/adammedford/spa-platform/issues/961#issuecomment-6645455906; the ids numbered by #989, #1158 and #1543 |
 
 | Id | Tiers required |
 | --- | --- |
@@ -130,6 +130,7 @@ O10 to O13 of the fragments spec (#961), numbered by #989 and #1158.
 | F-36 | H |
 | F-38 | H |
 | F-43 | H |
+| F-48 | H |
 | N-36 | H |
 | N-37 | H |
 | N-39 | H |
@@ -163,8 +164,8 @@ whole. What the mapping shows, so a reader signing them off does not have to wor
   and F-42 prove the silence on Cognito.
 - **Criterion (3) is F-06's shape for a fragment.** F-29 asserts A → B → A and also carries O6's
   two document-level cases, the first import after activation and the missing lazy chunk.
-- **Twenty-three ids prove a G9 behaviour no sentence states:** an unavailable fragment (F-25), a
-  `login_required` or transient hop (F-43), logout (F-26, N-38), `GET /bff/fragments` (F-27), the
+- **Twenty-four ids prove a G9 behaviour no sentence states:** an unavailable fragment (F-25), a
+  `login_required` or transient hop (F-43), logout (F-26, N-38, F-48), `GET /bff/fragments` (F-27), the
   policy (F-28, N-36, F-39), `schemaVersion` (F-30, F-31), the refresh regression (F-32), the
   concurrency traces (F-35), the asset invariant (F-36, F-37), the entry import (F-41), the reserved
   paths and publish (N-39 to N-41), the import-map write check (N-42), and the chain step's refusals
@@ -180,8 +181,9 @@ no id are sitting records, cited by the tag message as #348's comments are for G
   and the conflicts and attempts per write, on one task and two, with run ids. G9 does not close
   until it confirms or changes the per-set gates and sets `MergeBudget`, a defect at its placeholder
   of 3 until then.
-- **O3, successor revocation across tasks:** N-38. A counterexample blocks G9 until a fix, or
-  until Adam's decision comment on #961 accepts the residual and `docs/gaps.md` gains its entry.
+- **O3, successor revocation across tasks:** F-48, hermetic, and N-38, deployed. A counterexample
+  on N-38 blocks G9 until a fix, or until Adam's decision comment on #961 accepts the residual and
+  `docs/gaps.md` gains its entry.
 - **O4, record size and write cost:** a sitting record of the serialised bytes and write units at
   1 + 5 sets.
 - **O5, import-map browser conformance:** F-39.
