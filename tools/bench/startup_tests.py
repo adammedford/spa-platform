@@ -221,9 +221,9 @@ class GatewayEnvironment(unittest.TestCase):
         self.assertEqual("https://127.0.0.1:9000", self.env["Issuers__cognito-poc__Authority"])
 
     def test_every_issuer_value_the_bench_sets_is_one_the_config_schema_admits(self):
-        # #1112: the schema's https patterns refuse a plain-http authority once the gateway validates
-        # its configuration at start-up (#544), and the benchmark would then measure a gateway that
-        # never starts. The patterns are read from the contract, not copied.
+        # #1112, #544: a value the schema's patterns refuse stops a gateway that validates its
+        # configuration at start-up, and the benchmark would then measure a gateway that never
+        # starts. The patterns are read from the contract, not copied.
         schema = json.loads((ROOT / "contracts" / "platform-config.schema.json").read_text())
         issuer = schema["properties"]["Issuers"]["additionalProperties"]["properties"]
         checked = 0
