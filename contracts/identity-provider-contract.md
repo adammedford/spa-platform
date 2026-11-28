@@ -26,7 +26,7 @@ Amazon Cognito runs as `standard`.
 | Access tokens | A JWT that an upstream checks as `upstream-contract.md` states: signature, `iss`, `exp`, an admitted `client_id`, the route's scope, `aud` when resource binding is on, and for Cognito `token_use` `access`. |
 | ID tokens | Carry `sub`. `name` and `email` may be absent (`http-contract.md`). |
 | Revocation | A revocation endpoint in discovery. The gateway copes without one (below). |
-| Ending the session, under `standard` | An `end_session_endpoint` in discovery, which accepts `post_logout_redirect_uri` and `id_token_hint` (OpenID Connect RP-Initiated Logout 1.0). Under `cognito`, the profile's own logout endpoint, which takes `client_id` and `logout_uri`. |
+| Ending the session, under `standard` | An `end_session_endpoint` in discovery, which accepts `post_logout_redirect_uri` with `id_token_hint`, and with `client_id` when the gateway has no ID token to send (OpenID Connect RP-Initiated Logout 1.0). Under `cognito`, the profile's own logout endpoint, which takes `client_id` and `logout_uri`. |
 
 ## Each client
 
@@ -78,9 +78,17 @@ pages and branding; and every setting a provider has that this contract does not
 
 Logout sends the session's stored ID token as `id_token_hint`. A refresh replaces the stored ID
 token only when the provider's answer carries one, so on a long session the hint may have
-expired. RP-Initiated Logout asks a provider to accept an expired hint. A provider that refuses
-it shows its own error page. The session was already removed when the browser left the gateway,
-so the user is signed out of the app either way.
+expired. RP-Initiated Logout says the provider should accept an expired hint when it
+matches a current or recent provider session for the client. If logout finds no gateway
+session or one that has already ended, the gateway sends `client_id` so the provider can
+identify the client and validate `post_logout_redirect_uri`. Without `id_token_hint`,
+the provider must ask the user whether to log out. The provider may redirect only if it
+can verify the target and the URI exactly matches a registered post-logout redirect URI.
+
+If the gateway redirects to the provider, it has cleared the browser's session and antiforgery
+cookies. Under F11, it redirects even if the session store could not confirm removal by the
+deadline. If the provider refuses logout, its own session may remain, and the next sign-in in
+that browser to an app on the same issuer can complete without a prompt.
 
 ## What this contract does not promise
 
