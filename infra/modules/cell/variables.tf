@@ -96,7 +96,7 @@ variable "teardown_principal_arns" {
 variable "certificate_domain" {
   description = <<-EOT
     The domain the cell's wildcard certificate covers, without the wildcard: the
-    load balancer's listener presents *.{certificate_domain}. tools/scripts/certs.sh
+    load balancer's listener presents *.{certificate_domain}. tools/scripts/poc/certs.sh
     imports that certificate into ACM, tagged with this cell, and the module finds it
     there; Terraform never creates it.
 
@@ -126,6 +126,27 @@ variable "health_check_path" {
   validation {
     condition     = can(regex("^/[A-Za-z0-9._~/-]*$", var.health_check_path))
     error_message = "health_check_path is an absolute path with no query string, such as / or /readyz."
+  }
+}
+
+variable "gateway_writable_root" {
+  description = <<-EOT
+    true only while the gateway's container runs the public sample image, on a fresh cell's
+    first apply: it gives that container a writable root and no /tmp volume, the shape it had
+    before #787. The sample image, nginx-unprivileged, runs as uid 101 and writes its temp files
+    under /tmp, which a read-only root's task volume, owned by root at 0755, refuses (#1380).
+    tools/scripts/poc/platform-tfvars.sh writes true beside the sample's pin; deploy.sh and
+    rollback.sh apply the gateway with false. The default is the gateway's read-only shape.
+  EOT
+  type        = bool
+  default     = false
+
+  # The sample answers its health check on / (health_check_path), the gateway on /readyz. A root
+  # whose terraform.tfvars still says true from the sample's first apply is refused once an apply
+  # names the gateway's health check, rather than shipping the gateway on a writable root.
+  validation {
+    condition     = !var.gateway_writable_root || var.health_check_path == "/"
+    error_message = "gateway_writable_root is the sample image's, whose health check is /: a writable root with any other health_check_path, such as the gateway's /readyz, is refused. deploy.sh and rollback.sh pass gateway_writable_root = false."
   }
 }
 
@@ -410,6 +431,41 @@ variable "session_max_sessions" {
   }
 }
 
+# --- Fragments (#961): the two policy values a registry entry's fragments answer to ---------------
+#
+# Both are optional in the contract, with the gateway's placeholder standing in for an absent one, so
+# both default to null here and null sets no key (ecs.tf). Each is refused below 1 when set: the
+# schema lets FragmentsPerShell be 0, but a cell that sets the cap to 0 refuses every entry that
+# lists a fragment, which is what leaving fragments out of the registry already does.
+
+variable "fragments_per_shell" {
+  description = <<-EOT
+    The most fragments one registry entry may list, or null to leave the key out and take the
+    gateway's placeholder (contracts/platform-config.schema.json -> Policy.FragmentsPerShell).
+  EOT
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.fragments_per_shell == null ? true : (var.fragments_per_shell >= 1 && floor(var.fragments_per_shell) == var.fragments_per_shell)
+    error_message = "fragments_per_shell is null, or a whole number of fragments, at least 1 (contracts/platform-config.schema.json -> Policy.FragmentsPerShell)."
+  }
+}
+
+variable "merge_budget" {
+  description = <<-EOT
+    How many attempts a fragment callback's versioned replace makes, or null to leave the key out
+    and take the gateway's placeholder (contracts/platform-config.schema.json -> Policy.MergeBudget).
+  EOT
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.merge_budget == null ? true : (var.merge_budget >= 1 && floor(var.merge_budget) == var.merge_budget)
+    error_message = "merge_budget is null, or a whole number of attempts, at least 1 (contracts/platform-config.schema.json -> Policy.MergeBudget)."
+  }
+}
+
 variable "log_retention_days" {
   description = <<-EOT
     How long the task's log group keeps a log. Explicit, because the alternative is not a default
@@ -478,7 +534,7 @@ variable "bastion" {
 variable "bastion_image" {
   description = <<-EOT
     The bastion container's image: the sample image, public.ecr.aws/nginx/nginx-unprivileged, by
-    digest (#1167, sub-question 3.1), which tools/scripts/platform-tfvars.sh already resolves for
+    digest (#1167, sub-question 3.1), which tools/scripts/poc/platform-tfvars.sh already resolves for
     gateway_image. Held to gateway_image's rule, a digest reference and never a tag, so an apply
     never moves the running bastion. Empty, the default, is allowed only while bastion is false.
   EOT

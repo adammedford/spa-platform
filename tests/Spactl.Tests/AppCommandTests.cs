@@ -1,11 +1,13 @@
 using System.Text.Json.Nodes;
+using Spactl;
 
 namespace Spactl.Tests;
 
 /// <summary>
 /// <c>spactl app add</c> and <c>app remove</c> (plan row 2.6). <c>app add</c> completes a definition
 /// from <c>fixtures/apps/</c> with the client id and secret reference in the infrastructure outputs
-/// (contracts/infra-outputs.schema.json, <c>clients</c>) and applies the registry.
+/// (contracts/infra-outputs.schema.json, <c>clients</c>) and applies the registry. <c>app validate</c>
+/// runs <c>app add</c>'s definition check alone, offline (#1509).
 /// </summary>
 public sealed class AppCommandTests : IDisposable
 {
@@ -107,8 +109,105 @@ public sealed class AppCommandTests : IDisposable
 
         Assert.Equal(1, await spactl.Run("app", "add", Harness.Example("apps", "app2.json"), "--release", "r1"));
 
-        Assert.Contains("no client for 'app2'", spactl.Error.ToString(), StringComparison.Ordinal);
+        string error = spactl.Error.ToString();
+        Assert.Contains("no client for 'app2'", error, StringComparison.Ordinal);
+        Assert.Contains("write the outputs document again", error, StringComparison.Ordinal);
+        // The refusal serves any cell, so it names no Terraform root and no script (#1355).
+        Assert.DoesNotContain("root", error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("terraform", error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".sh", error, StringComparison.Ordinal);
         Assert.Null(await spactl.Store.TextAsync(Harness.RegistryKey));
+    }
+
+    [Fact]
+    public async Task Add_completes_the_entry_from_an_outputs_document_of_only_region_bucket_and_clients()
+    {
+        // contracts/infra-outputs.schema.json requires only the three fields spactl reads, so a cell
+        // with its own identity provider and no reference scripts writes just these.
+        JsonObject example = Harness.ExampleJson("infra-outputs.example.json");
+        JsonObject outputs = new()
+        {
+            ["region"] = example["region"]!.DeepClone(),
+            ["bucket"] = example["bucket"]!.DeepClone(),
+            ["clients"] = new JsonObject { ["app1"] = App1Client.DeepClone() },
+        };
+        spactl.OutputsPath = spactl.WriteFile("three-field-outputs.json", outputs.ToJsonString());
+        await Publish("app1", "r1");
+
+        Assert.Equal(0, await spactl.Run("app", "add", App1Definition, "--release", "r1"));
+
+        JsonObject entry = Assert.Single((await spactl.LiveRegistry())["apps"]!.AsArray())!.AsObject();
+        Assert.Equal("app1", entry["appId"]!.GetValue<string>());
+        Assert.Equal("r1", entry["release"]!.GetValue<string>());
+        Assert.Equal(App1Client["clientId"]!.GetValue<string>(), entry["oauth"]!["clientId"]!.GetValue<string>());
+        Assert.Equal(
+            $"ssm:{App1Client["secretParameter"]!.GetValue<string>()}:{App1Client["secretVersion"]!.GetValue<int>()}",
+            entry["oauth"]!["clientSecretRef"]!.GetValue<string>());
+        Assert.Equal(example["bucket"]!.GetValue<string>(), spactl.Buckets[^1]);
+    }
+
+    [Fact]
+    public async Task Add_without_outputs_is_refused_by_name_and_writes_nothing()
+    {
+        // No default path: a missing --outputs is never read from any cell's file (#1355). app add needs
+        // the document for the client even when --bucket names the bucket.
+        await Publish("app1", "r1");
+        int written = spactl.Store.Written.Count;
+        int stores = spactl.Buckets.Count;
+
+        Assert.Equal(2, await spactl.RunRaw(
+            "app", "add", App1Definition, "--release", "r1", "--config", spactl.ConfigPath,
+            "--bucket", "named-bucket", "--region", "us-east-1"));
+
+        Assert.Contains("--outputs", spactl.Error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(written, spactl.Store.Written.Count);
+        Assert.Equal(stores, spactl.Buckets.Count);
+        Assert.Null(await spactl.Store.TextAsync(Harness.RegistryKey));
+    }
+
+    /// <summary>Each store command, with every operand it needs and neither --outputs nor --bucket.</summary>
+    public static TheoryData<string[]> StoreCommandsWithoutOutputs => new()
+    {
+        { ["registry", "apply", Harness.Example("registry.example.json"), "--config", Harness.Example("platform-config.example.json")] },
+        { ["registry", "rollback", "--config", Harness.Example("platform-config.example.json")] },
+        { ["registry", "validate", Harness.Example("registry.example.json"), "--config", Harness.Example("platform-config.example.json")] },
+        { ["release", "publish", "app1", Harness.Example("spa", "app1"), "r2"] },
+        { ["release", "activate", "app1", "r1", "--config", Harness.Example("platform-config.example.json")] },
+        { ["app", "remove", "app1", "--config", Harness.Example("platform-config.example.json")] },
+    };
+
+    [Theory]
+    [MemberData(nameof(StoreCommandsWithoutOutputs))]
+    public async Task A_store_command_without_outputs_or_bucket_is_refused_by_name_and_writes_nothing(string[] args)
+    {
+        await Publish("app1", "r1");
+        await spactl.Run("app", "add", App1Definition, "--release", "r1");
+        int written = spactl.Store.Written.Count;
+        int stores = spactl.Buckets.Count;
+
+        Assert.Equal(2, await spactl.RunRaw(args));
+
+        string error = spactl.Error.ToString();
+        Assert.Contains("--outputs", error, StringComparison.Ordinal);
+        Assert.Contains("--bucket with --region", error, StringComparison.Ordinal);
+        Assert.Equal(written, spactl.Store.Written.Count);
+        Assert.Equal(stores, spactl.Buckets.Count);
+        Assert.Equal(1, spactl.Store.VersionCount(Harness.RegistryKey));
+    }
+
+    [Fact]
+    public async Task Release_activate_with_bucket_and_region_and_no_outputs_runs_against_that_bucket()
+    {
+        await Publish("app1", "r1");
+        await spactl.Run("app", "add", App1Definition, "--release", "r1");
+        await Publish("app1", "r2");
+
+        Assert.Equal(0, await spactl.RunRaw(
+            "release", "activate", "app1", "r2", "--config", spactl.ConfigPath,
+            "--bucket", "named-bucket", "--region", "us-east-1"));
+
+        Assert.Equal("named-bucket", spactl.Buckets[^1]);
+        Assert.Equal("r2", (await spactl.LiveRegistry())["apps"]![0]!["release"]!.GetValue<string>());
     }
 
     [Fact]
@@ -167,5 +266,133 @@ public sealed class AppCommandTests : IDisposable
 
         Assert.Equal(1, await spactl.Run("app", "remove", "app2"));
         Assert.Equal(1, spactl.Store.VersionCount(Harness.RegistryKey));
+    }
+
+    // ---- app validate (#1509) -------------------------------------------------------------------
+
+    private string offlineOut = "";
+
+    private string offlineError = "";
+
+    /// <summary>
+    /// Runs spactl in a world where every store, history and HTTP call throws, so a command that reaches
+    /// any of them fails the test. No outputs path is passed: the harness's is never named.
+    /// </summary>
+    private async Task<int> RunOffline(params string[] args)
+    {
+        StringWriter output = new();
+        StringWriter error = new();
+        SpactlEnvironment environment = new()
+        {
+            Store = _ => throw new InvalidOperationException("app validate built a store."),
+            History = _ => throw new InvalidOperationException("app validate built a registry history."),
+            Http = new ThrowingHandler(),
+            Out = output,
+            Error = error,
+        };
+        int exit = await SpactlApp.RunAsync(args, environment, TestContext.Current.CancellationToken);
+        offlineOut = output.ToString();
+        offlineError = error.ToString();
+        return exit;
+    }
+
+    private string Definition(Action<JsonObject> change)
+    {
+        JsonObject definition = Harness.ExampleJson("apps", "app1.json");
+        change(definition);
+        return spactl.WriteFile("definition.json", definition.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Validate_accepts_a_definition_inside_the_bounds_and_names_its_appId_on_one_line()
+    {
+        Assert.Equal(0, await RunOffline("app", "validate", App1Definition, "--config", spactl.ConfigPath));
+
+        string line = Assert.Single(offlineOut.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("app1", line, StringComparison.Ordinal);
+        Assert.Contains("app add", line, StringComparison.Ordinal);
+
+        // app1 names two upstreams under one token set, which the validator warns on: the warning goes
+        // to stderr as app add writes it.
+        Assert.NotEqual("", offlineError);
+        Assert.All(offlineError.Split('\n', StringSplitOptions.RemoveEmptyEntries), warning => Assert.StartsWith("warning: ", warning, StringComparison.Ordinal));
+        await Publish("app1", "r1");
+        Assert.Equal(0, await spactl.Run("app", "add", App1Definition, "--release", "r1"));
+        // app add's definition check writes the same lines first; its registry check may warn again.
+        Assert.StartsWith(offlineError, spactl.Error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Validate_runs_without_outputs_with_a_store_factory_that_throws()
+    {
+        // RunOffline passes no --outputs, and since #1355 there is no default path, so any read of the
+        // outputs document would exit 2; its store, history and HTTP factories throw, so building a store
+        // or making a call would fail the test. The definition and the config are all it reads.
+        Assert.Equal(0, await RunOffline("app", "validate", App1Definition, "--config", spactl.ConfigPath));
+    }
+
+    [Fact]
+    public async Task Validate_refuses_an_upstream_outside_the_bounds_in_the_text_app_add_prints()
+    {
+        string path = Definition(d => d["apis"]![0]!["upstream"] = "http://127.0.0.1:5999");
+
+        Assert.Equal(1, await RunOffline("app", "validate", path, "--config", spactl.ConfigPath));
+        Assert.Contains("[upstream-not-allowed]", offlineError, StringComparison.Ordinal);
+        Assert.Contains($"{path} is not a valid app definition", offlineError, StringComparison.Ordinal);
+        Assert.Equal("", offlineOut);
+
+        Assert.Equal(1, await spactl.Run("app", "add", path, "--release", "r1"));
+        Assert.Equal(spactl.Error.ToString(), offlineError);
+    }
+
+    [Fact]
+    public async Task Validate_refuses_an_issuer_the_configuration_does_not_name()
+    {
+        string path = Definition(d => d["oauth"]!["issuer"] = "an-issuer-not-configured");
+
+        Assert.Equal(1, await RunOffline("app", "validate", path, "--config", spactl.ConfigPath));
+        Assert.Contains("[unknown-issuer]", offlineError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Validate_refuses_a_host_outside_the_allowed_suffixes()
+    {
+        string path = Definition(d => d["host"] = "app1.elsewhere.test:8443");
+
+        Assert.Equal(1, await RunOffline("app", "validate", path, "--config", spactl.ConfigPath));
+        Assert.Contains("[host-suffix-not-allowed]", offlineError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Validate_without_config_is_a_usage_error()
+    {
+        Assert.Equal(2, await RunOffline("app", "validate", App1Definition));
+        Assert.Contains("--config", offlineError, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--outputs")]
+    [InlineData("--bucket")]
+    [InlineData("--region")]
+    [InlineData("--release")]
+    public async Task Validate_refuses_an_option_it_does_not_read(string option)
+    {
+        Assert.Equal(2, await RunOffline("app", "validate", App1Definition, "--config", spactl.ConfigPath, option, "x"));
+        Assert.Equal("", offlineOut);
+    }
+
+    [Fact]
+    public async Task Usage_lists_app_validate_and_spactl_with_no_arguments_prints_it()
+    {
+        Assert.Contains("spactl app validate      <definition.json> --config <platform-config.json>", SpactlApp.Usage, StringComparison.Ordinal);
+
+        Assert.Equal(2, await RunOffline());
+        Assert.Contains("spactl app validate", offlineError, StringComparison.Ordinal);
+    }
+
+    private sealed class ThrowingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("app validate made a network call.");
     }
 }

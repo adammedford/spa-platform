@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using MockApi;
@@ -35,23 +36,35 @@ internal sealed class MockApiHarness : IAsyncDisposable
 
     public HttpClient Http { get; }
 
-    public static async Task<MockApiHarness> StartAsync()
+    public static Task<MockApiHarness> StartAsync() =>
+        StartAsync(
+        [
+            new ApiListenerOptions("orders", Port: 0, ScopeIdentifier: Orders, Audience: Orders,
+                AdmittedClients: [IdpHarness.Client1]),
+            new ApiListenerOptions("reports", Port: 0, ScopeIdentifier: Reports, Audience: null,
+                AdmittedClients: [IdpHarness.Client2]),
+        ]);
+
+    /// <summary>The provider and a mock API with the listeners a test names (#998's fragment cases).</summary>
+    public static async Task<MockApiHarness> StartAsync(ImmutableArray<ApiListenerOptions> listeners)
     {
         IdpHarness idp = await IdpHarness.StartAsync();
 
         MockApiHost api = await MockApiHost.StartAsync(new MockApiOptions(
             Issuer: idp.Idp.BaseUrl,
             MetadataAddress: idp.Idp.DiscoveryUri,
-            Listeners:
-            [
-                new ApiListenerOptions("orders", Port: 0, ScopeIdentifier: Orders, Audience: Orders,
-                    AdmittedClients: [IdpHarness.Client1]),
-                new ApiListenerOptions("reports", Port: 0, ScopeIdentifier: Reports, Audience: null,
-                    AdmittedClients: [IdpHarness.Client2]),
-            ]),
+            Listeners: listeners),
             TestContext.Current.CancellationToken);
 
-        return new MockApiHarness(idp, api, new HttpClient());
+        // /pad answers up to 1 MiB of response header (#1545), above HttpClient's default
+        // MaxResponseHeadersLength of 64 KiB, which would refuse the response before a test could
+        // read it. The limit is in KiB, which CA2262 asks a value above 128 to confirm; 2 MiB
+        // leaves room for the header names. Both are the vendor's:
+        // https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.maxresponseheaderslength
+        // and https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2262
+#pragma warning disable CA2262 // 2,048 KiB is meant: #1545's /pad answers up to 1 MiB of header values.
+        return new MockApiHarness(idp, api, new HttpClient(new SocketsHttpHandler { MaxResponseHeadersLength = 2048 }));
+#pragma warning restore CA2262
     }
 
     /// <summary>A call to one listener, carrying a bearer token.</summary>

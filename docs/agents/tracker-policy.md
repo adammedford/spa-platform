@@ -28,7 +28,13 @@ ADR-0020 records the decision and its reasons. What it adds to `docs/agents/issu
   5. Every ticket carries a `**Touches:**` line of the paths it writes; its owner is derived from
      those paths through `OWNERSHIP.md`. Under it every ticket carries a `**Vendor:**` line, which
      says what the paths cannot show: `none`, or the vendors the work is tied to, by the names
-     `tools/issue_labels.json` defines ("The derived labels", below).
+     `tools/issue_labels.json` defines ("The derived labels", below). A ticket that moves or
+     renames files also carries a `**Moves:**` line beside its Touches line, one pair per path,
+     `` `old path` -> `new path` ``, comma-separated, each path also on the Touches line. The
+     moves line of `tools/overnight_preflight.sh` searches origin/main for each old path and makes
+     the ticket a skip candidate for every citation in a file outside its Touches, naming the file
+     and the line, since a move breaks a file it does not update (#1471). A citation in the
+     read-only archives, `.scratch/` and `docs/plan/`, is not counted: no lane writes them.
 - **The ticket-shape check holds them where a ticket is written.** `tools/ticket_shape.py` reads one
   issue and fails it, naming the rule, on: `**Touches:**` paths of more than one owner; an
   `**Owner:**` line naming other than exactly the role those paths derive, or other than exactly one
@@ -76,6 +82,12 @@ ADR-0020 records the decision and its reasons. What it adds to `docs/agents/issu
   writes a `Confirm`, a decision comment or an approval except on Adam's words, as the rules below
   allow, is a convention the shared account cannot enforce: the sessions' prompts and the reviewer
   guard it (#418; ADR-0022 → "This reopens").
+- **An issue opened from outside the repository arrives labelled `needs-triage`.**
+  `.github/workflows/outside-issues.yml` runs on `issues: opened` and adds the label, by name and
+  leaving the others, when the issue's `author_association` is other than `OWNER`, `MEMBER` or
+  `COLLABORATOR`, the test `docs/agents/review.md` applies to a review record; an issue opened
+  through `@adammedford` is `OWNER` and is left alone. `gh issue list --label needs-triage` finds
+  them (#1547).
 - **A decision Adam gives in a session is posted on the issue it decides, by the session he gave it
   in.** When a foreground session puts an open question that no grill numbered to Adam and he
   answers it there, the session posts his answer, before the work that rests on it is pushed, as a
@@ -197,7 +209,9 @@ of `docs/agents/issue-tracker.md` offers.
   ticket while a branch named for it, `task/issue-<n>-` or `task/<its plan row>-`, exists with its
   work not landed, and `tools/prune_branches.py` keeps a part-landed ticket's branch, so that branch
   is renamed before the rest is taken: the claims line of `tools/overnight_preflight.sh` prints the
-  rename.
+  rename for a held ticket whose open blockers are all met tonight, and "leave held" for any other
+  held ticket; its header says which tickets it lists as held, and when the rename alone does not
+  free one (#663).
 - **A follow-up is not a state of its origin.** It is an issue of its own, and holds the issue it
   came from open neither way ("An issue is held open by its own scope", above).
 
@@ -322,8 +336,9 @@ empty, and the comment file before it says why.
 
 **What waits on Adam.** A decision comment, a body rewrite, a `ready-for-agent` label, a close as
 not planned and an answer given for him carry `decide: yes`. A body rewrite is two files: the dated
-comment preserving the previous body verbatim, then the edit, posted only while the issue's body
-still matches that copy. A `Confirm` is never included among these delegated tracker writes:
+comment holding the changed paragraphs as a diff, then the edit, each posted only while that diff,
+applied to the issue's body, gives the edit's body exactly; the previous body verbatim is the
+issue's edit history. A `Confirm` is never included among these delegated tracker writes:
 confirmation remains Adam's act. A draft prepared for him follows
 `docs/agents/landing-work.md` -> "Drafting a Confirm comment", including its parser check.
 

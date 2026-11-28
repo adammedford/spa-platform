@@ -280,13 +280,26 @@ checkout at `origin/main`, the script says what it would do, deletes nothing and
 with it, it clears what an earlier landing left, by the same rule, and when it deletes anything its
 own last line names that file.
 
+**Before that cleanup, `tools/land.sh` runs `tools/sweep_worktrees.py --apply --strip-idle --end-orphans`** (#1503, #1504), which
+removes each linked worktree whose work is on `origin/main`, never with `--force` and never deleting
+its branch, and keeps one that is locked, holds `main`, is the one it runs in, has a change or an
+untracked file, has a commit with no equivalent on `origin/main` or a detached tip that is not its
+ancestor, holds an ignored file no build rebuilds, has a process running in it, sits under the `overnight-<date>` directory of a night whose
+`Overnight <date>` issue does not read closed, or sits on `origin/main`'s first-parent line with
+something in it changed in the last 72 hours. After the removals it runs two rules: it deletes the
+ignored `.terraform`, `bin` and `obj` directories of each worktree it keeps, other than the one
+holding `main`, in which nothing else has changed for 72 hours and no process runs, and it sends
+SIGTERM to each Terraform provider whose parent is pid 1 and whose working directory is gone. A
+sweep that fails is said in one line and fails nothing, and run with no flag it lists every
+worktree with its verdict, reason and size.
+
 A task is **done** as `GLOSSARY.md` → "Done" defines it.
 
 ## Preparing the overnight launch
 
 The session that will launch the overnight run prepares it, and launches `.claude/workflows/overnight.js` with the Workflow tool by `scriptPath`, so the landed file runs. The previous run's pull request has landed and its after pass, the third of the morning's launches below, has finished first, never beside the new run: it unassigns the partial tickets and removes the worktrees that the next collect would otherwise read as claims.
 
-`tools/overnight_preflight.sh --fixture <path> <date>` judges each launch precondition and prints the launch arguments; its header says what each line checks, and `<date>` is the morning the run ends. Set `standingAnswer` to the grant the human gave for this launch, which is off unless given (ADR-0021 decision 3). The printed `skip` already holds the candidates of the demoted, shape, adr and decision lines. Name with `--skip`, and run again, each other ticket a lane cannot finish, so the arguments and the fixture both carry it. A ticket the claims line lists as held is read as claimed, so no lane takes it; one with an open box a lane can build is freed by the rename that line prints, once its remaining local and remote claims are checked, since the rename frees no same-id branch origin still holds; the rest stay held.
+`tools/overnight_preflight.sh --fixture <path> <date>` judges each launch precondition and prints the launch arguments; its header says what each line checks, and `<date>` is the morning the run ends. Set `standingAnswer` to the grant the human gave for this launch, which is off unless given (ADR-0021 decision 3). The printed `skip` already holds the candidates of the demoted, shape, adr, decision and moves lines. Name with `--skip`, and run again, each other ticket a lane cannot finish, so the arguments and the fixture both carry it. A ticket the claims line lists as held is read as claimed, so no lane takes it; one with an open box a lane can build is freed by the rename that line prints, once its remaining local and remote claims are checked, since the rename frees no same-id branch origin still holds; the rest stay held.
 
 `node .claude/workflows/overnight_tests.mjs --forecast <path>` is the forecast run: it runs the script on that fixture with every agent mocked and no synthetic scenario, and its last line, starting `overnight_tests: forecast: pass:`, is read before the launch. It is the overnight script's tracked test companion, so a fresh clone or a worktree runs it as the main checkout does. The git-ignored `overnight_harness.mjs` it replaces is retired: a copy still in a checkout is deleted, never run. A landing on `main` or a tracker edit moves the forecast, so after either, run preflight and the forecast run again, last before the launch.
 

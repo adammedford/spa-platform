@@ -60,6 +60,11 @@ the script's copy forks names.
 **A universal held on every run:** nothing either script prints names the account id. Task ARNs
 carry it, and the output of a sitting is posted to a public repository (#122's rule).
 
+The proof cell's entry file sets every case's entry values (#1348), so a change to it runs this
+companion.
+
+Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json
+
 Run: python3 -I tools/scripts/tunnel_tests.py
 """
 
@@ -76,7 +81,14 @@ TUNNEL = ROOT / "tools" / "scripts" / "tunnel.sh"
 VERIFY = ROOT / "tools" / "scripts" / "verify-tunnel.sh"
 ECS_TF = ROOT / "infra" / "modules" / "cell" / "ecs.tf"
 EXAMPLE_OUTPUTS = ROOT / "contracts" / "infra-outputs.example.json"
-OUTPUTS = pathlib.Path("infra") / "envs" / "poc" / "outputs.json"
+# The proof cell's entry file (#1348): each case's environment carries its values, as an operator's
+# session that sourced it does, and the outputs document is where it puts it, read from the copy's
+# root. A case that holds an entry value unset leaves it out.
+CELL_ENV = ROOT / "infra" / "envs" / "poc" / "cell.env"
+ENTRY = {name.strip(): value.strip() for name, _, value in
+         (line.partition("=") for line in CELL_ENV.read_text().splitlines()
+          if line.strip() and not line.lstrip().startswith("#"))}
+OUTPUTS = pathlib.Path(ENTRY["SPA_OUTPUTS_FILE"])
 # What a case copies into its own repository tree: tunnel.sh, what it sources and reads with, and
 # verify-tunnel.sh beside it.
 SCRIPT_FILES = ("tunnel.sh", "verify-tunnel.sh", "cell-common.sh", "cell_documents.py")
@@ -481,7 +493,7 @@ class Case:
 
     def env(self, **extra: str | None) -> dict[str, str]:
         env = {"PATH": str(self.bin), "HOME": str(self.home), "LC_ALL": "C",
-               "AWS_PROFILE": "spa-platform", "AWS_REGION": REGION, "TMPDIR": str(self.dir)}
+               "AWS_PROFILE": "spa-platform", "AWS_REGION": REGION, "TMPDIR": str(self.dir), **ENTRY}
         env.update(extra)
         return {name: value for name, value in env.items() if value is not None}
 
@@ -833,13 +845,30 @@ class TunnelKeepsAnIdleSessionOpen(CompanionTestCase):
         self.assertLessEqual(len(calls), 4, "more requests than the interval allows")
         for call in calls:
             argv = call["argv"]
-            self.assertEqual(f"https://app1.spa-poc.test:{port}/healthz", argv[-1])
+            # The entry file's host, SPA_APP_HOST (#1351).
+            self.assertEqual(f"https://{ENTRY['SPA_APP_HOST']}:{port}/healthz", argv[-1])
             # Through the forwarded port and nowhere else: the name is pinned to the loopback and no
             # proxy from the environment carries it away.
-            self.assertEqual(f"app1.spa-poc.test:{port}:127.0.0.1", argv[argv.index("--resolve") + 1])
+            self.assertEqual(f"{ENTRY['SPA_APP_HOST']}:{port}:127.0.0.1", argv[argv.index("--resolve") + 1])
             self.assertEqual("*", argv[argv.index("--noproxy") + 1])
             for flag in ("-k", "--insecure"):
                 self.assertNotIn(flag, argv)
+
+    def test_the_host_is_the_one_host_names_else_the_entry_value(self):
+        # #1351: no app's name of the proof cell's is a default; --host wins over SPA_APP_HOST.
+        for args, env, expected in ((("--host", "shell.cells.example.test"), {}, "shell.cells.example.test"),
+                                    ((), {"SPA_APP_HOST": "orders.cells.example.test"}, "orders.cells.example.test"),
+                                    (("--host", "shell.cells.example.test"), {"SPA_APP_HOST": None}, "shell.cells.example.test")):
+            with self.subTest(args=args, env=env):
+                case = self.lasting_case(1.6)
+                port = free_port()
+                result = case.run(TUNNEL, "--local-port", str(port), "--keepalive", "1", *args, env=case.env(**env))
+                self.assertEqual(0, result.status, result.output)
+                calls = case.curl_calls()
+                self.assertGreaterEqual(len(calls), 1, result.output)
+                argv = calls[0]["argv"]
+                self.assertEqual(f"https://{expected}:{port}/healthz", argv[-1])
+                self.assertEqual(f"{expected}:{port}:127.0.0.1", argv[argv.index("--resolve") + 1])
 
     def test_a_longer_interval_makes_fewer_requests(self):
         case = self.lasting_case(3.6)
@@ -960,7 +989,9 @@ class TunnelReadsItsNamesFromTheOutputsDocument(CompanionTestCase):
         case = Case(self)
         result = case.run(TUNNEL, "--help")
         self.assertEqual(0, result.status, result.output)
-        self.assertIn(str(OUTPUTS), result.stdout)
+        # The document by the entry value that names it, never by the proof cell's path (#1348).
+        self.assertIn("$SPA_OUTPUTS_FILE", result.stdout)
+        self.assertNotIn("infra/envs/", result.stdout)
         for name in ("ecsCluster", "ecsBastionService", "albDnsName"):
             self.assertIn(name, result.stdout)
         self.assertEqual([], case.aws_calls())
@@ -986,7 +1017,10 @@ class TunnelRefusesWithoutTheOutputsDocument(CompanionTestCase):
         world = default_world()
         world["outputs"] = None
         result = self.refused(Case(self, world=world), f"there is no {OUTPUTS}")
-        self.assertIn("tools/scripts/seed.sh", result.stderr)
+        # How the document is written, which holds for every cell, and not the proof cell's own
+        # script (#1349).
+        self.assertIn("written from the cell's roots' outputs after an apply", result.stderr)
+        self.assertNotIn("seed.sh", result.stderr)
 
     def test_a_document_for_another_region(self):
         world = default_world()
@@ -1008,8 +1042,10 @@ class TunnelRefusesWithoutTheOutputsDocument(CompanionTestCase):
         world["outputs"]["ecsBastionService"] = None
         result = self.refused(Case(self, world=world), "names no ecsBastionService")
         line = result.stderr.strip().splitlines()[-1]
-        for fragment in ("bastion = true", "apply", "tools/scripts/seed.sh", "deploy.sh", "rollback.sh"):
+        for fragment in ("bastion = true", "apply", "rewrite the document from the roots' outputs", "deploy.sh",
+                         "rollback.sh"):
             self.assertIn(fragment, line)
+        self.assertNotIn("seed.sh", line)
 
     def test_no_option_steps_round_the_document(self):
         for option in ("--cell", "--cluster", "--service", "--alb"):
@@ -1098,13 +1134,13 @@ class TunnelRefusesBeforeASession(CompanionTestCase):
 
 # --- verify-tunnel.sh ------------------------------------------------------------------------------
 
-DOMAIN = "spa-poc.test"
-HOST = f"app1.{DOMAIN}"
+# The app host, as the entry file every case's environment carries names it (#1351).
+HOST = ENTRY["SPA_APP_HOST"]
 
 
 class VerifyTunnelChecksTheHealthPathOverTrustedTls(CompanionTestCase):
     """docs/plan/05-infrastructure-and-cost.md, Workstation access, step 4: verify-tunnel.sh requests
-    the health path, https://app1.spa-poc.test:8443/healthz once the gateway runs, and fails unless
+    the health path, https://<host>:8443/healthz once the gateway runs, and fails unless
     TLS validates against the local authority. The path is a parameter: / on the sample image."""
 
     def curl_argv(self, case: Case) -> list[str]:
@@ -1127,9 +1163,9 @@ class VerifyTunnelChecksTheHealthPathOverTrustedTls(CompanionTestCase):
 
     def test_host_and_port_can_be_given(self):
         case = Case(self)
-        result = case.run(VERIFY, "/healthz", "--host", f"app2.{DOMAIN}", "--port", "9443")
+        result = case.run(VERIFY, "/healthz", "--host", "orders.cells.example.test", "--port", "9443")
         self.assertEqual(0, result.status, result.output)
-        self.assertEqual(f"https://app2.{DOMAIN}:9443/healthz", self.curl_argv(case)[-1])
+        self.assertEqual("https://orders.cells.example.test:9443/healthz", self.curl_argv(case)[-1])
 
     def test_trust_is_the_workstation_s_and_nothing_steps_round_it(self):
         """No -k, no CA file of its own, no curlrc and no CA bundle from the environment: the
@@ -1187,7 +1223,10 @@ class VerifyTunnelFailsAndSaysWhy(CompanionTestCase):
         self.failed({"status": 7}, "start tools/scripts/tunnel.sh")
 
     def test_an_untrusted_certificate(self):
-        self.failed({"status": 60}, "does not trust")
+        # Trust the authority that issued the listener's certificate, whichever script made it.
+        result = self.failed({"status": 60}, "does not trust")
+        self.assertIn("trust the authority that issued the certificate the listener presents", result.stderr)
+        self.assertNotIn("certs.sh", result.stderr)
 
     def test_a_dead_session(self):
         for status in (35, 52, 56, 28):
@@ -1195,7 +1234,10 @@ class VerifyTunnelFailsAndSaysWhy(CompanionTestCase):
                 self.failed({"status": status}, "the session has ended or the task is gone")
 
     def test_an_unresolved_host(self):
-        self.failed({"status": 6}, f"127.0.0.1 app1.{DOMAIN} app2.{DOMAIN} app3.{DOMAIN}")
+        # The hosts-file line names the host asked, and no other.
+        result = self.failed({"status": 6}, f"Add this line to /etc/hosts: 127.0.0.1 {HOST}\n")
+        result = self.failed({"status": 6}, "Add this line to /etc/hosts: 127.0.0.1 orders.cells.example.test\n",
+                             "/healthz", "--host", "orders.cells.example.test")
 
     def test_a_status_other_than_200(self):
         self.failed({"status": 0, "http_code": 404, "remote_ip": "127.0.0.1", "ssl_verify_result": 0},
@@ -1313,6 +1355,85 @@ def main() -> int:
             return 1
     program = unittest.main(exit=False)
     return 0 if program.result.wasSuccessful() else 1
+
+
+class TheTunnelScriptsTakeTheCellFromTheEntryValues(unittest.TestCase):
+    """#1348: tunnel.sh reads SPA_OUTPUTS_FILE. #1351: the host tunnel.sh's --keepalive and
+    verify-tunnel.sh ask is --host, else SPA_APP_HOST, and with neither each exits 2 naming both. None
+    has a default, and each is refused by name before any call; neither reads SPA_CERT_DOMAIN."""
+
+    def test_tunnel_with_no_outputs_document_variable_exits_2_naming_it_before_any_call(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                case = Case(self)
+                result = case.run(TUNNEL, "--local-port", str(free_port()), env=case.env(SPA_OUTPUTS_FILE=value))
+                self.assertEqual(2, result.status, result.output)
+                self.assertIn("SPA_OUTPUTS_FILE is not set", result.stderr)
+                self.assertEqual([], case.aws_calls())
+
+    def test_tunnel_with_keepalive_and_no_host_exits_2_naming_both_before_any_call(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                case = Case(self)
+                result = case.run(TUNNEL, "--local-port", str(free_port()), "--keepalive", "1",
+                                  env=case.env(SPA_APP_HOST=value))
+                self.assertEqual(2, result.status, result.output)
+                self.assertIn("no host: --host was not given and SPA_APP_HOST is not set", result.stderr)
+                self.assertEqual([], case.aws_calls())
+
+    def test_a_host_with_a_port_or_a_scheme_is_refused(self):
+        for script, args in ((TUNNEL, ("--local-port", str(free_port()), "--keepalive", "1")), (VERIFY, ("/healthz",))):
+            for host in (f"{HOST}:8443", f"https://{HOST}"):
+                with self.subTest(script=script.name, host=host):
+                    case = Case(self)
+                    result = case.run(script, *args, env=case.env(SPA_APP_HOST=host))
+                    self.assertEqual(2, result.status, result.output)
+                    self.assertIn("must be a host name", result.stderr)
+                    self.assertEqual([], case.aws_calls())
+                    self.assertEqual([], case.curl_calls())
+
+    def test_tunnel_without_keepalive_reads_no_domain(self):
+        case = Case(self)
+        others = {name: None for name in ENTRY if name != "SPA_OUTPUTS_FILE"}
+        result = case.run(TUNNEL, "--local-port", str(free_port()), env=case.env(**others))
+        self.assertEqual(0, result.status, result.output)
+
+    def test_the_proof_cells_entry_file_names_its_first_app_s_host(self):
+        # The first of fixtures/apps/*.json by name, its registry host without the port.
+        first = sorted((ROOT / "fixtures" / "apps").glob("*.json"))[0]
+        host = json.loads(first.read_text())["host"].split(":")[0]
+        self.assertEqual(host, ENTRY["SPA_APP_HOST"])
+
+    def test_verify_tunnel_with_no_host_exits_2_naming_both_before_any_request(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                case = Case(self)
+                result = case.run(VERIFY, "/healthz", env=case.env(SPA_APP_HOST=value))
+                self.assertEqual(2, result.status, result.output)
+                self.assertIn("no host: --host was not given and SPA_APP_HOST is not set", result.stderr)
+                self.assertEqual([], case.curl_calls())
+
+    def test_verify_tunnel_asks_the_host_the_entry_value_names_and_host_wins_over_it(self):
+        case = Case(self)
+        result = case.run(VERIFY, "/healthz", env=case.env(SPA_APP_HOST="shell.cells.example.test", SPA_CERT_DOMAIN=None))
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual("https://shell.cells.example.test:8443/healthz", case.curl_calls()[0]["argv"][-1])
+        case = Case(self)
+        result = case.run(VERIFY, "/healthz", "--host", "orders.cells.example.test",
+                          env=case.env(SPA_APP_HOST=None, SPA_CERT_DOMAIN=None))
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual("https://orders.cells.example.test:8443/healthz", case.curl_calls()[0]["argv"][-1])
+
+    def test_neither_help_names_the_proof_cells_domain_or_the_profile(self):
+        for script in (TUNNEL, VERIFY):
+            with self.subTest(script.name):
+                case = Case(self)
+                result = case.run(script, "--help", env=case.env(**{name: None for name in ENTRY}))
+                self.assertEqual(0, result.status, result.output)
+                self.assertNotIn(ENTRY["SPA_CERT_DOMAIN"], result.stdout)
+                self.assertNotIn("app1", result.stdout)
+                self.assertNotIn("the spa-platform profile", result.stdout)
+                self.assertNotIn("tools/aws-project.env", result.stdout)
 
 
 if __name__ == "__main__":

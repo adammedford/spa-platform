@@ -25,8 +25,9 @@ decision made or revised after the 11 October 2026 export belongs in `docs/adr/`
 | Browser contract | [`http-contract.md`](http-contract.md) | G1a | Workstreams 3, 4, 5, 6 |
 | Request gate | [`request-gate.md`](request-gate.md) | G1a, with the browser contract | Workstream 4, and workstream 6's negative suite |
 | Upstream contract | [`upstream-contract.md`](upstream-contract.md) | G1a | Workstream 4 and the mock API |
+| Identity provider contract | [`identity-provider-contract.md`](identity-provider-contract.md) | On landing, after G6's tag | Whoever runs the identity provider an app's issuer names, and whoever registers an app's or a fragment's OAuth client at it |
 | S3 layout | [`s3-layout.md`](s3-layout.md) | G1a | Workstreams 1 and 2 |
-| Infrastructure outputs | [`infra-outputs.schema.json`](infra-outputs.schema.json), [`infra-outputs.example.json`](infra-outputs.example.json) | G1a | Workstream 1, the scripts, workstream 6 |
+| Infrastructure outputs | [`infra-outputs.schema.json`](infra-outputs.schema.json), [`infra-outputs.example.json`](infra-outputs.example.json) | G1a | `spactl`, workstream 1, the scripts, workstream 6 |
 | Resource tags | [`resource-tags.md`](resource-tags.md) | G1a | Workstream 1, `teardown.sh`, workstream 6 |
 | Telemetry | [`telemetry.md`](telemetry.md) | G1a | Everyone |
 | Records and interfaces | `src/Platform.Abstractions` (task I-3) | G1a, except the identity interfaces at G1b | Workstreams 2, 3, 4, 6 |
@@ -36,6 +37,7 @@ decision made or revised after the 11 October 2026 export belongs in `docs/adr/`
 
 The integrator writes every file in this table. Workstreams 1 and 6 propose the infrastructure
 outputs and telemetry contracts, and workstream 1 proposed the resource tags; they do not edit them.
+Workstream 3 proposes the identity provider contract.
 
 `resource-tags.md` is the one file here that did not come from `docs/plan/02-contracts.md`. The plan
 names "the platform tag" three times without defining it, and three parties have to agree on the
@@ -68,6 +70,7 @@ The unit's:
 - `infra-outputs.schema.json`, with `infra-outputs.example.json`
 - `http-contract.md`
 - `upstream-contract.md`
+- `identity-provider-contract.md`
 - `s3-layout.md`
 - `telemetry.md`
 
@@ -81,6 +84,18 @@ The project's own:
 - `test-ids.md`
 - `changes/`
 <!-- END contracts list -->
+
+**The unit's contracts are written for their readers, not for this project's work.** Every file
+the list names as the unit's, apart from the examples, names its reader by role (the gateway,
+`spactl`, an SPA author, an API owner, whoever writes the bucket policy, whoever reads the
+gateway's telemetry) and names no workstream, no script, no task id and no `infra/`, `fixtures/` or
+`docs/plan/` path, anywhere in its text. It may cite ADR ids, test ids, gate names, change
+requests, `src/Platform.Abstractions` and the project's own contracts: an adopter reads the unit at
+the same ref, with the whole clone present. A markdown contract's header keeps "Freezes at:", which
+is parsed, names its readers under "Read by:", and cites under "Source:" its ADRs and no plan path;
+the "Consumed by" column of "What is here" stays, as the project's index. Moving a rule's home out
+of a unit contract changes no rule, so it is prose and lands between gates as "What may land
+between gates" says; its change request lists each sentence moved and where it went.
 
 ## What G1b froze
 
@@ -145,13 +160,16 @@ recorded here only.
 | `revision` must be greater than the live one | Compares two documents | Task 2.1, against the live snapshot |
 | `appId` unique in the registry | Cross-entry uniqueness of one property. `uniqueItems` compares whole entries only. | Task 2.1 |
 | `host` unique in the registry | The same | Task 2.1 |
-| `oauth.clientId` unique across apps | The same | Task 2.1 |
-| `apis[].name` unique within the app | The same, one level down | Task 2.1 |
+| `oauth.clientId` unique across apps and fragments | The same, across every shell's and every fragment's `oauth`. A fragment that repeats a shell's id is reported at `fragments[i]/oauth/clientId`, whichever entry comes first. | Task 2.1 |
+| `apis[].name` unique within the app, and within each fragment | The same, one level down. A shell's names and each fragment's are separate namespaces. | Task 2.1 |
+| `fragmentId` unique within its entry | The same, one level down. Reported as `duplicate-fragment-id`. | Task 2.1 (#992) |
+| A fragment's `oauth.issuer` equals its shell's | Compares two values in one entry: one issuer per host. Reported as `fragment-issuer-mismatch`. | Task 2.1 (#992) |
+| At most `Policy:FragmentsPerShell` fragments per entry | The limit comes from platform configuration. The registry schema has no `maxItems`. If the setting is absent, the provisional default is 5, pending G9’s sitting. The validator reports `fragments-per-shell-exceeded`. | Task 2.1 (#992) |
 | `host` ends with an allowed suffix | Policy-bounded: the suffixes are in `Policy:AllowedHostSuffixes`, which the schema cannot see | Task 2.1 |
-| `apis[].upstream` matches upstream policy | Policy-bounded, as above, for `Policy:AllowedUpstreams`. The schema still rejects a path, query, fragment or credentials in it. | Task 2.1 |
+| `apis[].upstream` matches upstream policy | Policy-bounded, as above, for `Policy:AllowedUpstreams`, on a shell's and on every fragment's `apis`. The schema still rejects a path, query, fragment or credentials in it. | Task 2.1 |
 | `oauth.issuer` names an issuer in platform configuration | Policy-bounded, as above, for `Issuers:{name}` | Task 2.1 |
 | `clientSecretRef` resolves to a readable parameter | Needs I/O. A snapshot that cannot read one is rejected and the live snapshot stays; at a cold start the affected apps are left out and reported, and the rest go live. | Tasks 2.2 and 2.5 |
-| More than one upstream origin on an entry | A warning, and a schema has no notion of one. Task 2.1 keeps errors and warnings apart. | Task 2.1 |
+| More than one upstream origin on one token set | A warning, and a schema has no notion of one. Counted once over the shell's `apis` and once over each fragment's, so one upstream shared by a shell and a fragment does not warn. Task 2.1 keeps errors and warnings apart. | Task 2.1 |
 | The `release` prefix exists in S3 | Needs I/O, and only `spactl` does it; the gateway does not | Task 2.6 |
 | A port above 65535 | The pattern bounds the port's shape, not its value | Task 2.1 |
 | A schema-valid integer the platform cannot hold or apply | Draft 2020-12 reads `30`, `30.0` and `3e1` all as integers. `revision` has no schema maximum; G2 bounds `apis[].timeoutSeconds` to 2147483. The limits are the runtime's, not the document format's: a `revision` beyond Int64, and a `timeoutSeconds` the proxy cannot apply exactly. Reported as `integer-out-of-range`. | Task 2.1 |

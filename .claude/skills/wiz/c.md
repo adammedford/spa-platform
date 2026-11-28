@@ -12,16 +12,23 @@ C1, C2, C3 and T where it names them.
 shown terraform -chdir=infra/envs/poc/platform plan -input=false -lock=false -detailed-exitcode   # 0: no drift with the current images
 ```
 
+First the proof cell's mock API, which `deploy.sh` no longer builds (#1349): when the platform
+root has no `mock-api.auto.tfvars`, or `fixtures/MockApi` has changed since it was written, run
+`shown tools/scripts/poc/mock-api.sh` and show its output. It builds and pushes the mock API for
+ARM64 and writes its digest as `mock_api_image` to that file, and applies nothing, so the one apply
+`deploy.sh` makes still moves both images.
+
 Then ask for the confirm on launch of `deploy.sh`, naming the shape it will apply: `1 to add, 1 to
-change, 1 to destroy` from a standing gateway, `1 to add, 2 to change, 1 to destroy` from the
-sample image, the one replacement being the task definition as its new revision. Run it in the
-background (it builds both images for ARM64, pushes by digest, applies, waits for steady state and
+change, 1 to destroy` from a standing gateway, `1 to add, 2 to change, 1 to destroy` from the sample
+image, the one replacement being the task definition as its new revision. Run it in the background
+(it builds the gateway image for ARM64, pushes it by digest, applies, waits for steady state and
 asserts the running digest, then waits for each new task to report the registry revision on
 `/readyz`), and start no tunnel while it runs: its readiness wait opens a tunnel of its own and
 closes it when the wait ends (#1008). Once `deploy.sh` prints its pass line, start `tunnel.sh` in
-the background, so its hop goes through a task of the new deployment, for `verify-tunnel.sh
-/healthz` and, at the screen, the human's browser; a `tunnel.sh` still running from before is stopped first, since
-its hop was a task the deployment replaced:
+the background, for `verify-tunnel.sh /healthz` and, at the screen, the human's browser. Its hop is
+the bastion's task (#1168), never a gateway task, and the deployment replaces no bastion task: a
+`tunnel.sh` still running from before goes through the same task and is left running, not started a
+second time, since a second one refuses the local port the first holds:
 
 ```bash
 shown tools/scripts/deploy.sh                    # in the background; no tunnel while it runs
@@ -156,11 +163,14 @@ Post on #63: the test's run, and the clause's five steps with addresses and acti
 placed them once #468 had put R, T and N between C3 and C4
 (https://github.com/adammedford/spa-platform/issues/286#issuecomment-6507230119). A walk runs every
 command of one runbook once, as written on `main`, against the deployed cell, and passes only if the
-runbook worked unedited (Q87). Five walks, in Q95's order, each from its file under `docs/runbooks/`:
+runbook worked unedited (Q87). Five walks, in Q95's order, each from its file under
+`docs/runbooks/`, `docs/runbooks/poc/` included:
 
 1. Release rollback, `release-rollback.md`.
 2. Registry rollback, `registry-rollback.md`.
-3. Secret rotation, `secret-rotation.md`.
+3. Secret rotation, `secret-rotation.md` and `poc/proof-cell.md` → "Rotation's Cognito calls",
+   together (#1357): run in the order the reference note's steps give, each Cognito step where the
+   proof-cell note places it.
 4. Ending an app's sessions, `end-app-sessions.md`.
 5. Gateway rollback, `rollback.md`: this one is R itself, below, last because it signs every user
    out.
@@ -176,24 +186,31 @@ git merge --ff-only --quiet origin/main  # a call of its own, as Stage 0 runs it
 git rev-parse HEAD; cat docs/runbooks/<the walk's file>
 ```
 
+Walk 3 reads both files: `secret-rotation.md` whole, and `poc/proof-cell.md`'s "Session setup" and
+"Rotation's Cognito calls", its sub-section "Checks for the first walk (#244)" included.
+
 Then run its steps in order, each command as the runbook writes it, under rules 1 to 8. Four
 bindings make a runbook written for one shell run through this tool's, and none of them edits a
 line of it:
 
-- **The shell.** The notes assume one shell (`README.md` → "Before any note: the operator session")
-  and this tool's keeps none (the prelude), so each call sets again the variables the step reads
-  (`APP`, `RELEASE`, `RUN`, the revision `N` or `M` a step printed, and the like), from the
-  record's values. A value rule 3 keeps off the terminal (`BUCKET`, which carries the account id;
-  `CLIENT_ID`, `PARAMETER`, `POOL_ID`; a secret's id) is never typed from the record: the call that
-  uses it runs the runbook's own read of it again, and where no read gives it again
-  (`OLD_SECRET_ID`, once the second secret exists) the call that read it writes it to a file under
-  `"$RUN"` and the later call reads it back from there. A read whose value a later step needs runs
-  as `X=$(captured <the runbook's command>)`, every other simple command as `shown <the runbook's
-  command>`. `shown` and `captured` wrap one simple command: a runbook line that is a pipeline or
-  writes to a file runs bare, as written, with its command echoed into `"$R"` and its printed
-  output appended by `tee -a "$R"`, because wrapping its first command would send that command's
-  output to the terminal and the record, which for secret rotation's `openssl` line is the secret
-  itself and for its `printf | wc -w` line a secret's id.
+- **The shell.** The notes assume one shell (`README.md` → "Before any note: the operator session",
+  and on the proof cell `docs/runbooks/poc/proof-cell.md` → "Session setup") and this tool's keeps
+  none (the prelude), so each call sets again the variables the step reads (`APP`, `APP_DEFINITION`,
+  `RELEASE`, `RUN`, the revision `N` or `M` a step printed, and the like), from the record's values.
+  The session setup's `cell.env` line is the prelude's, and its
+  `terraform init -backend-config=backend.hcl` of a poc root runs as `shown guarded_init <root>`,
+  the prelude's function, which checks the cached backend against `backend.hcl` first (N's step 2).
+  A value rule 3 keeps off the terminal (`BUCKET`, which carries the account id; `CLIENT_ID`,
+  `PARAMETER`, `POOL_ID`; a secret's id) is never typed from the record: the call that uses it runs
+  the runbook's own read of it again, and where no read gives it again (`OLD_SECRET_ID`, once the
+  second secret exists) the call that read it writes it to a file under `"$RUN"` and the later call
+  reads it back from there. A read whose value a later step needs runs as `X=$(captured <the
+  runbook's command>)`, every other simple command as `shown <the runbook's command>`. `shown` and
+  `captured` wrap one simple command: a runbook line that is a pipeline or writes to a file runs
+  bare, as written, with its command echoed into `"$R"` and its printed output appended by `tee -a
+  "$R"`, because wrapping its first command would send that command's output to the terminal and the
+  record, which for secret rotation's `openssl` line is the secret itself and for its `printf | wc
+  -w` line a secret's id.
 - **`RUN` and `CONFIG`.** The notes' `$RUN` is a private directory of rule 6's kind: `RUN=$(mktemp
   -d)` under `umask 077`, printed once, set by hand in each later call and removed with `rm -rf
   "$RUN"` at the walk's end; secret rotation keeps the new secret there between its steps 2 and 3.
@@ -255,10 +272,10 @@ key, a cookie or a secret:
 - secret rotation: a session signed in before step 1 still calling app 1's API after the old secret
   is deleted; a fresh login succeeding once the entry points at the new version and again after the
   deletion; the parameter's version moved; and the apps root's `plan -detailed-exitcode` exiting 0
-  at the end, with the file's "Checks for the first walk (#244)" settled (#244 names these steps by
-  the plan's four-step count of `docs/plan/05-infrastructure-and-cost.md` → Rotating a client
-  secret, where step 3 points the entry and step 4 deletes the old secret, not by the runbook's
-  seven headings; the post cites the file's section headings as they read at the commit walked);
+  at the end, with `docs/runbooks/poc/proof-cell.md`'s "Checks for the first walk (#244)" settled
+  (#1359 quotes #244's observables with `secret-rotation.md`'s step numbers at `71d8602`, and the
+  walk maps them onto the steps as the two notes number them on `main`; the post cites each file's
+  section headings as they read at the commit walked);
 - ending an app's sessions: app 1's session panel signed in before, with its `expiresAt`; the host
   404 between the removal and the re-add; a new session after the re-add, shown by a changed
   `expiresAt` with or without a login prompt, since a live Cognito session signs the browser in
@@ -267,31 +284,34 @@ key, a cookie or a secret:
 - gateway rollback: R's, below.
 
 **The post**, one comment per walk on #244 through the post mode, headed by the walk's name as
-#244's boxes read it (`## Release rollback`, `## Registry rollback`, `## Secret rotation`, `## Ending
-an app's sessions`, `## Gateway rollback`; Q88), and carrying, per rule 4 and Q87: the runbook file
-and the `main` commit followed; each command, its exit code and its key lines; the observables before
-and after; the setup where one ran; each bundle file by name and SHA-256; and the footer. The walk
-is posted as passed only when every step ran unedited and the observables read as Q96 says. A walk
-the human skips is posted "not run" with the reason (rule 1). W makes no other tracker write: the
-box ticks are Adam's, under rule 5.
+#244's boxes read it (`## Release rollback`, `## Registry rollback`, `## Secret rotation`, `##
+Ending an app's sessions`, `## Gateway rollback`; Q88), except walk 3's: it goes on #1359 under `##
+Secret rotation`, which carries the walk across both notes, while #244's "Secret rotation walked"
+box stays ticked on its walk at `71d8602` (#1357). Each post carries, per rule 4 and Q87: the
+runbook file, for walk 3 both files, and the `main` commit followed; each command, its exit code and
+its key lines; the observables before and after; the setup where one ran; each bundle file by name
+and SHA-256; and the footer. The walk is posted as passed only when every step ran unedited and the
+observables read as Q96 says. A walk the human skips is posted "not run" with the reason (rule 1). W
+makes no other tracker write: the box ticks are Adam's, under rule 5.
 
 **The stop rule (Q87, Q98).** The first step that does not work unedited ends the walk: an exit the
 runbook does not expect, an output other than the one it says the step prints, a line that had to
-change to run (a path, a flag, a name), or one of the file's "Checks for the first walk (#244)" that
-does not hold. Post the walk as not passed at that step, with the command, its exit and its lines,
-and print under "Held" the ws6 follow-up the human files (`**Raised by:** #244`) that fixes the
-runbook; that runbook is walked again in a later sitting once the fix is on `main`. Secret rotation
-stops the same way when the CLI or the SCP refuses Cognito's second-secret call (an `AccessDenied`
-adding the second secret, step 2, or deleting the old one, step 7) or the apps root's plan is not
-empty after the deletion, and the follow-up named is ws1's
-(Q98). That refusal is the walk's stop, not rule 7's: it is the first such call, not one that worked
+change to run (a path, a flag, a name), or, in secret rotation, one of
+`docs/runbooks/poc/proof-cell.md`'s "Checks for the first walk (#244)" that does not hold. For walk
+3, "the runbook" is either note. Post the walk as not passed at that step, with the command, its
+exit and its lines, and print under "Held" the ws6 follow-up the human files (`**Raised by:** #244`)
+that fixes the runbook, for walk 3 the note whose step it was; that runbook is walked again in a
+later sitting once the fix is on `main`. Secret rotation stops the same way when the CLI or the SCP
+refuses Cognito's second-secret call (an `AccessDenied` adding the second secret, or deleting the
+old one: the reference step 2 and step 7 blocks of the proof-cell note's "Rotation's Cognito calls")
+or the apps root's plan is not empty after the deletion, and the follow-up named is ws1's (Q98).
+That refusal is the walk's stop, not rule 7's: it is the first such call, not one that worked
 before, so the sitting goes on to the next walk. Its post names the step and says the provider
 refused the call; the refusing line stays in the record and never enters the draft, since the post
-mode exits 3 on that word and posts nothing. Before the next walk, put back what the stopped
-walk's finished steps changed, on approval and with the runbook's own means where it offers one
-(release rollback's roll-forward line, a second registry rollback, the re-add that ends an app's
-sessions, its step 4); where it offers none, record what now differs, so that R's end-state line is
-true.
+mode exits 3 on that word and posts nothing. Before the next walk, put back what the stopped walk's
+finished steps changed, on approval and with the runbook's own means where it offers one (release
+rollback's roll-forward line, a second registry rollback, the re-add that ends an app's sessions,
+its step 4); where it offers none, record what now differs, so that R's end-state line is true.
 
 W ends after walk 4's post. R follows, and the end state Q99 names goes in its post; when R
 neither runs nor posts, because #244's box already ticks on #242's run and #242 needs no rollback,
@@ -329,11 +349,13 @@ shown tools/scripts/teardown.sh --yes
 ```
 
 Post the run on #242 and P-05 (the verify-teardown lines and the exit) on #63, the #242 post with
-one line naming the runbook followed, `docs/runbooks/teardown.md` at the commit, and any step that
-differed from it (#286 Q86, as C1's post does). The bootstrap root stays.
+one line naming the runbooks followed, `docs/runbooks/teardown.md` and
+`docs/runbooks/poc/proof-cell.md` → "Teardown's leftovers" at the commit (#1357), and any step that
+differed from them (#286 Q86, as C1's post does). The bootstrap root stays.
 
-**N, from nothing (#242, Q61 and Q79).** `docs/plan/05-infrastructure-and-cost.md`'s First
-deployment order from the first root that is absent. Steps 2 and 4 plan and apply a root by **N's
+**N, from nothing (#242, Q61 and Q79).** The order written in `docs/runbooks/poc/proof-cell.md` →
+"The first deployment" (#1357), from the first root that is absent, as N's own seven steps below run
+it; the step numbers here are N's, not the note's. N's steps 2 and 4 plan and apply a root by **N's
 saved plan**, so the route's plan list has a file to read and the apply is the plan the confirm was
 given on (#1136). The file goes in rule 6's private directory whichever the root, since nothing here
 reads it after the apply:
@@ -354,8 +376,8 @@ rm -rf "$P"
 A declined confirm removes the directory too. A plan rule 2 stops on keeps it until the human has
 read the file in the ssh login the route names, and then removes it.
 
-1. `shown tools/scripts/certs.sh status`, then `shown tools/scripts/certs.sh import` when ACM holds
-   no `*.spa-poc.test`.
+1. `shown tools/scripts/poc/certs.sh status`, then `shown tools/scripts/poc/certs.sh import` when
+   ACM holds no `*.spa-poc.test`.
 2. The identity root, then the apps root: `shown guarded_init <root>`, the prelude's function,
    which runs the root's `init` under a guard. It compares the bucket and key the root is
    configured with (the bucket from `backend.hcl`; the key from `backend.hcl` when it sets one,
@@ -372,24 +394,34 @@ read the file in the ssh login the route names, and then removes it.
    shape before it goes.
 3. `infra/envs/poc/platform/terraform.tfvars` (git-ignored: on a fresh checkout copy
    `terraform.tfvars.example` to it first): back it up first (`cp -p` to `terraform.tfvars.bak`),
-   then `shown tools/scripts/platform-tfvars.sh` (#470), which rewrites `issuers` from the identity
-   root's outputs and pins `gateway_image` to the sample image by its current digest, with
-   `health_check_path = "/"`, and leaves the file as it was unless every value is well formed. Show
-   its output: it names which keys changed and prints no value but the digest. When it exits 1 on
-   the digest lookup (ECR Public can answer 429, and an empty digest was written once by hand), run
-   it again as `shown tools/scripts/platform-tfvars.sh --sample-digest sha256:<64 hex>` with the
-   digest the human supplies. `images.auto.tfvars` must be absent (`teardown.sh` removes it; a
-   plain `terraform destroy` leaves it, and it overrides the sample image).
+   then `shown tools/scripts/poc/platform-tfvars.sh --bastion` (#470, #1397), which rewrites
+   `issuers` from the identity root's outputs and pins `gateway_image` to the sample image by its
+   current digest, with `health_check_path = "/"` and `gateway_writable_root = true` (#1380: the
+   sample image cannot start on the gateway's read-only root), sets `bastion = true` and pins
+   `bastion_image` by the same digest, and leaves the file as it was unless every value is well
+   formed. The bastion is the tunnel's hop (#1168): without it `deploy.sh` and `tunnel.sh` refuse
+   the root, so the root's first apply declares it, in sitting C and in D0 alike, and it runs, and
+   is billed, until T tears the cell down. Show its output: it names which keys changed and prints
+   no value but the digest. When it exits 1 on the digest lookup (ECR Public can answer 429, and an
+   empty digest was written once by hand), run it again as
+   `shown tools/scripts/poc/platform-tfvars.sh --bastion --sample-digest sha256:<64 hex>` with the
+   digest the human supplies. `images.auto.tfvars` and the mock API's `mock-api.auto.tfvars` must be absent
+   (`teardown.sh` removes both, with every `*.auto.tfvars` in the root; a plain `terraform destroy`
+   leaves both, and they override the sample image and the mock API's digest).
 4. The platform root on the sample image, by N's saved plan, its plan read for the certificate
    found, no per-app resource, and P-01's counts (one load balancer, one listener, one target group,
-   one service, one bucket; no NAT gateway, database or instance); then `aws ecs wait
+   one gateway service and, under `bastion`, the bastion's one, one bucket; no NAT gateway, database
+   or instance); then `aws ecs wait
    services-stable`. `infra/envs/poc/outputs.json` is now stale, or absent: a `tunnel.sh` run
    before step 5 answers "no such host", because it reads the cell's names from that file, and
    `seed.sh` is what rewrites it.
-5. `shown tools/scripts/seed.sh`, with #236's Q107 capture in its order: the commit; the names only
-   of the `AWS_*` variables set; the count of `[spa-platform]` sections in `~/.aws/credentials`;
-   seed's whole output to its pass line; `exit=`. Post it on #236 and cite it from #242 (Q103).
-6. `deploy.sh` as C1 runs it, from the sample image, with no tunnel while it runs; after its pass
+5. `shown tools/scripts/poc/seed.sh`, with #236's Q107 capture in its order: the commit; the names
+   only of the `AWS_*` variables set; the count of `[spa-platform]` sections in
+   `~/.aws/credentials`; seed's whole output to its pass line; `exit=`. Post it on #236 and cite it
+   from #242 (Q103).
+6. `shown tools/scripts/poc/mock-api.sh`, as C1 runs it: it builds and pushes the mock API and
+   writes its digest to `mock-api.auto.tfvars` in the platform root, which step 7's apply loads.
+7. `deploy.sh` as C1 runs it, from the sample image, with no tunnel while it runs; after its pass
    line, `tunnel.sh` in the background, then `verify-tunnel.sh /healthz`. Post both on #242: this
    is the second deployment #63's Q79 asks for, and the suite is not run again.
 
@@ -400,7 +432,8 @@ human cuts the tag.
 
 **C5, keep the stack or destroy it.** Ask whether the stack stays up (about $30 a month) or is
 destroyed until Phase 2's deployed tier; `teardown.sh --yes` on confirm, never a plain `terraform
-destroy` of the platform root, which leaves `images.auto.tfvars` to override the next sample-image
-apply and a stale `infra/envs/poc/outputs.json` on which `tunnel.sh` answers "no such host".
+destroy` of the platform root, which leaves `images.auto.tfvars` and `mock-api.auto.tfvars` to
+override the next sample-image apply and a stale `infra/envs/poc/outputs.json` on which `tunnel.sh`
+answers "no such host".
 
 End the sitting by printing what was posted where, what is held, and what the human still owes.
