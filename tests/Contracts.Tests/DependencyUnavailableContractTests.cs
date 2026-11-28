@@ -135,6 +135,53 @@ public sealed class DependencyUnavailableContractTests
     }
 
     [Fact]
+    public void A_provider_whose_discovery_cannot_be_read_is_a_503_page_for_a_navigation_and_401_for_a_fetch()
+    {
+        // Change request #1062, decided https://github.com/adammedford/spa-platform/issues/1062#issuecomment-6767124420,
+        // proved by tests/Platform.Identity.Tests/DiscoveryFailureTests.cs. The decision leaves out the
+        // standing auth.session, the discard at GET /bff/login and the callback's Logged clause until a
+        // composed test proves them. Mutation: drop one of the three ways, the 503 page, the 401, the
+        // gate.navigation refusal, the callback's 400 under auth.callback, the Warning's category or one
+        // of its exclusions, or write "Is replaced", and this fails on it; put a dropped clause back, and
+        // it fails on that.
+        IReadOnlyList<string> cells = Cells(TableHeading, "The identity provider's discovery document cannot be read");
+
+        Assert.Contains("at `GET /bff/login` or the shell gate's challenge, or when a login callback needs it", cells[0]);
+        Assert.Contains("the connection is refused", cells[0]);
+        Assert.Contains("the provider does not answer within the provider deadline (the backchannel's timeout)", cells[0]);
+        Assert.Contains("or it answers `5xx`", cells[0]);
+        Assert.Contains("the process holds no copy of the document for that issuer", cells[0]);
+        Assert.Contains("A navigation to either: `503` with the static failure page (HTML, `Cache-Control: no-store`) and no login state set", cells[1]);
+        Assert.Contains("Anything else the shell gate challenges: `401` `unauthenticated`, as a fetch always gets", cells[1]);
+        Assert.Contains("a `GET /bff/login` that is not a navigation is refused earlier, under `gate.navigation`", cells[1]);
+        Assert.Contains("The outage writes no rule id.", cells[1]);
+        Assert.Contains("A login callback that meets it: `400` with the static failure page under `auth.callback`", cells[1]);
+        Assert.Contains("A browser gone before the read ended is not answered", cells[1]);
+        Assert.Contains("One Warning per challenge under `Platform.Identity.ProviderDiscovery` naming the issuer and the type of the exception", cells[2]);
+        Assert.Contains("(`HttpRequestException`, `TaskCanceledException`, `IOException`)", cells[2]);
+        Assert.Contains("never the discovery URL, the provider's answer or the exception's message", cells[2]);
+        Assert.Contains("no such Warning for a browser gone first", cells[2]);
+        Assert.DoesNotContain("auth.session", string.Join(" | ", cells));
+        Assert.DoesNotContain("discarded", cells[1]);
+        Assert.DoesNotContain("for a callback, nothing beyond its request line", cells[2]);
+        Assert.Equal("Stays", cells[3]);
+    }
+
+    [Fact]
+    public void The_discovery_outage_page_is_named_beside_the_callback_failure_page_in_errors()
+    {
+        // #1062's Errors sentence: the outage's 503 page is a second answer that is not a problem body,
+        // and not a refusal. Mutation: drop the sentence, give the page a rule id of its own, or drop
+        // the pointer to the table, and this fails.
+        string errors = string.Join(' ', Section(ContractFiles.ReadText("http-contract.md"), ErrorsHeading)
+            .Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries));
+
+        Assert.Contains(
+            "A navigation to `GET /bff/login` or the shell gate whose provider's discovery cannot be read gets the same page with `503` and no rule id of its own, for the same reason (\"When a dependency is unavailable\").",
+            errors);
+    }
+
+    [Fact]
     public void The_table_lands_no_row_the_decision_left_out()
     {
         // The decision leaves out the P2-1, P2-5 and P2-7 rows, each to land with its own request, and

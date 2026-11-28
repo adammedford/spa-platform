@@ -275,11 +275,13 @@ itself, with 431 and no body.
 Two refusals are not a problem body. A login callback the OpenID Connect handler refuses (a bad
 state, correlation or nonce, or a provider error) is answered with the one static failure page:
 HTML, 400, `Cache-Control: no-store`, nothing reflected from the request, rule id `auth.callback`.
-It is a page because the browser arrived by navigation and a person reads it (N-05, N-18). At a fragment's
-callback, `/signin-oidc/{fragmentId}`, only a foreign or unreadable state gets that page, and the
-session is unchanged; a provider error or a refused code under readable state marks the fragment
-as Fragments → "Sign-in" says, and the chain continues. A refused `/bff/chain` step answers 302 to
-`/` under rule id `auth.chain` (Fragments → "`/bff/chain`").
+It is a page because the browser arrived by navigation and a person reads it (N-05, N-18). A
+navigation to `GET /bff/login` or the shell gate whose provider's discovery cannot be read gets the
+same page with `503` and no rule id of its own, for the same reason ("When a dependency is
+unavailable"). At a fragment's callback, `/signin-oidc/{fragmentId}`, only a foreign or unreadable
+state gets that page, and the session is unchanged; a provider error or a refused code under
+readable state marks the fragment as Fragments → "Sign-in" says, and the chain continues. A refused
+`/bff/chain` step answers 302 to `/` under rule id `auth.chain` (Fragments → "`/bff/chain`").
 
 The `code` says little on purpose. Which rule fired is in the log line and in
 `security.rejections`, under the rule ids in `contracts/request-gate.md`. Both the method
@@ -301,3 +303,4 @@ has no answer the contract promises yet.
 | The object store refuses a read for an asset (S3 `AccessDenied`, how every missing key arrives under the deployed role) | `404` `not_found` with `Cache-Control: private, no-store`, no rule id; for the app's document, `500` `shell_unavailable` with the same header | The request line's `read_refused`, `asset` or `shell` (`contracts/telemetry.md`), never the key; for the app's document, one Error naming the app, the release and that the store refused | Stays |
 | Parameter Store cannot be read at a cold start, for the secret of every app in the document (when only some cannot, those apps are left out and the rest go live: `contracts/README.md`, `clientSecretRef`) | `/readyz` stays `503`; every app path is `404` `not_found`, since before a snapshot every host is unknown | One Warning per app whose secret cannot be read, naming the app and the reference, never the value; one Error per poll that the revision is not applied | There is none, and each poll reads the document again |
 | The in-memory session store is at `Session:MaxSessions` | The login succeeds; the session nearest its expiry, an expired one first, is ended, and that session's next request is `401` `unauthenticated` | Nothing at the eviction | Stays |
+| The identity provider's discovery document cannot be read when a login starts, at `GET /bff/login` or the shell gate's challenge, or when a login callback needs it: the connection is refused, the provider does not answer within the provider deadline (the backchannel's timeout), or it answers `5xx`; the process holds no copy of the document for that issuer | A navigation to either: `503` with the static failure page (HTML, `Cache-Control: no-store`) and no login state set. Anything else the shell gate challenges: `401` `unauthenticated`, as a fetch always gets; a `GET /bff/login` that is not a navigation is refused earlier, under `gate.navigation`. The outage writes no rule id. A login callback that meets it: `400` with the static failure page under `auth.callback`, as every refused callback. A browser gone before the read ended is not answered | One Warning per challenge under `Platform.Identity.ProviderDiscovery` naming the issuer and the type of the exception that caused the failure (`HttpRequestException`, `TaskCanceledException`, `IOException`), never the discovery URL, the provider's answer or the exception's message; no such Warning for a browser gone first | Stays |
