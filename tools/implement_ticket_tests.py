@@ -1004,7 +1004,12 @@ class FailedATest(unittest.TestCase):
                               (1, "file:///x_tests.mjs:3\nSyntaxError: Unexpected token\n"))),
                 ("workflow", ((1, "x tests: FAILED, 1 failure(s) in 9 checks, on x.js:\n"),
                               (2, "x tests: the script did not run: FAILED to read the "
-                                  "fixture\n")))]
+                                  "fixture\n"))),
+                # terraform test (v1.16.5) exits 1 with a Failure! summary and no run failed when
+                # its teardown errors, so the failed count decides, not the word.
+                ("terraform", ((1, "Failure! 1 passed, 2 failed.\n"),
+                               (1, "Error: local-exec provisioner error\n\ntests/t.tftest.hcl... "
+                                   "fail\n\nFailure! 1 passed, 0 failed.\n")))]
         runnable = [kind for kind, command in tool.KINDS if command is not None]
         self.assertEqual(sorted(runnable), sorted(tool.FAILED_A_TEST))
         self.assertEqual(sorted(runnable), sorted(cases))
