@@ -358,6 +358,8 @@ try {
     const still = await execute(second(), { prove: { 0: courierReturn(proveOn(RUN.checkPass.head, ['unproved', 'no-test'])), 1: courierReturn(proveOn(REPAIR_HEADS[0], ['unproved', 'no-test'])) } })
     if (!still.prompt('repair:2').includes("Box 1's mutation proof is unproved") || !still.prompt('repair:2').includes(`box 1 at ${REPAIR_HEADS[0]}`)) fail(`a box still unproved on the repair's head is dropped as seen: ${still.labels.join(', ')}`)
     if (!same(still.result.findings.repaired.map((f) => f.where), [`box 1 at ${REPAIR_HEADS[0]}`])) fail(`a box the first repair left unproved is returned as repaired: ${JSON.stringify(still.result.findings.repaired)}`)
+    const broke = await execute(second(), { prove: { 0: courierReturn(proveOn(RUN.checkPass.head, ['did-not-run', 'no-test'])) } })
+    if (broke.labels.some((l) => l.startsWith('skeptic:')) || !broke.prompt('repair:1').includes("Box 1's mutation proof is did-not-run")) fail(`a did-not-run box is no finding: ran ${broke.labels.join(', ')}`)
     // The whole default of the fixture: prove's gaps record served as is.
     const redBase = await execute(second(), { prove: { 0: courierReturn(proveOn(RUN.checkPass.head, ['baseline-red', 'no-test'])) } })
     if (!redBase.prompt('repair:1').includes("Box 1's mutation proof is baseline-red")) fail(`a baseline-red box is no finding: ${redBase.labels.join(', ')}`)
@@ -396,8 +398,16 @@ try {
     if (x.labels.includes('repair:3') || !x.labels.includes('repair:2') || !x.labels.includes('standards:2') || !x.labels.includes('prove:2')) fail(`three rounds of findings: ran ${x.labels.join(', ')}`)
     if (x.result.done !== true || x.result.rounds !== 2 || !same(x.result.findings.outstanding.map((f) => f.title), ['Bug of round 2']) || x.result.head !== REPAIR_HEADS[1]) fail(`findings left after the second round: ${JSON.stringify(x.result).slice(0, 400)}`)
     if (!same(x.result.findings.repaired.map((f) => f.title), ['Bug of round 0', 'Bug of round 1'])) fail(`the repaired findings: ${JSON.stringify(x.result.findings.repaired)}`)
-    const declined = await execute(second(), { reviews: { 'standards:0': axisReturn('Standards', [finding('Bug of round 0'), finding('A matter of taste')]) }, repair: { 1: { ...repairReturn(REPAIR_HEADS[0]), notFixed: [{ title: 'a matter of TASTE', why: 'the standard allows it' }] } } })
+    const declined = await execute(second(), { reviews: { 'standards:0': axisReturn('Standards', [finding('Bug of round 0'), finding('A matter of taste')]) }, repair: { 1: { ...repairReturn(REPAIR_HEADS[0]), notFixed: [{ axis: 'standards', where: 'tools/thing.py:1', title: 'a matter of TASTE', why: 'the standard allows it' }] } } })
     if (!same(declined.result.findings.repaired.map((f) => f.title), ['Bug of round 0']) || !same(declined.result.findings.outstanding.map((f) => [f.title, f.notFixedBecause]), [['A matter of taste', 'the standard allows it']])) fail(`a finding the repair did not fix: ${JSON.stringify(declined.result.findings)}`)
+    // A finding the repair was taken to have fixed, reported again on its head, is outstanding there.
+    const again = await execute(second(), { reviews: { 'standards:0': axisReturn('Standards', [finding('A real bug')]), 'standards:1': axisReturn('Standards', [{ ...finding('  a REAL bug'), checked: 'read again' }]) } })
+    if (again.result.done !== true || again.result.findings.repaired.length || !same(again.result.findings.outstanding.map((f) => [f.title, f.reportedAgainOn]), [['A real bug', REPAIR_HEADS[0]]]) || again.labels.includes('repair:2')) fail(`a finding reported again after its repair: ran ${again.labels.join(', ')}; ${JSON.stringify(again.result.findings)}`)
+    // notFixed names a finding by its key: one that shares only its title is repaired, and an entry
+    // naming no finding the repair was given is outstanding as written.
+    const twin = { ...finding('Same title'), where: 'tools/thing.py:9' }
+    const keyed = await execute(second(), { reviews: { 'standards:0': axisReturn('Standards', [finding('Same title'), twin]) }, repair: { 1: { ...repairReturn(REPAIR_HEADS[0]), notFixed: [{ axis: 'Standards', where: 'tools/thing.py:9', title: 'same TITLE', why: 'not here' }, { axis: 'Spec', where: 'box 9', title: 'Unknown', why: 'made up' }] } } })
+    if (!same(keyed.result.findings.repaired.map((f) => f.where), ['tools/thing.py:1']) || !same(keyed.result.findings.outstanding.map((f) => [f.where, f.notFixedBecause]), [['tools/thing.py:9', 'not here'], ['box 9', 'made up']])) fail(`notFixed is not matched by axis, place and title: ${JSON.stringify(keyed.result.findings)}`)
     const nothing = await execute(second(), { reviews: every, repair: { 1: repairReturn(RUN.checkPass.head) } })
     if (nothing.labels.includes('check:r1:1') || nothing.result.done !== true || nothing.result.rounds !== 1 || !same(nothing.result.findings.outstanding.map((f) => f.title), ['Bug of round 0'])) fail(`a repair that changed nothing: ran ${nothing.labels.join(', ')}; ${JSON.stringify(nothing.result.findings)}`)
     const red = courierReturn({ ...RUN.checkFail, head: REPAIR_HEADS[1] })

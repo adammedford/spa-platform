@@ -90,11 +90,14 @@ patch or sidecar is missing or unreadable, whose box is not an open box, or whos
 the worktree, absent from it, or of no single kind with a command in KINDS (kinds_of names its
 kinds). In a throwaway worktree at HEAD, under TMPDIR, it runs each named project once by its kind's
 command as a baseline, then for each patch, in name order, applies it, runs its project and restores
-the tree. A patch's result is `proved` when the run exits non-zero, `did-not-fail` when it exits 0,
-`did-not-apply` when `git apply` refuses it, and `baseline-red` when its project's baseline failed.
-A box's state is `no-test` when it has no patch and launch's confirmed noTest lists it, `unproved`
-when it has no patch otherwise (under seams `implementer` no noTest is confirmed), the first of
-did-not-fail, did-not-apply and baseline-red among its patches' results, or `proved`. The state is
+the tree. A patch's result is `proved` when a test failed (FAILED_A_TEST reads that from the run's
+exit and output, by its kind), `did-not-fail` when the run exits 0, `did-not-run` when it exits
+non-zero with no test failed, as a patch that breaks the build or the companion's syntax does, so no
+assertion was shown able to fail, `did-not-apply` when `git apply` refuses it, and `baseline-red`
+when its project's baseline failed. A box's state is `no-test` when it has no patch and launch's
+confirmed noTest lists it, `unproved` when it has no patch otherwise (under seams `implementer` no
+noTest is confirmed), the first of did-not-fail, did-not-run, did-not-apply and baseline-red among
+its patches' results, or `proved`. The state is
 `proved` (exit 0) when every box is proved or no-test, and `gaps` (exit 1) naming each box that is
 not. A project run is given the time left before the call's deadline, in a session of its own, and
 one that does not end in it is killed and the call is unjudged. The throwaway worktree is removed
@@ -879,7 +882,25 @@ def do_check(number: int, args) -> tuple[int, dict, str]:
 MUTATION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A patch's result, and a box's state when one of its patches has it, in the order a box takes the
 # first it finds: a box is proved only when every patch it has is.
-GAPS = ("did-not-fail", "did-not-apply", "baseline-red")
+GAPS = ("did-not-fail", "did-not-run", "did-not-apply", "baseline-red")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Whether a run that exited non-zero failed a test, by its kind, from its exit and its output: #1566
+# item 2 says a patch is proved when a test failed, and a build, syntax or collection error is no
+# failed test. dotnet: Microsoft Testing Platform's exit 2, "at least one test failed"
+# (https://aka.ms/testingplatform/exitcodes), where a build error exits 1. terraform: test's summary,
+# "Failure! <n> passed, <m> failed.", with m at least 1, where a configuration error prints no summary.
+# script: unittest's summary, "FAILED (failures=..." or "FAILED (errors=...", which every script
+# companion prints through unittest.main or tools/companion_runner.py, where a SyntaxError or an
+# import error before the tests prints none. workflow: a Node companion's exit 1 with its FAILED
+# verdict line, where 2 is "the script cannot run", as the companions' headers say.
+FAILED_A_TEST = {
+    "dotnet": lambda code, out: code == 2,
+    "terraform": lambda code, out: code != 0 and re.search(
+        r"^Failure! \d+ passed, [1-9]\d* failed", out, re.MULTILINE) is not None,
+    "script": lambda code, out: code != 0 and re.search(
+        r"^FAILED \((failures|errors)=", out, re.MULTILINE) is not None,
+    "workflow": lambda code, out: code == 1 and re.search(r"\bFAILED\b", out) is not None,
+}
 # How long the throwaway worktree's removal may take, after the call's deadline if need be: a project
 # that hung is the case that most needs it.
 CLEANUP = 30.0
@@ -946,7 +967,8 @@ def mutations(directory: pathlib.Path, wt: pathlib.Path, boxes: int) -> tuple[li
 
 def run_project(kind: str, project: str, cwd: pathlib.Path) -> dict:
     """One run of a project's tests by its kind's command, given the time left before DEADLINE, in
-    a session of its own, so a test host it starts is killed with it."""
+    a session of its own, so a test host it starts is killed with it; failedATest is read from its
+    whole output, not the tail it keeps."""
     command = test_command(kind, project)
     left = DEADLINE - time.monotonic()
     if left <= 0:
@@ -967,8 +989,9 @@ def run_project(kind: str, project: str, cwd: pathlib.Path) -> dict:
             process.communicate(timeout=5)
         raise Unjudged(f"{' '.join(command)} did not end within the call's time bound "
                        f"({left:.1f} s were left), so it was killed") from error
-    return {"command": command, "exit": process.returncode,
-            "tail": (output or "").splitlines()[-5:]}
+    output = ANSI.sub("", output or "")
+    return {"command": command, "exit": process.returncode, "tail": output.splitlines()[-5:],
+            "failedATest": FAILED_A_TEST[kind](process.returncode, output)}
 
 
 def remove_throwaway(path: pathlib.Path) -> None:
@@ -1040,9 +1063,10 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
         baselines = {}
         for row in found:
             if row["project"] not in baselines:
+                ran = run_project(row["kind"], row["project"], throwaway)
+                del ran["failedATest"]
                 baselines[row["project"]] = {"project": row["project"], "kind": row["kind"],
-                                             **run_project(row["kind"], row["project"],
-                                                           throwaway)}
+                                             **ran}
                 reset(throwaway)
         for row in found:
             if baselines[row["project"]]["exit"] != 0:
@@ -1055,8 +1079,9 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
                 reset(throwaway)
                 continue
             ran = run_project(row["kind"], row["project"], throwaway)
-            row.update(result="proved" if ran["exit"] != 0 else "did-not-fail", exit=ran["exit"],
-                       tail=ran["tail"])
+            row.update(result=("did-not-fail" if ran["exit"] == 0 else
+                               "proved" if ran["failedATest"] else "did-not-run"),
+                       exit=ran["exit"], tail=ran["tail"])
             reset(throwaway)
     finally:
         remove_throwaway(throwaway)

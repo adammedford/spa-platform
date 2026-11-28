@@ -38,7 +38,7 @@ export const meta = {
 // The loop (#1566). A red check goes to Repair. A passing check goes to Prove, the tool's re-run of
 // every saved mutation patch, and Review: a Standards and a Spec agent read the diff by sha, each
 // suspected finding goes to a skeptic told to refute it, and survives only when not refuted; a box
-// prove left did-not-fail, did-not-apply, baseline-red or unproved is a verified finding of the
+// prove left did-not-fail, did-not-run, did-not-apply, baseline-red or unproved is a verified finding of the
 // script's own, which no skeptic sees. Findings are deduplicated by key (FINDING below). Surviving
 // findings go to Repair:
 // one agent, which returns a new head, and any new head goes back to Check, then Prove and the
@@ -365,7 +365,7 @@ const REPAIR = {
   properties: {
     headSha: { type: 'string' }, summary: { type: 'string' },
     fixed: { type: 'array', items: { type: 'string' } },
-    notFixed: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, why: { type: 'string' } }, required: ['title', 'why'] } },
+    notFixed: { type: 'array', items: { type: 'object', properties: { axis: { type: 'string' }, where: { type: 'string' }, title: { type: 'string' }, why: { type: 'string' } }, required: ['axis', 'where', 'title', 'why'] } },
     resaved: { type: 'array', items: { type: 'string' } },
   },
   required: ['headSha', 'summary', 'fixed', 'notFixed', 'resaved'],
@@ -382,8 +382,9 @@ const firstSeen = (f) => {
 const findings = { repaired: [], outstanding: [], refuted: [] }
 let lastProve = null
 // Every box state but proved and no-test: a baseline-red box is a test red at the checked head, which
-// no patch can prove, so it is a finding too rather than a run done with nothing outstanding.
-const PROVE_GAPS = ['did-not-fail', 'did-not-apply', 'baseline-red', 'unproved']
+// no patch can prove, so it is a finding too rather than a run done with nothing outstanding; a
+// did-not-run box's patch broke the run before any test failed, so it shows no assertion able to fail.
+const PROVE_GAPS = ['did-not-fail', 'did-not-run', 'did-not-apply', 'baseline-red', 'unproved']
 const boxOf = (f) => (/^Box (\d+)'s mutation proof is /.exec(f.title) || [])[1]
 const proveFindings = (rec) => (rec.boxes || []).filter((b) => PROVE_GAPS.includes(b.state)).map((b) => ({
   axis: 'Spec', title: `Box ${b.box}'s mutation proof is ${b.state}`, where: `box ${b.box} at ${rec.head}`,
@@ -406,8 +407,8 @@ Read the code and the source it is held to (docs/agents/review.md -> "The bar fo
 
 const repairPrompt = (list, red, head) => `Repair ticket #${ISSUE} (task ${begun.id}, owner ${begun.owner}) on branch ${begun.branch} in the worktree ${WT}, at head ${head}. A fresh context: read the branch's commits first, \`git -C ${WT} log --oneline ${begun.fork}..${head}\`.
 Work only in the worktree: run every command as \`cd ${WT} && ...\` or \`git -C ${WT} ...\`. The one place outside it you may write is ${MUTATIONS_DIR}, the saved mutation patches. Never edit, commit, switch, stash or check out in the main checkout ${REPO}.
-${list.length ? `FINDINGS: ${JSON.stringify(list)}\nFix each finding, or say in notFixed why it is not a defect or cannot be fixed here.` : ''}${red ? `\nThe full check is red on ${head}: ${red.why}. Its log is ${red.log}; its last lines: ${(red.tail || []).slice(-10).join(' | ')}${red.testReach ? '. tools/test_reach.py says: ' + JSON.stringify(red.testReach) : ''}. Make it pass.` : ''}
-- Saved patches: a change to a file a saved patch in ${MUTATIONS_DIR} touches saves that patch again, by the build's rule, so that it applies to the new head and still breaks the same guard: make the break again, save \`git -C ${WT} diff\` over <k>.patch, keep its <k>.json, and restore the file. A box whose proof is did-not-fail needs a test that fails on its patch, or a patch that breaks the guard; one that is unproved needs a patch and its sidecar. List each patch you saved again in resaved.
+${list.length ? `FINDINGS: ${JSON.stringify(list)}\nFix each finding, or say in notFixed why it is not a defect or cannot be fixed here, naming it by its axis, where and title exactly as given.` : ''}${red ? `\nThe full check is red on ${head}: ${red.why}. Its log is ${red.log}; its last lines: ${(red.tail || []).slice(-10).join(' | ')}${red.testReach ? '. tools/test_reach.py says: ' + JSON.stringify(red.testReach) : ''}. Make it pass.` : ''}
+- Saved patches: a change to a file a saved patch in ${MUTATIONS_DIR} touches saves that patch again, by the build's rule, so that it applies to the new head and still breaks the same guard: make the break again, save \`git -C ${WT} diff\` over <k>.patch, keep its <k>.json, and restore the file. A box whose proof is did-not-fail needs a test that fails on its patch, or a patch that breaks the guard; one that is did-not-run has a patch that breaks the build or the test's syntax before any test fails, and needs one that breaks the guard alone; one that is unproved needs a patch and its sidecar. List each patch you saved again in resaved.
 - Every commit's message carries the line \`Ticket: #${ISSUE}\` on a line of its own. Run single test projects and companions; do not run \`tools/check.sh --full\`: this run's check runs it once you return.
 - Write nothing to the tracker and push nothing. Commit everything before you return: \`git -C ${WT} status --porcelain\` prints nothing.
 Return headSha (\`git -C ${WT} rev-parse HEAD\` after your last commit; ${head} when you changed nothing), summary, fixed (the titles fixed), notFixed and resaved.`
@@ -473,6 +474,11 @@ for (;;) {
     for (const [axis, got] of [['Standards', std], ['Spec', spec]]) {
       if (!got) findings.outstanding.push({ axis, title: `The ${axis} pre-review returned nothing on ${head}`, where: head, checked: 'the agent returned no result', status: 'verified', severity: 'unknown' })
     }
+    // A finding the last repair was taken to have fixed, which this head's pre-review reports again by
+    // its key, still stands: firstSeen drops it below, so it leaves repaired for outstanding here.
+    const again = new Set(reviewed.map(keyOf))
+    findings.outstanding.push(...findings.repaired.filter((r) => again.has(keyOf(r))).map((r) => ({ ...r, reportedAgainOn: head })))
+    findings.repaired = findings.repaired.filter((r) => !again.has(keyOf(r)))
     // The script's own findings come from code, so no skeptic sees them; a verified one needs none.
     const fresh = [...made, ...reviewed].filter(firstSeen)
     const own = fresh.filter((f) => made.includes(f) || f.status === 'verified')
@@ -500,11 +506,17 @@ for (;;) {
     break
   }
   // A finding the repair names in notFixed stays outstanding: its key is seen, so no later round
-  // would report it again, and the repair's word is the only record that it still stands.
-  const declined = new Map((repair.notFixed || []).map((x) => [norm(x.title), x.why]))
+  // would report it again, and the repair's word is the only record that it still stands. It is named
+  // by the key dedup uses, axis, place and title, so a finding that shares only a title with it is
+  // not; a notFixed entry that names no surviving finding is outstanding as the repair wrote it.
+  const declined = new Map((repair.notFixed || []).map((x) => [keyOf(x), x.why]))
   for (const f of surviving) {
-    if (declined.has(norm(f.title))) findings.outstanding.push({ ...f, notFixedBecause: declined.get(norm(f.title)) })
+    if (declined.has(keyOf(f))) findings.outstanding.push({ ...f, notFixedBecause: declined.get(keyOf(f)) })
     else findings.repaired.push(f)
+  }
+  const named = new Set(surviving.map(keyOf))
+  for (const x of repair.notFixed || []) {
+    if (!named.has(keyOf(x))) findings.outstanding.push({ axis: x.axis, title: x.title, where: x.where, checked: 'named in the repair\'s notFixed, matching no finding it was given', status: 'verified', severity: 'unknown', notFixedBecause: x.why })
   }
   expected = repair.headSha
   whose = `repair:${round} returned`

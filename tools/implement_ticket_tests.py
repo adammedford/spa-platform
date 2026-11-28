@@ -729,11 +729,14 @@ class Check(Harness):
         self.assertFalse((self.log_dir() / "check.pid").exists())
 
 
-# The stub test project prove runs: it fails when tools/thing.py says "broken", as a test that
-# guards the thing's name fails when the name is broken.
+# The stub test project prove runs, a unittest companion as every script companion is: it fails when
+# tools/thing.py says "broken", as a test that guards the thing's name fails when the name is broken.
 THING = "print('the thing')\n"
-THING_TESTS = ('import pathlib, sys\n'
-               'sys.exit(1 if "broken" in pathlib.Path("tools/thing.py").read_text() else 0)\n')
+THING_TESTS = ('import pathlib, unittest\n'
+               'class Thing(unittest.TestCase):\n'
+               '    def test_the_name(self):\n'
+               '        self.assertNotIn("broken", pathlib.Path("tools/thing.py").read_text())\n'
+               'unittest.main()\n')
 CONFIRMED = {"seams": [{"name": "the command line", "interface": "thing.py's stdout",
                         "boxes": [1]}],
              "noTest": [{"box": 2, "why": "the companion is the test"}]}
@@ -824,6 +827,20 @@ class Prove(Harness):
         self.assertEqual("gaps", record["state"])
         self.assertEqual({"harmless": "did-not-fail"}, self.rows(record))
         self.assertEqual(["did-not-fail", "no-test"], self.boxes(record))
+        self.assert_no_throwaway()
+
+    def test_a_patch_that_breaks_the_run_and_fails_no_test_did_not_run(self):
+        """#1566 item 2: proved when a test failed. A patch that breaks the companion's syntax
+        exits non-zero with no test run, so it shows no assertion able to fail."""
+        save_mutation(self, "syntax", 1, "tools/thing_tests.py",
+                      {"tools/thing_tests.py": THING_TESTS + "def (\n"})
+        self.checked()
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 1, "box 1", "did-not-run")
+        self.assertEqual("gaps", record["state"])
+        self.assertEqual({"syntax": "did-not-run"}, self.rows(record))
+        self.assertEqual(["did-not-run", "no-test"], self.boxes(record))
+        self.assertNotEqual(0, record["patches"][0]["exit"])
         self.assert_no_throwaway()
 
     def test_a_patch_that_no_longer_applies_did_not_apply(self):
@@ -958,6 +975,34 @@ class Prove(Harness):
         self.assertEqual(("proved", [], []), (record["state"], record["patches"],
                                               record["boxes"]))
         self.assert_no_throwaway()
+
+
+class FailedATest(unittest.TestCase):
+    """Each kind with a command tells a failed test from a run that broke before any test ran, on
+    the output each tool printed when probed for #1600's review repair."""
+
+    def test_each_kind_tells_a_failed_test_from_a_broken_run(self):
+        tool = load("implement_ticket")
+        cases = {
+            "dotnet": ((2, "  failed: 1\nTest run completed with non-success exit code: 2"),
+                       (1, "error CS1525: Invalid expression term ';'\nBuild failed with exit "
+                           "code: 1.")),
+            "terraform": ((1, "t.tftest.hcl... fail\n\nFailure! 0 passed, 1 failed.\n"),
+                          (1, "Error: Invalid expression\n\nExpected the start of an "
+                              "expression\n")),
+            "script": ((1, "F\nRan 1 test in 0.001s\n\nFAILED (failures=1)\n"),
+                       (1, "  File \"tools/x_tests.py\", line 3\nSyntaxError: invalid "
+                           "syntax\n")),
+            "workflow": ((1, "x tests: FAILED, 1 failure(s) in 9 checks, on x.js:\n  - one\n"),
+                         (2, "x tests: the script did not run: SyntaxError\n")),
+        }
+        runnable = [kind for kind, command in tool.KINDS if command is not None]
+        self.assertEqual(sorted(runnable), sorted(tool.FAILED_A_TEST))
+        self.assertEqual(sorted(runnable), sorted(cases))
+        for kind, (failed, broken) in cases.items():
+            with self.subTest(kind=kind):
+                self.assertTrue(tool.FAILED_A_TEST[kind](*failed))
+                self.assertFalse(tool.FAILED_A_TEST[kind](*broken))
 
 
 class Release(Harness):
