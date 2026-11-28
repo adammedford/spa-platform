@@ -321,7 +321,8 @@ try {
       const pr = x.prompt(`${axis}:0`)
       if (!pr.includes(`fork ${fork}, head ${head}`) || !pr.includes(`diff ${fork}...${head}`) || !pr.includes('docs/agents/review.md')) fail(`the ${axis} prompt does not name the fork and head by sha and the review guide`)
     }
-    if (!/CODING_STANDARDS\.md, AGENTS\.md and OWNERSHIP\.md/.test(x.prompt('standards:0'))) fail('the Standards prompt does not hold the diff to its three sources')
+    if (!/CODING_STANDARDS\.md, AGENTS\.md, CLAUDE\.md and OWNERSHIP\.md/.test(x.prompt('standards:0'))) fail('the Standards prompt does not hold the diff to its four sources')
+    if (!x.prompt('standards:0').includes(`python3 -I .github/path-ownership.py ${fork} ${head}`)) fail('the Standards prompt does not name the path-ownership check by sha')
     if (!/the issue's body/.test(x.prompt('spec:0')) || !/contracts\//.test(x.prompt('spec:0'))) fail('the Spec prompt does not hold the diff to the issue and the contracts')
     if (x.result.done !== true || !same(x.result.prove, RUN.prove) || x.result.rounds !== 0 || !same(x.result.findings, { repaired: [], outstanding: [], refuted: [] })) fail(`a clean run's return: ${JSON.stringify(x.result).slice(0, 300)}`)
     // A pass on another head than the repair's is a stop, not a pass.

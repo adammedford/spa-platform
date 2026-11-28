@@ -812,7 +812,7 @@ class Prove(Harness):
                          [(row["project"], row["kind"], row["exit"])
                           for row in record["baselines"]])
         self.assert_no_throwaway()
-        # The patch ran in the throwaway worktree: the task worktree is untouched.
+        # The task worktree is left as it was: no patch stays applied there after the run.
         self.assertEqual(THING, (self.wt / "tools" / "thing.py").read_text())
 
     def test_a_patch_that_leaves_its_test_passing_did_not_fail(self):
@@ -899,6 +899,41 @@ class Prove(Harness):
                 self.assert_verdict(code, verdict, "prove", 1, "name", word)
                 self.assertEqual("fail", record["state"])
                 self.assert_no_throwaway()
+
+    def test_a_sidecar_box_out_of_range_a_lone_patch_or_sidecar_or_a_bad_name_fails_the_step(self):
+        commit_files(self, {"docs/thing.md": "the thing\n"})
+        self.checked()
+        directory = self.log_dir() / "mutations"
+        for box in (0, 3, True):
+            with self.subTest(box=box):
+                shutil.rmtree(directory, ignore_errors=True)
+                save_mutation(self, "name", 1, "tools/thing_tests.py",
+                              {"tools/thing.py": "print('broken')\n"})
+                (directory / "name.json").write_text(
+                    json.dumps({"box": box, "project": "tools/thing_tests.py"}))
+                code, record, verdict, _ = self.prove()
+                self.assert_verdict(code, verdict, "prove", 1, "name", "is not one of the 2 open")
+                self.assertEqual("fail", record["state"])
+                self.assert_no_throwaway()
+        for lone, missing in (("name.json", "name.json is missing"),
+                              ("name.patch", "name.patch is missing")):
+            with self.subTest(missing=missing):
+                shutil.rmtree(directory, ignore_errors=True)
+                save_mutation(self, "name", 1, "tools/thing_tests.py",
+                              {"tools/thing.py": "print('broken')\n"})
+                (directory / lone).unlink()
+                code, record, verdict, _ = self.prove()
+                self.assert_verdict(code, verdict, "prove", 1, missing)
+                self.assertEqual("fail", record["state"])
+                self.assert_no_throwaway()
+        with self.subTest(name="-name"):
+            shutil.rmtree(directory, ignore_errors=True)
+            save_mutation(self, "-name", 1, "tools/thing_tests.py",
+                          {"tools/thing.py": "print('broken')\n"})
+            code, record, verdict, _ = self.prove()
+            self.assert_verdict(code, verdict, "prove", 1, "-name", "a mutation's name is")
+            self.assertEqual("fail", record["state"])
+            self.assert_no_throwaway()
 
     def test_a_project_that_hangs_ends_the_call_unjudged_and_the_throwaway_is_gone(self):
         commit_files(self, {"tools/slow_tests.py": "import time\ntime.sleep(120)\n"})

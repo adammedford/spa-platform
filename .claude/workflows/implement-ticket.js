@@ -397,7 +397,7 @@ const axisPrompt = (axis, fork, head, from) => `${axis} pre-review of ticket #${
 ${REVIEW_GUIDE}
 Read the diff with \`git -C ${WT} diff ${fork}...${head}\`${from !== fork ? `, and review the new commits since the last pre-review, \`git -C ${WT} diff ${from}..${head}\`; the rest is context` : ''}. No remote branch exists: read it from the worktree, by those shas.
 ${axis === 'Standards'
-    ? 'Hold the diff to CODING_STANDARDS.md, AGENTS.md and OWNERSHIP.md.'
+    ? `Hold the diff to CODING_STANDARDS.md, AGENTS.md, CLAUDE.md and OWNERSHIP.md; a write outside the owner's paths is a finding, and \`cd ${WT} && python3 -I .github/path-ownership.py ${fork} ${head}\` decides it.`
     : `Hold the diff to the issue's body (\`cd ${REPO} && gh issue view ${ISSUE} --json title,body\`), the plan row or spec it cites, and the contracts/ files in its area. The open boxes, numbered from 1: ${JSON.stringify(BOXES)}.`}
 Return axis "${axis}", sourcesRead (every source you read), and findings: each in review-queue.js's finding shape, axis "${axis}", title (one line), where (path:line), checked (what you read or ran to check it), status "verified" when you showed it by a command or a reading that settles it, "suspected" otherwise, and an advisory severity. [] when there is none.`
 const skepticPrompt = (f) => `Refute this ${f.axis} finding on ticket #${ISSUE}'s branch, in the worktree ${WT}. Read only: no file, commit or tracker write.
@@ -469,7 +469,7 @@ for (;;) {
     const from = reviewedTo || fork
     const [std, spec] = await parallel(['Standards', 'Spec'].map((axis) => () => agent(axisPrompt(axis, fork, head, from), { label: `${axis.toLowerCase()}:${round}`, phase: 'Review', schema: AXIS })))
     reviewedTo = head
-    const reviewed = [...((std && std.findings) || []), ...((spec && spec.findings) || [])]
+    const reviewed = [...((std && std.findings) || []), ...((spec && spec.findings) || [])] // empty-ok: an axis that returned nothing is pushed as outstanding just below, and AXIS requires findings of one that returned
     for (const [axis, got] of [['Standards', std], ['Spec', spec]]) {
       if (!got) findings.outstanding.push({ axis, title: `The ${axis} pre-review returned nothing on ${head}`, where: head, checked: 'the agent returned no result', status: 'verified', severity: 'unknown' })
     }
