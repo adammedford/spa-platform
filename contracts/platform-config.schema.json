@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://spa-platform.internal/contracts/platform-config.schema.json",
   "title": "Platform configuration",
-  "description": "Settings the task environment supplies. They bound what any registry entry may say, so a registry writer cannot widen them. This schema describes the configuration in its JSON form, which is how the configuration binder sees it; the deployed form is environment variables, where a colon becomes a double underscore (Policy:AllowedUpstreams:0 is Policy__AllowedUpstreams__0) and every value arrives as a string that the binder converts. The gateway rebuilds this form from its configuration, reading each value as the type this schema gives its property, validates it at start-up, and refuses to start on a failure; `spactl` validates a configuration file the same way. Source: docs/plan/02-contracts.md -> Platform configuration. Freezes at G1a.",
+  "description": "Settings the task environment supplies. They bound what any registry entry may say, so a registry writer cannot widen them. This schema describes the configuration in its JSON form, which is how the configuration binder sees it; the deployed form is environment variables, where a colon becomes a double underscore (Policy:AllowedUpstreams:0 is Policy__AllowedUpstreams__0) and every value arrives as a string that the binder converts. The gateway rebuilds this form from its configuration, reading each value as the type this schema gives its property, validates it at start-up, and refuses to start on a failure; `spactl` validates a configuration file the same way. contracts/runtime-contract.md names the settings the environment carries that are not the platform's. Freezes at G1a.",
   "x-freeze": { "gate": "G1a", "status": "frozen-at-g1a" },
   "type": "object",
   "additionalProperties": true,
@@ -16,7 +16,7 @@
       "properties": {
         "Cell": {
           "$ref": "https://spa-platform.internal/contracts/registry.schema.json#/$defs/appId",
-          "description": "The cell name. Part of every resource name and of the data-protection application name."
+          "description": "The cell name: the cell attribute on the gateway's telemetry, the Cell tag on each key-ring parameter it creates, and part of the data-protection application name."
         }
       }
     },
@@ -25,12 +25,15 @@
       "additionalProperties": false,
       "required": ["Bucket", "Key", "PollSeconds"],
       "properties": {
-        "Bucket": { "$ref": "#/$defs/bucketName" },
+        "Bucket": {
+          "$ref": "#/$defs/bucketName",
+          "description": "The bucket that holds the registry and every release (contracts/s3-layout.md). The gateway reads both from it and writes nothing to it."
+        },
         "Key": {
           "type": "string",
           "minLength": 1,
           "pattern": "^[^/][^\\s]*$",
-          "description": "The registry object's key, registry/registry.json in every environment so far."
+          "description": "The registry object's key in Registry:Bucket: registry/registry.json, where contracts/s3-layout.md lays it out."
         },
         "PollSeconds": {
           "type": "integer",
@@ -44,13 +47,13 @@
       "additionalProperties": false,
       "required": ["Bucket"],
       "properties": {
-        "Bucket": { "$ref": "#/$defs/bucketName", "description": "Where releases live. One bucket serves both in Phase 1." }
+        "Bucket": { "$ref": "#/$defs/bucketName", "description": "Where releases live: the same bucket as Registry:Bucket, since one bucket holds the registry and every release (contracts/s3-layout.md)." }
       }
     },
     "Issuers": {
       "type": "object",
       "minProperties": 1,
-      "description": "The issuers a registry entry may name, keyed by the name an entry uses in oauth.issuer. Assumption A4 is one issuer per environment.",
+      "description": "The issuers a registry entry may name, keyed by the name an entry uses in oauth.issuer.",
       "propertyNames": { "$ref": "https://spa-platform.internal/contracts/registry.schema.json#/$defs/issuer" },
       "additionalProperties": {
         "type": "object",
@@ -102,7 +105,7 @@
           "uniqueItems": true,
           "items": {
             "$ref": "https://spa-platform.internal/contracts/registry.schema.json#/$defs/api/properties/upstream",
-            "description": "An upstream origin an entry may name. Phase 2 uses https patterns only."
+            "description": "An upstream origin an entry may name, http or https. An entry's upstream is allowed when its origin equals one of these, compared as origins: scheme and host lowercased, a default port dropped."
           }
         },
         "FragmentsPerShell": {
@@ -129,7 +132,7 @@
           "items": {
             "type": "string",
             "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$",
-            "description": "The ALB subnets, in CIDR form. Applied to KnownIPNetworks; KnownNetworks is obsolete in .NET 10."
+            "description": "A network the load balancer in front of the gateway sends from, in CIDR form. X-Forwarded-For and X-Forwarded-Proto are read only from a connection inside one of these (contracts/runtime-contract.md). Applied to KnownIPNetworks; KnownNetworks is obsolete in .NET 10."
           }
         }
       }
@@ -142,7 +145,7 @@
         "Store": {
           "type": "string",
           "enum": ["memory", "dynamodb"],
-          "description": "memory in Phase 1, dynamodb in Phase 2."
+          "description": "Where sessions live. memory: in the process, so a session lasts as long as the instance that holds it and no other instance sees it. dynamodb: in the table TableName names, which every instance of the cell shares; it needs the DataProtection section."
         },
         "MaxSessions": {
           "type": "integer",
@@ -162,13 +165,13 @@
     "DataProtection": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The cell's shared key ring, in Parameter Store (change request P2-2). Absent, the ring is the framework's default and the gateway behaves as in Phase 1. Set, ParameterPrefix is required, by the code at start and not by the schema, so that the Terraform test which walks each section's required demands nothing of a memory cell (P2-2 Decision 15). Not in the root's required.",
+      "description": "The cell's shared key ring, in Parameter Store (change request P2-2). Absent, the ring is the framework's default, one per instance, so cookies and logins do not outlive the instance and no other instance can read them; Session:Store dynamodb needs it set. Set, ParameterPrefix is required, by the code at start and not by the schema (P2-2 Decision 15). Not in the root's required.",
       "$comment": "A closed object with no required: the shape P2-2 Decisions 14 and 15 recorded for the next gate, landed with G3's tag (#343).",
       "properties": {
         "ParameterPrefix": {
           "type": "string",
           "pattern": "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?$",
-          "description": "The Parameter Store prefix the ring lives under, for example /spa-platform/poc/data-protection/. A prefix of its own, beside the client secrets' /spa-platform/{cell}/apps/, because the package expects only its keys under it."
+          "description": "The Parameter Store prefix the ring lives under, for example /spa-platform/{cell}/data-protection/. A prefix of its own, holding nothing but the ring, because the package expects only its keys under it."
         },
         "KmsKeyId": {
           "type": "string",

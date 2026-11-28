@@ -41,6 +41,7 @@ internal static class ContractFiles
         "identity-provider-contract.md",
         "s3-layout.md",
         "telemetry.md",
+        "runtime-contract.md",
         "resource-tags.md",
         "test-ids.md",
         "gates.md",
