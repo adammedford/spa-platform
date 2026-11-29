@@ -11,7 +11,8 @@ namespace Platform.Identity;
 /// of task 3.2 sets is already standard, so there is nothing to refine, and logout is RP-initiated from
 /// discovery: the handler builds the request to <c>end_session_endpoint</c> with <c>id_token_hint</c>
 /// and the signed-out callback as <c>post_logout_redirect_uri</c>, adds its protected <c>state</c>
-/// after the event, and the callback then lands on <c>/</c> (R-C6).
+/// after the event, and the callback then lands on <c>/</c> (R-C6). When the handler has no ID token
+/// to send, the profile names the client by <c>client_id</c> instead (#1519).
 /// https://openid.net/specs/openid-connect-rpinitiated-1_0.html
 /// </summary>
 public sealed class StandardIdpProfile : IIdpProfile
@@ -24,9 +25,23 @@ public sealed class StandardIdpProfile : IIdpProfile
     /// <summary>A chain hop sends <c>prompt=none</c>, which OpenID Connect Core 1.0 section 3.1.2.1 defines (#994).</summary>
     public void Configure(OpenIdConnectOptions options, AppDefinition app, IssuerDefinition issuer) => SilentHops.Apply(options);
 
-    /// <summary>Keeps the request the handler built, so the handler redirects with it.</summary>
-    public Task RedirectToSignOutAsync(RedirectContext context, AppDefinition app, IssuerDefinition issuer) =>
-        Task.CompletedTask;
+    /// <summary>
+    /// Keeps the request the handler built, so the handler redirects with it, and adds <c>client_id</c>
+    /// when it carries no <c>id_token_hint</c>: a logout with no gateway session, or one that has already
+    /// ended. The provider then identifies the client, and checks <c>post_logout_redirect_uri</c> against
+    /// it, by that parameter (RP-Initiated Logout 1.0 section 2). The value is the handler's own client,
+    /// the one that URI is registered on. A request with a hint is left as built (R-C6).
+    /// https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RPLogout
+    /// </summary>
+    public Task RedirectToSignOutAsync(RedirectContext context, AppDefinition app, IssuerDefinition issuer)
+    {
+        if (string.IsNullOrEmpty(context.ProtocolMessage.IdTokenHint))
+        {
+            context.ProtocolMessage.ClientId = context.Options.ClientId;
+        }
+
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>
