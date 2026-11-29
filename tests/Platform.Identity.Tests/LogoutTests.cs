@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Authentication;
 using Platform.Abstractions;
 using Platform.Testing;
 using TestIdp;
@@ -42,6 +43,70 @@ public sealed class LogoutTests
         IdentityGateway.Answer landed = await gateway.SendAsync(App1, back.PathAndQuery);
         Assert.Equal(302, landed.Status);
         Assert.Equal("/", landed.Location);
+    }
+
+    [Fact]
+    public async Task Standard_logout_after_a_refresh_with_no_id_token_sends_the_logins_id_token_as_the_hint()
+    {
+        // T-B13's regression (#1488 Q4): a refresh answer that carries no ID token leaves the stored one,
+        // so logout still sends the login's ID token as id_token_hint, and with a hint the request stays
+        // as R-C6 builds it, with no client_id. TestIdp records no issued ID tokens, so the expected hint
+        // is read from the session record before the refresh. Mutation: let ShellSet.Apply write the
+        // answer's absent ID token as an empty one; the hint goes missing and this fails.
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync([App1], stubProfile: false);
+        gateway.Idp.Faults.AccessTokenLifetime = TimeSpan.FromSeconds(30);
+        gateway.Idp.Faults.IdTokenOnRefresh = false;
+        IdentityGateway.Login login = await gateway.LoginAsync(App1);
+        (string key, _) = await gateway.Sessions.SingleAsync();
+        string loginIdToken = IdTokenOf((await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken))!);
+
+        IdentityGateway.Answer token = await gateway.SendAsync(App1, IdentityGateway.TokenPath, login.Jar, headers: IdentityGateway.Fetch);
+        Assert.Equal(200, token.Status);
+        Assert.True(Assert.Single(gateway.Idp.RefreshGrants).Ok);
+
+        IdentityGateway.Answer logout = await gateway.SendAsync(App1, IdentityGateway.LogoutPath, login.Jar, "POST");
+
+        Assert.Equal(302, logout.Status);
+        IReadOnlyDictionary<string, string> sent = logout.RedirectQuery;
+        Assert.Equal(loginIdToken, sent.GetValueOrDefault("id_token_hint"));
+        Assert.False(sent.ContainsKey("client_id"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Standard_logout_with_no_session_or_one_already_ended_sends_client_id_and_no_hint(bool endedSessionCookie)
+    {
+        // contracts/identity-provider-contract.md -> "Logout under standard" (#1519): with no gateway
+        // session, or one that has already ended, there is no ID token to send, so the request names the
+        // client by client_id beside post_logout_redirect_uri (RP-Initiated Logout 1.0 section 2). TestIdp
+        // accepts a hint-less, client-less request by matching the URI against every client, so only the
+        // query and the recorded client id tell the two apart. The first logout of the ended case is not
+        // followed to the provider, so the provider records only the one under test. Mutation: drop the
+        // standard profile's client_id line; client_id is missing, the recorded client id is null, and both
+        // cases fail.
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync([App1], stubProfile: false);
+        Dictionary<string, string>? jar = null;
+        if (endedSessionCookie)
+        {
+            IdentityGateway.Login login = await gateway.LoginAsync(App1);
+            jar = login.Jar;
+            await gateway.SendAsync(App1, IdentityGateway.LogoutPath, jar, "POST");
+        }
+
+        IdentityGateway.Answer logout = await gateway.SendAsync(App1, IdentityGateway.LogoutPath, jar, "POST");
+
+        Assert.Equal(302, logout.Status);
+        Assert.Equal(gateway.Idp.EndSessionEndpoint, new Uri(logout.Location).GetLeftPart(UriPartial.Path));
+        IReadOnlyDictionary<string, string> sent = logout.RedirectQuery;
+        Assert.False(sent.ContainsKey("id_token_hint"));
+        Assert.Equal(App1.OAuth.ClientId, sent.GetValueOrDefault("client_id"));
+        Assert.Equal($"https://{App1.Host}/signout-callback-oidc", sent.GetValueOrDefault("post_logout_redirect_uri"));
+
+        await FollowAsync(logout.Location);
+        Logout recorded = Assert.Single(gateway.Idp.Logouts);
+        Assert.Equal(App1.OAuth.ClientId, recorded.ClientId);
+        Assert.True(recorded.Ok);
     }
 
     [Fact]
@@ -109,6 +174,14 @@ public sealed class LogoutTests
         (AppDefinition app, IssuerDefinition issuer) = Assert.Single(gateway.Profile.SignOutRedirects);
         Assert.Equal("app1", app.AppId);
         Assert.Equal(new IssuerDefinition(gateway.Idp.BaseUrl, "standard", new Uri(gateway.Idp.BaseUrl)), issuer);
+    }
+
+    /// <summary>The ID token the session record's ticket holds.</summary>
+    private static string IdTokenOf(SessionRecord record)
+    {
+        string? idToken = TicketSerializer.Default.Deserialize(record.Ticket.ToArray())?.Properties.GetTokenValue("id_token");
+        Assert.False(string.IsNullOrEmpty(idToken));
+        return idToken;
     }
 
     /// <summary>The provider's answer to the browser: where it redirected.</summary>

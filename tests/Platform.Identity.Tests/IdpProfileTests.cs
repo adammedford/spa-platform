@@ -136,7 +136,25 @@ public sealed class IdpProfileTests
         Assert.Equal("https://idp.example.test/endsession", context.ProtocolMessage.IssuerAddress);
         Assert.Equal("hint", context.ProtocolMessage.IdTokenHint);
         Assert.Equal($"https://{App1.Host}/signout-callback-oidc", context.ProtocolMessage.PostLogoutRedirectUri);
+        Assert.Null(context.ProtocolMessage.ClientId);
         Assert.False(context.Response.Headers.ContainsKey("Location"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task The_standard_profile_names_the_handlers_client_when_the_request_has_no_hint(string? hint)
+    {
+        // #1571 Q1: an empty id_token_hint reads to a provider as none, so it is treated as none, and the
+        // client named is the handler's own, the one post_logout_redirect_uri is registered on (Q2).
+        // Mutation: test the hint with "is null" alone; the empty case sends no client_id and fails.
+        RedirectContext context = SignOutContext(hint, clientId: "handlers-client");
+
+        await Profiles()["standard"].RedirectToSignOutAsync(context, App1, Pool with { Profile = "standard" });
+
+        Assert.False(context.Handled);
+        Assert.Equal("handlers-client", context.ProtocolMessage.ClientId);
+        Assert.Equal($"https://{App1.Host}/signout-callback-oidc", context.ProtocolMessage.PostLogoutRedirectUri);
     }
 
     /// <summary><c>Issuers:{name}:Profile</c>'s enum in <c>contracts/platform-config.schema.json</c>.</summary>
@@ -158,7 +176,7 @@ public sealed class IdpProfileTests
     }
 
     /// <summary>What the handler hands the sign-out event: the RP-initiated request it built from discovery.</summary>
-    private static RedirectContext SignOutContext()
+    private static RedirectContext SignOutContext(string? hint = "hint", string? clientId = null)
     {
         DefaultHttpContext http = new();
         http.Request.Scheme = "https";
@@ -166,13 +184,13 @@ public sealed class IdpProfileTests
         return new RedirectContext(
             http,
             new AuthenticationScheme(SchemeNames.Oidc(App1.AppId), null, typeof(OpenIdConnectHandler)),
-            new OpenIdConnectOptions(),
+            new OpenIdConnectOptions { ClientId = clientId },
             new AuthenticationProperties { RedirectUri = "/" })
         {
             ProtocolMessage = new OpenIdConnectMessage
             {
                 IssuerAddress = "https://idp.example.test/endsession",
-                IdTokenHint = "hint",
+                IdTokenHint = hint,
                 PostLogoutRedirectUri = $"https://{App1.Host}/signout-callback-oidc",
             },
         };
