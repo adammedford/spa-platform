@@ -145,9 +145,11 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
 
     /// <summary>
     /// O5 (F-39): the shell release carrying <see cref="ImportMapCases.Pages"/> published, the entry written at it with
-    /// the cases' sources in its <c>script-src</c>, a wait for the cell to apply it, then in each engine each page
-    /// loaded and its specifier imported (<see cref="ImportMapCases.ProbeScript"/>). The entry is written back as the
-    /// row found it, whatever happened.
+    /// the cases' sources in its <c>script-src</c>, a wait for the cell to apply it, then in each engine one profile
+    /// signed in, since the shell gate challenges a page without a session, and in it each page loaded and its
+    /// specifier imported (<see cref="ImportMapCases.ProbeScript"/>). An engine whose sign-in did not reach
+    /// <c>returnUrl</c> loads no page, and its cases stay unproved. The entry is then restored to the fixture's
+    /// definition with the live release, fragments and csp carried over (<see cref="O5Lever"/>), whatever happened.
     /// </summary>
     public async Task<(ImportMapRecord Record, IReadOnlyList<string> Agents)> ImportMapAsync(O5Lever lever, CancellationToken ct)
     {
@@ -161,16 +163,20 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
             List<MapCase> cases = [];
             foreach (IEngine engine in launched)
             {
+                await using IEnginePage opened = await engine.OpenAsync(ct);
+                Navigation signedIn = await opened.NavigateAsync(Login(), fill: true, ReturnUrl, ct);
                 foreach (MapCasePage page in ImportMapCases.Pages)
                 {
-                    await using IEnginePage opened = await engine.OpenAsync(ct);
-                    string path = "/" + page.File;
-                    Navigation loaded = await opened.NavigateAsync(shell.Url(path), fill: false, path, ct);
                     bool? imported = null;
-                    if (loaded.Landed == path)
+                    if (signedIn.Landed == ReturnUrl)
                     {
-                        JsonElement answer = await opened.EvaluateAsync(ImportMapCases.ProbeScript, page.Specifier, ct);
-                        imported = answer.TryGetProperty("loaded", out JsonElement value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
+                        string path = "/" + page.File;
+                        Navigation loaded = await opened.NavigateAsync(shell.Url(path), fill: false, path, ct);
+                        if (loaded.Landed == path)
+                        {
+                            JsonElement answer = await opened.EvaluateAsync(ImportMapCases.ProbeScript, page.Specifier, ct);
+                            imported = answer.TryGetProperty("loaded", out JsonElement value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
+                        }
                     }
 
                     cases.Add(new MapCase(AgentOf(engine), page.Case, imported));

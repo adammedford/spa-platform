@@ -113,21 +113,50 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         return sources.Any(hashes.Contains);
     }
 
-    /// <summary>An engine on the cell as spactl last left it: a page of the live release loads, and its specifier imports only where CSP admits its map.</summary>
+    /// <summary>
+    /// An engine on the cell as spactl last left it, behind the shell gate: a profile opens signed out, a sign-in
+    /// that fills the provider's form lands on <c>returnUrl</c> unless <see cref="SignsIn"/> is false, a page
+    /// without a session is challenged to the provider, and a page of the live release loads in a signed-in
+    /// profile, its specifier importing only where CSP admits its map.
+    /// </summary>
     private sealed class MapEngine(string name, Spactl spactl) : IEngine, IEnginePage
     {
         private byte[]? page;
+
+        private bool session;
 
         public string Name => name;
 
         public string Version => "1.0";
 
+        public bool SignsIn { get; init; } = true;
+
         public List<object?> Probed { get; } = [];
 
-        public Task<IEnginePage> OpenAsync(CancellationToken ct) => Task.FromResult<IEnginePage>(this);
+        public Task<IEnginePage> OpenAsync(CancellationToken ct)
+        {
+            session = false;
+            page = null;
+            return Task.FromResult<IEnginePage>(this);
+        }
 
         public Task<Navigation> NavigateAsync(Uri url, bool fill, string landed, CancellationToken ct)
         {
+            Hop provider = new(200, "/authorize", true, "cross-site", "navigate", "document");
+            if (url.AbsolutePath == "/bff/login")
+            {
+                session = fill && SignsIn;
+                return Task.FromResult(session
+                    ? new Navigation([new(302, url.AbsolutePath, false, "none", "navigate", "document"), new(200, landed, false, "same-origin", "navigate", "document")], landed, true)
+                    : new Navigation([new(302, url.AbsolutePath, false, "none", "navigate", "document"), provider], null, true));
+            }
+
+            if (!session)
+            {
+                page = null;
+                return Task.FromResult(new Navigation([new(302, url.AbsolutePath, false, "none", "navigate", "document"), provider], null, false));
+            }
+
             page = spactl.Published.TryGetValue(spactl.Release, out Dictionary<string, byte[]>? files) && files.TryGetValue(url.AbsolutePath.TrimStart('/'), out byte[]? found) ? found : null;
             return Task.FromResult(page is null ? new Navigation([new(404, url.AbsolutePath, false, "none", "navigate", "document")], null, false) : new Navigation([new(200, url.AbsolutePath, false, "none", "navigate", "document")], url.AbsolutePath, false));
         }
@@ -229,6 +258,29 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.ImportMapAsync(Lever(refusing, RegistryRunner()), Ct));
         Assert.Contains("exited 1", failed.Message, StringComparison.Ordinal);
         Assert.Equal(["app", "add", refusing.Commands[^1][2], "--release", StartRelease, "--config", "platform.json", "--outputs", "outputs.json"], refusing.Commands[^1]);
+    }
+
+    [Fact]
+    public async Task O5_loads_no_page_in_an_engine_whose_sign_in_does_not_land_and_reports_its_cases_not_proved()
+    {
+        // Mutation: loading each case page in a fresh, signed-out profile (ImportMapAsync without its sign-in) leaves
+        // every case unloaded behind the shell gate and fails the passing O5 test above; loading the pages here
+        // without the sign-in having landed probes nothing either, so this test guards the gate on Landed.
+        Spactl spactl = new();
+        O5Lever lever = Lever(spactl, RegistryRunner());
+        MapEngine[] engines = [new("chromium", spactl), new("firefox", spactl) { SignsIn = false }, new("webkit", spactl)];
+        FragmentsBrowserRows rows = new(new Engines(engines), Shell) { Delay = (_, _) => Task.CompletedTask };
+
+        (ImportMapRecord record, IReadOnlyList<string> agents) = await rows.ImportMapAsync(lever, Ct);
+
+        RowResult result = FragmentsObserver.ImportMap(record, agents);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.Contains("missing for firefox 1.0", result.Message, StringComparison.Ordinal);
+        Assert.Equal(12, record.Cases.Count);
+        Assert.All(record.Cases.Where(each => each.UserAgent == "firefox 1.0"), each => Assert.Null(each.Loaded));
+        Assert.All(record.Cases.Where(each => each.UserAgent != "firefox 1.0"), each => Assert.NotNull(each.Loaded));
+        Assert.Empty(engines[1].Probed);
+        Assert.Equal(StartRelease, spactl.Release);
     }
 
     // ---- O13's refusals ----
