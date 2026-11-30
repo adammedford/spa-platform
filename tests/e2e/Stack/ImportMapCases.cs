@@ -36,7 +36,7 @@ public static class ImportMapCases
     private static MapCasePage Page(string name)
     {
         string specifier = $"o5/{name}";
-        bool crlf = name == "crlf-with-lf-hash-loads";
+        bool crlf = name == FragmentsObserver.CrlfWithLfHash;
         string newline = crlf ? "\r\n" : "\n";
         string map = string.Join(newline, "{", $"  \"imports\": {{ \"{specifier}\": \"/{Module}\" }}", "}");
         string html = string.Join(newline,
@@ -48,9 +48,9 @@ public static class ImportMapCases
             "");
         string? source = name switch
         {
-            "strict-sha256-loads" => Hash("sha256", SHA256.HashData, map),
-            "crlf-with-lf-hash-loads" => Hash("sha256", SHA256.HashData, map.Replace("\r\n", "\n", StringComparison.Ordinal)),
-            "sha384-admits" => Hash("sha384", SHA384.HashData, map),
+            FragmentsObserver.StrictSha256 => Hash("sha256", SHA256.HashData, map),
+            FragmentsObserver.CrlfWithLfHash => Hash("sha256", SHA256.HashData, map.Replace("\r\n", "\n", StringComparison.Ordinal)),
+            FragmentsObserver.Sha384 => Hash("sha384", SHA384.HashData, map),
             _ => null,
         };
         return new MapCasePage(name, name + ".html", html, specifier, source);

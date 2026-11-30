@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Gateway.TestHarness;
+using Platform.Abstractions;
 
 namespace Gateway.E2ETests.Stack;
 
@@ -103,14 +104,25 @@ public sealed record ChainRun(string UserAgent, IReadOnlyList<ChainStep> Steps, 
 public sealed record ChainRecord(IReadOnlyList<ChainRun> Runs);
 
 /// <summary>
-/// One N-46 case: where it landed and the session record's version before and after, and, for the
-/// <c>expired</c> case, how long after its continuation was minted the step was sent (#1005 O13: "one
-/// past <c>ChainLifetime</c>"), null when the driver did not record it.
+/// One N-46 case: where it landed, the session record's version before and after, how long after its
+/// continuation was minted the step was sent, and the gateway's request line of the step; null where the
+/// driver did not record it. The age is a lower bound for the <c>expired</c> case, which must be past
+/// <c>ChainLifetime</c> (#1005 O13), and an upper bound for the others, which must be inside it, so that
+/// the rule on their lines is the case's and never an expiry's.
 /// </summary>
 public sealed record ChainRefusal(string UserAgent, string Case, string? LandedOn, long? VersionBefore, long? VersionAfter)
 {
     public TimeSpan? SinceMint { get; init; }
+
+    public ChainStepLine? Line { get; init; }
 }
+
+/// <summary>
+/// The gateway's request line of one sent <c>/bff/chain</c> step: the <c>rule</c> it carried, null when it carried
+/// none (contracts/telemetry.md, "Log fields"). A line never read is no <see cref="ChainStepLine"/> at all, so a
+/// record tells a step accepted with no rule from a step whose line nobody saw.
+/// </summary>
+public sealed record ChainStepLine(string? Rule);
 
 public sealed record ChainRefusalRecord(IReadOnlyList<ChainRefusal> Cases);
 
@@ -178,17 +190,42 @@ public static partial class FragmentsObserver
     /// <summary>MergeBudget's floor, the placeholder #961 sets (3 attempts).</summary>
     public const int MergeBudgetFloor = 3;
 
+    /// <summary>O5's case names (#961 O5), one per page <see cref="ImportMapCases"/> writes.</summary>
+    public const string StrictSha256 = "strict-sha256-loads";
+
+    public const string WrongHash = "wrong-hash-blocked";
+
+    public const string CrlfWithLfHash = "crlf-with-lf-hash-loads";
+
+    public const string Sha384 = "sha384-admits";
+
     /// <summary>O5's cases and whether each must load (#961 O5).</summary>
     public static readonly IReadOnlyDictionary<string, bool> MapCases = new Dictionary<string, bool>(StringComparer.Ordinal)
     {
-        ["strict-sha256-loads"] = true,
-        ["wrong-hash-blocked"] = false,
-        ["crlf-with-lf-hash-loads"] = true,
-        ["sha384-admits"] = true,
+        [StrictSha256] = true,
+        [WrongHash] = false,
+        [CrlfWithLfHash] = true,
+        [Sha384] = true,
     };
 
+    /// <summary>N-46's case names (#961 O13).</summary>
+    public const string Replayed = "replayed";
+
+    public const string Foreign = "foreign";
+
+    public const string Expired = "expired";
+
     /// <summary>N-46's cases (#961 O13).</summary>
-    public static readonly IReadOnlyList<string> RefusalCases = ["replayed", "foreign", "expired"];
+    public static readonly IReadOnlyList<string> RefusalCases = [Replayed, Foreign, Expired];
+
+    /// <summary>
+    /// The rule a case's step must carry on its request line. A replayed step is accepted and does no work, since a
+    /// continuation is not single-use (ADR-0040 decision 3), so it carries none; another session's continuation and an
+    /// expired one are refused under <c>auth.chain</c> (decision 4; src/Platform.Identity/BffFragments.cs,
+    /// <c>ChainAsync</c>). Landing on <c>/</c> with the record unchanged is what a refusal and a step accepted with
+    /// nothing left to do both show, so the rule is what tells them apart.
+    /// </summary>
+    public static string? RuleOf(string refusalCase) => refusalCase == Replayed ? null : RuleIds.AuthChain;
 
     /// <summary>O1 (record): every engine with its version, every N with its runs and hops, each engine's probe, and the cap.</summary>
     public static RowResult Redirects(RedirectRecord record)
@@ -620,7 +657,10 @@ public static partial class FragmentsObserver
         return RowResult.Passed("the chain completed in every user agent with each step's Fetch Metadata recorded", seen);
     }
 
-    /// <summary>N-46 (O13): each of the three cases in every named user agent lands on <c>/</c> with the record's version unchanged.</summary>
+    /// <summary>
+    /// N-46 (O13): each of the three cases in every named user agent lands on <c>/</c> with the record's version unchanged,
+    /// its request line under the rule <see cref="RuleOf"/> names. A case without its line is not proved.
+    /// </summary>
     public static RowResult ChainRefusals(ChainRefusalRecord record, IReadOnlyList<string> userAgents)
     {
         List<string> seen = [];
@@ -633,15 +673,21 @@ public static partial class FragmentsObserver
         {
             foreach (string name in RefusalCases)
             {
-                if (record.Cases.FirstOrDefault(each => each.UserAgent == agent && each.Case == name) is not { LandedOn: { } landed, VersionBefore: { } before, VersionAfter: { } after } found)
+                if (record.Cases.FirstOrDefault(each => each.UserAgent == agent && each.Case == name) is not { LandedOn: { } landed, VersionBefore: { } before, VersionAfter: { } after, Line: { } line } found)
                 {
-                    return RowResult.NotProved($"the {name} step in {agent} was not observed with the record's version before and after", seen);
+                    return RowResult.NotProved($"the {name} step in {agent} was not observed with the record's version before and after and its request line", seen);
                 }
 
                 // An "expired" step sent inside ChainLifetime is a replay, not the expiry #1005 O13 names.
-                if (name == "expired" && (found.SinceMint is not { } age || age < FragmentsBounds.ChainLifetime))
+                if (name == Expired && (found.SinceMint is not { } age || age < FragmentsBounds.ChainLifetime))
                 {
                     return RowResult.NotProved($"the expired step in {agent} was not sent past ChainLifetime ({FragmentsBounds.ChainLifetime.TotalMinutes} minutes) after its continuation was minted", seen);
+                }
+
+                // A replayed or foreign step sent past ChainLifetime is refused for its age, so its rule says nothing of its case.
+                if (name != Expired && (found.SinceMint is not { } sent || sent >= FragmentsBounds.ChainLifetime))
+                {
+                    return RowResult.NotProved($"the {name} step in {agent} was not sent inside ChainLifetime ({FragmentsBounds.ChainLifetime.TotalMinutes} minutes) of its continuation's minting", seen);
                 }
 
                 if (after != before)
@@ -654,11 +700,16 @@ public static partial class FragmentsObserver
                     return RowResult.Failed($"the {name} step in {agent} landed on {landed}, not /", seen);
                 }
 
-                seen.Add($"{agent}: {name} landed on /, version {before} unchanged");
+                if (line.Rule != RuleOf(name))
+                {
+                    return RowResult.Failed($"the {name} step in {agent} carried rule {line.Rule ?? "none"} on its request line, not {RuleOf(name) ?? "none"}", seen);
+                }
+
+                seen.Add($"{agent}: {name} landed on /, version {before} unchanged, rule {line.Rule ?? "none"}");
             }
         }
 
-        return RowResult.Passed("each replayed, foreign and expired step landed on / with the record unchanged, in every user agent", seen);
+        return RowResult.Passed("each replayed, foreign and expired step landed on / with the record unchanged, the replay accepted with no rule and the others refused under auth.chain, in every user agent", seen);
     }
 
     /// <summary>

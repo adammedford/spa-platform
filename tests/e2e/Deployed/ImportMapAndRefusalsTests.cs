@@ -246,10 +246,34 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
 
         public List<HeldStep> Held { get; } = [];
 
+        /// <summary>Each held step's minting: the session it was minted for and when, by its URL.</summary>
+        public Dictionary<Uri, (string SessionRef, DateTimeOffset At)> Minted { get; } = [];
+
+        /// <summary>The request lines of the steps sent: the session each went on, when, and its rule.</summary>
+        public List<(string SessionRef, DateTimeOffset At, string? Rule)> StepLines { get; } = [];
+
         /// <summary>Whether a refused step changes the version of the session it was sent with, as a broken refusal would.</summary>
         public bool StepWrites { get; init; }
 
+        /// <summary>A broken session-key check: another session's step is accepted with nothing left to do, under no rule.</summary>
+        public bool AcceptsForeign { get; init; }
+
+        /// <summary>A broken expiry check: a step past ChainLifetime is accepted with nothing left to do, under no rule.</summary>
+        public bool AcceptsExpired { get; init; }
+
+        /// <summary>The steps' request lines never reach the log.</summary>
+        public bool DropsLines { get; init; }
+
         public int Profiles { get; set; }
+
+        /// <summary>The gateway's answer to a held step as BffFragments.ChainAsync gives it: auth.chain for another session's or an expired continuation, none for a replay.</summary>
+        public string? RuleOf(Uri step, string sessionRef, DateTimeOffset now)
+        {
+            (string minted, DateTimeOffset at) = Minted[step];
+            return minted != sessionRef ? (AcceptsForeign ? null : RuleIds.AuthChain)
+                : now >= at + FragmentsBounds.ChainLifetime ? (AcceptsExpired ? null : RuleIds.AuthChain)
+                : null;
+        }
 
         public RecordedRunner Runner(Step control) => RecordedRunner.WithExits(command =>
         {
@@ -263,6 +287,14 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
                     {
                         events.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, Start,
                             FragmentsObserverTests.RequestLine(new Step("session", trace, Start, 200), "bff", sessionRef)));
+                    }
+
+                    foreach ((string sessionRef, DateTimeOffset at, string? rule) in StepLines)
+                    {
+                        JsonObject line = FragmentsObserverTests.RequestLine(new Step("step", ClientTrace.Fresh().TraceId, at, 302), "bff", sessionRef);
+                        line["status"] = 302;
+                        line["rule"] = rule;
+                        events.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, line));
                     }
 
                     return new CommandResult(0, new JsonObject { ["events"] = events }.ToJsonString());
@@ -309,6 +341,11 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
                 if (url.AbsolutePath == FragmentsWorkloads.ChainPath)
                 {
                     engine.Cell.Events.Add($"step {engine.Name} {sessionRef}");
+                    if (!engine.Cell.DropsLines)
+                    {
+                        engine.Cell.StepLines.Add((sessionRef, engine.Clock.GetUtcNow(), engine.Cell.RuleOf(url, sessionRef, engine.Clock.GetUtcNow())));
+                    }
+
                     if (engine.Cell.StepWrites)
                     {
                         engine.Cell.Versions[sessionRef]++;
@@ -324,8 +361,9 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
 
             public async Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct)
             {
-                HeldStep held = new(new Uri(url, $"/bff/chain?c={Canary}"));
+                HeldStep held = new(new Uri(url, $"/bff/chain?c={Canary}-{engine.Cell.Held.Count}"));
                 engine.Cell.Held.Add(held);
+                engine.Cell.Minted[held.Url] = (sessionRef, engine.Clock.GetUtcNow());
                 return (await NavigateAsync(url, fill, landed, ct), held);
             }
 
@@ -360,15 +398,16 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         return (rows, delays);
     }
 
-    private static SessionVersions Reader(RecordedRunner runner) => new(Cell, "spa-platform-poc-sessions", runner) { PollEvery = TimeSpan.Zero };
+    private static SessionVersions Reader(RecordedRunner runner) => new(Cell, "spa-platform-poc-sessions", runner) { PollEvery = TimeSpan.Zero, LineWait = TimeSpan.Zero };
 
     [Fact]
     public async Task O13_sends_the_kept_step_again_in_its_own_profile_in_the_other_and_past_ChainLifetime_with_the_version_read_around_each()
     {
-        // Mutation: sending the foreign step in the profile that kept it (`own` for `other` in ChainRefusalsAsync) reads and
-        // steps the first session three times and fails the event assertion; dropping the wait for ChainLifetime sends
+        // Mutation: sending the foreign step in the profile that kept it (`own` for `other` in ChainRefusalsAsync) sends it
+        // as a replay under no rule and fails the verdict, and reads and steps the first session three times; dropping the wait for ChainLifetime sends
         // the expired step inside ChainLifetime and fails the verdict; scanning on contains(pk, :ref) in place of
-        // begins_with (SessionVersions.VersionOfAsync) fails the argv assertion.
+        // begins_with (SessionVersions.VersionOfAsync) fails the argv assertion; dropping the session_ref match from
+        // SessionVersions.StepLineAsync reads the replayed step's line for the foreign step and fails the verdict.
         ManualClock clock = new(Start);
         RefusalCell cell = new();
         Step control = Control();
@@ -383,8 +422,10 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         Assert.All(record.Cases, each => Assert.Equal(("/", 3L, 3L), (each.LandedOn, each.VersionBefore, each.VersionAfter)));
         TimeSpan wait = Assert.Single(delays);
         Assert.True(wait >= FragmentsBounds.ChainLifetime, $"waited {wait}");
-        Assert.All(record.Cases.Where(each => each.Case == "expired"), each => Assert.True(each.SinceMint >= FragmentsBounds.ChainLifetime + FragmentsBrowserRows.ExpiryMargin, $"{each.UserAgent}: {each.SinceMint}"));
-        Assert.All(record.Cases.Where(each => each.Case != "expired"), each => Assert.Null(each.SinceMint));
+        Assert.All(record.Cases.Where(each => each.Case == FragmentsObserver.Expired), each => Assert.True(each.SinceMint >= FragmentsBounds.ChainLifetime + FragmentsBrowserRows.ExpiryMargin, $"{each.UserAgent}: {each.SinceMint}"));
+        Assert.All(record.Cases.Where(each => each.Case != FragmentsObserver.Expired), each => Assert.True(each.SinceMint < FragmentsBounds.ChainLifetime, $"{each.UserAgent}: {each.SinceMint}"));
+        Assert.All(record.Cases, each => Assert.Equal(new ChainStepLine(FragmentsObserver.RuleOf(each.Case)), each.Line));
+        Assert.Equal(9, cell.StepLines.Count);
 
         string[] refs = [.. cell.Versions.Keys];
         string own = refs[0];
@@ -432,10 +473,79 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         Assert.Contains("the replayed step in chromium 1.0 changed the session record's version from 3 to 4", result.Message, StringComparison.Ordinal);
         string evidence = await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O13Refusal + ".json"), Ct);
         Assert.Contains("\"replayed\"", evidence, StringComparison.Ordinal);
+        Assert.Contains("\"auth.chain\"", evidence, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, evidence, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, result.Message, StringComparison.Ordinal);
         Assert.All(result.Observations, line => Assert.DoesNotContain(Canary, line, StringComparison.Ordinal));
         Assert.All(runner.Calls, call => Assert.DoesNotContain(call.Arguments, argument => argument.Contains(Canary, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData(nameof(RefusalCell.AcceptsForeign), Verdict.Failed, "the foreign step in chromium 1.0 carried rule none on its request line, not auth.chain")]
+    [InlineData(nameof(RefusalCell.AcceptsExpired), Verdict.Failed, "the expired step in chromium 1.0 carried rule none on its request line, not auth.chain")]
+    [InlineData(nameof(RefusalCell.DropsLines), Verdict.NotProved, "the replayed step in chromium 1.0 was not observed with the record's version before and after and its request line")]
+    public async Task O13s_refusal_row_fails_a_step_accepted_where_it_must_be_refused_and_does_not_pass_on_a_line_never_read(string broken, Verdict verdict, string message)
+    {
+        // Mutation: removing the rule comparison from FragmentsObserver.ChainRefusals passes the accepted foreign and
+        // expired steps; reading a missing line as one with no rule there fails the third case as failed, not not proved.
+        ManualClock clock = new(Start);
+        RefusalCell cell = new()
+        {
+            AcceptsForeign = broken == nameof(RefusalCell.AcceptsForeign),
+            AcceptsExpired = broken == nameof(RefusalCell.AcceptsExpired),
+            DropsLines = broken == nameof(RefusalCell.DropsLines),
+        };
+        RecordedRunner runner = cell.Runner(Control());
+        (FragmentsBrowserRows rows, _) = Rows(cell, clock, "chromium", "firefox", "webkit");
+
+        (ChainRefusalRecord record, IReadOnlyList<string> agents) = await rows.ChainRefusalsAsync(Reader(runner), Ct);
+
+        Assert.All(record.Cases, each => Assert.Equal(("/", 3L, 3L), (each.LandedOn, each.VersionBefore, each.VersionAfter)));
+        RowResult result = FragmentsObserver.ChainRefusals(record, agents);
+        Assert.Equal(verdict, result.Verdict);
+        Assert.Equal(message, result.Reason);
+    }
+
+    /// <summary>An engine whose sign-in fails and whose pages fail to close.</summary>
+    private sealed class FailingEngine : IEngine, IEnginePage
+    {
+        public string Name => "chromium";
+
+        public string Version => "1.0";
+
+        public int Closed { get; private set; }
+
+        public Task<IEnginePage> OpenAsync(CancellationToken ct) => Task.FromResult<IEnginePage>(this);
+
+        public Task<Navigation> NavigateAsync(Uri url, bool fill, string landed, CancellationToken ct) => throw new NotSupportedException("O13 holds its step.");
+
+        public Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct) =>
+            throw new InvalidOperationException("the sign-in failed");
+
+        public Task<JsonElement> EvaluateAsync(string script, object? argument, CancellationToken ct) => throw new NotSupportedException("O13 reads no session here.");
+
+        public Task ForgetGatewayAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync()
+        {
+            Closed++;
+            throw new InvalidOperationException("the page did not close");
+        }
+    }
+
+    [Fact]
+    public async Task O13s_refusal_drive_reports_a_failed_close_beside_its_own_failure_and_closes_every_page()
+    {
+        // Mutation: closing the pages in a `finally` (ChainRefusalsAsync) throws the first close's failure over the
+        // sign-in's and fails the first assertion.
+        FailingEngine engine = new();
+        FragmentsBrowserRows rows = new(new Engines([engine]), Shell) { Delay = (_, _) => Task.CompletedTask };
+
+        AggregateException failed = await Assert.ThrowsAsync<AggregateException>(() => rows.ChainRefusalsAsync(Reader(new RecordedRunner(_ => "")), Ct));
+
+        Exception[] each = [.. failed.Flatten().InnerExceptions];
+        Assert.Equal(["the sign-in failed", "the page did not close", "the page did not close"], each.Select(inner => inner.Message));
+        Assert.Equal(2, engine.Closed);
     }
 
     [Fact]

@@ -11,7 +11,8 @@ namespace Gateway.E2ETests.Stack;
 /// table. The item's key is the SHA-256 of the session key in lowercase hex
 /// (src/Platform.Identity/DynamoDbSessionTable.cs, <c>HashOf</c>), and <c>session_ref</c> its first 12
 /// characters (src/Platform.Abstractions/SessionRef.cs), so a reference finds its item by that prefix. Only
-/// <c>version</c> is projected: no key, ticket or token is read.
+/// <c>version</c> is projected: no key, ticket or token is read. A chain step's own request line, read by its
+/// session and its window, gives the rule it was answered under.
 /// </summary>
 public sealed class SessionVersions(Cell cell, string table, ICommandRunner runner)
 {
@@ -30,6 +31,32 @@ public sealed class SessionVersions(Cell cell, string table, ICommandRunner runn
                 each => Field(each, "msg") == "request" && Field(each, "trace_id") == traceId && Field(each, "session_ref") is not null,
                 LineWait, "the request line of the page's session read", ct);
             return Field(line, "session_ref");
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The gateway's request line of the <c>/bff/chain</c> step a page sent on the session <paramref name="sessionRef"/>
+    /// between <paramref name="from"/> and <paramref name="until"/>: its <c>rule</c>, or a line with none; null when no
+    /// such line came. A navigation carries no trace the drive chose, so the step's line is the one of its session on
+    /// route <c>bff</c> answered 302 inside the window. The cookie handler references every request that presents a
+    /// session cookie (src/Platform.Identity/AppSessions.cs, <c>ResolveAsync</c>), so a refused step's line carries the
+    /// sending page's <c>session_ref</c>, and a refusal, a replay and a challenge all answer 302
+    /// (src/Platform.Identity/BffFragments.cs, <c>ChainAsync</c>). The line carries no path, so the window, not the
+    /// route, keeps the session's other <c>/bff</c> redirects out.
+    /// </summary>
+    public async Task<ChainStepLine?> StepLineAsync(string sessionRef, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)
+    {
+        try
+        {
+            JsonElement line = await new CellAws(cell, runner) { PollEvery = PollEvery }.WaitForGatewayLineAsync(from,
+                each => Field(each, "msg") == "request" && Field(each, "route") == "bff" && Status(each) == 302 && Field(each, "session_ref") == sessionRef
+                    && At(each) is { } at && at >= from && at <= until,
+                LineWait, "the request line of the page's chain step", ct);
+            return new ChainStepLine(Field(line, "rule"));
         }
         catch (TimeoutException)
         {
@@ -65,4 +92,10 @@ public sealed class SessionVersions(Cell cell, string table, ICommandRunner runn
 
     private static string? Field(JsonElement line, string name) =>
         line.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static int? Status(JsonElement line) =>
+        line.TryGetProperty("status", out JsonElement value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int status) ? status : null;
+
+    private static DateTimeOffset? At(JsonElement line) =>
+        Field(line, "ts") is { } ts && DateTimeOffset.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at) ? at : null;
 }
