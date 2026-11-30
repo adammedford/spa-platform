@@ -367,7 +367,8 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
     {
         // Mutation: sending the foreign step in the profile that kept it (`own` for `other` in ChainRefusalsAsync) reads and
         // steps the first session three times and fails the event assertion; dropping the wait for ChainLifetime sends
-        // the expired step 21 seconds after it was kept and fails the verdict.
+        // the expired step inside ChainLifetime and fails the verdict; scanning on contains(pk, :ref) in place of
+        // begins_with (SessionVersions.VersionOfAsync) fails the argv assertion.
         ManualClock clock = new(Start);
         RefusalCell cell = new();
         Step control = Control();
