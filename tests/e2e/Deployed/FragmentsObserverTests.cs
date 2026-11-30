@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Gateway.E2ETests.Stack;
 using Gateway.TestHarness;
+using Platform.Abstractions;
 
 namespace Gateway.E2ETests.Deployed;
 
@@ -475,15 +476,54 @@ public sealed class FragmentsObserverTests
     internal static ChainRefusalRecord GoodRefusals() =>
         new([.. Agents.SelectMany(agent => FragmentsObserver.RefusalCases.Select(name => new ChainRefusal(agent, name, "/", 7, 7)
         {
-            SinceMint = name == "expired" ? FragmentsBounds.ChainLifetime + TimeSpan.FromSeconds(30) : null,
+            SinceMint = name == FragmentsObserver.Expired ? FragmentsBounds.ChainLifetime + TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(1),
+            Line = new ChainStepLine(FragmentsObserver.RuleOf(name)),
         }))]);
+
+    [Theory]
+    [InlineData(FragmentsObserver.Replayed, "auth.chain", "the replayed step in firefox 133 carried rule auth.chain on its request line, not none")]
+    [InlineData(FragmentsObserver.Foreign, null, "the foreign step in firefox 133 carried rule none on its request line, not auth.chain")]
+    [InlineData(FragmentsObserver.Expired, null, "the expired step in firefox 133 carried rule none on its request line, not auth.chain")]
+    [InlineData(FragmentsObserver.Foreign, "auth.session", "the foreign step in firefox 133 carried rule auth.session on its request line, not auth.chain")]
+    public void O13_a_step_answered_under_another_rule_than_its_case_fails(string name, string? rule, string message)
+    {
+        // Mutation: removing the rule comparison from FragmentsObserver.ChainRefusals passes every case.
+        ChainRefusalRecord wrong = new([.. GoodRefusals().Cases.Select(each => each.Case == name && each.UserAgent == "firefox 133" ? each with { Line = new ChainStepLine(rule) } : each)]);
+
+        RowResult result = FragmentsObserver.ChainRefusals(wrong, Agents);
+        Assert.Equal(Verdict.Failed, result.Verdict);
+        Assert.Equal(message, result.Reason);
+    }
+
+    [Theory]
+    [InlineData(FragmentsObserver.Replayed)]
+    [InlineData(FragmentsObserver.Foreign)]
+    public void O13_a_step_whose_line_was_not_read_or_one_sent_past_ChainLifetime_does_not_pass(string name)
+    {
+        // Mutation: reading a missing line as one with no rule in FragmentsObserver.ChainRefusals passes the unread
+        // replayed step; removing the inside-ChainLifetime return there fails the late replayed step on its rule and
+        // passes the late foreign one.
+        ChainRefusalRecord unread = new([.. GoodRefusals().Cases.Select(each => each.Case == name && each.UserAgent == "firefox 133" ? each with { Line = null } : each)]);
+        Assert.Equal(Verdict.NotProved, FragmentsObserver.ChainRefusals(unread, Agents).Verdict);
+        AssertNotPassed(FragmentsObserver.ChainRefusals(unread, Agents), $"the {name} step in firefox 133 was not observed with the record's version before and after and its request line");
+
+        foreach (TimeSpan? age in new TimeSpan?[] { FragmentsBounds.ChainLifetime, null })
+        {
+            ChainRefusalRecord late = new([.. GoodRefusals().Cases.Select(each => each.Case == name && each.UserAgent == "firefox 133"
+                ? each with { SinceMint = age, Line = new ChainStepLine(RuleIds.AuthChain) }
+                : each)]);
+            RowResult result = FragmentsObserver.ChainRefusals(late, Agents);
+            Assert.Equal(Verdict.NotProved, result.Verdict);
+            Assert.Contains($"the {name} step in firefox 133 was not sent inside ChainLifetime", result.Message, StringComparison.Ordinal);
+        }
+    }
 
     [Fact]
     public void O13_a_replayed_step_that_changes_the_record_fails()
     {
         // Mutation: removing the `after != before` return from FragmentsObserver.ChainRefusals passes this row.
         Assert.Equal(Verdict.Passed, FragmentsObserver.ChainRefusals(GoodRefusals(), Agents).Verdict);
-        ChainRefusalRecord changed = new([.. GoodRefusals().Cases.Select(each => each.Case == "replayed" && each.UserAgent == "firefox 133" ? each with { VersionAfter = 8 } : each)]);
+        ChainRefusalRecord changed = new([.. GoodRefusals().Cases.Select(each => each.Case == FragmentsObserver.Replayed && each.UserAgent == "firefox 133" ? each with { VersionAfter = 8 } : each)]);
 
         RowResult result = FragmentsObserver.ChainRefusals(changed, Agents);
         Assert.Equal(Verdict.Failed, result.Verdict);

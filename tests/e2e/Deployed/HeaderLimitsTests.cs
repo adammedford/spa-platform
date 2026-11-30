@@ -174,6 +174,9 @@ public sealed class HeaderLimitsTests
 
             public Task ForgetGatewayAsync(CancellationToken ct) => Task.CompletedTask;
 
+            public Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct) =>
+                throw new NotSupportedException("O9's drive holds no chain step.");
+
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }

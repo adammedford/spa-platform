@@ -9,10 +9,10 @@ using Platform.Abstractions;
 namespace Gateway.E2ETests.Stack;
 
 /// <summary>
-/// The browser rows' drives (#1005 O1, O8, O12, O13's chain), over <see cref="IEngines"/>, so a test runs
-/// each against scripted engines and the driver against Chromium, Firefox and WebKit on the cell. O1
-/// pulls the one lever it needs, the shell's entry at each N, through spactl and puts it back
-/// (#1411's decision of 2026-11-24).
+/// The browser rows' drives (#1005 O1, O5, O8, O12 and both O13 rows), over <see cref="IEngines"/>, so a test runs
+/// each against scripted engines and the driver against Chromium, Firefox and WebKit on the cell. O1 and O5
+/// pull the levers they need, the shell's entry at each N and a release carrying O5's pages, through spactl
+/// and put the entry back (#1411's decision of 2026-11-24).
 /// </summary>
 public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
 {
@@ -134,6 +134,198 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
         // A page is anything the fallback stopped on short of returnUrl; a prompt is the provider's form among them.
         bool ended = fallback.Landed == ReturnUrl || fallback.Prompted;
         return new FallbackHalf(at, ended ? fallback.Landed != ReturnUrl : null, ended ? fallback.Prompted : null);
+    }
+
+    /// <summary>
+    /// The agents a row of every engine names: each launched engine by <see cref="AgentOf"/>, and each that did not
+    /// launch by its name alone, so the observer reports its cases missing and the row never passes without it.
+    /// </summary>
+    private static IReadOnlyList<string> AgentsOf(IReadOnlyList<IEngine> launched) =>
+        [.. launched.Select(AgentOf), .. FragmentsObserver.Engines.Where(name => launched.All(engine => engine.Name != name)).Select(name => $"{name} (not launched)")];
+
+    /// <summary>
+    /// O5 (F-39): the shell release carrying <see cref="ImportMapCases.Pages"/> published, the entry written at it with
+    /// the cases' sources in its <c>script-src</c>, a wait for the cell to apply it, then in each engine one profile
+    /// signed in, since the shell gate challenges a page without a session, and in it each page loaded and its
+    /// specifier imported (<see cref="ImportMapCases.ProbeScript"/>). An engine whose sign-in did not reach
+    /// <c>returnUrl</c> loads no page, and its cases stay unproved. The entry is then restored to the fixture's
+    /// definition with the live release, fragments and csp carried over (<see cref="O5Lever"/>), whatever happened.
+    /// </summary>
+    public async Task<(ImportMapRecord Record, IReadOnlyList<string> Agents)> ImportMapAsync(O5Lever lever, CancellationToken ct)
+    {
+        (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        await lever.StartAsync(ct);
+        return await Restoring.RunAsync(async () =>
+        {
+            await lever.PublishAsync(ct);
+            await lever.WriteAsync(ct);
+            await Delay(lever.Propagation, ct);
+            List<MapCase> cases = [];
+            foreach (IEngine engine in launched)
+            {
+                await using IEnginePage opened = await engine.OpenAsync(ct);
+                Navigation signedIn = await opened.NavigateAsync(Login(), fill: true, ReturnUrl, ct);
+                foreach (MapCasePage page in ImportMapCases.Pages)
+                {
+                    bool? imported = null;
+                    if (signedIn.Landed == ReturnUrl)
+                    {
+                        string path = "/" + page.File;
+                        Navigation loaded = await opened.NavigateAsync(shell.Url(path), fill: false, path, ct);
+                        if (loaded.Landed == path)
+                        {
+                            JsonElement answer = await opened.EvaluateAsync(ImportMapCases.ProbeScript, page.Specifier, ct);
+                            imported = answer.TryGetProperty("loaded", out JsonElement value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
+                        }
+                    }
+
+                    cases.Add(new MapCase(AgentOf(engine), page.Case, imported));
+                }
+            }
+
+            return (new ImportMapRecord(cases), AgentsOf(launched));
+        }, lever.RestoreAsync, lever.Restore);
+    }
+
+    /// <summary>How long past <see cref="FragmentsBounds.ChainLifetime"/> the expired step is sent, so a clock's skew cannot make it a replay.</summary>
+    public static readonly TimeSpan ExpiryMargin = TimeSpan.FromMinutes(1);
+
+    /// <summary>How far a step's request line may stand outside the drive's own reading of when it sent the step: the skew between this machine's clock and the gateway's <c>ts</c>.</summary>
+    public static readonly TimeSpan LineSlack = TimeSpan.FromSeconds(2);
+
+    /// <summary>The bound on closing a refusal row's pages once it ends.</summary>
+    public static readonly TimeSpan CloseBound = TimeSpan.FromMinutes(1);
+
+    /// <summary>A page's read of its own session, with the trace the drive chose: its status only, since the body carries the request token.</summary>
+    public const string SessionScript = """
+        async (traceparent) => (await fetch("/bff/session", { headers: { traceparent } })).status
+        """;
+
+    /// <summary>
+    /// O13's refusals (N-46) in each engine: one profile signs in, keeping its chain's first <c>/bff/chain</c> step,
+    /// and a second signs in on its own. The kept step is sent again in the first (replayed) and in the second
+    /// (foreign), and, once <see cref="FragmentsBounds.ChainLifetime"/> and <see cref="ExpiryMargin"/> have passed
+    /// since it was kept, in the first again (expired). Each step is bracketed by reads of the version of the
+    /// session it was sent with (<see cref="SessionVersions"/>), and its request line is read for the rule it was
+    /// answered under, the replayed and foreign steps' inside the one wait that serves every engine. The pages are
+    /// closed whatever happened, and a failed close is reported beside the drive's own failure, never over it.
+    ///
+    /// <para>The expired step is the step the chain already used: a step accepted past its expiry would find nothing
+    /// left to do and land on <c>/</c> with the record unchanged, as the refusal does, so what tells the two apart is
+    /// <c>auth.chain</c> on its line. A continuation never used would also show a broken expiry as a changed version,
+    /// but keeping a redirect hop unsent needs the protocol's Fetch domain, which only Chromium has
+    /// (<see cref="NavigationHold"/>), and a Playwright route never sees a redirect hop.</para>
+    /// </summary>
+    public async Task<(ChainRefusalRecord Record, IReadOnlyList<string> Agents)> ChainRefusalsAsync(SessionVersions reader, CancellationToken ct)
+    {
+        (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        List<IEnginePage> opened = [];
+        List<ChainRefusal> cases = await Restoring.RunAsync(async () =>
+        {
+            List<SentStep> sent = [];
+            List<(IEngine Engine, IEnginePage Own, HeldStep? Held, DateTimeOffset Kept)> expiring = [];
+            foreach (IEngine engine in launched)
+            {
+                IEnginePage own = await engine.OpenAsync(ct);
+                opened.Add(own);
+                IEnginePage other = await engine.OpenAsync(ct);
+                opened.Add(other);
+                DateTimeOffset begun = Clock.GetUtcNow();
+                (Navigation signIn, HeldStep? held) = await own.NavigateHoldingAsync(Login(), fill: true, ReturnUrl, ct);
+                DateTimeOffset kept = Clock.GetUtcNow();
+                Navigation otherSignIn = await other.NavigateAsync(Login(), fill: true, ReturnUrl, ct);
+                held = signIn.Landed == ReturnUrl ? held : null;
+
+                // The continuation was minted after the sign-in began, so an age counted from there is never understated.
+                sent.Add(await RefusalAsync(engine, FragmentsObserver.Replayed, own, held, reader, begun, ct));
+                sent.Add(await RefusalAsync(engine, FragmentsObserver.Foreign, otherSignIn.Landed == ReturnUrl ? other : null, held, reader, begun, ct));
+                expiring.Add((engine, own, held, kept));
+            }
+
+            List<ChainRefusal> recorded = [.. await LinesAsync(sent, reader, ct)];
+            if (expiring.Count > 0)
+            {
+                DateTimeOffset due = expiring.Max(each => each.Kept) + FragmentsBounds.ChainLifetime + ExpiryMargin;
+                TimeSpan left = due - Clock.GetUtcNow();
+                await Delay(left > TimeSpan.Zero ? left : TimeSpan.Zero, ct);
+            }
+
+            List<SentStep> expired = [];
+            foreach ((IEngine engine, IEnginePage own, HeldStep? held, DateTimeOffset kept) in expiring)
+            {
+                // The step was kept once its sign-in returned, after the continuation's minting, so the age is never overstated.
+                expired.Add(await RefusalAsync(engine, FragmentsObserver.Expired, own, held, reader, kept, ct));
+            }
+
+            recorded.AddRange(await LinesAsync(expired, reader, ct));
+            return recorded;
+        }, limit => CloseAsync(opened).WaitAsync(limit), CloseBound);
+
+        return (new ChainRefusalRecord(cases), AgentsOf(launched));
+    }
+
+    /// <summary>A case as its step was sent, with what finds its request line: the session it went on and the drive's window around it.</summary>
+    private sealed record SentStep(ChainRefusal Case, string? SessionRef, DateTimeOffset From, DateTimeOffset Until);
+
+    /// <summary>One case: the session's version read, the held step sent in <paramref name="page"/>, the version read again; nulls where a part could not run.</summary>
+    private async Task<SentStep> RefusalAsync(IEngine engine, string name, IEnginePage? page, HeldStep? held, SessionVersions reader, DateTimeOffset minted, CancellationToken ct)
+    {
+        ChainRefusal unseen = new(AgentOf(engine), name, null, null, null);
+        DateTimeOffset now = Clock.GetUtcNow();
+        if (page is null || held is null || await SessionRefAsync(page, reader, ct) is not { } sessionRef)
+        {
+            return new SentStep(unseen, null, now, now);
+        }
+
+        long? before = await reader.VersionOfAsync(sessionRef, ct);
+        DateTimeOffset at = Clock.GetUtcNow();
+        Navigation sent = await page.NavigateAsync(held.Url, fill: false, ReturnUrl, ct);
+        DateTimeOffset done = Clock.GetUtcNow();
+        long? after = await reader.VersionOfAsync(sessionRef, ct);
+        return new SentStep(unseen with { LandedOn = sent.Landed, VersionBefore = before, VersionAfter = after, SinceMint = at - minted }, sessionRef, at - LineSlack, done + LineSlack);
+    }
+
+    /// <summary>Each sent case with its step's request line, or with none where the step was not sent or its line never came.</summary>
+    private static async Task<IReadOnlyList<ChainRefusal>> LinesAsync(IReadOnlyList<SentStep> sent, SessionVersions reader, CancellationToken ct)
+    {
+        List<ChainRefusal> cases = [];
+        foreach (SentStep step in sent)
+        {
+            cases.Add(step.SessionRef is { } sessionRef ? step.Case with { Line = await reader.StepLineAsync(sessionRef, step.From, step.Until, ct) } : step.Case);
+        }
+
+        return cases;
+    }
+
+    /// <summary>Closes every page, each whether or not one before it failed to, and throws every failure together.</summary>
+    private static async Task CloseAsync(IReadOnlyList<IEnginePage> pages)
+    {
+        List<Exception> failed = [];
+        foreach (IEnginePage page in pages)
+        {
+            try
+            {
+                await page.DisposeAsync();
+            }
+            catch (Exception unclosed)
+            {
+                failed.Add(unclosed);
+            }
+        }
+
+        if (failed.Count > 0)
+        {
+            throw new AggregateException(failed);
+        }
+    }
+
+    /// <summary>The page's session reference: a read of <c>/bff/session</c> under a fresh trace, then that trace's request line.</summary>
+    private async Task<string?> SessionRefAsync(IEnginePage page, SessionVersions reader, CancellationToken ct)
+    {
+        ClientTrace trace = ClientTrace.Fresh();
+        DateTimeOffset since = Clock.GetUtcNow() - TimeSpan.FromSeconds(5);
+        JsonElement status = await page.EvaluateAsync(SessionScript, trace.Traceparent, ct);
+        return status.ValueKind == JsonValueKind.Number && status.GetInt32() == 200 ? await reader.RefOfAsync(trace.TraceId, since, ct) : null;
     }
 
     /// <summary>

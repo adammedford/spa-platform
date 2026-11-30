@@ -21,17 +21,19 @@ namespace Gateway.E2ETests.Deployed;
 /// <para>The id-bearing methods carry the names contracts/test-ids.md gives them (F-31, F-37, F-39 to F-42,
 /// N-38 and N-46); the record rows, O1, O2, O4 and O9, have no id and carry their obligation in their name.
 /// A not-proved row is a red test whose message starts <c>not proved:</c>; a broken rule's starts
-/// <c>failed:</c>. A row whose part this driver cannot yet drive reports <c>not proved: the driver cannot yet …</c>
-/// naming the part, so it never passes on a recording nobody made (#1005, decision 2).</para>
+/// <c>failed:</c>. Every row is driven (#1411); a record missing a part is not proved, naming it, so no row
+/// passes on a recording nobody made (#1005, decision 2).</para>
 ///
 /// <para>The drives pull the cell's levers they need and put them back (#1411's decision of 2026-11-24):
 /// O1 writes the shell's entry at each N with spactl, so <c>Policy:FragmentsPerShell</c> is raised to 6 for its
 /// run (#1011 row 1); O2 scales the gateway service to one task and two; F-T5 activates the winning fragment
-/// release. O3 pulls none: it races a fragment's refresh against <c>POST /bff/logout</c> on two tasks
+/// release; O5 publishes a shell release carrying its four case pages and writes the entry at it with their
+/// sources in <c>script-src</c>, then writes the entry back at the release and <c>csp</c> it found. O3 pulls none: it races a fragment's refresh against <c>POST /bff/logout</c> on two tasks
 /// (<see cref="SuccessorRace"/>, #1529), and refuses a service whose desired count is under two. O9 pulls none: it reads the cap from <c>SPA_E2E_PLATFORM_CONFIG</c> and the live entry, and its
 /// padding probes are GETs of the mock API's <c>/pad</c> through a fragment's API route (#1530), so it records
 /// the merged CSP only where the live entry already holds the cap's fragments: O1 puts the entry back
-/// to its start N. O1 and F-T5 read <c>SPA_E2E_PLATFORM_CONFIG</c> and the outputs document
+/// to its start N. O13's refusals pull none: they read the session record's version from the table
+/// <c>Session:TableName</c> names in <c>SPA_E2E_PLATFORM_CONFIG</c>. O1, O5 and F-T5 read <c>SPA_E2E_PLATFORM_CONFIG</c> and the outputs document
 /// <c>SPA_E2E_OUTPUTS</c> names (the repository's when unset); O2 reads neither. The browser rows launch Chromium, Firefox and
 /// WebKit through a loopback proxy to the tunnel; an engine that does not launch is named on standard output
 /// and missing from the record.</para>
@@ -97,8 +99,7 @@ public sealed class FragmentsTests
         await using FragmentsDriver driver = await FragmentsDriver.StartAsync();
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O5, control,
-            (_, ct) => driver.NotDrivenAsync(new ImportMapRecord([]),
-                "publish a shell release carrying the four hashed import-map case pages, write their hashes into the entry's script-src, and load each case in each engine", ct),
+            (_, ct) => driver.ImportMapAsync(ct),
             (driven, _) => FragmentsObserver.ImportMap(driven.Record, driven.Context.UserAgents),
             Ct);
         result.Assert();
@@ -170,8 +171,7 @@ public sealed class FragmentsTests
         await using FragmentsDriver driver = await FragmentsDriver.StartAsync();
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O13Refusal, control,
-            (_, ct) => driver.NotDrivenAsync(new ChainRefusalRecord([]),
-                "read the session record's version before and after a replayed, a foreign and an expired /bff/chain step, each held from a sign-in in each engine", ct),
+            (_, ct) => driver.ChainRefusalsAsync(ct),
             (driven, _) => FragmentsObserver.ChainRefusals(driven.Record, driven.Context.UserAgents),
             Ct);
         result.Assert();

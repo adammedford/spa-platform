@@ -104,6 +104,9 @@ public sealed class FragmentsBrowserRowsTests
 
             public Task ForgetGatewayAsync(CancellationToken ct) => Task.CompletedTask;
 
+            public Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct) =>
+                throw new NotSupportedException("these rows hold no chain step.");
+
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }

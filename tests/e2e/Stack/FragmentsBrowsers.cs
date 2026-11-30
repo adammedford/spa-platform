@@ -39,6 +39,27 @@ public interface IEnginePage : IAsyncDisposable
 
     /// <summary>Drops the cookies the gateway set on the shell's host and keeps the provider's, so the next sign-in meets a live managed-login session.</summary>
     Task ForgetGatewayAsync(CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="NavigateAsync"/>, keeping the first <c>/bff/chain</c> step the navigation sent as a
+    /// <see cref="HeldStep"/>, which any page can navigate to again later (N-46's replayed, foreign and expired
+    /// steps); null when the navigation sent none.
+    /// </summary>
+    Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct);
+}
+
+/// <summary>
+/// A <c>/bff/chain</c> step's URL, kept to be sent again. Its query is the continuation, which N-16 keeps out of
+/// every output, so it prints as its path alone and only a page reads the URL.
+/// </summary>
+public sealed class HeldStep
+{
+    internal HeldStep(Uri url) => Url = url;
+
+    /// <summary>The step's whole URL, continuation included: for a page's navigation, never for a record or a message.</summary>
+    internal Uri Url { get; }
+
+    public override string ToString() => Url.AbsolutePath + " (held)";
 }
 
 /// <summary>One launched engine: its name as <see cref="FragmentsObserver.Engines"/> spells it, its version, and fresh profiles.</summary>
@@ -263,6 +284,31 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
             finally
             {
                 page.Response -= Seen;
+            }
+        }
+
+        public async Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct)
+        {
+            HeldStep? held = null;
+            void Sent(object? sender, IRequest request)
+            {
+                // The Request event fires for each request of a redirect chain (https://playwright.dev/dotnet/docs/api/class-request#request-redirected-from),
+                // where a route handler sees only the first; the step is kept, never stopped.
+                if (request.IsNavigationRequest && request.Frame == page.MainFrame && Uri.TryCreate(request.Url, UriKind.Absolute, out Uri? at)
+                    && at.Host == shell.Origin.Host && at.AbsolutePath == FragmentsWorkloads.ChainPath)
+                {
+                    Interlocked.CompareExchange(ref held, new HeldStep(at), null);
+                }
+            }
+
+            page.Request += Sent;
+            try
+            {
+                return (await NavigateAsync(url, fill, landed, ct), Volatile.Read(ref held));
+            }
+            finally
+            {
+                page.Request -= Sent;
             }
         }
 
