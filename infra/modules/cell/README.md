@@ -156,19 +156,26 @@ module's part, the path through the subnets.
 
 ## The load balancer
 
+`contracts/runtime-contract.md` -> "In front of it" states what the gateway needs from
+whatever stands in front of it. This listener is how this cell meets it: TLS ends here,
+`Host` arrives as the browser sent it, every host reaches the gateway, and the health
+check reads the path the contract names.
+
 One listener, one target group, no listener rules (ADR-0010). Every host reaches the
 gateway, which resolves the app by exact authority match.
 
-- **Internal, HTTPS on 443 only.** No port 80 listener and no redirect: only the
-  tunnel reaches it. This module pins a TLS 1.2/1.3 policy as an implementation choice.
+- **Internal, HTTPS on 443 only.** TLS ends at the listener and the gateway is sent
+  plain HTTP with `X-Forwarded-Proto: https`, as the contract requires. No port 80
+  listener and no redirect: only the tunnel reaches it. This module pins a TLS 1.2/1.3
+  policy as an implementation choice.
 - **Host header preserved, invalid header fields dropped.** The gateway reads the
-  `Host` the browser sent, port included.
+  `Host` the browser sent, port included, and the contract requires it so.
 - **The certificate is found, not created.** `tools/scripts/poc/certs.sh import` puts
   `*.{certificate_domain}` into ACM tagged with this cell, and `alb.tf` looks it up by
   that domain, the `Cell` tag and the key types `certs.sh` searches. Run it before the
   first apply, or the plan fails on the lookup.
 - **The health-check path follows the image.** `health_check_path` is `/` for the
-  sample image and `/readyz` for the gateway.
+  sample image and `/readyz` for the gateway, the path the contract names.
 
 ## The compute, and what a green plan does not say
 
@@ -241,6 +248,13 @@ deployment. **A green plan here is not a running cell.**
 
 ### The task role is the security object of record
 
+`contracts/runtime-contract.md` -> "Identity" names every AWS action the gateway image
+calls, grouped by the setting that turns each on. The task role is how this cell grants
+them, and `tests/module.tftest.hcl` ties the two: with every optional input set, the
+role's actions are exactly the ones the contract names, read out of the contract at test
+time. A call the image adds is a change request to the contract before it is a grant here.
+The tables below are how this module grants those actions, on which of its resources.
+
 It is the one object in the cell where a careless grant is easy to write and hard to
 notice, which is why it was written and reviewed before the AWS sitting rather than
 during it. It holds exactly two grants, each asserted on its own:
@@ -248,11 +262,12 @@ during it. It holds exactly two grants, each asserted on its own:
 | Grant | Scope |
 | --- | --- |
 | `ReadRegistryAndReleases` | `s3:GetObject` on this bucket's `registry/*` and `apps/*`, the two prefixes `contracts/s3-layout.md` lays out. No write, no delete, no listing, and not the bucket's own ARN |
-| `ReadClientSecrets` | `ssm:GetParameter` and `ssm:GetParameters` on `/spa-platform/{cell}/apps/*`. Another cell's secret is outside it |
+| `ReadClientSecrets` | `ssm:GetParameter` on `/spa-platform/{cell}/apps/*`, the one read the contract names. Another cell's secret is outside it |
 
 A third once stood beside them, the four `ssmmessages` permissions the tunnel needed while
-this task was its hop. They went with ECS Exec on the gateway's service (#787), and are
-the bastion role's whole grant; a test fails on any `ssmmessages` action in the task
+this task was its hop. They are the module's way of reaching the cell, not something the
+image calls, and the contract leaves them out. They went with ECS Exec on the gateway's
+service (#787), and are the bastion role's whole grant; a test fails on any `ssmmessages` action in the task
 role, under whatever statement it sits. A third statement fails a test. So does a
 wildcard in an action, a `Deny`, a `NotAction` or `NotResource`, and any grant on `*`:
 the suite names the statements
@@ -260,8 +275,9 @@ it recognises and fails on one it does not, so a widened grant cannot pass by be
 unmentioned. The execution role is separate and holds image pull and log writes only;
 neither role can do the other's job.
 
-Those two are the whole role on the default inputs. Two Phase 2 inputs add more, and
-only when set (#338):
+Those two are the whole role on the default inputs, the contract's "Always" group. Two
+Phase 2 inputs add more, and only when set (#338), the contract's groups for
+`Session:Store` = `dynamodb` and for `DataProtection:ParameterPrefix`:
 
 | Grant | Behind | Scope |
 | --- | --- | --- |
@@ -334,8 +350,9 @@ account.
 
 ## The two things the bucket enforces that no code does
 
-Both are in `contracts/s3-layout.md`, and test P-04 proves them against the deployed
-bucket.
+Both are in `contracts/s3-layout.md`, which `contracts/runtime-contract.md` -> "Storage"
+cites for the bucket the gateway reads. The bucket policy is how this cell meets them,
+and test P-04 proves them against the deployed bucket.
 
 - A write under `apps/` that carries no `If-None-Match` header is refused, so a
   release prefix is written once.
