@@ -101,10 +101,11 @@ its patches' results, or `proved`. The state is
 `proved` (exit 0) when every box is proved or no-test, and `gaps` (exit 1) naming each box that is
 not. A project run is given the time left before the call's wait ends (the reserve after it is for
 restoring the tree and writing the record), in a session of its own, and one that does not end in
-it is killed. prove resumes across calls (#1614): each baseline and each patch's result is recorded
-as it finishes, a patch's with the sha256 of its bytes, and a call reuses what the last prove record
-holds for the same head, a patch's result only while its digest, project and kind are unchanged, and
-runs only the rest. A call whose deadline kills a run after it finished another records what it
+it is killed. prove resumes across calls (#1614): the record a call writes when it ends holds each
+baseline and each patch result it finished or reused, a patch's with the sha256 of its bytes, and a
+call reuses what the last prove record holds for the same head, a patch's result only while its
+digest, project and kind are unchanged and its project's baseline is reused with it, and runs only
+the rest. A call whose deadline kills a run after it finished another records what it
 finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
 naming how many remain. A call whose first run is killed gave that run the whole bound, so no call
 fits it: the state is `too-long` (exit 1), and `tooLong` names the project, the patch (null for a
@@ -1056,7 +1057,9 @@ def digest(path: str) -> str:
 def recorded(number: int, head: str) -> tuple[dict, dict]:
     """The baselines, by project, and the patch results, by (digest, project, kind), that the last
     prove record holds for head; none when it is another head's, missing or misshapen. A patch's
-    baseline-red is read again from its baseline, so it is not reused."""
+    baseline-red is read again from its baseline, so it is not reused. The key leaves out the tool's
+    own FAILED_A_TEST, which reads a run as proved or did-not-run: a change to it is a change to the
+    main checkout, which a later head's check and prove follow."""
     try:
         last = json.loads(record_path(number, "prove").read_text())
     except (OSError, ValueError):
@@ -1073,7 +1076,7 @@ def recorded(number: int, head: str) -> tuple[dict, dict]:
 
     baselines = {row["project"]: row for row in rows("baselines")
                  if isinstance(row.get("project"), str) and isinstance(row.get("kind"), str)
-                 and isinstance(row.get("exit"), int) and not isinstance(row.get("exit"), bool)}
+                 and row.get("exit") is not None and number_or_none(row.get("exit"))}
     patches = {(row["digest"], row["project"], row["kind"]): row for row in rows("patches")
                if all(isinstance(row.get(key), str) for key in ("digest", "project", "kind"))
                and row.get("result") in REUSED and number_or_none(row.get("exit"))}
@@ -1124,18 +1127,19 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
         if old is not None and old["kind"] == row["kind"]:
             baselines[row["project"]] = {**old, "reused": True}
         old = old_patches.get((row["digest"], row["project"], row["kind"]))
-        if old is not None:
-            row.update({key: old[key] for key in ("result", "exit", "tail") if key in old},
-                       reused=True)
+        # A patch's result stands on the baseline it was judged against, so it is reused only with it.
+        if old is not None and row["project"] in baselines:
+            row.update({key: old[key] for key in ("result", "exit", "tail", "seconds")
+                        if key in old}, reused=True)
 
     throwaway = pathlib.Path(tempfile.mkdtemp(prefix=f"implement-prove-{number}-"))
     record["throwaway"] = str(throwaway)
-    ran_here, running, stopped, unjudged = 0, None, None, None
+    ran_here, current, stopped, unjudged = 0, None, None, None
     try:
         git("worktree", "add", "-q", "--detach", str(throwaway), head)
         for row in found:
             if row["project"] not in baselines:
-                running = (row["project"], None)
+                current = (row["project"], None)
                 ran = run_project(row["kind"], row["project"], throwaway)
                 ran_here += 1
                 del ran["failedATest"]
@@ -1154,7 +1158,7 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
                            tail=(applied.stderr or applied.stdout).strip().splitlines()[-5:])
                 reset(throwaway)
                 continue
-            running = (row["project"], row["patch"])
+            current = (row["project"], row["patch"])
             ran = run_project(row["kind"], row["project"], throwaway)
             ran_here += 1
             row.update(result=("did-not-fail" if ran["exit"] == 0 else
@@ -1172,7 +1176,7 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
     record.update(baselines=[baselines[project] for project in projects if project in baselines],
                   patches=finished)
     if stopped is not None and not ran_here and stopped.given > 0:
-        project, patch = running
+        project, patch = current
         seconds = round(stopped.given, 1)
         record.update(state="too-long",
                       tooLong={"project": project, "patch": patch, "seconds": seconds})

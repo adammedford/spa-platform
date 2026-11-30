@@ -742,7 +742,8 @@ SHORT = {"IMPLEMENT_TICKET_WAIT": "3", "IMPLEMENT_TICKET_RESERVE": "2"}
 # A test project like THING_TESTS that counts its runs in $STUB_DIR/prove-runs, a line a run, and
 # hangs on each run $STUB_DIR/hang-on names: the counter shows which runs a call made, and a hang puts
 # a call's deadline after a chosen run without timing the others.
-COUNT_TESTS = ('import os, pathlib, time, unittest\n'
+COUNT_TESTS = ('import os, time\n'
+               + THING_TESTS.split("\nclass ", 1)[0] + '\n'
                'stub = pathlib.Path(os.environ["STUB_DIR"])\n'
                'with (stub / "prove-runs").open("a") as runs:\n'
                '    runs.write("run\\n")\n'
@@ -750,10 +751,7 @@ COUNT_TESTS = ('import os, pathlib, time, unittest\n'
                'hang = stub / "hang-on"\n'
                'if hang.exists() and str(count) in hang.read_text().split():\n'
                '    time.sleep(120)\n'
-               'class Thing(unittest.TestCase):\n'
-               '    def test_the_name(self):\n'
-               '        self.assertNotIn("broken", pathlib.Path("tools/thing.py").read_text())\n'
-               'unittest.main()\n')
+               'class ' + THING_TESTS.split("\nclass ", 1)[1])
 CONFIRMED = {"seams": [{"name": "the command line", "interface": "thing.py's stdout",
                         "boxes": [1]}],
              "noTest": [{"box": 2, "why": "the companion is the test"}]}
@@ -1330,8 +1328,9 @@ def run_records(case: Harness) -> dict:
                         "tools/thing_tests.py": THING_TESTS, "tools/count_tests.py": COUNT_TESTS})
     save_mutation(case, "name", 1, "tools/thing_tests.py", {"tools/thing.py": "print('broken')\n"})
     out["checkPass"] = case.tool("check", "7")[1]
-    # A second project whose baseline hangs past a short call's deadline, once name's baseline and
-    # patch have run: the call ends running. Without it, the next call reuses name's results.
+    # A second project whose baseline hangs past a short call's deadline, once name's baseline has
+    # run: the call ends running, with no patch judged, as every baseline runs before any patch.
+    # Without it, the next call reuses name's baseline and runs its patch.
     save_mutation(case, "wait", 1, "tools/count_tests.py", {"tools/thing.py": "print('broken')\n"})
     (case.stub / "hang-on").write_text("1\n")
     out["proveRunning"] = case.tool("prove", "7", env=SHORT, timeout=60)[1]
