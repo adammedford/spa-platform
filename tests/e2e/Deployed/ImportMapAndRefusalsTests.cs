@@ -115,8 +115,10 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
 
     /// <summary>
     /// An engine on the cell as spactl last left it, behind the shell gate: a profile opens signed out, a sign-in
-    /// that fills the provider's form lands on <c>returnUrl</c> unless <see cref="SignsIn"/> is false, a page
-    /// without a session is challenged to the provider, and a page of the live release loads in a signed-in
+    /// that fills the provider's form makes the profile's session and lands on <c>returnUrl</c> unless
+    /// <see cref="Lands"/> is false, when it makes the session and lands nowhere, as the real engine's sign-in does when
+    /// the provider's redirect back sets the cookie and the wait for <c>returnUrl</c> then fails; a page without a
+    /// session is challenged to the provider, and a page of the live release loads in a signed-in
     /// profile, its specifier importing only where CSP admits its map.
     /// </summary>
     private sealed class MapEngine(string name, Spactl spactl) : IEngine, IEnginePage
@@ -129,7 +131,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
 
         public string Version => "1.0";
 
-        public bool SignsIn { get; init; } = true;
+        public bool Lands { get; init; } = true;
 
         public List<object?> Probed { get; } = [];
 
@@ -145,8 +147,8 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
             Hop provider = new(200, "/authorize", true, "cross-site", "navigate", "document");
             if (url.AbsolutePath == "/bff/login")
             {
-                session = fill && SignsIn;
-                return Task.FromResult(session
+                session = fill;
+                return Task.FromResult(session && Lands
                     ? new Navigation([new(302, url.AbsolutePath, false, "none", "navigate", "document"), new(200, landed, false, "same-origin", "navigate", "document")], landed, true)
                     : new Navigation([new(302, url.AbsolutePath, false, "none", "navigate", "document"), provider], null, true));
             }
@@ -263,12 +265,12 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
     [Fact]
     public async Task O5_loads_no_page_in_an_engine_whose_sign_in_does_not_land_and_reports_its_cases_not_proved()
     {
-        // Mutation: loading each case page in a fresh, signed-out profile (ImportMapAsync without its sign-in) leaves
-        // every case unloaded behind the shell gate and fails the passing O5 test above; loading the pages here
-        // without the sign-in having landed probes nothing either, so this test guards the gate on Landed.
+        // Mutation: loading the case pages whether or not the sign-in landed (ImportMapAsync without its gate on
+        // Landed) loads them in firefox, whose sign-in made a session but landed nowhere, probes each one there, and
+        // the row passes on a sign-in that never landed: the verdict assertion fails, Passed for NotProved.
         Spactl spactl = new();
         O5Lever lever = Lever(spactl, RegistryRunner());
-        MapEngine[] engines = [new("chromium", spactl), new("firefox", spactl) { SignsIn = false }, new("webkit", spactl)];
+        MapEngine[] engines = [new("chromium", spactl), new("firefox", spactl) { Lands = false }, new("webkit", spactl)];
         FragmentsBrowserRows rows = new(new Engines(engines), Shell) { Delay = (_, _) => Task.CompletedTask };
 
         (ImportMapRecord record, IReadOnlyList<string> agents) = await rows.ImportMapAsync(lever, Ct);
