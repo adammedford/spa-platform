@@ -5,9 +5,9 @@ namespace Gateway.E2ETests.Stack;
 /// <summary>
 /// The driver of the deployed fragments rows (#1005, T14 of #961; the drives #1411): it sends the requests,
 /// drives the engines, reads the AWS CLI, runs spactl and records, on the deployed cell and nowhere else.
-/// Each row's drive returns a <see cref="Driven{T}"/>; a part of a row this driver cannot yet drive is
-/// returned as <see cref="Driven{T}.Missing"/>, so the row reports <c>not proved:</c> naming it and never
-/// passes on a recording nobody made. Each drive is a class with its own seams, proved without AWS:
+/// Each row's drive returns a <see cref="Driven{T}"/>, and every row of the class has one (#1411), so no row
+/// reports <see cref="Driven{T}.Missing"/>; the run keeps that branch for a drive that one day cannot
+/// record a part (#1005, decision 2). Each drive is a class with its own seams, proved without AWS:
 /// <see cref="PublishRaceDrive"/>, <see cref="FragmentsWorkloads"/> and <see cref="FragmentsBrowserRows"/>.
 /// The observer (<see cref="FragmentsObserver"/>) judges what it records.
 /// </summary>
@@ -67,10 +67,6 @@ public sealed class FragmentsDriver : IAsyncDisposable
     /// <summary>The row's context: N read from the live registry, the user agents it ran in, and the tasks it read.</summary>
     public async Task<FragmentsContext> ContextAsync(IReadOnlyList<string> userAgents, IReadOnlyList<string> tasks, CancellationToken ct) =>
         new(await Readers.FragmentsOfAsync(Shell, ct), userAgents, tasks);
-
-    /// <summary>A part of a row this driver does not drive: the row records its context and reports not proved, naming the part.</summary>
-    public async Task<Driven<T>> NotDrivenAsync<T>(T empty, string part, CancellationToken ct) =>
-        new(await ContextAsync([], [], ct), [], empty) { Missing = part };
 
     /// <summary>
     /// F-31's drive: the images' provenance as the sitting names it, the document's revision from the
@@ -347,6 +343,37 @@ public sealed class FragmentsDriver : IAsyncDisposable
             PlatformConfig("O1 writes the shell's entry at each N with spactl app add"), OutputsPath, stack.RegistryPropagation);
         RedirectRecord record = await Browsers.RedirectsAsync(lever, ct);
         return new Driven<RedirectRecord>(await ContextAsync([.. record.Engines.Select(engine => $"{engine.Engine} {engine.Version}")], [], ct), [], record);
+    }
+
+    /// <summary>
+    /// O5 (<see cref="FragmentsBrowserRows.ImportMapAsync"/>): a shell release of the seed's site with the four case
+    /// pages, published and written into the entry by spactl in this process over the cell's bucket, each case loaded
+    /// in each engine, and the entry written back at the release and <c>csp</c> the live registry gave it.
+    /// </summary>
+    public async Task<Driven<ImportMapRecord>> ImportMapAsync(CancellationToken ct)
+    {
+        string path = Path.Combine(FixtureFiles.RepositoryRoot, "fixtures", "fragments", Shell + ".json");
+        System.Text.Json.Nodes.JsonObject definition = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, ct)) as System.Text.Json.Nodes.JsonObject
+            ?? throw new InvalidOperationException($"{path} is not an app definition.");
+        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, new S3Statuses());
+        O5Lever lever = new(spactl, store, Readers, Shell, definition, Path.Combine(FixtureFiles.RepositoryRoot, "fixtures", "spa", Shell), $"o5-{Stamp()}",
+            PlatformConfig("O5 writes the shell's entry with spactl app add"), OutputsPath, stack.RegistryPropagation);
+        (ImportMapRecord record, IReadOnlyList<string> agents) = await Browsers.ImportMapAsync(lever, ct);
+        return new Driven<ImportMapRecord>(await ContextAsync(agents, [], ct), [], record);
+    }
+
+    /// <summary>
+    /// O13's refusals (<see cref="FragmentsBrowserRows.ChainRefusalsAsync"/>) in each engine, the session record's
+    /// version read from the table the platform configuration's <c>Session:TableName</c> names.
+    /// </summary>
+    public async Task<Driven<ChainRefusalRecord>> ChainRefusalsAsync(CancellationToken ct)
+    {
+        string config = await File.ReadAllTextAsync(PlatformConfig("O13 reads the session record's version from Session:TableName"), ct);
+        string table = System.Text.Json.Nodes.JsonNode.Parse(config)?["Session"]?["TableName"]?.GetValue<string>() is { Length: > 0 } named
+            ? named
+            : throw new InvalidOperationException("the platform configuration names no Session:TableName: O13 reads the session record's version, which a cell keeps in DynamoDB.");
+        (ChainRefusalRecord record, IReadOnlyList<string> agents) = await Browsers.ChainRefusalsAsync(new SessionVersions(stack.Cell, table, Readers.Runner), ct);
+        return new Driven<ChainRefusalRecord>(await ContextAsync(agents, [], ct), [], record);
     }
 
     public async ValueTask DisposeAsync()
