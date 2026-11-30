@@ -169,7 +169,7 @@ gateway, which resolves the app by exact authority match.
   listener and no redirect: only the tunnel reaches it. This module pins a TLS 1.2/1.3
   policy as an implementation choice.
 - **Host header preserved, invalid header fields dropped.** The gateway reads the
-  `Host` the browser sent, port included, and the contract requires it so.
+  `Host` the browser sent, port included, as the contract requires.
 - **The certificate is found, not created.** `tools/scripts/poc/certs.sh import` puts
   `*.{certificate_domain}` into ACM tagged with this cell, and `alb.tf` looks it up by
   that domain, the `Cell` tag and the key types `certs.sh` searches. Run it before the
