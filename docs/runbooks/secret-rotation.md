@@ -75,8 +75,19 @@ python3 -I tools/scripts/cell_documents.py outputs "$AWS_REGION" "$SPA_FIELD_MAP
 python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["clients"][sys.argv[2]]["secretVersion"])' "$SPA_OUTPUTS_FILE" "$APP"
 ```
 
-The refresh's plan should show the parameter's `version` changing and nothing else; answer `yes` only
-then. The last line must print `$NEW_VERSION`. The `output` calls, one per root on `$SPA_ROOTS` in
+The refresh's plan may show these lines, and answer `yes` only when it shows nothing else:
+
+- the parameter's `version` moving to `$NEW_VERSION`;
+- the `clients` output's `secretVersion` for the app moving with it;
+- `+ tags = {}`, an empty `tags` map, on any client-secret parameter in the root, this app's or
+  another's: the AWS provider reports an empty map where state held none, and it changes no remote
+  object.
+
+Anything else is a stop: a `tags` value other than an empty map, another attribute, another
+resource type, or another parameter's `version`. Answer `no`, which leaves state as it was; both
+secrets are still valid, so nothing has failed, and step 5 waits until the plan is understood.
+
+The last line must print `$NEW_VERSION`. The `output` calls, one per root on `$SPA_ROOTS` in
 its order, and `cell_documents.py outputs` over them and the field map are what the scripts'
 `write_outputs` runs (`tools/scripts/cell-common.sh`).
 
