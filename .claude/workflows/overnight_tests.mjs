@@ -1939,6 +1939,25 @@ const LIMIT_HALTED = 'usage limit; resume after 10pm (America/Chicago)'
   for (const c of housed) if (!c.prompt.includes(RULE)) fail(`#742: the ${c.label} prompt's house rules do not send docker to ~/.docker/bin before calling it absent`)
 }
 
+// 40a. No probe leaves a cache in the overnight log (#943). On 2026-11-04 five cache directories, a Terraform provider
+//      download and four NuGet homes, were 1.64 GB of the log's 1.78 GB, and tools/scratch_sweep.py's rule 1 deletes
+//      them. Every house-rules prompt, which is every lane's and every probe's that may build or run Terraform, has one
+//      rule that names the three variables a probe points at its own directory, puts that directory under $TMPDIR (the
+//      session scratchpad is off limits here, #202), never under the run's log, and names rule 1 as the reason.
+{
+  const housed = allPrompts.filter((c) => /House rules \(/.test(c.prompt))
+  if (!housed.length) fail('#943: no prompt carries the house rules, so the cache-directory rule search read nothing')
+  for (const c of housed) {
+    const rule = c.prompt.split('\n').filter((l) => l.startsWith('- ') && l.includes('`NUGET_PACKAGES`'))
+    if (rule.length !== 1) { fail(`#943: the ${c.label} prompt has ${rule.length} rules naming NUGET_PACKAGES, not one`); continue }
+    const r = rule[0]
+    for (const want of ['`HOME`', '`NUGET_PACKAGES`', '`TF_PLUGIN_CACHE_DIR`']) if (!r.includes(want)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name ${want}`)
+    if (!/points it at a directory of its own under `\$TMPDIR`/.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not put the directory under $TMPDIR`)
+    if (!/never under \S*\/\.scratch\/overnight\/log\/:/.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name .scratch/overnight/log/ as where it never goes`)
+    if (!r.includes("tools/scratch_sweep.py's rule 1")) fail(`#943: the ${c.label} prompt's cache-directory rule does not name the sweep's rule 1 as its reason`)
+  }
+}
+
 // 41. Gap decisions are read from the Answer (#631): the implement prompt records a gap decision only in the Answer's
 //     "Decided by implementer" list, and a "## Decisions taken" comment only for a human-owned one. So every review
 //     prompt's decisions step reads that list and finds no fault in the missing comment, and the report takes a gap
