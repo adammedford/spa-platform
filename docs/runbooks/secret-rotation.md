@@ -78,7 +78,8 @@ python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["clients"][sy
 The refresh's plan may show these lines, and answer `yes` only when it shows nothing else:
 
 - the parameter's `version` moving to `$NEW_VERSION`;
-- the `clients` output's `secretVersion` for the app moving with it;
+- the app's `secretVersion` moving with it, in the output the field map names for the `clients`
+  field;
 - `+ tags = {}`, an empty `tags` map, on any client-secret parameter in the root, this app's or
   another's: the AWS provider reports an empty map where state held none, and it changes no remote
   object.
