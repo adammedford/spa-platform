@@ -443,7 +443,7 @@ try {
       if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings courier is not the run's last agent: ${x.labels.join(', ')}`)
       const pr = x.prompt('findings')
       if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings courier is not handed the outstanding findings for ${FILE}: ${pr}`)
-      if (!same(dataLine(pr, 'FINDINGS').outstanding, x.result.findings.outstanding) || x.result.findingsFile !== FILE || x.result.findingsWritten !== true) fail(`${label}: the return's findings file: ${JSON.stringify(x.result).slice(0, 300)}`)
+      if (!same((dataLine(pr, 'FINDINGS') || {}).outstanding, x.result.findings.outstanding) || x.result.findingsFile !== FILE || x.result.findingsWritten !== true) fail(`${label}: the return's findings file: ${JSON.stringify(x.result).slice(0, 300)}`)
     }
     const lost = await execute(second(), { findings: null })
     if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings courier that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
