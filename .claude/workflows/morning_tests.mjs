@@ -78,6 +78,8 @@ const sha = (c) => c.repeat(40)
 const cite = (n) => '#' + n
 const HEAD = sha('c')
 const OLDER = sha('d')
+// The last line a scratch sweep prints when it has acted (#943), as tools/scratch_sweep.py words it.
+const SWEPT = 'scratch_sweep: applied: 3 of 3 done; .scratch/overnight/log/ was 1780000000 bytes, now 140000000 bytes; rule 3 freed 0 bytes under .scratch/'
 const BASE = sha('b')
 const ISSUE = 226
 const URL = (n) => `https://github.com/adammedford/spa-platform/issues/${n}`
@@ -632,6 +634,8 @@ function stub(env, scriptArgs, served) {
           record: readRecord(HEAD, served.recordComments || RECORD_MERGE), ci: 'green', ciUrl: 'https://github.com/adammedford/spa-platform/actions/runs/2',
           closed: contained ? [300] : [], unassigned: contained ? [301] : [], removed: contained ? [`${WT}/ws1-infra`, `${WT}/overnight`] : [],
           kept: [], pruned: contained, reason: contained ? '' : `origin/main does not contain ${HEAD}`,
+          // The scratch sweep (#943) ran after the prune, or did not run when the landing stopped the agent.
+          sweep: contained ? { exit: 0, lastLine: SWEPT } : { exit: -1, lastLine: '' },
           // Every phase file on disk, the applier ones under apply/ and after/ too, so the script's own
           // refusal to reuse an applier's result is what 10f judges, not the fixture hiding the file.
           phaseFiles: phaseFilesOn(path.join(env.repo, MORNING_REL)),
@@ -1189,6 +1193,32 @@ try {
     // classifies nothing and stays open.
     const dry = await afterRun({ issue: issueWith(AFTER_NIGHT.comments.filter((c) => !c.body.startsWith('Confirm'))) })
     if (dry.labels.includes('classify') || APPLIERS(dry.labels).length || dry.result.issueClosed) fail(`#635: a night with no Confirm comment dispatched ${dry.labels.join(', ')} and closed ${dry.result.issueClosed}`)
+  }
+
+  // 10c1. The scratch sweep (#943). The cleanup agent runs tools/scratch_sweep.py --apply in the main
+  //       checkout after it has removed the worktrees and pruned, and the After comment's Cleanup
+  //       section records its last line. A sweep that exits non-zero is named there with its exit, and
+  //       fails nothing else: no refusal, and the all-settled night of 10c still closes.
+  checks++
+  {
+    const env = newRepo()
+    const p = (await afterRun({ landed: [1] }, env)).prompt('after')
+    const cmd = /`cd (\S+) && python3 -I tools\/scratch_sweep\.py --apply`/.exec(p)
+    const prune = p.indexOf('worktree prune`')
+    if (!cmd || cmd[1] !== env.repo) fail(`#943: the after prompt does not run tools/scratch_sweep.py --apply from the main checkout ${env.repo}`)
+    else if (!(prune > 0 && p.indexOf(cmd[0]) > prune && p.indexOf(cmd[0]) > p.lastIndexOf('worktree remove <path>'))) fail('#943: the after prompt runs the sweep before it has removed the worktrees and pruned')
+    if (!/A non-zero exit fails nothing: report it in sweep alone, never in reason/.test(p)) fail('#943: the after prompt does not keep a failed sweep out of reason, where it would read as a refusal')
+    for (const [label, sw, want] of [
+      ['a sweep that acted', { exit: 0, lastLine: SWEPT }, `- sweep: ${SWEPT}`],
+      ['a sweep that refused', { exit: 1, lastLine: 'scratch_sweep: refused: .scratch/x is tracked (git ls-files --error-unmatch); nothing was deleted or moved' }, '- sweep: exited 1, failing nothing else: scratch_sweep: refused: .scratch/x is tracked (git ls-files --error-unmatch); nothing was deleted or moved'],
+    ]) {
+      const r = await afterRun({ landed: [1], after: { sweep: sw } })
+      const text = afterText(r)
+      const cleanup = section(text, 'Cleanup')
+      if (!cleanup.split('\n').includes(want)) fail(`#943, ${label}: the After comment's Cleanup section does not record the sweep's last line as ${JSON.stringify(want)}:\n${cleanup}`)
+      if (r.result.refusals.length || jsonAfter(r.prompt('after-handover'), 'CLOSE') !== true || r.result.issueClosed !== true) fail(`#943, ${label}: the sweep's exit failed the pass: refusals ${JSON.stringify(r.result.refusals)}, CLOSE ${jsonAfter(r.prompt('after-handover'), 'CLOSE')}, closed ${r.result.issueClosed}`)
+      if (JSON.stringify(r.result.sweep) !== JSON.stringify(sw)) fail(`#943, ${label}: the return carries the sweep as ${JSON.stringify(r.result.sweep)}`)
+    }
   }
 
   // 10d. An unlanded commit answer keeps the Overnight issue open (#635 Q30): its commit is on the
