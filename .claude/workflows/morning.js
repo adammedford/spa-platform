@@ -7,7 +7,7 @@ export const meta = {
     { title: 'Verify', detail: 'the morning pass: one agent, first the merged-PR check (#661): a landing pull request already merged is reported as such, and none of the steps below runs; otherwise eight steps each a stop: the main checkout, the base, the lane worktrees, the check, the push with the hook, one pull request, CI on the exact head, a review record naming it; then, when the open pull request\'s description names an older head, one agent writes the description the script refreshed' },
     { title: 'Hand-over', detail: 'the morning pass: one index of the Overnight issue\'s comments and one reader of the earlier hand-overs of the night when it shows one (#969); then one agent posts the hand-over the script wrote as ## Morning <date> on the Overnight issue: whole the first time, as ## Morning <date> (delta) with only the changed sections on a later pass, and not at all when identical to the latest. It applies nothing and files no follow-up: it names the after pass\'s and the follow-ups pass\'s launches (#1082). The after pass\'s own Hand-over posts ## After <date> by the same rule' },
     { title: 'Check', detail: 'confirmFile only, one read agent: returns the issue\'s comments and the draft Confirm; the script sorts the questions with Apply\'s own code, prints the counts and lists, and stops (#302)' },
-    { title: 'After', detail: 'after: true only (#635): one agent refuses a closed Overnight issue, and refuses until the merged landing pull request\'s head, matched to the head the morning verified, is in a fresh origin/main; then it closes, unassigns and removes worktrees whose tips are on origin/main, the integration worktree last, and prunes. Apply follows, gated on the landed head\'s review record and CI, then one agent posts ## After <date>, a delta of it or nothing by the Hand-over rule (#969), and closes the issue once every question is settled and the pass refused nothing' },
+    { title: 'After', detail: 'after: true only (#635): one agent refuses a closed Overnight issue, and refuses until the merged landing pull request\'s head, matched to the head the morning verified, is in a fresh origin/main; then it closes, unassigns and removes worktrees whose tips are on origin/main, the integration worktree last, and prunes; then it runs tools/scratch_sweep.py --apply and reports its exit and last line, which fail nothing (#943). Apply follows, gated on the landed head\'s review record and CI, then one agent posts ## After <date>, a delta of it or nothing by the Hand-over rule (#969), and closes the issue once every question is settled and the pass refused nothing' },
     { title: 'Apply', detail: 'the after pass: one index of the Overnight issue\'s comments, one body reader per batch of the questions and Confirm comments, one classifier, then at most maxParallel appliers: the chain (commit appliers on integrator/morning-<date>, and those that edit a ticket body another may write) one at a time, tracker-only appliers in parallel; follow-ups an answer asks for are filed, edits to other tickets applied; nothing is classified with no Confirm comment' },
     { title: 'Follow-ups', detail: 'followups: true only (#1082): one agent finds the Overnight <date> issue, open or closed, then reads the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded; one reads the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint) as an index of their records, and the open Apply tickets of every night; one record reader per batch returns the latest records\' bodies and the follow-ups already filed; the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
   ],
@@ -133,6 +133,10 @@ export const meta = {
 // in place before it skips it. The pass posts "## After <date>", leaving the "## Morning <date>"
 // comment the row source (Q25), and closes the issue only when every question is settled, answered
 // no, applied, or held by a ticket the comment names (Q28, Q29), and the pass refused nothing (Q26).
+// Once the worktrees are removed and pruned, the cleanup agent runs tools/scratch_sweep.py --apply in
+// the main checkout (#943): on 2026-11-04 the overnight log held 1.78 GB, 92% of it caches probes had
+// left behind. Its exit and last line go in the Cleanup section of the After comment; a non-zero exit
+// is reported there and nowhere else, so it is no refusal and keeps nothing open.
 // A commit answer is applied only once its commit is on origin/main, and its source ticket never
 // holds it (Q30), so a morning branch not yet landed keeps the issue open and is named.
 //
@@ -456,10 +460,12 @@ const AFTERED = {
     closed: { type: 'array', items: { type: 'integer' } }, unassigned: { type: 'array', items: { type: 'integer' } },
     removed: { type: 'array', items: { type: 'string' } }, kept: { type: 'array', items: { type: 'string' } },
     pruned: { type: 'boolean' },
+    // The scratch sweep (#943): its exit status, -1 when it did not run, and its last line unchanged.
+    sweep: { type: 'object', properties: { exit: { type: 'integer' }, lastLine: { type: 'string' } }, required: ['exit', 'lastLine'] },
     phaseFiles: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, inputs: { type: 'string' }, result: { type: 'object' } }, required: ['name', 'inputs', 'result'] } },
     reason: { type: 'string' },
   },
-  required: ['listing', 'issue', 'pr', 'tip', 'verifiedHead', 'originMain', 'contained', 'record', 'ci', 'ciUrl', 'closed', 'unassigned', 'removed', 'kept', 'pruned', 'phaseFiles', 'reason'],
+  required: ['listing', 'issue', 'pr', 'tip', 'verifiedHead', 'originMain', 'contained', 'record', 'ci', 'ciUrl', 'closed', 'unassigned', 'removed', 'kept', 'pruned', 'sweep', 'phaseFiles', 'reason'],
 }
 // The after pass's applier also reports each question whose work is in place (#635 Q29, Q30), which
 // is what the settled rule reads: the effect, the ticket that now holds the rest, and for a commit
@@ -1798,8 +1804,9 @@ ${LOOKUP(`The date${A.date ? ` is ${A.date}` : ' is the one in that title'}; cal
 3. The landed head's evidence, read and never written (#635 Q23: containment proves the landing, not the review). The record naming tip, read with the reader's --pr form, pinned to tip as tools/land.sh pins its head (#488): \`cd ${REPO} && ${READER} --pr <pr number> --head <tip>\`, which lists every page of the comments and reviews itself. Exit 0: record {verdict "merge", head: tip, url: the URL it printed}. Exit 1 with "says hold: <url>": {verdict "hold", head: tip, url}. Exit 1 otherwise, or exit 2: {verdict "none", head "", url ""}. reader is the exit status and its first line. CI on tip: \`cd ${REPO} && gh pr checks <pr number> --json name,state,bucket,link\`; ci is green when every check passed or was skipped, red when one failed, pending when one has not finished, none when none is reported; ciUrl is a run's link on that head.
 4. The cleanup. Read the Overnight issue (\`cd ${REPO} && gh issue view <number> --json body,comments\`) and its last "## Morning <date>" comment, which stays the source of the rows: the last one headed exactly that. A later "## Morning <date> (delta)" comment extends it (#969): it gives whole each section that changed since that comment and names each other "### <title> (unchanged)", and each delta is taken against that comment, so read only the latest delta: a section it gives whole from it, a section it names unchanged from that comment, and none it names removed. Close each landed row's issue that is still open, with a comment citing the merge sha: \`cd ${REPO} && gh issue close <n> --comment "Landed in <merge sha> on main."\`. Unassign each partial row's issue: \`cd ${REPO} && gh issue edit <n> --remove-assignee @me\`. Never close the Overnight issue itself: that is a later agent's, once the script has judged it.
 5. Each lane worktree under ${WTROOT}, then the morning worktree ${WTROOT}/morning, then the integration worktree overnight last: remove it only when it is clean and \`git -C ${REPO} merge-base --is-ancestor <its tip> origin/main\` exits 0, with \`git -C ${REPO} worktree remove <path>\`; every other is kept and listed in kept with why. A morning worktree whose tip is not on origin/main holds morning commits not yet landed: keep it. Then \`git -C ${REPO} worktree prune\`.
+5a. The scratch sweep (#943), only after the prune: \`cd ${REPO} && python3 -I tools/scratch_sweep.py --apply\`. It deletes the caches under ${LOG}/, packs the cold nights there into ${LOG}/archive/ and deletes stale directories under ${REPO}/.scratch/, refusing whatever git does not confirm ignored and untracked. That is the one exception to the house rule on where you write: run the command as written, and delete or move nothing by hand. sweep is {exit: its exit status, lastLine: the last line it printed, unchanged}, or {exit: -1, lastLine: ""} when you stopped before this step. A non-zero exit fails nothing: report it in sweep alone, never in reason, and go on to step 6.
 6. phaseFiles: the classification an earlier pass made, ${LOG}/morning-<date>/classify.json, as [{name: "classify", inputs, result}] from its contents; [] when it does not exist.
-Return listing, issue, pr, tip, verifiedHead, originMain, contained, record, ci, ciUrl, closed and unassigned (issue numbers), removed and kept (paths), pruned, phaseFiles and reason ("" unless a step you were told to do failed, and then what failed).`
+Return listing, issue, pr, tip, verifiedHead, originMain, contained, record, ci, ciUrl, closed and unassigned (issue numbers), removed and kept (paths), pruned, sweep, phaseFiles and reason ("" unless a step you were told to do failed, and then what failed; the sweep's exit is never one).`
 
 // The After comment and the close (#635 Q25, Q27): posted exactly as the script wrote it, under its
 // own heading so the "## Morning <date>" comment stays the rows' source, then the close, only when
@@ -2038,6 +2045,13 @@ const settleOf = (date, ap) => {
   for (const q of ap.unread) unsettled.push(`Q${q}: named by a Confirm comment, yielded by no "## Questions:" comment; fix the comment or the Confirm and relaunch`)
   return { settled, unsettled }
 }
+// The sweep's line of the Cleanup section (#943): its last line as it printed it, with its exit status
+// in front when that is not 0. A sweep that exited non-zero is said here and in no refusal.
+const sweepLine = (sw) => {
+  if (!sw || sw.exit < 0) return 'sweep: not run'
+  const last = sw.lastLine || 'no output'
+  return sw.exit === 0 ? `sweep: ${last}` : `sweep: exited ${sw.exit}, failing nothing else: ${last}`
+}
 // The "## After <date>" comment (Q25): the landing and its evidence, the cleanup, what Apply did, each
 // question settled or not, and the close decision. Like the morning's, it carries no backtick span.
 const afterText = (s) => {
@@ -2058,6 +2072,7 @@ const afterText = (s) => {
     `removed: ${a.removed.length ? a.removed.join(', ') : 'none'}`,
     `kept: ${a.kept.length ? a.kept.join(', ') : 'none'}`,
     `pruned: ${a.pruned ? 'yes' : 'no'}`,
+    sweepLine(a.sweep),
   ])
   list('Applied', s.apply.done, 'nothing')
   const mb = s.apply.morning
@@ -2439,7 +2454,7 @@ if (AFTER) {
   return {
     mode: 'after', date: look.date, issue: look.issue, refused: '', runLog: paths(look.date).mdir,
     tip: a.tip, verifiedHead: a.verifiedHead, originMain: a.originMain, pr: a.pr, record: a.record, ci: a.ci,
-    closed: a.closed, unassigned: a.unassigned, removed: a.removed, kept: a.kept, pruned: a.pruned,
+    closed: a.closed, unassigned: a.unassigned, removed: a.removed, kept: a.kept, pruned: a.pruned, sweep: a.sweep,
     refusals, apply: ap.apply, settled, unsettled, close, issueClosed: !!(h && h.closed),
     handover: { url: same ? post.url : h ? h.url : '', posted: !same && !!(h && h.posted), mode: post.mode, extends: post.extends, posts: post.body, note: post.note, text },
     agents: agentsRun, reused,
