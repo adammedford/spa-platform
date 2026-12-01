@@ -1,5 +1,5 @@
 {
- "note": "The records tools/implement_ticket.py writes, for implement-ticket_tests.mjs to serve as its couriers' returns (#1565, and prove's record, #1566). Written on 2026-11-27 by running tools/implement_ticket_tests.py's kind_records (a ticket of each of the tool's KINDS: tickets) and run_records (one run, read to release: run) against that companion's throwaway repository, fake gh and stub check, with its temporary directory replaced by /tmp/implement-ticket-fixture. That companion's FixtureKeys fails when a record the tool writes lacks a key held here, so a record's shape changes in the tool, this file and the script together.",
+ "note": "The records tools/implement_ticket.py writes, for implement-ticket_tests.mjs to serve as its couriers' returns (#1565, prove's record, #1566, and handover's, #1567). Written on 2026-11-30 by running tools/implement_ticket_tests.py's kind_records (a ticket of each of the tool's KINDS: tickets) and run_records (one run, read to release: run) against that companion's throwaway repository, fake gh and stub check, with its temporary directory replaced by /tmp/implement-ticket-fixture. That companion's FixtureKeys fails when a record the tool writes lacks a key held here, so a record's shape changes in the tool, this file and the script together.",
  "tickets": [
   {
    "kind": "dotnet",
@@ -64,7 +64,7 @@
       "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
      }
     ],
-    "base": "dad54b6ee78be42f58e705f2cbd43cd5596c198c",
+    "base": "a6e2c7cb9053db00eb80b214d16651f95f04b016",
     "port": 5180,
     "verdict": "pass",
     "exit": 0,
@@ -142,7 +142,7 @@
       "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
      }
     ],
-    "base": "de36906e1d40a691524077f9a7331731a1c4288c",
+    "base": "195a70e4d7c2396b8cd55234813346ba5c5b7040",
     "port": 5180,
     "verdict": "pass",
     "exit": 0,
@@ -220,7 +220,7 @@
       "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
      }
     ],
-    "base": "05cf687b69083425a0ccbbb3138735ed02ce30c2",
+    "base": "426ee558524c6f5a6d964cba1f26d7a5b7a53aa5",
     "port": 5180,
     "verdict": "pass",
     "exit": 0,
@@ -298,7 +298,7 @@
       "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
      }
     ],
-    "base": "01396df02a8e4d464358750e026b45b30adfee9f",
+    "base": "426ee558524c6f5a6d964cba1f26d7a5b7a53aa5",
     "port": 5180,
     "verdict": "pass",
     "exit": 0,
@@ -375,7 +375,7 @@
       "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
      }
     ],
-    "base": "9fea122eb14b563fe5ce482fe38243382c57013a",
+    "base": "ad3bfaac6c4f8847c0952b46eea3787660707a0b",
     "port": 5180,
     "verdict": "pass",
     "exit": 0,
@@ -455,7 +455,7 @@
      "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
     }
    ],
-   "base": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "base": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "port": 5180,
    "verdict": "pass",
    "exit": 0,
@@ -587,24 +587,24 @@
      "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
     }
    ],
-   "base": "9fea122eb14b563fe5ce482fe38243382c57013a",
-   "head": "9fea122eb14b563fe5ce482fe38243382c57013a",
-   "fork": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "base": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
+   "head": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "verdict": "pass",
    "exit": 0,
-   "why": "#7 is new on task/issue-7-the-thing-prints-its-name-and-its-companion at 9fea122eb14b in /tmp/implement-ticket-fixture/worktrees/issue-7"
+   "why": "#7 is new on task/issue-7-the-thing-prints-its-name-and-its-companion at 447c18b028ea in /tmp/implement-ticket-fixture/worktrees/issue-7"
   },
   "checkFail": {
    "step": "check",
    "issue": 7,
    "worktree": "/tmp/implement-ticket-fixture/worktrees/issue-7",
-   "head": "61cf39ccae8006431866f81050b1adc9bac645e4",
-   "fork": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "head": "9256a84451992f256b2380ad1562c0c25a3e5e38",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "port": 5180,
    "log": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/check.log",
    "started": true,
-   "pid": 59607,
-   "logHead": "61cf39ccae8006431866f81050b1adc9bac645e4",
+   "pid": 36990,
+   "logHead": "9256a84451992f256b2380ad1562c0c25a3e5e38",
    "lastLine": "check: fail: the tests failed.",
    "clean": true,
    "uncommitted": [],
@@ -618,8 +618,8 @@
    },
    "outsideTouches": [],
    "tail": [
-    "HEAD=61cf39ccae8006431866f81050b1adc9bac645e4",
-    "stub check: --full --base 9fea122eb14b563fe5ce482fe38243382c57013a --port 5180",
+    "HEAD=9256a84451992f256b2380ad1562c0c25a3e5e38",
+    "stub check: --full --base 447c18b028eaed40cd6cb85ab9a041f2bc12fc35 --port 5180",
     "check: fail: the tests failed."
    ],
    "testReach": {
@@ -637,9 +637,9 @@
      "--log",
      "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/check.log",
      "--base",
-     "9fea122eb14b563fe5ce482fe38243382c57013a",
+     "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
      "--head",
-     "61cf39ccae8006431866f81050b1adc9bac645e4"
+     "9256a84451992f256b2380ad1562c0c25a3e5e38"
     ]
    },
    "state": "fail",
@@ -651,33 +651,33 @@
    "step": "check",
    "issue": 7,
    "worktree": "/tmp/implement-ticket-fixture/worktrees/issue-7",
-   "head": "8669e2d6e5a9af014d1fa3aa5c15069637b42927",
-   "fork": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "head": "d4663d08f4b19a4b3f642e370ae1d09cb79047fa",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "port": 5180,
    "log": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/check.log",
    "started": true,
-   "pid": 59722,
+   "pid": 37015,
    "state": "running",
-   "logHead": "8669e2d6e5a9af014d1fa3aa5c15069637b42927",
+   "logHead": "d4663d08f4b19a4b3f642e370ae1d09cb79047fa",
    "tail": [
-    "HEAD=8669e2d6e5a9af014d1fa3aa5c15069637b42927",
-    "stub check: --full --base 9fea122eb14b563fe5ce482fe38243382c57013a --port 5180"
+    "HEAD=d4663d08f4b19a4b3f642e370ae1d09cb79047fa",
+    "stub check: --full --base 447c18b028eaed40cd6cb85ab9a041f2bc12fc35 --port 5180"
    ],
    "verdict": "fail",
    "exit": 2,
-   "why": "no verdict yet: the check for this head is still running (pid 59722); run check again"
+   "why": "no verdict yet: the check for this head is still running (pid 37015); run check again"
   },
   "checkPass": {
    "step": "check",
    "issue": 7,
    "worktree": "/tmp/implement-ticket-fixture/worktrees/issue-7",
-   "head": "7c1cc77a338ba6e3ed2fc09d8bfb09f26be518c8",
-   "fork": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "head": "9499c45405403ef2b6762e4e53b6b7b9afb9129c",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "port": 5180,
    "log": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/check.log",
    "started": true,
-   "pid": 59896,
-   "logHead": "7c1cc77a338ba6e3ed2fc09d8bfb09f26be518c8",
+   "pid": 37036,
+   "logHead": "9499c45405403ef2b6762e4e53b6b7b9afb9129c",
    "lastLine": "check: pass: stub",
    "clean": true,
    "uncommitted": [],
@@ -691,22 +691,22 @@
    },
    "outsideTouches": [],
    "tail": [
-    "HEAD=7c1cc77a338ba6e3ed2fc09d8bfb09f26be518c8",
-    "stub check: --full --base 9fea122eb14b563fe5ce482fe38243382c57013a --port 5180",
+    "HEAD=9499c45405403ef2b6762e4e53b6b7b9afb9129c",
+    "stub check: --full --base 447c18b028eaed40cd6cb85ab9a041f2bc12fc35 --port 5180",
     "check: pass: stub"
    ],
    "state": "pass",
    "verdict": "pass",
    "exit": 0,
-   "why": "the full check passed on 7c1cc77a338b, all integrator's"
+   "why": "the full check passed on 9499c4540540, all integrator's"
   },
   "prove": {
    "step": "prove",
    "issue": 7,
    "worktree": "/tmp/implement-ticket-fixture/worktrees/issue-7",
-   "head": "7c1cc77a338ba6e3ed2fc09d8bfb09f26be518c8",
+   "head": "9499c45405403ef2b6762e4e53b6b7b9afb9129c",
    "mutations": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/mutations",
-   "throwaway": "/tmp/implement-ticket-fixture/tmp/implement-prove-7-te_lhc_a",
+   "throwaway": "/tmp/implement-ticket-fixture/tmp/implement-prove-7-kridb5bc",
    "baselines": [
     {
      "project": "tools/thing_tests.py",
@@ -717,7 +717,13 @@
       "tools/thing_tests.py"
      ],
      "exit": 0,
-     "tail": []
+     "tail": [
+      ".",
+      "----------------------------------------------------------------------",
+      "Ran 1 test in 0.000s",
+      "",
+      "OK"
+     ]
     }
    ],
    "patches": [
@@ -729,7 +735,13 @@
      "path": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/mutations/name.patch",
      "result": "proved",
      "exit": 1,
-     "tail": []
+     "tail": [
+      "",
+      "----------------------------------------------------------------------",
+      "Ran 1 test in 0.000s",
+      "",
+      "FAILED (failures=1)"
+     ]
     }
    ],
    "boxes": [
@@ -751,7 +763,60 @@
    "state": "proved",
    "verdict": "pass",
    "exit": 0,
-   "why": "every open box is proved or has no test: 1 patch(es) failed their tests on 7c1cc77a338b"
+   "why": "every open box is proved or has no test: 1 patch(es) failed their tests on 9499c4540540"
+  },
+  "handover": {
+   "step": "handover",
+   "issue": 7,
+   "worktree": "/tmp/implement-ticket-fixture/worktrees/issue-7",
+   "branch": "task/issue-7-the-thing-prints-its-name-and-its-companion",
+   "head": "9499c45405403ef2b6762e4e53b6b7b9afb9129c",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
+   "title": "The thing prints its name, and its companion holds it",
+   "matrix": [
+    {
+     "box": 1,
+     "text": "The thing prints its name.",
+     "seam": "the command line",
+     "tests": [
+      "tools/thing_tests.py"
+     ],
+     "prove": "proved"
+    },
+    {
+     "box": 2,
+     "text": "Its companion fails when the name is wrong.",
+     "seam": "no test: the companion is the test",
+     "tests": [],
+     "prove": "n/a"
+    }
+   ],
+   "outstanding": [
+    "Outstanding: none"
+   ],
+   "files": {
+    "matrix": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/handover/matrix.md",
+    "description": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/handover/description.md",
+    "answer": "/tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/handover/answer.md"
+   },
+   "subject": {
+    "subject": "Merge task issue-7: The thing prints its name, and its companion holds it",
+    "exit": 0
+   },
+   "commands": [
+    "git -C /tmp/implement-ticket-fixture/worktrees/issue-7 push -u origin task/issue-7-the-thing-prints-its-name-and-its-companion",
+    "gh pr create --head task/issue-7-the-thing-prints-its-name-and-its-companion --base main --title 'The thing prints its name, and its companion holds it' --body-file /tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/handover/description.md",
+    "gh issue comment 7 --body-file /tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/handover/answer.md"
+   ],
+   "state": "written",
+   "verdict": "pass",
+   "exit": 0,
+   "why": "#7's bodies are written; nothing left the machine: run handover again with --push, on Adam's word, or the commands it records",
+   "steps": [
+    "On Adam's word: `cd /tmp/implement-ticket-fixture/checkout && python3 -I tools/implement_ticket.py handover 7 --findings /tmp/implement-ticket-fixture/checkout/.scratch/implement/log/7/findings.json --push`",
+    "From a fresh top-level session Adam starts, launch the review-queue workflow by scriptPath /tmp/implement-ticket-fixture/checkout/.claude/workflows/review-queue.js, its header's line, with <the pull request's number> in prs (docs/agents/landing-work.md -> \"Launching the review\"); this session wrote the branch, so it does not review it",
+    "`land <the pull request's number>`, with the merge subject \"Merge task issue-7: The thing prints its name, and its companion holds it\""
+   ]
   },
   "startFinished": {
    "step": "start",
@@ -817,12 +882,12 @@
      "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
     }
    ],
-   "base": "9fea122eb14b563fe5ce482fe38243382c57013a",
-   "head": "7c1cc77a338ba6e3ed2fc09d8bfb09f26be518c8",
-   "fork": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "base": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
+   "head": "9499c45405403ef2b6762e4e53b6b7b9afb9129c",
+   "fork": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "verdict": "pass",
    "exit": 0,
-   "why": "#7 is finished on task/issue-7-the-thing-prints-its-name-and-its-companion at 7c1cc77a338b in /tmp/implement-ticket-fixture/worktrees/issue-7"
+   "why": "#7 is finished on task/issue-7-the-thing-prints-its-name-and-its-companion at 9499c4540540 in /tmp/implement-ticket-fixture/worktrees/issue-7"
   },
   "release": {
    "step": "release",
@@ -897,7 +962,7 @@
      "detail": "2 open box text(s) read, and overnight_collect.py counts 2"
     }
    ],
-   "base": "9fea122eb14b563fe5ce482fe38243382c57013a",
+   "base": "447c18b028eaed40cd6cb85ab9a041f2bc12fc35",
    "verdict": "fail",
    "exit": 1,
    "why": "#7 fails the gate(s) ready-for-agent (its labels are ready-for-human)"
