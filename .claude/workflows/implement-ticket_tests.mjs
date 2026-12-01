@@ -155,7 +155,7 @@ const fail = (msg) => failures.push(msg)
 let checks = 0
 
 try {
-  // 1. meta names implement-ticket and its four phases; the known arguments are #1565's; a bad launch
+  // 1. meta names implement-ticket and its eight phases; the known arguments are #1565's; a bad launch
   //    is refused with next and no agent started.
   checks++
   {
@@ -422,7 +422,7 @@ try {
     if (!mended.prompt('standards:1').includes(`diff ${RUN.checkPass.fork}...${REPAIR_HEADS[0]}`) || mended.prompt('standards:1').includes('new commits since')) fail('a first pre-review after a red check does not read the whole diff')
   }
 
-  // 12. A finished run's next holds the tool's handover command on the findings file, the command the
+  // 10. A finished run's next holds the tool's handover command on the findings file, the command the
   //     fixture's handover record steps through with --push added; the outstanding findings, an
   //     empty list included, are handed to a courier to write there; one that does not confirm is
   //     named in next.
@@ -453,7 +453,7 @@ try {
     if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings courier: ${stopped.labels.join(', ')}`)
   }
 
-  // 10. No prompt and no return holds a review record's line.
+  // 11. No prompt and no return holds a review record's line.
   checks++
   {
     const RECORD = /Reviewed [0-9a-f]{40} against [0-9a-f]{40}/
@@ -462,7 +462,7 @@ try {
     if (allCalls.length < 100) fail(`only ${allCalls.length} prompts were read`)
   }
 
-  // 11. Every return, early or final, has a non-empty next.
+  // 12. Every return, early or final, has a non-empty next.
   checks++
   {
     if (returns.length < 30) fail(`only ${returns.length} runs were made`)

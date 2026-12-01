@@ -1227,7 +1227,7 @@ class Handover(Harness):
                 self.assert_unjudged(code, record, verdict, "handover", "findings file")
                 self.assertFalse((self.log_dir() / "handover").exists())
 
-    def test_without_push_nothing_is_written_and_the_commands_name_the_branch_and_bodies(self):
+    def test_without_push_nothing_leaves_the_machine_and_the_commands_name_the_branch_and_bodies(self):
         self.checked_and_proved()
         code, record, verdict, _ = self.handover()
         self.assert_verdict(code, verdict, "handover", 0)

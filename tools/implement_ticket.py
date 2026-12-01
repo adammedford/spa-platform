@@ -260,12 +260,16 @@ def record_path(number: int, step: str) -> pathlib.Path:
     return LOG_ROOT / str(number) / f"{step}.json"
 
 
-def write_record(number: int, step: str, record: dict) -> None:
-    path = record_path(number, step)
+def write_json(path: pathlib.Path, value: dict) -> None:
+    """value as one JSON line at path, written beside it and renamed, so no reader sees half."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(record) + "\n")
+    temporary.write_text(json.dumps(value) + "\n")
     temporary.replace(path)
+
+
+def write_record(number: int, step: str, record: dict) -> None:
+    write_json(record_path(number, step), record)
 
 
 def read_record(number: int, step: str) -> dict:
@@ -1139,13 +1143,20 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
 # prove's record states that say it ran on its head: `fail` is a run that found the saved mutations
 # unreadable, which the script's repair is handed as a finding and a run may end done on.
 PROVE_RAN = ("proved", "gaps", "fail")
+# What earlier --push runs made, kept apart from handover.json, which a refused or unjudged run
+# overwrites.
+PUSHED = "pushed.json"
 SUBJECT_LINE = re.compile(r"^landing-subjects: subject: (?P<head>.+)$", re.MULTILINE)
 REVIEW_QUEUE = ".claude/workflows/review-queue.js"
 
 
+def one_line(text) -> str:
+    return " ".join(str(text).split())
+
+
 def cell(text: str) -> str:
     """text as one Markdown table cell: on one line, its pipes escaped."""
-    return " ".join(str(text).split()).replace("|", "\\|")
+    return one_line(text).replace("|", "\\|")
 
 
 def matrix_rows(ticket: dict, confirmed, proved: dict) -> list[dict]:
@@ -1189,18 +1200,18 @@ def outstanding_of(path: str | None) -> list[str] | None:
     if path is None:
         return None
     try:
-        held = json.loads(pathlib.Path(path).read_text())
+        parsed = json.loads(pathlib.Path(path).read_text())
     except (OSError, json.JSONDecodeError) as error:
         raise Unjudged(f"the findings file {path} is missing or unreadable: {error}") from error
-    found = held.get("outstanding") if isinstance(held, dict) else None
+    found = parsed.get("outstanding") if isinstance(parsed, dict) else None
     if not isinstance(found, list) or not all(
             isinstance(entry, dict) and all(isinstance(entry.get(key), str)
                                             for key in ("axis", "title", "where"))
             for entry in found):
         raise Unjudged(f"the findings file {path} is not {{\"outstanding\": [{{\"axis\", \"title\", "
                        "\"where\"}, ...]}")
-    return [f"Outstanding: {' '.join(entry['axis'].split())}, {' '.join(entry['where'].split())}: "
-            f"{' '.join(entry['title'].split())}" for entry in found]
+    return [f"Outstanding: {one_line(entry['axis'])}, {one_line(entry['where'])}: "
+            f"{one_line(entry['title'])}" for entry in found]
 
 
 def subject_of(ticket: dict) -> dict:
@@ -1216,12 +1227,8 @@ def subject_of(ticket: dict) -> dict:
     return {"subject": f"{found.group('head').strip()}: {ticket['title']}", "exit": 0}
 
 
-PUSHED = "pushed.json"
-
-
 def pushed_record(number: int) -> dict:
-    """What earlier --push runs wrote, kept apart from handover.json, which a refused or unjudged
-    run overwrites: the head each write was made for, and the URL it returned."""
+    """What earlier --push runs made: the head each write was made for, and the URL it returned."""
     try:
         held = json.loads((LOG_ROOT / str(number) / PUSHED).read_text())
     except FileNotFoundError:
@@ -1231,11 +1238,8 @@ def pushed_record(number: int) -> dict:
     return held if isinstance(held, dict) else {}
 
 
-def save_pushed(number: int, held: dict) -> None:
-    path = LOG_ROOT / str(number) / PUSHED
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(held) + "\n")
-    temporary.replace(path)
+def save_pushed(number: int, made: dict) -> None:
+    write_json(LOG_ROOT / str(number) / PUSHED, made)
 
 
 def remote_head(branch: str, wt: pathlib.Path) -> str | None:
@@ -1308,6 +1312,8 @@ def do_handover(number: int, args) -> tuple[int, dict, str]:
     lines = outstanding if outstanding is not None else ["Outstanding: none recorded"]
     lines = lines or ["Outstanding: none"]
     subject = subject_of(ticket)
+    made = pushed_record(number)
+    remote = (remote_head(branch, wt), open_request(branch)) if args.push else None
     if isinstance(confirmed, dict):
         seams = "\n".join(f"- {seam['name']}: {seam['interface']} (box(es) "
                           f"{', '.join(map(str, seam['boxes']))})" for seam in confirmed["seams"])
@@ -1316,12 +1322,13 @@ def do_handover(number: int, args) -> tuple[int, dict, str]:
     else:
         chose = ("No seams were confirmed: the build agent chose its own (seams `implementer`), "
                  "and the commits below hold its tests.")
-    description = f"Closes #{number}\n\n## Coverage\n\n{matrix}\n\n" + "\n".join(lines) + "\n"
+    tail = "\n".join(lines) + "\n"
+    description = f"Closes #{number}\n\n## Coverage\n\n{matrix}\n\n" + tail
     answer = (f"## Answer\n\nBuilt on `{branch}` at {head}, forked from {fork}:\n\n"
               + "\n".join(f"- {line}" for line in commits) + f"\n\n{chose}\n\n"
               f"The full check's last line on {head[:12]}: `{checked.get('lastLine')}`\n\n"
               f"Each open box, its seam, its tests and what `tools/implement_ticket.py prove` "
-              f"found when its saved break was re-run:\n\n{matrix}\n\n" + "\n".join(lines) + "\n")
+              f"found when its saved break was re-run:\n\n{matrix}\n\n" + tail)
     directory = LOG_ROOT / str(number) / "handover"
     directory.mkdir(parents=True, exist_ok=True)
     files = {"matrix": directory / "matrix.md", "description": directory / "description.md",
@@ -1341,23 +1348,21 @@ def do_handover(number: int, args) -> tuple[int, dict, str]:
 
     code, why = 0, (f"#{number}'s bodies are written; nothing left the machine: run handover "
                     "again with --push, on Adam's word, or the commands it records")
-    request = None
+    request = made.get("request")
     if args.push:
-        code, why, request = push(number, record, wt, branch, head, title, files)
-    elif (held := pushed_record(number).get("request")):
-        request = held
+        code, why, request = push(number, record, wt, head, title, files, made, *remote)
     record["state"] = "pushed" if args.push and code == 0 else "fail" if code else "written"
     record["steps"] = steps(number, args, request, subject)
     return code, record, why
 
 
-def push(number: int, record: dict, wt: pathlib.Path, branch: str, head: str, title: str,
-         files: dict) -> tuple[int, str, dict | None]:
+def push(number: int, record: dict, wt: pathlib.Path, head: str, title: str, files: dict,
+         made: dict, found_head: str | None, request: dict | None) -> tuple[int, str, dict | None]:
     """The three writes, in order, each skipped when it was already made, stopping at the first that
-    fails: the branch pushed, the pull request opened, the Answer posted."""
-    held = pushed_record(number)
-    found_head = remote_head(branch, wt)
-    request = open_request(branch)
+    fails: the branch pushed, the pull request opened, the Answer posted. made is pushed.json's
+    record; found_head is origin's sha for the branch and request its open pull request, both read
+    before any file was written."""
+    branch = record["branch"]
     writes = []
     record["writes"] = writes
 
@@ -1372,8 +1377,8 @@ def push(number: int, record: dict, wt: pathlib.Path, branch: str, head: str, ti
         if done.returncode != 0:
             return failed("push", (done.stderr or done.stdout).strip()[-300:])
         writes.append({"write": "push", "result": "made", "head": head})
-    held["push"] = {"head": head}
-    save_pushed(number, held)
+    made["push"] = {"head": head}
+    save_pushed(number, made)
 
     if request:
         writes.append({"write": "pull request", "result": "found", "url": request["url"]})
@@ -1384,24 +1389,24 @@ def push(number: int, record: dict, wt: pathlib.Path, branch: str, head: str, ti
         except Unjudged as error:
             return failed("pull request", str(error))
         url = last_url(out)
-        number_of = re.search(r"/pull/(\d+)$", url or "")
-        if not number_of:
+        found = re.search(r"/pull/(\d+)$", url or "")
+        if not found:
             return failed("pull request", f"gh pr create printed no pull request URL: {out[-300:]}")
-        request = {"number": int(number_of.group(1)), "url": url}
+        request = {"number": int(found.group(1)), "url": url}
         writes.append({"write": "pull request", "result": "made", "url": url})
-    held["request"] = request
-    save_pushed(number, held)
+    made["request"] = request
+    save_pushed(number, made)
 
-    if held.get("answer", {}).get("head") == head:
-        writes.append({"write": "answer", "result": "found", "url": held["answer"]["url"]})
+    if made.get("answer", {}).get("head") == head:
+        writes.append({"write": "answer", "result": "found", "url": made["answer"]["url"]})
     else:
         try:
             out = gh("issue", "comment", str(number), "--body-file", str(files["answer"]))
         except Unjudged as error:
             return failed("answer", str(error))
         url = last_url(out)
-        held["answer"] = {"head": head, "url": url}
-        save_pushed(number, held)
+        made["answer"] = {"head": head, "url": url}
+        save_pushed(number, made)
         writes.append({"write": "answer", "result": "made", "url": url})
     return 0, (f"#{number} is handed over at {head[:12]}: pull request {request['url']}, its "
                "Answer posted"), request
@@ -1419,10 +1424,10 @@ def steps(number: int, args, request: dict | None, subject: dict) -> list[str]:
                f"scriptPath {ROOT / REVIEW_QUEUE}, its header's line, with {pr} in prs "
                "(docs/agents/landing-work.md -> \"Launching the review\"); this session wrote "
                "the branch, so it does not review it")
-    head = (f"with the merge subject \"{subject['subject']}\"" if subject["subject"] else
+    merge = (f"with the merge subject \"{subject['subject']}\"" if subject["subject"] else
             "with the merge subject `python3 -I tools/landing_subjects.py --subject-for` gives: it "
             f"gave none here (exit {subject['exit']}: {' '.join(subject['why'])})")
-    out.append(f"`land {pr}`, {head}")
+    out.append(f"`land {pr}`, {merge}")
     return out
 
 
