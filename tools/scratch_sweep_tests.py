@@ -344,6 +344,48 @@ class AGuardRefusesBeforeAnythingGoes(Case):
         self.assertTrue(self.exists(".scratch/old-session/a.txt"), out)
 
 
+class WhatCannotBeReadRefuses(Case):
+    """A directory the sweep cannot list refuses the run (#943 review): read as empty, a fresh file
+    inside it would leave a session directory looking old enough to delete."""
+
+    def unreadable(self, rel):
+        path = self.repo / rel
+        path.chmod(0o000)
+        # Registered after the throwaway directory's clean-up, so it runs first and that one can
+        # remove the tree.
+        self.addCleanup(path.chmod, 0o755)
+        try:
+            os.listdir(path)
+        except PermissionError:
+            return
+        self.fail(f"the premise: {rel} at mode 000 can still be listed (is this run root?), so the case "
+                  "would judge nothing")
+
+    def test_a_stale_directory_holding_one_it_cannot_list_refuses_and_deletes_nothing(self):
+        self.write("old-session/a.txt", "z", days=30, base=self.repo / ".scratch")
+        self.write("old-session/sub/fresh.txt", "fresh", days=0, base=self.repo / ".scratch")
+        self.unreadable(".scratch/old-session/sub")
+
+        code, out, err = self.sweep("--apply")
+
+        self.assertEqual(1, code, out + err)
+        last = out.splitlines()[-1] if out else ""
+        self.assertTrue(last.startswith("scratch_sweep: refused: "), out + err)
+        self.assertIn("Permission denied", last)
+        self.assertEqual("", err, "the run ended on a traceback")
+        self.assertTrue(self.exists(".scratch/old-session/a.txt"), out)
+
+    def test_a_log_it_cannot_list_refuses_on_its_verdict_line(self):
+        self.log("issue-417-schema668/obj/p.bin", 30, days=2)
+        self.unreadable(LOG)
+
+        code, out, err = self.sweep()
+
+        self.assertEqual(1, code, out + err)
+        self.assertEqual("", err, "the run ended on a traceback")
+        self.assertTrue(out.splitlines()[-1].startswith("scratch_sweep: refused: "), out)
+
+
 class APackRemovesOnlyWhatItsArchiveLists(Case):
 
     def test_an_archive_lacking_a_path_leaves_the_night_in_place(self):

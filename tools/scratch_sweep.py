@@ -46,7 +46,9 @@ pack or write must be one `git check-ignore` confirms ignored, and none may be o
 `git ls-files --error-unmatch` finds tracked, a tracked file inside a directory included. Either
 refuses the whole run, naming each path. A gh call that fails, or a listing that comes back as long
 as its --limit and so may be cut short, refuses it too: an open pull request it did not see would
-read as nothing naming a cache (CODING_STANDARDS.md -> "A check fails closed").
+read as nothing naming a cache (CODING_STANDARDS.md -> "A check fails closed"). So does a path the
+rules cannot read, a directory inside an entry among them: its files unread would make the entry
+look older than it is.
 
 --apply prints the listing a dry run prints, then each thing it did, then the size of
 .scratch/overnight/log/ before and after. Every run ends on one line starting "scratch_sweep: ",
@@ -120,6 +122,10 @@ class Action(NamedTuple):
     archive: str = ""     # rule 2: the archive's name under archive/
 
 
+def _raise(error: OSError) -> None:
+    raise error
+
+
 def measure(path: pathlib.Path) -> Measure:
     """Size, newest mtime and cache flag of an entry, read with lstat and never through a link."""
     top = os.lstat(path)
@@ -127,7 +133,11 @@ def measure(path: pathlib.Path) -> Measure:
     if not stat.S_ISDIR(top.st_mode):
         return Measure(top.st_size if stat.S_ISREG(top.st_mode) else 0, top.st_mtime, False, (name,))
     size, newest, cache, paths = 0, None, False, [name]
-    for root, dirs, files in os.walk(path, followlinks=False):
+    # os.walk skips a directory it cannot list unless told otherwise, and an unlisted directory's
+    # files would then read as absent: a fresh file in it would leave the entry looking old (#943
+    # review). So a listing that fails raises, and the run refuses (CODING_STANDARDS.md -> "A check
+    # fails closed"). https://docs.python.org/3/library/os.html#os.walk ("onerror")
+    for root, dirs, files in os.walk(path, followlinks=False, onerror=_raise):
         here = pathlib.Path(root)
         base = pathlib.Path(name) / here.relative_to(path)
         for d in list(dirs):
@@ -411,7 +421,11 @@ def main(argv: list) -> int:
     parser.add_argument("--apply", action="store_true", help="act on the listing")
     args = parser.parse_args(argv)
 
-    top = git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel")
+    try:
+        top = git(pathlib.Path.cwd(), "rev-parse", "--show-toplevel")
+    except OSError as error:
+        print(f"{PREFIX}refused: git could not run: {error}; nothing was deleted or moved")
+        return 1
     if top.returncode != 0:
         print(f"{PREFIX}refused: not in a git checkout: {top.stderr.strip()}; nothing was deleted or moved")
         return 1
@@ -427,7 +441,9 @@ def main(argv: list) -> int:
         actions += rule_sessions(repo, now)
         acting = [a for a in actions if a.verb != "keep"]
         guard(repo, acting)
-    except Refused as error:
+    except (Refused, OSError) as error:
+        # An OSError here is a path the rules could not read (#943 review): it refuses, on the
+        # verdict line the After comment records, rather than ending on a traceback.
         print(f"{PREFIX}refused: {error}; nothing was deleted or moved")
         return 1
 
@@ -448,7 +464,11 @@ def main(argv: list) -> int:
               f"bytes, rule 3 would free {totals[3]} bytes; nothing was deleted or moved")
         return 0
 
-    before = size_of(log)
+    try:
+        before = size_of(log)
+    except OSError as error:
+        print(f"{PREFIX}refused: {error}; nothing was deleted or moved")
+        return 1
     done = []
     try:
         for a in acting:
@@ -462,7 +482,11 @@ def main(argv: list) -> int:
     except (Failed, OSError) as error:
         print(f"{PREFIX}failed: {error}; done before it: {len(done)} of {len(acting)}")
         return 1
-    after = size_of(log)
+    try:
+        after = size_of(log)
+    except OSError as error:
+        print(f"{PREFIX}failed: {LOG}/ could not be measured after: {error}; done: {len(done)} of {len(acting)}")
+        return 1
     print(f"{PREFIX}applied: {len(done)} of {len(acting)} done; {LOG}/ was {before} bytes, now {after} "
           f"bytes; rule 3 freed {totals[3]} bytes under {SCRATCH}/")
     return 0
