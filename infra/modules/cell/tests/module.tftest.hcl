@@ -1329,9 +1329,9 @@ run "the_task_role_reads_this_cell_s_client_secret_path_and_no_wider_path" {
   assert {
     condition = (
       one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "ReadClientSecrets"]).actions
-      == toset(["ssm:GetParameter", "ssm:GetParameters"])
+      == toset(["ssm:GetParameter"])
     )
-    error_message = "Reading a client secret is GetParameter by name and version (ADR-0003). Writing or listing parameters is not the gateway's."
+    error_message = "Reading a client secret is GetParameter by name and version (ADR-0003), the one read contracts/runtime-contract.md names. A batched read, a write or a listing is not the gateway's."
   }
 
   # The anti-widening half, and the reason this run exists at all: the granted prefix admits this
@@ -2507,6 +2507,47 @@ run "under_dynamodb_the_task_role_holds_exactly_the_table_and_ring_grants" {
   }
 }
 
+# The grants tie (P-03, #1352). contracts/runtime-contract.md -> "Identity" names every AWS action the
+# gateway image calls, in one table per setting that turns a group on. The cell is one way of meeting
+# that contract, so with every optional input that adds a task-role statement set, and the two that
+# could add one later (the ring's KMS key and the two-task cell), the role's actions are exactly the
+# contract's. A new call in the image then reaches this module only through a change request to the
+# contract. The actions are read out of the contract's tables at test time, never copied here.
+#
+# Actions only: the resources each statement names are held by the runs above, and that the
+# contract names nothing the image does not call is a review of src/. The contract's prose names
+# kms:Encrypt and kms:Decrypt for a customer managed key; those sit outside its tables, and this
+# module grants neither (variables.tf -> data_protection_kms_key_id). Every statement is compared:
+# the SessionManagerMessages statement the tie once had to leave out went with #787, and the
+# bastion's role, which holds the tunnel's grant, is not the gateway's.
+#
+# Mutations that turn this run red: a row dropped from one of the contract's Identity tables
+# (dynamodb:BatchWriteItem); an action added to a task-role statement in iam.tf
+# (ssm:GetParameters on ReadClientSecrets).
+run "with_every_optional_input_the_task_role_s_actions_are_the_runtime_contract_s" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+    data_protection_kms_key_id       = "alias/spa-platform-poc-data-protection"
+    multi_task                       = true
+  }
+
+  assert {
+    condition = (
+      toset(flatten([for s in data.aws_iam_policy_document.task.statement : s.actions]))
+      == toset([
+        for m in regexall(
+          "(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|",
+          regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]
+        ) : m[0]
+      ])
+    )
+    error_message = "The task role's actions are exactly the ones contracts/runtime-contract.md -> \"Identity\" names, no more and no fewer. The role grants ${jsonencode(sort(flatten([for s in data.aws_iam_policy_document.task.statement : s.actions])))}; contracts/runtime-contract.md names ${jsonencode(sort([for m in regexall("(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|", regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]) : m[0]]))}. A call the image adds is a change request to contracts/runtime-contract.md before it is a grant here."
+  }
+}
+
 # Mutations that turn this run red: any one of the four keys dropped from ecs.tf's
 # platform_configuration, or renamed (Session__Table); Session__TableName set to a name other than
 # the table's; the key id read from the prefix variable.
@@ -2650,7 +2691,7 @@ run "under_memory_the_cell_is_phase_1_s_unchanged" {
 #
 # A digest is a literal, so a Phase 1 change that is meant to alter either object fails here too.
 # That is the point: the author then says, in the same change, that the Phase 1 plan moved. The
-# failing assertion prints the new digest as its "actual" value. It has moved four times. First #347 put
+# failing assertion prints the new digest as its "actual" value. It has moved five times. First #347 put
 # stopTimeout = 30 on the gateway container, whichever the inputs, because F1's shutdown relations
 # hold of a one-task cell as of a two-task one (the run on the roll above). 30 is Fargate's default,
 # so a task behaves as before, but the definition's bytes changed, the next apply registers a new
@@ -2663,8 +2704,11 @@ run "under_memory_the_cell_is_phase_1_s_unchanged" {
 # made the roots read-only and gave the gateway its /tmp mount point (the runs on the read-only root
 # and on the one writable path above), and took the SessionManagerMessages statement off the task
 # role, which moved the statements' digest for the first time; that apply registers one more revision
-# and rolls the service once. The digests below are the definition with all four, and the statements
-# with the tunnel's grant gone.
+# and rolls the service once. Then #1352 took ssm:GetParameters off ReadClientSecrets, since the
+# gateway never sends it and contracts/runtime-contract.md does not name it, which moved the
+# statements' digest a second time; the role's policy changes in place and the task definition does
+# not. The digests below are the definition with all four, and the statements with the tunnel's grant
+# and the batched read gone.
 #
 # Mutations that turn this run red: the table's count made 1 (the table then exists under memory);
 # any environment value on the default changed, or one added or removed (Session__MaxSessions to
@@ -2689,8 +2733,8 @@ run "under_memory_the_plan_is_phase_1_s_byte_for_byte" {
   }
 
   assert {
-    condition     = sha256(jsonencode(data.aws_iam_policy_document.task.statement)) == "6c2bc3dee1d4781c81b128659fae4d7c643ff48145cb60c718dfa39f258e5edb"
-    error_message = "Under memory the task role's statements are the ones Phase 1 planned before #338 less the ssmmessages grant #787 removed, byte for byte."
+    condition     = sha256(jsonencode(data.aws_iam_policy_document.task.statement)) == "f48db557671471ddf81523fc6d961d976a93bf292b10b78cbe67be723719f7ab"
+    error_message = "Under memory the task role's statements are the ones Phase 1 planned before #338 less the ssmmessages grant #787 removed and the ssm:GetParameters #1352 removed, byte for byte."
   }
 }
 

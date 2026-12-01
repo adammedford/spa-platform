@@ -186,8 +186,9 @@ data "aws_iam_policy_document" "task" {
   }
 
   # A registry entry's clientSecretRef names a parameter and a version, and the gateway resolves it
-  # when it builds a snapshot (ADR-0003). GetParameter is the single read and GetParameters the
-  # batched one; no write, no history and no listing.
+  # when it builds a snapshot (ADR-0003). GetParameter, the one read the gateway sends, and the one
+  # contracts/runtime-contract.md -> "Identity" names: no batched read, no write, no history and no
+  # listing.
   #
   # The parameters are SecureString under the AWS-managed key aws/ssm, which is what the
   # parameter's writer chooses when it names no key. No kms:Decrypt is granted here, because the AWS-managed key's own
@@ -202,10 +203,7 @@ data "aws_iam_policy_document" "task" {
     sid    = "ReadClientSecrets"
     effect = "Allow"
 
-    actions = [
-      "ssm:GetParameter",
-      "ssm:GetParameters",
-    ]
+    actions = ["ssm:GetParameter"]
 
     resources = [local.client_secret_parameter_arn]
   }
