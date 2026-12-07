@@ -1,14 +1,47 @@
 # Enterprise SPA Platform
 
-An internal-only AWS platform that serves many SPAs from one private S3 bucket, through one
-internal ALB and one ASP.NET Core 10 gateway. Each SPA has its own OAuth client, and tokens
-stay on the server.
+An open-source gateway that serves many single-page apps from one front door and keeps every OAuth
+token on the server.
 
-**The gateway is the product.** One process resolves the app from the request host, holds that app's
-OAuth client and server-side session, and is the only thing in the platform that handles a browser
-request. The Terraform, the fixtures, the test identity provider and the suites all exist to prove
-something about it. `docs/roadmap.md` is the path from the mechanism that was proved on a spike to a
-release an enterprise could adopt.
+## The problem
+
+SPAs that hold tokens in the browser leak them to any script on the page. Giving each app its own
+backend-for-frontend fixes that, but at 50 or 500 apps it means 50 or 500 services to run.
+
+## What this does
+
+One ASP.NET Core 10 gateway does the backend-for-frontend job for all of them:
+
+- resolves the app from the request host;
+- signs the user in with that app's own OAuth client;
+- holds the session and tokens server-side;
+- proxies API calls, swapping the cookie for that app's access token;
+- lets one shell host several fragments, each with its own client, token and API routes, behind a
+  logical boundary rather than isolation ([GAP-31](docs/gaps.md));
+- onboards an app with one registry entry and one `tools/spactl` release.
+
+```
+Browser ──cookie──▶ Internal ALB ──▶ Gateway
+                                      ├─▶ S3 (app files)
+                                      ├─▶ IdP (sign-in, refresh)
+                                      ├─▶ DynamoDB (sessions)
+                                      └─▶ APIs (Bearer token)
+```
+
+Runs on AWS, inside your network. Proven on Cognito; a PingFederate profile is built in, and no
+result against the real product is published ([GAP-28](docs/gaps.md)).
+
+## Try it
+
+No AWS needed: run the hermetic cell from a clone. See [`tests/e2e/README.md`](tests/e2e/README.md).
+
+## Status
+
+Pre-release. Gate status is below; known gaps are in [`docs/gaps.md`](docs/gaps.md).
+
+**The gateway is the product.** The Terraform, the fixtures, the test identity provider and the
+suites all exist to prove something about it. `docs/roadmap.md` is the path from the mechanism that
+was proved on a spike to a release an enterprise could adopt.
 
 ## Where the gateway stands
 
