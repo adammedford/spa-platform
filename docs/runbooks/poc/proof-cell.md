@@ -126,12 +126,16 @@ The last line prints `1`. Cognito refuses to delete a client's last secret.
 
 ### Checks for the first walk (#244)
 
-These rest on reading, not on a run, and the first walk settles them:
+Both rested on reading until the walk of 2026-11-03 settled them
+([#244](https://github.com/adammedford/spa-platform/issues/244#issuecomment-6611148792), `main` at
+71d8602, before the split of #1356; provider hashicorp/aws 6.68.0):
 
-- that `terraform apply -refresh-only` in the apps root moves the parameter's `version` in state
-  although the value is ignored, and that its plan shows nothing else;
-- that a plain `terraform plan` in the apps root after step 7 is empty, with the client's original
-  secret deleted.
+- `terraform apply -refresh-only` in the apps root moves the parameter's `version` in state although
+  the value is ignored: app 1's parameter went from version 1 to 2, and the `clients` output's
+  `secretVersion` with it. Its plan showed one thing more, `+ tags = {}` on
+  `aws_ssm_parameter.client_secret["app1"]` and `["app2"]`, which the reference step 4 now admits.
+- A plain `terraform plan -detailed-exitcode` in the apps root after step 7, with the client's
+  original secret deleted, exits 0 with `No changes.`
 
 ## Onboarding an app on the proof cell
 
