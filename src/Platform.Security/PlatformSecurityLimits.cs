@@ -8,10 +8,10 @@ namespace Platform.Security;
 /// (<c>contracts/http-contract.md</c> -> Errors; N-20), and answers 408 to a request whose headers
 /// do not arrive within the header deadline.
 ///
-/// The limits and the header deadline are Kestrel's own defaults, set explicitly so that a
-/// framework upgrade that moved a default does not move the gateway's limits with it. The
-/// keep-alive interval is not Kestrel's default: it is set above the load balancer's idle timeout
-/// (see <see cref="KeepAliveTimeoutSeconds"/>). Nothing compares them with Kestrel's defaults:
+/// The limits and both timeouts are Kestrel's own defaults, set explicitly so that a framework
+/// upgrade that moved a default does not move the gateway's limits with it. The keep-alive interval
+/// has a second reason: it must stay above the load balancer's idle timeout (see
+/// <see cref="KeepAliveTimeoutSeconds"/>). Nothing compares them with Kestrel's defaults:
 /// <c>AddPlatformSecurity_applies_the_limits_to_kestrel</c> proves they are applied, not that they
 /// still equal the framework's.
 ///
@@ -46,9 +46,10 @@ public static class PlatformSecurityLimits
     public const int RequestHeadersTimeoutSeconds = 30;
 
     /// <summary>
-    /// How long Kestrel keeps an idle connection open between requests, in seconds. Above the
-    /// reference load balancer's default 60-second idle timeout, so the gateway never closes an idle
-    /// connection the load balancer is about to reuse; the load balancer closes first.
+    /// How long Kestrel keeps an idle connection open between requests, in seconds. Kestrel's
+    /// default, pinned because it is above the reference load balancer's default 60-second idle
+    /// timeout, so the gateway never closes an idle connection the load balancer is about to reuse;
+    /// the load balancer closes first.
     /// </summary>
     public const int KeepAliveTimeoutSeconds = 130;
 
