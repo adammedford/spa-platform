@@ -219,13 +219,14 @@ line of it:
 - **Rule 2.** Secret rotation's refresh-only apply (its step 4) asks for a `yes` this tool's shell
   cannot type: run without one it prints its plan and exits 1 with `error asking for approval:
   EOF`, applying nothing. So first `shown terraform -chdir=infra/envs/poc/apps plan -refresh-only
-  -input=false -out="$RUN/refresh.tfplan"`, a read, whose plan must move the parameter's `version`
-  and nothing else (the runbook's own test). The route's plan list on that file leads the confirm,
-  with `resource_drift` in place of `resource_changes`: a refresh-only plan reports its moves there
-  and has no `resource_changes`, so the line as written prints no rows, and with the swap an empty
-  list is a refresh that moved nothing, which fails that test (#1136). Then, on confirm, the
-  runbook's apply line as written with the approval on its standard input, `printf 'yes\n' | shown
-  terraform ...`, which is rule 2's confirm given through the shell and not an edit of the line.
+  -input=false -out="$RUN/refresh.tfplan"`, a read, whose plan must show the lines the runbook's
+  step 4 admits and nothing else (the runbook's own test, which names them). The route's plan list
+  on that file leads the confirm, with `resource_drift` in place of `resource_changes`: a
+  refresh-only plan reports its moves there and has no `resource_changes`, so the line as written
+  prints no rows, and with the swap an empty list is a refresh that moved nothing, which fails that
+  test (#1136). Then, on confirm, the runbook's apply line as written with the approval on its
+  standard input, `printf 'yes\n' | shown terraform ...`, which is rule 2's confirm given through
+  the shell and not an edit of the line.
   The deletion of the old secret at the provider (secret rotation's
   step 7) and the removal of app 1's entry (step 2 of ending an app's sessions) each run on a
   confirm that names what goes (the secret's count before, the app and the release it comes back
