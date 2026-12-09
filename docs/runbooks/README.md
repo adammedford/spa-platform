@@ -67,10 +67,12 @@ spactl() { dotnet run --project tools/spactl -- "$@"; }
 
 Every `spactl` command that writes the registry takes `--config <platform-config.json>`, whose
 `Policy` and `Issuers` sections bound the document. The bounds must be the gateway's own, or
-`spactl` accepts an entry the gateway then refuses. The scripts build that file from the running
-gateway's task definition and delete it on exit (`read_platform_config` in
-`tools/scripts/cell-common.sh`); by hand it is the same three calls, into a directory only you can
-read:
+`spactl` accepts an entry the gateway then refuses. The scripts build that file from the gateway
+container's environment in the running task definition and delete it on exit (`read_platform_config`
+in `tools/scripts/cell-common.sh`). That environment holds the settings of
+`contracts/platform-config.schema.json` in the form the image reads them, which
+`contracts/runtime-contract.md` → "Configuration form" states. By hand it is the same three calls,
+into a directory only you can read:
 
 ```bash
 umask 077
