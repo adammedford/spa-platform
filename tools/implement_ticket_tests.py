@@ -8,12 +8,13 @@ checkout of a throwaway repository with a bare origin, in an environment that in
 tools/overnight_collect_tests.py runs its own: a fake `gh` on PATH answers from a world file and logs
 every call, so no case reaches GitHub. The repository holds the tool and the rules it loads by path
 (tools/overnight_collect.py, tools/ticket_shape.py, .github/path-ownership.py, .github/touches.sh,
-OWNERSHIP.md), copied from this checkout, beside two stubs: a tools/check.sh that writes the log a
-case chooses and counts its runs, and a tools/test_reach.py that prints one fixed judgement. The
-Prove cases commit a stub test project, tools/thing_tests.py, which fails when tools/thing.py says
-"broken", and save mutations as the build prompt asks; `python3` on PATH is this interpreter, which
-prove runs a script project with, and TMPDIR is the case's own, so a throwaway worktree left behind
-is seen. Each of
+OWNERSHIP.md), copied from this checkout, beside three stubs: a tools/check.sh that writes the log a
+case chooses and counts its runs, a tools/test_reach.py that prints one fixed judgement, and a
+tools/landing_subjects.py that answers --subject-for with the subject a case chooses. The Prove and
+Handover cases commit a stub test project, tools/thing_tests.py, which fails when tools/thing.py
+says "broken", and save mutations as the build prompt asks; `python3` on PATH is this interpreter,
+which prove runs a script project with, and TMPDIR is the case's own, so a throwaway worktree left
+behind is seen; the bare origin is where handover --push pushes. Each of
 those cases asserts on the record the command writes, its verdict line and its exit code, and on what
 the fake gh and git show afterwards. A case may overwrite one of the copied rules in that checkout,
 uncommitted, to make it misbehave. The Launcher cases run the tool's LAUNCHER alone, with no
@@ -52,18 +53,25 @@ def load(name: str):
 collect = load("overnight_collect")
 
 # The fake gh. `issue view` prints the world's issue, `issue edit` adds or removes the world's own
-# login as an assignee, `api graphql` prints the world's answer, and anything else exits 97. Every
-# call is logged as a JSON line of its arguments; GH_FAIL fails it as gh does offline.
+# login as an assignee, `api graphql` prints the world's answer, `pr create` adds a pull request to
+# the world, with the sha GH_ORIGIN holds for its head branch at that moment, and prints its URL,
+# `pr list --head` prints the open ones for that branch, `issue comment` adds a comment and prints
+# its URL, and anything else exits 97. Every call is logged as a JSON line
+# of its arguments; GH_FAIL fails it as gh does offline, and GH_FAIL_ON fails only the calls whose
+# arguments, joined by spaces, start with its value.
 GH = """#!{python} -I
-import json, os, sys
+import json, os, subprocess, sys
 args = sys.argv[1:]
 with open(os.environ["GH_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
-if os.environ.get("GH_FAIL"):
+if os.environ.get("GH_FAIL") or (os.environ.get("GH_FAIL_ON")
+                                 and " ".join(args).startswith(os.environ["GH_FAIL_ON"])):
     sys.stderr.write("gh: could not reach GitHub\\n")
     sys.exit(1)
 path = os.environ["GH_WORLD"]
 world = json.load(open(path))
+def option(name):
+    return args[args.index(name) + 1]
 if args[:2] == ["issue", "view"]:
     print(json.dumps(world["issue"]))
 elif args[:2] == ["issue", "edit"]:
@@ -77,6 +85,26 @@ elif args[:2] == ["issue", "edit"]:
     print(world["issue"]["url"])
 elif args[:2] == ["api", "graphql"]:
     print(json.dumps(world.get("graphql", {{}})))
+elif args[:2] == ["pr", "create"]:
+    prs = world.setdefault("prs", [])
+    number = 100 + len(prs)
+    url = "https://github.com/o/r/pull/" + str(number)
+    prs.append({{"number": number, "url": url, "headRefName": option("--head"),
+                "baseRefName": option("--base"), "title": option("--title"), "state": "OPEN",
+                "body": open(option("--body-file")).read(),
+                "remoteHead": subprocess.run(["git", "ls-remote", os.environ["GH_ORIGIN"],
+                                              "refs/heads/" + option("--head")],
+                                             capture_output=True, text=True).stdout.split()[:1]}})
+    json.dump(world, open(path, "w"))
+    print("Creating pull request\\n" + url)
+elif args[:2] == ["pr", "list"]:
+    print(json.dumps([{{"number": pr["number"], "url": pr["url"]}} for pr in world.get("prs", [])
+                      if pr["headRefName"] == option("--head") and pr["state"] == "OPEN"]))
+elif args[:2] == ["issue", "comment"]:
+    comments = world.setdefault("comments", [])
+    comments.append({{"issue": args[2], "body": open(option("--body-file")).read()}})
+    json.dump(world, open(path, "w"))
+    print(world["issue"]["url"] + "#issuecomment-" + str(len(comments)))
 else:
     sys.exit(97)
 """
@@ -93,6 +121,22 @@ REACH = """import json, sys
 print(json.dumps({"failedAt": "tests", "verdict": "check: fail: the tests failed.",
                   "projects": [{"project": "tests/Stub.Tests", "reachedBy": ["stub (project)"]}],
                   "changed": sys.argv[1:]}))
+"""
+
+# The stub tools/landing_subjects.py: it logs its arguments and answers --subject-for with the head
+# the case writes to $STUB_DIR/subject, or "Merge task <id>", exiting as $STUB_DIR/subject-exit says.
+SUBJECTS = """import os, pathlib, sys
+stub = pathlib.Path(os.environ["STUB_DIR"])
+with open(stub / "subjects.log", "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+code = int((stub / "subject-exit").read_text()) if (stub / "subject-exit").exists() else 0
+if code:
+    print("landing-subjects: fail: the open-issue listing could not be read whole")
+    sys.exit(code)
+head = ((stub / "subject").read_text().strip() if (stub / "subject").exists()
+        else "Merge task " + sys.argv[2])
+print("landing-subjects: open box: 2 something")
+print("landing-subjects: subject: " + head)
 """
 
 BODY = """**Plan row:** none
@@ -166,6 +210,7 @@ class Harness(unittest.TestCase):
         self.set_issue(issue())
 
         self.origin, self.checkout = base / "origin.git", base / "checkout"
+        self.env["GH_ORIGIN"] = str(self.origin)
         self.git("init", "-q", "--bare", str(self.origin), cwd=base)
         self.git("clone", "-q", str(self.origin), str(self.checkout), cwd=base)
         for part in PARTS:
@@ -175,6 +220,7 @@ class Harness(unittest.TestCase):
         check.write_text(CHECK)
         check.chmod(0o755)
         (self.checkout / "tools" / "test_reach.py").write_text(REACH)
+        (self.checkout / "tools" / "landing_subjects.py").write_text(SUBJECTS)
         (self.checkout / ".gitignore").write_text(".scratch/*\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "The first commit")
@@ -1159,6 +1205,242 @@ class Release(Harness):
         self.assertEqual(["case"], self.assignees())
 
 
+class Handover(Harness):
+    """handover builds the matrix and the two bodies from the records, and with --push alone writes
+    them to the remote: the branch pushed, the pull request opened, the Answer posted."""
+
+    def setUp(self):
+        super().setUp()
+        self.read()
+        path = self.base / "seams.json"
+        path.write_text(json.dumps(CONFIRMED))
+        self.tool("launch", "7", "--seams", str(path))
+        self.tool("start", "7")
+        commit_files(self, {"tools/thing.py": THING, "tools/thing_tests.py": THING_TESTS})
+        save_mutation(self, "name", 1, "tools/thing_tests.py",
+                      {"tools/thing.py": "print('broken')\n"})
+
+    def checked_and_proved(self) -> str:
+        code, record, verdict, _ = self.tool("check", "7")
+        self.assert_verdict(code, verdict, "check", 0)
+        code, _, verdict, _ = self.tool("prove", "7")
+        self.assert_verdict(code, verdict, "prove", 0)
+        return record["head"]
+
+    def handover(self, *argv: str, **kw):
+        return self.tool("handover", "7", *argv, **kw)
+
+    def remote_branch(self) -> str:
+        return self.git("ls-remote", str(self.origin), f"refs/heads/{BRANCH}")
+
+    def writes(self) -> list[list[str]]:
+        return [call for call in self.gh_calls()
+                if call[:2] in (["pr", "create"], ["issue", "comment"])]
+
+    def gh_world(self) -> dict:
+        return json.loads(self.world.read_text())
+
+    def assert_refused(self, code, record, verdict, *words):
+        self.assert_verdict(code, verdict, "handover", 1, *words)
+        self.assertEqual("refused", record["state"])
+        self.assertEqual(record, self.saved("handover"))
+        self.assertNotIn("files", record)
+        self.assertFalse((self.log_dir() / "handover").exists())
+        self.assertEqual(([], ""), (self.writes(), self.remote_branch()))
+
+    def findings(self, *found: dict) -> str:
+        path = self.base / "findings.json"
+        path.write_text(json.dumps({"outstanding": list(found)}))
+        return str(path)
+
+    def body(self, record, key: str) -> str:
+        return pathlib.Path(record["files"][key]).read_text()
+
+    def test_the_matrix_has_a_row_per_open_box_in_order_with_its_proof(self):
+        head = self.checked_and_proved()
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0, "nothing left the machine")
+        self.assertEqual(record, self.saved("handover"))
+        self.assertEqual(("written", head), (record["state"], record["head"]))
+        self.assertEqual(
+            [{"box": 1, "text": "The thing prints its name.", "seam": "the command line",
+              "tests": ["tools/thing_tests.py"], "prove": "proved"},
+             {"box": 2, "text": "Its companion fails when the name is wrong.",
+              "seam": "no test: the companion is the test", "tests": [], "prove": "n/a"}],
+            record["matrix"])
+        matrix = self.body(record, "matrix").splitlines()
+        self.assertEqual(["| 1 | The thing prints its name. | the command line | "
+                          "`tools/thing_tests.py` | proved |",
+                          "| 2 | Its companion fails when the name is wrong. | no test: the companion "
+                          "is the test | none | n/a |"], matrix[2:])
+        for key in ("description", "answer"):
+            self.assertIn("\n".join(matrix), self.body(record, key))
+
+    def test_a_box_prove_did_not_prove_carries_its_state(self):
+        path = self.base / "seams.json"
+        path.write_text(json.dumps({"seams": [{"name": "cli", "interface": "stdout",
+                                               "boxes": [1, 2]}], "noTest": []}))
+        self.tool("launch", "7", "--seams", str(path))
+        self.tool("check", "7")
+        code, _, verdict, _ = self.tool("prove", "7")
+        self.assert_verdict(code, verdict, "prove", 1, "unproved")
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertEqual([("cli", "proved"), ("cli", "unproved")],
+                         [(row["seam"], row["prove"]) for row in record["matrix"]])
+
+    def test_the_description_closes_the_ticket_and_both_bodies_carry_each_outstanding_finding(self):
+        self.checked_and_proved()
+        found = [{"axis": "Standards", "title": "A long line", "where": "tools/thing.py:1",
+                  "checked": "read it", "status": "verified", "severity": "low"},
+                 {"axis": "Spec", "title": "Box 2 says less", "where": "docs/thing.md:3",
+                  "checked": "read it", "status": "verified", "severity": "medium"}]
+        code, record, verdict, _ = self.handover("--findings", self.findings(*found))
+        self.assert_verdict(code, verdict, "handover", 0)
+        description, answer = self.body(record, "description"), self.body(record, "answer")
+        self.assertTrue(description.startswith("Closes #7\n"), description[:40])
+        self.assertTrue(answer.startswith("## Answer\n"), answer[:40])
+        lines = ["Outstanding: Standards, tools/thing.py:1: A long line",
+                 "Outstanding: Spec, docs/thing.md:3: Box 2 says less"]
+        for body in (description, answer):
+            self.assertEqual(lines, [line for line in body.splitlines()
+                                     if line.startswith("Outstanding:")])
+        self.assertEqual(lines, record["outstanding"])
+        self.assertIn("check: pass: stub", answer)
+        self.assertIn("the command line", answer)
+        self.assertIn("confirmed in the session", answer)
+
+    def test_with_no_findings_file_the_bodies_say_none_recorded(self):
+        self.checked_and_proved()
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0)
+        for key in ("description", "answer"):
+            self.assertEqual(["Outstanding: none recorded"],
+                             [line for line in self.body(record, key).splitlines()
+                              if line.startswith("Outstanding:")])
+        code, record, verdict, _ = self.handover("--findings", self.findings())
+        self.assertEqual(["Outstanding: none"], record["outstanding"])
+
+    def test_an_unreadable_findings_file_writes_nothing_and_exits_2(self):
+        self.checked_and_proved()
+        for content in ("not json", json.dumps({"outstanding": [{"axis": "Spec"}]})):
+            with self.subTest(content=content):
+                path = self.base / "findings.json"
+                path.write_text(content)
+                code, record, verdict, _ = self.handover("--findings", str(path))
+                self.assert_unjudged(code, record, verdict, "handover", "findings file")
+                self.assertFalse((self.log_dir() / "handover").exists())
+
+    def test_without_push_nothing_leaves_the_machine_and_the_commands_name_the_branch_and_bodies(self):
+        self.checked_and_proved()
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertEqual(([], ""), (self.writes(), self.remote_branch()))
+        self.assertEqual([], [call for call in self.gh_calls() if call[:1] == ["pr"]])
+        push, create, comment = record["commands"]
+        self.assertIn(f"push -u origin {BRANCH}", push)
+        self.assertIn(f"--head {BRANCH} --base main", create)
+        self.assertIn(f"--body-file {record['files']['description']}", create)
+        self.assertEqual(f"gh issue comment 7 --body-file {record['files']['answer']}", comment)
+        self.assertIn("--push", record["steps"][0])
+
+    def test_push_makes_the_three_writes_in_order(self):
+        head = self.checked_and_proved()
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0, "handed over")
+        self.assertEqual("pushed", record["state"])
+        self.assertEqual(f"{head}\trefs/heads/{BRANCH}", self.remote_branch())
+        self.assertEqual([["pr", "create"], ["issue", "comment"]],
+                         [call[:2] for call in self.writes()])
+        world = self.gh_world()
+        [pr] = world["prs"]
+        self.assertEqual([head], pr["remoteHead"], "the request was opened before the push")
+        self.assertEqual((BRANCH, "main", TITLE), (pr["headRefName"], pr["baseRefName"],
+                                                   pr["title"]))
+        self.assertEqual(self.body(record, "description"), pr["body"])
+        [comment] = world["comments"]
+        self.assertEqual(("7", self.body(record, "answer")), (comment["issue"], comment["body"]))
+        self.assertEqual([("push", "made"), ("pull request", "made"), ("answer", "made")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        self.assertEqual([None, pr["url"], "https://github.com/o/r/issues/7#issuecomment-1"],
+                         [write.get("url") for write in record["writes"]])
+        self.assertTrue(any("100 in prs" in step for step in record["steps"]))
+        self.assertFalse(any("--push" in step for step in record["steps"]))
+
+    def test_a_failing_pr_create_leaves_no_comment_and_a_second_run_repeats_no_write(self):
+        head = self.checked_and_proved()
+        code, record, verdict, _ = self.handover("--push", env={"GH_FAIL_ON": "pr create"})
+        self.assert_verdict(code, verdict, "handover", 1, "pull request failed")
+        self.assertEqual("fail", record["state"])
+        self.assertEqual([("push", "made"), ("pull request", "failed")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        self.assertEqual([], [call for call in self.gh_calls() if call[:2] == ["issue", "comment"]])
+        self.assertEqual(f"{head}\trefs/heads/{BRANCH}", self.remote_branch())
+        # The second run finds the pushed branch, opens the request and posts the Answer.
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertEqual([("push", "found"), ("pull request", "made"), ("answer", "made")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        # A refused run between them keeps what was written: the third --push repeats nothing.
+        (self.wt / "tools" / "thing_tests.py").write_text("not committed\n")
+        self.handover()
+        self.git("checkout", "--", ".", cwd=self.wt)
+        before = len(self.writes())
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertEqual([("push", "found"), ("pull request", "found"), ("answer", "found")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        self.assertEqual(before, len(self.writes()))
+        self.assertEqual((1, 1), (len(self.gh_world()["prs"]), len(self.gh_world()["comments"])))
+
+    def test_the_steps_name_a_fresh_sessions_review_queue_and_the_stubs_merge_subject(self):
+        self.checked_and_proved()
+        (self.stub / "subject").write_text("Merge part of task issue-7\n")
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertEqual("steps", list(record)[-1])
+        _, review, land = record["steps"]
+        self.assertIn("fresh top-level session Adam starts", review)
+        self.assertIn(".claude/workflows/review-queue.js", review)
+        self.assertEqual(f"`land <the pull request's number>`, with the merge subject "
+                         f"\"Merge part of task issue-7: {TITLE}\"", land)
+        self.assertEqual(["--subject-for issue-7 --ticket 7"],
+                         (self.stub / "subjects.log").read_text().splitlines())
+        (self.stub / "subject-exit").write_text("2")
+        code, record, verdict, _ = self.handover()
+        self.assert_verdict(code, verdict, "handover", 0)
+        self.assertIn("gave none here (exit 2", record["steps"][-1])
+
+    def test_handover_refuses_without_a_check_record(self):
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "no check record")
+
+    def test_handover_refuses_after_a_red_check(self):
+        self.behave('echo "check: fail: the tests failed."\n')
+        self.tool("check", "7")
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "did not pass")
+
+    def test_handover_refuses_a_check_or_prove_record_of_an_earlier_head(self):
+        self.tool("check", "7")
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "no prove record")
+        self.checked_and_proved()
+        commit_files(self, {"docs/thing.md": "later\n"})
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "check passed on an earlier head")
+        self.tool("check", "7")
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "prove ran on an earlier head")
+
+    def test_handover_refuses_an_uncommitted_change(self):
+        self.checked_and_proved()
+        (self.wt / "tools" / "thing_tests.py").write_text("not committed\n")
+        code, record, verdict, _ = self.handover()
+        self.assert_refused(code, record, verdict, "uncommitted")
+        self.assertEqual(["M tools/thing_tests.py"], [line.strip() for line in record["uncommitted"]])
+
+
 SCRIPT_PATH = ".claude/workflows/implement-ticket.js"
 
 
@@ -1337,6 +1619,9 @@ def run_records(case: Harness) -> dict:
     for path in (case.log_dir() / "mutations").glob("wait.*"):
         path.unlink()
     out["prove"] = case.tool("prove", "7")[1]
+    findings = case.log_dir() / "findings.json"
+    findings.write_text(json.dumps({"outstanding": []}))
+    out["handover"] = case.tool("handover", "7", "--findings", str(findings))[1]
     out["startFinished"] = case.tool("start", "7")[1]
     out["release"] = case.tool("release", "7")[1]
     case.set_issue(issue(labels=[{"name": "ready-for-human"}]))
@@ -1374,8 +1659,8 @@ class FixtureKeys(Harness):
         for name, record in self.fixture["run"].items():
             with self.subTest(record=name):
                 self.assert_keys(name, record, written[name])
-                # prove's rows are read by the script row by row, so their keys are held too.
-                for rows in ("baselines", "patches", "boxes"):
+                # prove's and handover's rows are read row by row, so their keys are held too.
+                for rows in ("baselines", "patches", "boxes", "matrix"):
                     if record.get(rows):
                         self.assert_keys(f"{name} {rows} row", record[rows][0],
                                          written[name][rows][0])

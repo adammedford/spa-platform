@@ -128,7 +128,8 @@ The gateway opens connections to these, and to nothing else:
 - Parameter Store, in the Region.
 - DynamoDB, in the Region, when `Session:Store` is `dynamodb`.
 - Each issuer under `Issuers`: the discovery document under its `Authority`, and the endpoints that
-  document names which the gateway calls from the server.
+  document names which the gateway calls from the server. What an issuer must offer is stated in
+  `contracts/identity-provider-contract.md` → "The issuer".
 - Each upstream origin a registry entry names under `apis[].upstream`, which `Policy:AllowedUpstreams`
   bounds.
 - The OTLP endpoint, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.

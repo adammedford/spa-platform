@@ -7,9 +7,11 @@
 // phase stubbed. Every agent is answered by its label: the Plan agent with a proposal, the build agent
 // with overnight.js's implement result, the two pre-review axes (standards:<round>, spec:<round>) with
 // findings, each skeptic (skeptic:<round>:<i>) with a verdict, each repair (repair:<round>) with a head,
-// and each courier (start, check:<n> or check:r<round>:<n>, prove:<round> or prove:<round>:<n>, release) with a record the
-// tool wrote, served from fixtures/implement-ticket.json, which tools/implement_ticket_tests.py
-// holds to the tool's records' keys, so a record's shape cannot change in one layer alone. Every
+// each courier (start, check:<n> or check:r<round>:<n>, prove:<round> or prove:<round>:<n>, release)
+// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings courier
+// with what it wrote. The fixture's handover record is read against the handover command a finished
+// run's next names. tools/implement_ticket_tests.py holds the fixture to the tool's records' keys, so
+// a record's shape cannot change in one layer alone. Every
 // stub's return is checked against the schema the script passed. No agent, git, gh or tool runs.
 // Exits 0 when every check holds, 1 when one fails (each failure printed), 2 when the script cannot
 // run. Its last line is its verdict.
@@ -118,6 +120,7 @@ function stub(served) {
       const round = Number(m[1])
       out = served.repair && round in served.repair ? served.repair[round] : repairReturn(REPAIR_HEADS[round - 1])
     } else if (label === 'release') out = 'release' in served ? served.release : courierReturn(RUN.release)
+    else if (label === 'findings') out = 'findings' in served ? served.findings : { written: true, path: (/content of (\S+), replacing/.exec(prompt) || [])[1] || '' }
     else throw new Error(`no stub for the agent labelled ${label}`)
     if (out !== null) for (const f of validate(opts.schema, out)) schemaFailures.push(`${label}: ${f}`)
     return out
@@ -155,14 +158,14 @@ const fail = (msg) => failures.push(msg)
 let checks = 0
 
 try {
-  // 1. meta names implement-ticket and its four phases; the known arguments are #1565's; a bad launch
+  // 1. meta names implement-ticket and its eight phases; the known arguments are #1565's; a bad launch
   //    is refused with next and no agent started.
   checks++
   {
     const meta = loadMeta()
     if (!meta || meta.name !== 'implement-ticket') fail(`meta.name is ${meta && meta.name}, expected implement-ticket`)
     const titles = ((meta && meta.phases) || []).map((p) => p.title)
-    if (titles.join() !== 'Plan,Start,Build,Check,Prove,Review,Repair') fail(`meta phases ${titles.join(', ')}`)
+    if (titles.join() !== 'Plan,Start,Build,Check,Prove,Review,Repair,Hand over') fail(`meta phases ${titles.join(', ')}`)
     const src = fs.readFileSync(scriptPath, 'utf8')
     const known = (/^const KNOWN_ARGS = (\[.*\])$/m.exec(src) || [])[1]
     if (known !== "['repo', 'issue', 'wt', 'port', 'seams', 'skills']") fail(`KNOWN_ARGS is ${known}`)
@@ -221,7 +224,7 @@ try {
   checks++
   {
     const x = await execute(second())
-    if (x.labels.join() !== 'start,build,check:1,prove:0,standards:0,spec:0') fail(`the second launch ran ${x.labels.join(', ')}, expected start, build, check:1, prove:0, standards:0, spec:0`)
+    if (x.labels.join() !== 'start,build,check:1,prove:0,standards:0,spec:0,findings') fail(`the second launch ran ${x.labels.join(', ')}, expected start, build, check:1, prove:0, standards:0, spec:0, findings`)
     const build = x.prompt('build')
     if (!same(dataLine(build, 'SEAMS'), CONFIRMED)) fail(`the build prompt's seams are not the confirmed ones: ${dataLine(build, 'SEAMS')}`)
     if (!same(dataLine(build, 'BOXES'), RUN.startNew.boxes)) fail('the build prompt does not carry the open boxes from start\'s record')
@@ -242,9 +245,9 @@ try {
   checks++
   {
     const x = await execute(second(), { checks: ['checkRunning', 'checkRunning', 'checkPass'] })
-    if (x.labels.join() !== 'start,build,check:1,check:2,check:3,prove:0,standards:0,spec:0') fail(`a running check: ran ${x.labels.join(', ')}`)
+    if (x.labels.join() !== 'start,build,check:1,check:2,check:3,prove:0,standards:0,spec:0,findings') fail(`a running check: ran ${x.labels.join(', ')}`)
     if (x.result.done !== true || x.result.head !== RUN.checkPass.head) fail(`a pass on the build's head after two running records is not done: ${JSON.stringify(x.result).slice(0, 300)}`)
-    if (!/review-queue/.test(x.result.next) || !String(x.result.next).includes(`land ${ISSUE}`)) fail(`done's next: ${x.result.next}`)
+    if (!/review-queue/.test(x.result.next) || !String(x.result.next).includes("`land <the pull request's number>`")) fail(`done's next: ${x.result.next}`)
     const red = await execute(second(), { checks: ['checkFail'] })
     for (const c of [...x.calls, ...red.calls].filter((c) => ['start', 'release'].includes(c.label) || c.label.startsWith('check:'))) {
       if (!c.prompt.includes('timeout of 600000 ms')) fail(`the ${c.label} courier's prompt does not name the 600000 ms timeout`)
@@ -252,7 +255,7 @@ try {
       if (!/Return the record exactly as printed/.test(c.prompt)) fail(`the ${c.label} courier is not told to return the record unchanged`)
     }
     const fin = await execute(second(), { start: courierReturn(RUN.startFinished) })
-    if (fin.labels.join() !== 'start,check:1,prove:0,standards:0,spec:0' || fin.result.done !== true) fail(`a finished start: ran ${fin.labels.join(', ')}, returned ${JSON.stringify(fin.result).slice(0, 200)}`)
+    if (fin.labels.join() !== 'start,check:1,prove:0,standards:0,spec:0,findings' || fin.result.done !== true) fail(`a finished start: ran ${fin.labels.join(', ')}, returned ${JSON.stringify(fin.result).slice(0, 200)}`)
     const other = await execute(second(), { build: { ...BUILT, headSha: 'f'.repeat(40) } })
     if (other.result.done || other.result.stop !== 'head-mismatch' || other.labels.includes('release') || !String(other.result.next).includes('f'.repeat(40))) fail(`a pass on another head: ran ${other.labels.join(', ')}; ${JSON.stringify(other.result).slice(0, 300)}`)
     const finOther = await execute(second(), { start: courierReturn({ ...RUN.startFinished, head: 'e'.repeat(40) }) })
@@ -270,7 +273,7 @@ try {
     // A good start record with a non-zero exit: the tool could not write the record it printed.
     const startUnexited = await execute(second(), { start: courierReturn(RUN.startNew, { exit: 2 }) })
     if (startUnexited.labels.join() !== 'start' || startUnexited.result.stop !== 'start-unjudged') fail(`a new start record with a non-zero exit: ran ${startUnexited.labels.join(', ')}; ${startUnexited.result.stop}`)
-    if (!String(x.result.next).includes('wait on his word') || commands(x.result.next).some((c) => /\bgit\s+push\b|gh\s+pr\s+create/.test(c))) fail(`done's next does not leave pushing to Adam: ${x.result.next}`)
+    if (!String(x.result.next).includes("On Adam's word, run it again with --push") || commands(x.result.next).some((c) => /\bgit\s+push\b|gh\s+pr\s+create|--push/.test(c))) fail(`done's next does not leave pushing to Adam: ${x.result.next}`)
     const stuck = await execute(second(), { checks: ['checkRunning'] })
     if (stuck.result.stop !== 'check-running' || stuck.labels.filter((l) => l.startsWith('check:')).length !== 8 || stuck.labels.includes('release')) fail(`a check running at every ask: ${stuck.labels.join(', ')}; ${stuck.result.stop}`)
   }
@@ -341,7 +344,7 @@ try {
     const running = courierReturn(RUN.proveRunning)
     if (RUN.proveRunning.state !== 'running' || RUN.proveRunning.head !== RUN.checkPass.head) fail(`the fixture's proveRunning is not a running record on checkPass's head: ${RUN.proveRunning.state}`)
     const resumed = await execute(second(), { prove: { 0: [running, running, courierReturn(RUN.prove)] } })
-    if (resumed.labels.join() !== 'start,build,check:1,prove:0,prove:0:2,prove:0:3,standards:0,spec:0' || resumed.result.done !== true || !same(resumed.result.prove, RUN.prove)) fail(`a prove running twice, then proved: ran ${resumed.labels.join(', ')}; ${JSON.stringify(resumed.result).slice(0, 200)}`)
+    if (resumed.labels.join() !== 'start,build,check:1,prove:0,prove:0:2,prove:0:3,standards:0,spec:0,findings' || resumed.result.done !== true || !same(resumed.result.prove, RUN.prove)) fail(`a prove running twice, then proved: ran ${resumed.labels.join(', ')}; ${JSON.stringify(resumed.result).slice(0, 200)}`)
     for (const l of ['prove:0:2', 'prove:0:3']) if (!resumed.prompt(l).includes(`python3 -I tools/implement_ticket.py prove ${ISSUE}\``)) fail(`the ${l} courier does not run the tool's prove`)
     const gapped = await execute(second(), { prove: { 0: [running, courierReturn(proveOn(RUN.checkPass.head, ['did-not-fail', 'no-test']))] } })
     if (!gapped.labels.includes('standards:0') || !/Box 1's mutation proof is did-not-fail/.test(gapped.prompt('repair:1'))) fail(`a prove running, then gaps: ran ${gapped.labels.join(', ')}`)
@@ -433,11 +436,42 @@ try {
     if (reds.labels.join() !== 'start,build,check:1,repair:1,check:r1:1,repair:2,check:r2:1,release' || reds.result.stop !== 'red' || !reds.result.release || reds.result.rounds !== 2) fail(`a red last check: ran ${reds.labels.join(', ')}; ${reds.result.stop}`)
     if (!reds.prompt('repair:1').includes(RUN.checkFail.log) || !reds.prompt('repair:1').includes(RUN.checkFail.why)) fail('the repair of a red check is not given its log and why')
     const mended = await execute(second(), { checks: ['checkFail'] })
-    if (mended.result.done !== true || mended.labels.join() !== 'start,build,check:1,repair:1,check:r1:1,prove:1,standards:1,spec:1') fail(`a red check the first repair mends: ran ${mended.labels.join(', ')}`)
+    if (mended.result.done !== true || mended.labels.join() !== 'start,build,check:1,repair:1,check:r1:1,prove:1,standards:1,spec:1,findings') fail(`a red check the first repair mends: ran ${mended.labels.join(', ')}`)
     if (!mended.prompt('standards:1').includes(`diff ${RUN.checkPass.fork}...${REPAIR_HEADS[0]}`) || mended.prompt('standards:1').includes('new commits since')) fail('a first pre-review after a red check does not read the whole diff')
   }
 
-  // 10. No prompt and no return holds a review record's line.
+  // 10. A finished run's next holds the tool's handover command on the findings file, the command the
+  //     fixture's handover record steps through with --push added; the outstanding findings, an
+  //     empty list included, are handed to a courier to write there; one that does not confirm is
+  //     named in next.
+  checks++
+  {
+    const H = RUN.handover
+    const FILE = `${FIRST.repo}/.scratch/implement/log/${ISSUE}/findings.json`
+    const handover = `cd ${FIRST.repo} && python3 -I tools/implement_ticket.py handover ${ISSUE} --findings ${FILE}`
+    if (!H || H.step !== 'handover' || !String(H.steps[0]).includes(`\`${handover} --push\``)) fail(`the fixture's handover record does not step through the script's handover command with --push: ${JSON.stringify(H && H.steps)}`)
+    if (!/fresh top-level session Adam starts/.test(H.steps[1]) || !/^`land /.test(H.steps[2])) fail(`the fixture's handover steps: ${JSON.stringify(H.steps)}`)
+    const left = [finding('A long line'), finding('Box 2 says less', 'verified', 'Spec')]
+    for (const [label, served, outstanding] of [
+      ['nothing outstanding', {}, []],
+      ['two outstanding', { reviews: { 'standards:0': axisReturn('Standards', [left[0]]), 'spec:0': axisReturn('Spec', [left[1]]) }, repair: { 1: repairReturn(RUN.checkPass.head) } }, left],
+    ]) {
+      const x = await execute(second(), served)
+      if (x.result.done !== true || !commands(x.result.next).includes(handover)) fail(`${label}: done's next does not hold the handover command: ${x.result.next}`)
+      if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings courier is not the run's last agent: ${x.labels.join(', ')}`)
+      const pr = x.prompt('findings')
+      if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings courier is not handed the outstanding findings for ${FILE}: ${pr}`)
+      if (!same((dataLine(pr, 'FINDINGS') || {}).outstanding, x.result.findings.outstanding) || x.result.findingsFile !== FILE || x.result.findingsWritten !== true) fail(`${label}: the return's findings file: ${JSON.stringify(x.result).slice(0, 300)}`)
+    }
+    const lost = await execute(second(), { findings: null })
+    if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings courier that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
+    const elsewhere = await execute(second(), { findings: { written: true, path: '/tmp/other.json' } })
+    if (elsewhere.result.findingsWritten !== false) fail('a findings courier that wrote another path is taken as written')
+    const stopped = await execute(second(), { checks: ['checkFail'], repair: { 1: repairReturn(RUN.checkFail.head) } })
+    if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings courier: ${stopped.labels.join(', ')}`)
+  }
+
+  // 11. No prompt and no return holds a review record's line.
   checks++
   {
     const RECORD = /Reviewed [0-9a-f]{40} against [0-9a-f]{40}/
@@ -446,7 +480,7 @@ try {
     if (allCalls.length < 100) fail(`only ${allCalls.length} prompts were read`)
   }
 
-  // 11. Every return, early or final, has a non-empty next.
+  // 12. Every return, early or final, has a non-empty next.
   checks++
   {
     if (returns.length < 30) fail(`only ${returns.length} runs were made`)

@@ -46,6 +46,10 @@ print `/bin/bash` (#183).
 Which paths are your owner's, the check that holds a push to them and what to do when it fires:
 `OWNERSHIP.md`.
 
+A foreground session building one ticket may run it through `tools/implement_ticket.py` and
+`.claude/workflows/implement-ticket.js`, whose header is the one source of its launch line and its
+two-launch protocol.
+
 **Needing an integrator path** — a contract, a package version, a new project, anything in
 `src/Platform.Abstractions` — means filing a change request and stopping the task:
 `docs/agents/tracker-policy.md` → "Change requests".

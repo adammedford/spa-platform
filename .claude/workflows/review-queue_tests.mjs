@@ -2454,6 +2454,26 @@ try {
     for (const c of allPrompts) if (/Change a file with Edit only after/.test(c.prompt)) fail(`the ${c.label} prompt still carries the Edit-only line #109 replaced`)
   }
 
+  // The cache-directory rule (#943): on 2026-11-04 four 216 MB NuGet homes a review probe left under
+  // .scratch/overnight/log/ were among the 1.64 GB of caches there, which tools/scratch_sweep.py's rule
+  // 1 deletes. Every prompt carrying the house rules, the mutation runs that may run Terraform among
+  // them, has one rule naming the three variables, the scratchpad or $TMPDIR as their place, the
+  // overnight log as where they never go, and rule 1 as the reason.
+  checks++
+  {
+    const housed = allPrompts.filter((c) => /House rules \(/.test(c.prompt))
+    if (!housed.length || !housed.some((c) => c.prompt.includes('terraform test'))) fail('#943: no prompt carries the house rules, or none of them runs Terraform, so the cache-directory rule search read nothing')
+    for (const c of housed) {
+      const rule = c.prompt.split('\n').filter((l) => l.startsWith('- ') && l.includes('`NUGET_PACKAGES`'))
+      if (rule.length !== 1) { fail(`#943: the ${c.label} prompt has ${rule.length} rules naming NUGET_PACKAGES, not one`); continue }
+      const r = rule[0]
+      for (const want of ['`HOME`', '`NUGET_PACKAGES`', '`TF_PLUGIN_CACHE_DIR`']) if (!r.includes(want)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name ${want}`)
+      if (!/points it at a directory of its own under your scratchpad or `\$TMPDIR`/.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not put the directory under the scratchpad or $TMPDIR`)
+      if (!/never under \S*\/\.scratch\/overnight\/log\/ /.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name .scratch/overnight/log/ as where it never goes`)
+      if (!r.includes("tools/scratch_sweep.py's rule 1")) fail(`#943: the ${c.label} prompt's cache-directory rule does not name the sweep's rule 1 as its reason`)
+    }
+  }
+
   // A script that is not origin/main's (#687; ADR-0026 decision 3: no launch runs a scriptPath from an
   // unlanded copy). The launch agent runs first and alone, and when repo's copy of the script differs
   // from origin/main's, or it cannot tell, the run halts before any other agent: summary [] first,
