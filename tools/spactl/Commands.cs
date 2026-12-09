@@ -17,9 +17,10 @@ namespace Spactl;
 /// (contracts/s3-layout.md). Messages name appIds, hosts, releases, keys and parameter names, which
 /// the registry already publishes; never a document body (AGENTS.md, N-16), apart from a dry run's
 /// diff (<see cref="RegistryDiff"/>), which prints the entries a change touches as the registry holds
-/// them. The registry schema admits a secret only as its reference (<c>clientSecretRef</c>), and the
-/// proposed side is printed only after the validator has passed it; the live side is printed as the
-/// bucket holds it, so it carries a secret only if someone wrote one there past spactl.
+/// them, and <c>app show</c>, which prints one live entry as the registry holds it. The registry
+/// schema admits a secret only as its reference (<c>clientSecretRef</c>), and the proposed side is
+/// printed only after the validator has passed it; the live side, and <c>app show</c>'s entry, are
+/// printed as the bucket holds them, so they carry a secret only if someone wrote one there past spactl.
 /// </summary>
 internal sealed class Commands(Arguments arguments, SpactlEnvironment environment)
 {
@@ -34,6 +35,16 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>
+    /// <c>app show</c>'s output: indented, with quotes and CSP sources (<c>'self'</c>) printed as written,
+    /// as <see cref="RegistryDiff"/> prints them. It goes to a terminal, never into an HTML page.
+    /// </summary>
+    private static readonly JsonSerializerOptions ShowJson = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private JsonObject? outputs;
     private IObjectStore? store;
@@ -470,6 +481,48 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         }, createIfAbsent: false, ct);
     }
 
+    /// <summary>
+    /// The live registry read back, one line per entry in document order: its appId, host and release
+    /// and, for a shell, each fragment's id and release in registry order; then the revision it was read
+    /// at (#1628). It reads the one registry object and nothing else, and writes nothing.
+    /// </summary>
+    public async Task<int> AppListAsync(CancellationToken ct)
+    {
+        arguments.Operands(2, 0, "app list");
+        (JsonObject document, long revision) = await ReadBackAsync(ct);
+        foreach (JsonObject entry in Apps(document).OfType<JsonObject>())
+        {
+            string line = $"{Text(entry["appId"])}  host {Text(entry["host"])}  release {Text(entry["release"])}";
+            if (entry["fragments"] is JsonArray fragments)
+            {
+                line += "  fragments " + string.Join(", ", fragments.OfType<JsonObject>()
+                    .Select(fragment => $"{Text(fragment["fragmentId"])}@{Text(fragment["release"])}"));
+            }
+
+            await Out.WriteLineAsync(line);
+        }
+
+        await Out.WriteLineAsync(LiveRevisionLine(revision));
+        return 0;
+    }
+
+    /// <summary>
+    /// One live entry as the registry holds it, indented JSON, then the revision it was read at (#1628).
+    /// The schema admits a client secret only as its reference (<c>clientSecretRef</c>), but the entry is
+    /// printed unvalidated, as the bucket holds it, like a dry run's live side (<see cref="RegistryDiff"/>):
+    /// it carries a secret only if someone wrote one there past spactl.
+    /// </summary>
+    public async Task<int> AppShowAsync(CancellationToken ct)
+    {
+        string appId = AppId(arguments.Operands(2, 1, "app show <appId>")[0]);
+        (JsonObject document, long revision) = await ReadBackAsync(ct);
+        JsonObject entry = Find(Apps(document), appId)
+            ?? throw new RefusedException($"The live registry has no app '{appId}' at revision {revision.ToString(CultureInfo.InvariantCulture)}.");
+        await Out.WriteLineAsync(entry.ToJsonString(ShowJson));
+        await Out.WriteLineAsync(LiveRevisionLine(revision));
+        return 0;
+    }
+
     // ---- wait -----------------------------------------------------------------------------------
 
     /// <summary>
@@ -836,6 +889,31 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
         return new LiveDocument(document, stored.ETag, revision);
     }
+
+    /// <summary>
+    /// The live document and its revision for a read-back command, through <see cref="ReadLiveAsync"/>,
+    /// which already refuses a document with no readable revision. A bucket with no registry object is
+    /// refused here: there is nothing to read back.
+    /// </summary>
+    private async Task<(JsonObject Document, long Revision)> ReadBackAsync(CancellationToken ct)
+    {
+        LiveDocument live = await ReadLiveAsync(ct);
+        return live is { Document: { } document, Revision: { } revision }
+            ? (document, revision)
+            : throw new RefusedException(
+                $"There is no live registry at {RegistryKey}: nothing to read back. Write the first one with registry apply or app add.");
+    }
+
+    private static JsonArray Apps(JsonObject document) =>
+        document["apps"] as JsonArray
+            ?? throw new RefusedException($"The live registry at {RegistryKey} has no apps array; repair it with registry apply.");
+
+    /// <summary>A member a read-back line names, as written, or <c>(none)</c> when it is missing or not a string.</summary>
+    private static string Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue(out string? text) ? text : "(none)";
+
+    private static string LiveRevisionLine(long revision) =>
+        "Live revision: " + revision.ToString(CultureInfo.InvariantCulture);
 
     private static async Task<JsonObject> ReadVersionAsync(IRegistryHistory history, string versionId, CancellationToken ct)
     {

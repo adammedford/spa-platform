@@ -7,7 +7,7 @@ namespace Spactl;
 /// spactl's commands (plan row 2.6; docs/plan/05-infrastructure-and-cost.md, "Deployment and rollback"):
 /// <c>registry validate</c>, <c>registry apply</c>, <c>registry rollback</c>, <c>release publish</c>,
 /// <c>release activate</c>, <c>fragment publish</c>, <c>fragment activate</c>, <c>app validate</c>,
-/// <c>app add</c>, <c>app remove</c> and <c>wait</c>.
+/// <c>app add</c>, <c>app remove</c>, <c>app list</c>, <c>app show</c> and <c>wait</c>.
 ///
 /// Exit codes: 0 done, 1 refused (the reason is on standard error, and nothing was written that the
 /// reason names), 2 a command line spactl cannot run.
@@ -29,6 +29,8 @@ public static class SpactlApp
                                    [--fragment-release <fragmentId=release,...>] --config <platform-config.json>
                                    [--dry-run]
           spactl app remove        <appId> --config <platform-config.json> [--dry-run]
+          spactl app list
+          spactl app show          <appId>
           spactl wait              --url <gateway origin> --revision <N> [--instances <id,id,...>]
                                    [--timeout <seconds>]
 
@@ -38,6 +40,9 @@ public static class SpactlApp
         contracts/platform-config.schema.json; its Policy and Issuers sections bound the registry.
         --dry-run reads the live registry, builds the next one and makes every check the write makes,
         then prints the next revision and each entry it would add, remove or change, and writes nothing.
+        app list and app show read the live registry back and write nothing: list prints each app's host
+        and release, and each fragment's, show one entry as the registry holds it; each ends with the
+        live revision it read.
         """;
 
     /// <summary>The bucket options every command that reaches the store accepts.</summary>
@@ -59,6 +64,10 @@ public static class SpactlApp
         ["app validate"] = ["--config"],
         ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release", DryRun],
         ["app remove"] = [.. Bucket, "--config", DryRun],
+
+        // Read-only (#1628): they validate nothing, so they take no --config.
+        ["app list"] = [.. Bucket],
+        ["app show"] = [.. Bucket],
         ["wait"] = ["--url", "--revision", "--instances", "--timeout"],
     };
 
@@ -85,6 +94,8 @@ public static class SpactlApp
                 "app validate" => await commands.AppValidateAsync(),
                 "app add" => await commands.AppAddAsync(ct),
                 "app remove" => await commands.AppRemoveAsync(ct),
+                "app list" => await commands.AppListAsync(ct),
+                "app show" => await commands.AppShowAsync(ct),
                 "wait" => await commands.WaitAsync(ct),
                 _ => throw new UsageException(Usage),
             };

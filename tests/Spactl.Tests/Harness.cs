@@ -62,7 +62,7 @@ internal sealed class Harness : IDisposable
     /// one, the config path (spactl refuses an option its command does not read).
     /// </summary>
     public Task<int> Run(params string[] args) =>
-        args is ["release", "publish", ..] or ["fragment", "publish", ..]
+        args is ["release", "publish", ..] or ["fragment", "publish", ..] or ["app", "list", ..] or ["app", "show", ..]
             ? RunRaw([.. args, "--outputs", OutputsPath])
             : RunRaw([.. args, "--config", ConfigPath, "--outputs", OutputsPath]);
 
