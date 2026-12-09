@@ -104,11 +104,11 @@ with the durable session store, every user stays signed in.
 No registry write that carries a fragment reaches a cell until that cell runs a fragments build: a
 gateway release with fragments support in the registry, `spactl`, identity and the proxy, which
 accepts a `schemaVersion: 2` registry document, built from a commit at which the fragments composed
-suite passed in CI. A build without it refuses a `schemaVersion: 2` document by its version and
-keeps the snapshot it has, and `spactl` writes 2 with the document's first fragment. So deploy the fragments build first, with
-`deploy.sh` as above, and only then add a fragment with `spactl app add`
-([fragments.md](fragments.md)). Going back past that build is a step of its own:
-[rollback.md](rollback.md), "Past the fragments build".
+suite passed in CI. A gateway build without that support refuses a `schemaVersion: 2` document by
+its version and keeps the snapshot it has, and `spactl` writes 2 with the document's first
+fragment. So deploy the fragments build first, with `deploy.sh` as above, and only then add a
+fragment with `spactl app add` ([fragments.md](fragments.md)). Going back past that build is a step
+of its own: [rollback.md](rollback.md), "Past the fragments build".
 
 ## If it fails
 
