@@ -86,7 +86,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     public async Task<int> RegistryApplyAsync(CancellationToken ct)
     {
-        string path = arguments.Operands(2, 1, "registry apply <registry.json> --config <platform-config.json> [--dry-run]")[0];
+        string path = arguments.Operands(2, 1, "registry apply <registry.json> --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]")[0];
         string document = ReadFile(path);
         PlatformPolicy policy = Policy();
 
@@ -109,7 +109,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> RegistryRollbackAsync(CancellationToken ct)
     {
-        arguments.Operands(2, 0, "registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run]");
+        arguments.Operands(2, 0, "registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]");
         long? toRevision = arguments.Option("--to-revision") is { } value ? ParseRevision("--to-revision", value) : null;
         PlatformPolicy policy = Policy();
 
@@ -340,7 +340,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> ReleaseActivateAsync(CancellationToken ct)
     {
-        IReadOnlyList<string> operands = arguments.Operands(2, 2, "release activate <appId> <release> --config <platform-config.json> [--dry-run]");
+        IReadOnlyList<string> operands = arguments.Operands(2, 2, "release activate <appId> <release> --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]");
         string appId = AppId(operands[0]);
         string release = Release(operands[1]);
 
@@ -367,7 +367,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> FragmentActivateAsync(CancellationToken ct)
     {
-        IReadOnlyList<string> operands = arguments.Operands(2, 3, "fragment activate <appId> <fragmentId> <release> --config <platform-config.json> [--dry-run]");
+        IReadOnlyList<string> operands = arguments.Operands(2, 3, "fragment activate <appId> <fragmentId> <release> --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]");
         string appId = AppId(operands[0]);
         string fragmentId = FragmentId(operands[1]);
         string release = Release(operands[2]);
@@ -423,7 +423,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> AppAddAsync(CancellationToken ct)
     {
-        string path = arguments.Operands(2, 1, "app add <definition.json> [--release <release>] [--fragment-release <id=release,...>] --config <platform-config.json> [--dry-run]")[0];
+        string path = arguments.Operands(2, 1, "app add <definition.json> [--release <release>] [--fragment-release <id=release,...>] --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]")[0];
         string text = ReadFile(path);
         PlatformPolicy policy = Policy();
         string? release = arguments.Option("--release") is { } value ? Release(value) : null;
@@ -478,7 +478,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     public async Task<int> AppRemoveAsync(CancellationToken ct)
     {
-        string appId = AppId(arguments.Operands(2, 1, "app remove <appId> --config <platform-config.json> [--dry-run]")[0]);
+        string appId = AppId(arguments.Operands(2, 1, "app remove <appId> --config <platform-config.json> [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]")[0]);
 
         // An empty apps array is a valid document (contracts/README.md); deployment, not spactl, refuses
         // to start a gateway against one (task 1.7).
@@ -631,7 +631,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
                 if (environment.Time.GetUtcNow() >= deadline)
                 {
-                    throw TimedOut(revision, written,
+                    throw TimedOut(target, revision, written,
                         $"{readyz} did not report revision {revision} or later within {timeout.TotalSeconds} seconds; the last answer was {last}.");
                 }
             }
@@ -651,7 +651,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
                 if (environment.Time.GetUtcNow() >= deadline)
                 {
-                    throw TimedOut(revision, written,
+                    throw TimedOut(target, revision, written,
                         $"{readyz} did not report revision {revision} or later from every listed instance within " +
                         $"{timeout.TotalSeconds} seconds: {instances.Behind(revision)}{instances.Unattributed()}.");
                 }
@@ -663,12 +663,14 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     /// <summary>
     /// A wait's timeout: <c>spactl wait</c>'s refusal, exit 1. After a write it opens by saying the
-    /// revision was written, so the operator knows to wait again rather than write again.
+    /// revision was written, so the operator knows to wait again rather than write again, and gives
+    /// the <c>spactl wait</c> line to do so with the origin as typed: <c>spactl wait</c> requires <c>--url</c>.
     /// </summary>
-    private static RefusedException TimedOut(long revision, bool written, string message) =>
+    private static RefusedException TimedOut(WaitTarget target, long revision, bool written, string message) =>
         new(written
             ? $"Revision {revision} was written, and not yet reported: {message} " +
-              $"Run spactl wait --revision {revision} to wait for it again."
+              $"Run spactl wait --url {target.Origin.OriginalString} --revision {revision}" +
+              (target.Instances is null ? "" : " with the same --instances") + " to wait for it again."
             : message);
 
     // ---- the shared path ------------------------------------------------------------------------

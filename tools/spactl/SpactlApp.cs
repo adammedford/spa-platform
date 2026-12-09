@@ -10,7 +10,8 @@ namespace Spactl;
 /// <c>app add</c>, <c>app remove</c>, <c>app list</c>, <c>app show</c> and <c>wait</c>.
 ///
 /// Exit codes: 0 done, 1 refused (the reason is on standard error, and nothing was written that the
-/// reason names), 2 a command line spactl cannot run.
+/// reason names), 2 a command line spactl cannot run. The one exit 1 after a write is a registry write's
+/// <c>--wait</c> timing out (<c>Commands.WaitForAsync</c>, #1629): its reason says the revision was written.
 /// </summary>
 public static class SpactlApp
 {

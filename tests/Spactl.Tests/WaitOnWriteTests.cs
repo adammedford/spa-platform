@@ -195,7 +195,26 @@ public sealed class WaitOnWriteTests : IDisposable
         Assert.Contains("Revision 2 was written", error, StringComparison.Ordinal);
         Assert.Contains("not yet reported", error, StringComparison.Ordinal);
         Assert.Contains("the last answer was revision 1", error, StringComparison.Ordinal);
+
+        // The line to wait again is one spactl wait accepts: it requires --url (review of #1629).
+        Assert.Contains($"Run spactl wait --url {Gateway} --revision 2 to wait for it again.", error, StringComparison.Ordinal);
         Assert.True(Spactl.Readyz.Requests.Count > 1);
+    }
+
+    /// <summary>With --instances, the line to wait again says to list the same instances (review of #1629).</summary>
+    [Fact]
+    public async Task A_wait_with_instances_that_times_out_says_to_wait_again_with_the_same_instances()
+    {
+        await Onboard();
+        Spactl.Readyz.Script.Add(ReadyzAnswer.At("aaaa", 1));
+        Spactl.Readyz.Clock = Spactl.Clock;
+
+        Assert.Equal(1, await Spactl.Run("release", "activate", FragmentWorld.AppId, "r2", "--wait", "--url", Gateway, "--instances", "aaaa", "--timeout", "3"));
+
+        Assert.Contains(
+            $"Run spactl wait --url {Gateway} --revision 2 with the same --instances to wait for it again.",
+            Spactl.Error.ToString(),
+            StringComparison.Ordinal);
     }
 
     /// <summary>
