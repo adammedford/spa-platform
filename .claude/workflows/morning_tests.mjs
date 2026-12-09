@@ -410,6 +410,7 @@ function stub(env, scriptArgs, served) {
           mergeSubject: jsonAfter(prompt, 'MERGE SUBJECT') || '',
           prReused: !!v.prReused, prBody: v.prBody || '', merges: v.merges || [],
           ci: v.ci || 'green', ciUrl: 'https://github.com/adammedford/spa-platform/actions/runs/1', failingJobs: v.failingJobs || [],
+          rerunJobs: v.rerunJobs || [], unacquiredJobs: v.unacquiredJobs || [],
           pushed: true, mainMoved: false, findings: [],
           worktrees: v.worktrees || [{ path: `${WT}/ws1-infra`, branch: 'task/x', tip: sha('e'), clean: true, ancestor: true, lane: 'issue-300', partner: '' }],
           oldTip: v.oldTip || '',
@@ -3785,6 +3786,54 @@ try {
       const fc = readConfirmations([FU_COMMENT])
       if (fq.questions.length || fq.refusals.length || fc.confirms.length) fail(`#1082 Q16: the readers read the follow-ups comment as ${fq.questions.length} question(s), ${fq.refusals.length} refusal(s) and ${fc.confirms.length} Confirm(s)`)
     }
+  }
+
+  // 15a. A CI job no hosted runner acquired is not a verdict on the head (#1626): #1623's "Scripts
+  //      under bash 3.2" job sat on macos-latest with no steps, its check run annotated "The job was
+  //      not acquired by Runner of type hosted even after multiple attempts", and the morning handed
+  //      the pull request over red. Step 7 reads each non-passing job's annotations, re-runs the failed
+  //      jobs once only when every one is unacquired, and reports what the second wait shows; step 0
+  //      reads CI and re-runs nothing. The script names the re-run jobs, and a job still unacquired
+  //      after the re-run is never passing, whatever ci the agent returns.
+  checks++
+  {
+    const env = newRepo()
+    const vp = (await execute(env, { date: DATE }, {})).prompt('verify')
+    const s7 = (/^7\. CI on the exact head[^\n]*$/m.exec(vp) || [])[0] || ''
+    const s0 = (/^0\. The landing[\s\S]*?(?=^1\. )/m.exec(vp) || [])[0] || ''
+    if (!s7 || !s0) fail('#1626: the Verify prompt has no step 0 or no step 7 to read')
+    for (const [c, said] of [
+      // The unacquired job, told by its annotation, and the re-run only when every non-passing job is one.
+      ['an unacquired job', `\`cd ${env.repo} && gh api repos/{owner}/{repo}/check-runs/<job id>/annotations\``],
+      ['an unacquired job', 'is unacquired when its check run\'s annotations include "was not acquired by Runner"'],
+      ['an unacquired job', 'Only when at least one job did not pass and every job that did not pass is unacquired, re-run the failed jobs once'],
+      ['an unacquired job', `\`cd ${env.repo} && gh run rerun <run id> --failed\` once for each run id among them`],
+      ['an unacquired job', 'read the annotations again from the second read\'s links'],
+      // A failure with steps, or a cancel without the annotation: red as before, no re-run.
+      ['a failing job', 'A job that failed with steps, or was cancelled without that annotation, is failing: ci is red as before, and nothing is re-run'],
+      // The report: each re-run job named, and one still unacquired never passing.
+      ['the report', 'rerunJobs names each job you re-ran, [] when you re-ran none'],
+      ['the report', 'unacquiredJobs names each job still unacquired after the re-run as "<name>: <its link>"'],
+      ['the report', 'such a job is never passing: ci is red while unacquiredJobs is not empty'],
+    ]) if (!s7.includes(said)) fail(`#1626, ${c}: step 7 does not say ${JSON.stringify(said)}:\n${s7}`)
+    if (!s0.includes('re-run nothing') || /gh run rerun/.test(s0)) fail(`#1626: step 0 does not keep its CI read to a read:\n${s0}`)
+
+    const JOB = 'Scripts under bash 3.2'
+    const LINK = 'https://github.com/adammedford/spa-platform/actions/runs/46687013147/job/2'
+    // Re-run, then green: the run clears, and the hand-over names the job it re-ran.
+    const cleared = await execute(newRepo(), { date: DATE }, { verify: { ci: 'green', rerunJobs: [JOB] } })
+    if (!cleared.result.ok) fail(`#1626: a head green after a re-run did not clear: ${JSON.stringify(cleared.result.stop)}`)
+    if (!new RegExp(`^- CI on c{40}: green \\(\\S+\\); re-ran once, after no hosted runner acquired it: ${JOB}$`, 'm').test(cleared.result.handover.text)) fail(`#1626: the hand-over does not name the re-run job:\n${cleared.result.handover.text}`)
+    // Still unacquired after the re-run: a stop naming the job and its link, never green, even when the agent says green.
+    for (const ci of ['red', 'green']) {
+      const held = await execute(newRepo(), { date: DATE }, { verify: { ci, rerunJobs: [JOB], unacquiredJobs: [`${JOB}: ${LINK}`] } })
+      if (held.result.ok || held.result.stopKind !== 'ci') fail(`#1626: a job still unacquired after the re-run, reported with ci ${ci}, cleared: ${JSON.stringify(held.result.stop)}`)
+      if (!held.result.stop.includes(`still not acquired by a hosted runner after a re-run: ${JOB}: ${LINK}`)) fail(`#1626: the stop does not name the unacquired job and its link: ${held.result.stop}`)
+      if (!held.result.handover.text.includes(`; still unacquired after the re-run: ${JOB}: ${LINK}`)) fail(`#1626: the hand-over's Landing does not name the unacquired job:\n${held.result.handover.text}`)
+    }
+    // Red with steps: reported red as before, and the hand-over says nothing of a re-run.
+    const red = await execute(newRepo(), { date: DATE }, { verify: { ci: 'red', failingJobs: [JOB] } })
+    if (red.result.stop !== `CI is red on ${HEAD}: ${JOB} (https://github.com/adammedford/spa-platform/actions/runs/1)` || /re-ran|unacquired/.test(red.result.handover.text)) fail(`#1626: a red head without an unacquired job is not reported as before: ${red.result.stop}`)
   }
 
   // 16. Every agent call passes a schema and every stub's return satisfies it.
