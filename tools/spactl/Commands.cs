@@ -46,8 +46,17 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>The flag that makes a registry write wait for the revision it applied (#1629).</summary>
+    public const string WaitFlag = "--wait";
+
+    /// <summary><c>spactl wait</c>'s options that a registry write reads under <see cref="WaitFlag"/>, and only then.</summary>
+    public static readonly ImmutableArray<string> WaitOptions = ["--url", "--instances", "--timeout"];
+
     private JsonObject? outputs;
     private IObjectStore? store;
+
+    /// <summary>The revision this run's write put in the store; unset until a write applies one.</summary>
+    private long? applied;
 
     private TextWriter Out => environment.Out;
 
@@ -539,16 +548,50 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         arguments.Operands(1, 0, "wait --url <gateway origin> --revision <N> [--instances <id,id,...>] [--timeout <seconds>]");
         string url = arguments.Required("--url");
         long revision = ParseRevision("--revision", arguments.Required("--revision"));
-        TimeSpan timeout = arguments.Option("--timeout") is { } seconds
-            ? TimeSpan.FromSeconds(ParseRevision("--timeout", seconds, minimum: 0))
-            : DefaultWaitTimeout;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? origin) || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp))
+        return await WaitForAsync(WaitTarget.Parse(url, arguments.Option("--timeout"), arguments.Option("--instances")), revision, written: false, ct);
+    }
+
+    /// <summary>
+    /// Runs one of the six registry writes and, under <c>--wait</c>, then waits for the revision it applied
+    /// exactly as <see cref="WaitAsync"/> does (#1629). The wait's options are read before the write, so a
+    /// command line spactl cannot wait with writes nothing. A refused write throws and never waits, and a
+    /// write that applied nothing ("Nothing to change", a dry run) leaves <see cref="applied"/> unset.
+    /// </summary>
+    public async Task<int> WriteAsync(Func<CancellationToken, Task<int>> write, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        WaitTarget? wait = null;
+        if (arguments.Has(WaitFlag))
         {
-            throw new UsageException("--url must be an absolute http or https URL.");
+            if (arguments.Has("--dry-run"))
+            {
+                throw new UsageException("--wait cannot be used with --dry-run: a dry run writes no revision to wait for.");
+            }
+
+            wait = WaitTarget.Parse(
+                arguments.Option("--url") ?? throw new UsageException("--wait needs --url <gateway origin>: the gateway to wait for."),
+                arguments.Option("--timeout"),
+                arguments.Option("--instances"));
+        }
+        else if (WaitOptions.FirstOrDefault(arguments.Has) is { } stray)
+        {
+            // Without this, --url on its own is accepted and ignored, and the operator believes the
+            // command waited.
+            throw new UsageException($"{stray} is read only with --wait.");
         }
 
-        InstanceWait? instances = arguments.Option("--instances") is { } listed ? InstanceWait.Parse(listed) : null;
+        int result = await write(ct);
+        return wait is null || applied is not { } revision ? result : await WaitForAsync(wait, revision, written: true, ct);
+    }
 
+    /// <summary>
+    /// Reads <c>/readyz</c> until <paramref name="revision"/> or a later one is reported, as
+    /// <see cref="WaitAsync"/> documents. When <paramref name="written"/>, the revision was applied by
+    /// this run, and a timeout says so, since the registry holds it whether or not the wait ends.
+    /// </summary>
+    private async Task<int> WaitForAsync(WaitTarget target, long revision, bool written, CancellationToken ct)
+    {
+        (Uri origin, TimeSpan timeout, InstanceWait? instances) = target;
         Uri readyz = new(origin, ReadyzPath);
         using HttpClient http = new(environment.Http, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(10) };
         DateTimeOffset deadline = environment.Time.GetUtcNow() + timeout;
@@ -588,7 +631,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
                 if (environment.Time.GetUtcNow() >= deadline)
                 {
-                    throw new RefusedException(
+                    throw TimedOut(revision, written,
                         $"{readyz} did not report revision {revision} or later within {timeout.TotalSeconds} seconds; the last answer was {last}.");
                 }
             }
@@ -608,7 +651,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
                 if (environment.Time.GetUtcNow() >= deadline)
                 {
-                    throw new RefusedException(
+                    throw TimedOut(revision, written,
                         $"{readyz} did not report revision {revision} or later from every listed instance within " +
                         $"{timeout.TotalSeconds} seconds: {instances.Behind(revision)}{instances.Unattributed()}.");
                 }
@@ -617,6 +660,16 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             await Task.Delay(environment.PollInterval, environment.Time, ct);
         }
     }
+
+    /// <summary>
+    /// A wait's timeout: <c>spactl wait</c>'s refusal, exit 1. After a write it opens by saying the
+    /// revision was written, so the operator knows to wait again rather than write again.
+    /// </summary>
+    private static RefusedException TimedOut(long revision, bool written, string message) =>
+        new(written
+            ? $"Revision {revision} was written, and not yet reported: {message} " +
+              $"Run spactl wait --revision {revision} to wait for it again."
+            : message);
 
     // ---- the shared path ------------------------------------------------------------------------
 
@@ -765,6 +818,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
                 "to apply against the new live version.");
         }
 
+        applied = validation.Revision;
         await Out.WriteLineAsync($"Applied revision {validation.Revision}: {validation.Apps.Length} app(s).");
         return 0;
     }
@@ -1103,6 +1157,26 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     private static long? RevisionOf(JsonObject document) =>
         // Task 2.6: live and history documents use the same integer spellings as the shared validator.
         document["revision"] is { } value && JsonInteger.TryRead(value, out long revision) ? revision : null;
+
+    /// <summary>
+    /// What a wait reads besides the revision: the gateway origin, the deadline and the instances listed.
+    /// <c>spactl wait</c> and a write's <c>--wait</c> parse it the one way, so their options mean the same.
+    /// </summary>
+    private sealed record WaitTarget(Uri Origin, TimeSpan Timeout, InstanceWait? Instances)
+    {
+        public static WaitTarget Parse(string url, string? timeout, string? instances)
+        {
+            TimeSpan deadline = timeout is { } seconds
+                ? TimeSpan.FromSeconds(ParseRevision("--timeout", seconds, minimum: 0))
+                : DefaultWaitTimeout;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? origin) || (origin.Scheme != Uri.UriSchemeHttps && origin.Scheme != Uri.UriSchemeHttp))
+            {
+                throw new UsageException("--url must be an absolute http or https URL.");
+            }
+
+            return new WaitTarget(origin, deadline, instances is { } listed ? InstanceWait.Parse(listed) : null);
+        }
+    }
 
     /// <summary>
     /// A <c>/readyz</c> 200 body, read by member name: a reader takes the members it names and ignores

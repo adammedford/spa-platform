@@ -18,17 +18,21 @@ public static class SpactlApp
         Usage:
           spactl registry validate <registry.json> --config <platform-config.json> [--offline]
           spactl registry apply    <registry.json> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl release publish   <appId> <directory> <release>
           spactl release activate  <appId> <release> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl fragment publish  <appId> <fragmentId> <directory> <release> [--entry <file>]
           spactl fragment activate <appId> <fragmentId> <release> --config <platform-config.json>
-                                   [--dry-run]
+                                   [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl app validate      <definition.json> --config <platform-config.json>
           spactl app add           <definition.json> [--release <release>]
                                    [--fragment-release <fragmentId=release,...>] --config <platform-config.json>
-                                   [--dry-run]
+                                   [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl app remove        <appId> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl app list
           spactl app show          <appId>
           spactl wait              --url <gateway origin> --revision <N> [--instances <id,id,...>]
@@ -40,6 +44,9 @@ public static class SpactlApp
         contracts/platform-config.schema.json; its Policy and Issuers sections bound the registry.
         --dry-run reads the live registry, builds the next one and makes every check the write makes,
         then prints the next revision and each entry it would add, remove or change, and writes nothing.
+        --wait, after a write that applied a revision, waits for that revision as spactl wait does, with
+        its --url, --instances and --timeout, and exits with the wait's result; a refused write and
+        "Nothing to change" never wait, and --wait with --dry-run is refused: a dry run writes nothing.
         app list and app show read the live registry back and write nothing: list prints each app's host
         and release, and each fragment's, show one entry as the registry holds it; each ends with the
         live revision it read.
@@ -51,19 +58,25 @@ public static class SpactlApp
     /// <summary>The flag every registry write accepts: check and print the change, write nothing (#1627).</summary>
     private const string DryRun = "--dry-run";
 
+    /// <summary>
+    /// The options every registry write accepts to wait for the revision it applied (#1629): --wait,
+    /// and <c>spactl wait</c>'s own options but --revision, which the write supplies.
+    /// </summary>
+    private static readonly string[] Wait = [Commands.WaitFlag, .. Commands.WaitOptions];
+
     /// <summary>The options each command reads, as <see cref="Usage"/> lists them; any other is refused.</summary>
     private static readonly Dictionary<string, HashSet<string>> Options = new(StringComparer.Ordinal)
     {
         ["registry validate"] = [.. Bucket, "--config", "--offline"],
-        ["registry apply"] = [.. Bucket, "--config", DryRun],
-        ["registry rollback"] = [.. Bucket, "--config", "--to-revision", DryRun],
+        ["registry apply"] = [.. Bucket, "--config", DryRun, .. Wait],
+        ["registry rollback"] = [.. Bucket, "--config", "--to-revision", DryRun, .. Wait],
         ["release publish"] = [.. Bucket],
-        ["release activate"] = [.. Bucket, "--config", DryRun],
+        ["release activate"] = [.. Bucket, "--config", DryRun, .. Wait],
         ["fragment publish"] = [.. Bucket, "--entry"],
-        ["fragment activate"] = [.. Bucket, "--config", DryRun],
+        ["fragment activate"] = [.. Bucket, "--config", DryRun, .. Wait],
         ["app validate"] = ["--config"],
-        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release", DryRun],
-        ["app remove"] = [.. Bucket, "--config", DryRun],
+        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release", DryRun, .. Wait],
+        ["app remove"] = [.. Bucket, "--config", DryRun, .. Wait],
 
         // Read-only (#1628): they validate nothing, so they take no --config.
         ["app list"] = [.. Bucket],
@@ -85,15 +98,15 @@ public static class SpactlApp
             return command switch
             {
                 "registry validate" => await commands.RegistryValidateAsync(ct),
-                "registry apply" => await commands.RegistryApplyAsync(ct),
-                "registry rollback" => await commands.RegistryRollbackAsync(ct),
+                "registry apply" => await commands.WriteAsync(commands.RegistryApplyAsync, ct),
+                "registry rollback" => await commands.WriteAsync(commands.RegistryRollbackAsync, ct),
                 "release publish" => await commands.ReleasePublishAsync(ct),
-                "release activate" => await commands.ReleaseActivateAsync(ct),
+                "release activate" => await commands.WriteAsync(commands.ReleaseActivateAsync, ct),
                 "fragment publish" => await commands.FragmentPublishAsync(ct),
-                "fragment activate" => await commands.FragmentActivateAsync(ct),
+                "fragment activate" => await commands.WriteAsync(commands.FragmentActivateAsync, ct),
                 "app validate" => await commands.AppValidateAsync(),
-                "app add" => await commands.AppAddAsync(ct),
-                "app remove" => await commands.AppRemoveAsync(ct),
+                "app add" => await commands.WriteAsync(commands.AppAddAsync, ct),
+                "app remove" => await commands.WriteAsync(commands.AppRemoveAsync, ct),
                 "app list" => await commands.AppListAsync(ct),
                 "app show" => await commands.AppShowAsync(ct),
                 "wait" => await commands.WaitAsync(ct),
