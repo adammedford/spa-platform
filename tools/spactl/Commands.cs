@@ -17,7 +17,9 @@ namespace Spactl;
 /// (contracts/s3-layout.md). Messages name appIds, hosts, releases, keys and parameter names, which
 /// the registry already publishes; never a document body (AGENTS.md, N-16), apart from a dry run's
 /// diff (<see cref="RegistryDiff"/>), which prints the entries a change touches as the registry holds
-/// them: references to secrets, never a secret.
+/// them. The registry schema admits a secret only as its reference (<c>clientSecretRef</c>), and the
+/// proposed side is printed only after the validator has passed it; the live side is printed as the
+/// bucket holds it, so it carries a secret only if someone wrote one there past spactl.
 /// </summary>
 internal sealed class Commands(Arguments arguments, SpactlEnvironment environment)
 {
@@ -607,7 +609,8 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// the write, conditional on the live object's ETag, or create-only when there is no live object
     /// (<see cref="IObjectStore.PutAsync"/>); the change printed in its place (<see cref="WriteMode.DryRun"/>);
     /// or a line saying it is valid (<see cref="WriteMode.Check"/>). Throws when refused, with the same
-    /// text in every mode, since the refusals all come before the mode is read.
+    /// text in every mode, since every check's refusal comes before the mode is read; the one refusal
+    /// after it is the write's own, a live version that changed under the put, which only a write meets.
     ///
     /// The checks run on the proposed document, every shell and every fragment of it, not only the one
     /// a command changed, so a write never leaves a live entry the gateway cannot serve

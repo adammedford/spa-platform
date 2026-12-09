@@ -24,8 +24,12 @@ namespace Spactl;
 ///
 /// A property's path joins member names with dots. An array of objects that each carry a distinct
 /// <c>fragmentId</c> (fragments) or <c>name</c> (apis) is keyed by it, <c>fragments[reports].release</c>,
-/// so an insertion does not renumber its neighbours; any other array is one value. Values are compact
-/// JSON. Proposed entries come in document order, then removed ones in live order.
+/// so an insertion does not renumber its neighbours; any other array is one value. When the items both
+/// sides hold change order, one more line prints each side's keys in order,
+/// <c>~ fragments order: ["a","b"] -> ["b","a"]</c>: the fragments' order is the one the gateway lists
+/// their schemes and merges their content security policy additions in (registry.schema.json,
+/// <c>$defs/fragments</c>), so a reorder alone is a change. Values are compact JSON. Proposed entries
+/// come in document order, then removed ones in live order.
 /// </summary>
 internal static class RegistryDiff
 {
@@ -135,6 +139,13 @@ internal static class RegistryDiff
                 Compare($"{path}[{key}]", item, null, lines);
             }
 
+            List<string> oldOrder = Order(old!, oldItems);
+            List<string> newOrder = Order(@new!, newItems);
+            if (!oldOrder.Where(newItems.ContainsKey).SequenceEqual(newOrder.Where(oldItems.ContainsKey), StringComparer.Ordinal))
+            {
+                lines.Add($"~ {path} order: {JsonSerializer.Serialize(oldOrder, Compact)} -> {JsonSerializer.Serialize(newOrder, Compact)}");
+            }
+
             return;
         }
 
@@ -201,6 +212,10 @@ internal static class RegistryDiff
 
         return null;
     }
+
+    /// <summary>The keys of a keyed array in the array's own order, which a dictionary does not promise to keep.</summary>
+    private static List<string> Order(JsonNode array, Dictionary<string, JsonObject> items) =>
+        [.. array.AsArray().Select(item => items.First(pair => ReferenceEquals(pair.Value, item)).Key)];
 
     private static string Join(string path, string name) => path.Length == 0 ? name : path + "." + name;
 

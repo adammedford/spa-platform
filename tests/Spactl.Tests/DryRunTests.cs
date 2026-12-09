@@ -270,6 +270,77 @@ public sealed class DryRunTests : IDisposable
         Assert.Contains($"Applied revision {next}", Spactl.Out.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_change_of_fragment_order_alone_prints_the_old_and_new_order()
+    {
+        // registry.schema.json, $defs/fragments: the order is the one the gateway lists the fragments'
+        // schemes and merges their content security policy additions in, so a reorder is a change.
+        await Onboard();
+        JsonObject live = await Spactl.LiveRegistry();
+        JsonObject first = live["apps"]![0]!["fragments"]![0]!.AsObject();
+        JsonObject second = first.DeepClone().AsObject();
+        second["fragmentId"] = "orders";
+        second["oauth"]!["clientId"] = "5example67890123";
+        second["oauth"]!["clientSecretRef"] = "ssm:/spa-platform/poc/apps/app1/fragments/orders/client-secret:1";
+        string entry = second["entry"]?.GetValue<string>() ?? PlatformPaths.DefaultEntry;
+        await Spactl.Store.SeedAsync($"apps/{FragmentWorld.AppId}/fragments/orders/releases/{second["release"]!.GetValue<string>()}/{entry}", "export const entry = true;\n");
+        live["apps"]![0]!["fragments"]!.AsArray().Add(second);
+        await world.OverwriteRegistry(live);
+        JsonObject next = live.DeepClone().AsObject();
+        next["revision"] = next["revision"]!.GetValue<long>() + 1;
+        JsonArray fragments = next["apps"]![0]!["fragments"]!.AsArray();
+        JsonNode moved = fragments[1]!;
+        fragments.RemoveAt(1);
+        fragments.Insert(0, moved);
+
+        int exit = await Spactl.Run("registry", "apply", Spactl.WriteFile("reordered.json", next.ToJsonString()), "--dry-run");
+
+        Assert.True(exit == 0, Spactl.Error.ToString());
+        Assert.Contains("changed app1", OutLines);
+        Assert.Equal([$"  ~ fragments order: [\"{FragmentWorld.FragmentId}\",\"orders\"] -> [\"orders\",\"{FragmentWorld.FragmentId}\"]"], PropertyLines);
+    }
+
+    [Fact]
+    public async Task App_add_dry_run_of_outputs_carrying_a_secret_value_refuses_without_printing_it()
+    {
+        // A canary in the outputs' clients, the one input of app add a secret could ride in on: the
+        // outputs schema admits only the secret's parameter name and version, and the refusal names the
+        // offending path, never its value (AGENTS.md, N-16).
+        const string Canary = "canary-secret-1627-do-not-print";
+        Assert.Equal(0, await world.PublishShell("r1"));
+        Assert.Equal(0, await world.PublishFragment("f1"));
+        JsonObject outputs = Harness.ExampleJson("infra-outputs.example.json");
+        outputs["clients"]![FragmentWorld.AppId]!["clientSecret"] = Canary;
+        outputs["clients"]![FragmentWorld.AppId]!["fragments"]![FragmentWorld.FragmentId]!["clientSecret"] = Canary;
+        Spactl.OutputsPath = Spactl.WriteFile("outputs-canary.json", outputs.ToJsonString());
+
+        int exit = await Spactl.Run("app", "add", world.Definition(), "--release", "r1", "--fragment-release", $"{FragmentWorld.FragmentId}=f1", "--dry-run");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("/clients/app1/clientSecret", Spactl.Error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, Spactl.Out.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, Spactl.Error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Registry_apply_dry_run_of_an_entry_carrying_a_secret_value_refuses_without_printing_it()
+    {
+        // The proposed side of the diff is printed only once the validator has passed it, and the
+        // registry schema admits a secret only as clientSecretRef; the refusal names the path, never the value.
+        const string Canary = "canary-secret-1627-do-not-print";
+        await Onboard();
+        JsonObject next = await Spactl.LiveRegistry();
+        next["revision"] = next["revision"]!.GetValue<long>() + 1;
+        next["apps"]![0]!["oauth"]!["clientSecret"] = Canary;
+
+        int exit = await Spactl.Run("registry", "apply", Spactl.WriteFile("secret.json", next.ToJsonString()), "--dry-run");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("clientSecret", Spactl.Error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, Spactl.Out.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, Spactl.Error.ToString(), StringComparison.Ordinal);
+    }
+
     /// <summary>Every string and number leaf of a JSON tree, as it prints in JSON.</summary>
     private static IEnumerable<string> Scalars(JsonNode node) => node switch
     {
