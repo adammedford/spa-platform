@@ -17,9 +17,10 @@ namespace Spactl;
 /// (contracts/s3-layout.md). Messages name appIds, hosts, releases, keys and parameter names, which
 /// the registry already publishes; never a document body (AGENTS.md, N-16), apart from a dry run's
 /// diff (<see cref="RegistryDiff"/>), which prints the entries a change touches as the registry holds
-/// them, and <c>app show</c>, which prints one live entry as the registry holds it. The registry schema admits a secret only as its reference (<c>clientSecretRef</c>), and the
-/// proposed side is printed only after the validator has passed it; the live side is printed as the
-/// bucket holds it, so it carries a secret only if someone wrote one there past spactl.
+/// them, and <c>app show</c>, which prints one live entry as the registry holds it. The registry
+/// schema admits a secret only as its reference (<c>clientSecretRef</c>), and the proposed side is
+/// printed only after the validator has passed it; the live side, and <c>app show</c>'s entry, are
+/// printed as the bucket holds them, so they carry a secret only if someone wrote one there past spactl.
 /// </summary>
 internal sealed class Commands(Arguments arguments, SpactlEnvironment environment)
 {
@@ -507,8 +508,9 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     /// <summary>
     /// One live entry as the registry holds it, indented JSON, then the revision it was read at (#1628).
-    /// The entry carries a client secret only as its reference (<c>clientSecretRef</c>), so printing it
-    /// prints no secret, as a dry run's diff does not (<see cref="RegistryDiff"/>).
+    /// The schema admits a client secret only as its reference (<c>clientSecretRef</c>), but the entry is
+    /// printed unvalidated, as the bucket holds it, like a dry run's live side (<see cref="RegistryDiff"/>):
+    /// it carries a secret only if someone wrote one there past spactl.
     /// </summary>
     public async Task<int> AppShowAsync(CancellationToken ct)
     {
