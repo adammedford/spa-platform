@@ -7,7 +7,7 @@ export const meta = {
     { title: 'Start', detail: 'a courier runs the tool\'s start and returns its record: the worktree and branch, new, continued or finished' },
     { title: 'Build', detail: 'one agent builds in the worktree, following the /implement skill at the confirmed seams, with no review step' },
     { title: 'Check', detail: 'a courier runs the tool\'s check, again while its record says running; a red check goes to a repair, a pass on another head stops with the issue still assigned' },
-    { title: 'Prove', detail: 'after a passing check, a courier runs the tool\'s prove: each saved mutation patch re-run in a throwaway worktree at the checked head' },
+    { title: 'Prove', detail: 'after a passing check, a courier runs the tool\'s prove, again while its record says running: each saved mutation patch re-run in a throwaway worktree at the checked head' },
     { title: 'Review', detail: 'a Standards and a Spec agent pre-review the diff by sha in fresh contexts; each suspected finding goes to a skeptic told to refute it; a box prove did not prove is a finding of the script\'s own; findings already seen are dropped' },
     { title: 'Repair', detail: 'one agent fixes the surviving findings or a red check and saves again each patch its change stops applying; its new head goes back to Check; two rounds at most, and a red last check runs release' },
     { title: 'Hand over', detail: 'a run that ends done hands its outstanding findings to a courier, which writes them where the tool\'s handover --findings reads them; the handover itself, and any push, is the session\'s' },
@@ -37,7 +37,7 @@ export const meta = {
 //      seam, or in two; when it passes its record ends on the second launch: the same args with
 //      seams added. That launch skips Plan and runs Start, Build and Check, then the loop below.
 // The loop (#1566). A red check goes to Repair. A passing check goes to Prove, the tool's re-run of
-// every saved mutation patch, and Review: a Standards and a Spec agent read the diff by sha, each
+// every saved mutation patch, asked again while its record says running on the head (#1614), and Review: a Standards and a Spec agent read the diff by sha, each
 // suspected finding goes to a skeptic told to refute it, and survives only when not refuted; a box
 // prove left did-not-fail, did-not-run, did-not-apply, baseline-red or unproved is a verified finding of the
 // script's own, which no skeptic sees. Findings are deduplicated by key (FINDING below). Surviving
@@ -78,7 +78,8 @@ export const meta = {
 //   check unjudged, or      assigned, branch kept                what the tool names; the same line
 //     still running
 //   prove unjudged, or its  assigned, branch at the checked head run prove by hand; the same line
-//     record not this head's
+//     record not this head's,
+//     or still running
 //   done                    assigned, branch at the checked head the tool's handover command; then the
 //                           findings file written               review-queue launch, from a fresh
 //                                                               top-level session Adam starts, with
@@ -91,7 +92,8 @@ export const meta = {
 // (head-mismatch), a check unjudged and a check still running are stops that table does not have.
 // #1566 adds prove-unjudged: a prove refused, unjudged or of another head is no fact a repair can
 // fix, so the run stops with the issue assigned rather than spend a round on it; a prove that fails
-// on a bad sidecar is a finding the repair can fix.
+// on a bad sidecar is a finding the repair can fix. #1614 adds prove-running: prove still running on
+// the head after PROVE_ASKS asks, each of which recorded what it judged.
 // None runs release: the branch may hold good work the tool could not judge, so the issue stays
 // assigned and the same line continues. Done's next is that table's: the tool's handover writes the
 // bodies, and its --push, the one way anything leaves the machine, waits on Adam's word (#1567).
@@ -104,6 +106,9 @@ const PORT_DEFAULT = 5180
 const COURIER_TIMEOUT_MS = 600000
 // A check still running after this many asks is handed back to the session rather than waited on.
 const CHECK_ASKS = 8
+// A prove still running after this many asks is handed back too. Each running call judges at least
+// one run (#1614), and a slow project's call judges about two, so this covers tests/e2e's ten patches.
+const PROVE_ASKS = 16
 
 const abs = (v) => typeof v === 'string' && v.startsWith('/') && !/(^|\/)\.\.(\/|$)/.test(v)
 const text = (v) => typeof v === 'string' && v.trim() !== ''
@@ -457,9 +462,20 @@ for (;;) {
   if (c.kind === 'pass') {
     phase('Prove')
     const proveCommand = `${TOOL} prove ${ISSUE}`
-    const pGot = await courier('prove', proveCommand, `prove:${round}`, 'Prove')
-    const proved = recordOf(pGot, 'prove')
+    // A prove that ends running on this head recorded what it judged; the next call runs the rest
+    // (#1614), so it is asked again, as a running check is.
+    let pGot = null
+    let proved = null
+    for (let ask = 1; ask <= PROVE_ASKS; ask++) {
+      pGot = await courier('prove', proveCommand, ask === 1 ? `prove:${round}` : `prove:${round}:${ask}`, 'Prove')
+      proved = recordOf(pGot, 'prove')
+      if (!proved || proved.state !== 'running' || proved.head !== head) break
+      log(`prove: still running after ask ${ask} of ${PROVE_ASKS}: ${(proved.remaining || []).length} patch(es) remain`)
+    }
     if (!proved) return ends(garbled('prove', proveCommand, pGot, `assigned, branch ${begun.branch} at the checked head ${head} in ${WT}`))
+    if (proved.state === 'running' && proved.head === head) {
+      return ends({ stop: 'prove-running', build, check: checked, proveRecord: proved, left: `assigned, branch ${begun.branch} at the checked head ${head} in ${WT}; prove has recorded what it judged so far`, next: `prove is still running on ${head} after ${PROVE_ASKS} asks: ${proved.why || pGot.verdictLine}. Run \`${proveCommand}\` again until it gives proved or gaps (each call reuses what the last recorded), then relaunch ${LAUNCH_AGAIN}.` })
+    }
     const ran = ['proved', 'gaps'].includes(proved.state) && proved.head === head && Array.isArray(proved.boxes)
     const badMutations = proved.state === 'fail' && proved.head === head
     if (!ran && !badMutations) {

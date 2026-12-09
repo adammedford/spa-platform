@@ -7,11 +7,11 @@
 // phase stubbed. Every agent is answered by its label: the Plan agent with a proposal, the build agent
 // with overnight.js's implement result, the two pre-review axes (standards:<round>, spec:<round>) with
 // findings, each skeptic (skeptic:<round>:<i>) with a verdict, each repair (repair:<round>) with a head,
-// each courier (start, check:<n> or check:r<round>:<n>, prove:<round>, release) with a record the
-// tool wrote, served from fixtures/implement-ticket.json, and the findings courier with what it wrote.
-// The fixture's handover record is read against the handover command a finished run's next names.
-// tools/implement_ticket_tests.py holds the fixture to the tool's records' keys, so a record's shape
-// cannot change in one layer alone. Every
+// each courier (start, check:<n> or check:r<round>:<n>, prove:<round> or prove:<round>:<n>, release)
+// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings courier
+// with what it wrote. The fixture's handover record is read against the handover command a finished
+// run's next names. tools/implement_ticket_tests.py holds the fixture to the tool's records' keys, so
+// a record's shape cannot change in one layer alone. Every
 // stub's return is checked against the schema the script passed. No agent, git, gh or tool runs.
 // Exits 0 when every check holds, 1 when one fails (each failure printed), 2 when the script cannot
 // run. Its last line is its verdict.
@@ -77,7 +77,7 @@ const axisReturn = (axis, list = []) => ({ axis, sourcesRead: ['docs/agents/revi
 const repairReturn = (headSha) => ({ headSha, summary: 'Fixed.', fixed: [], notFixed: [], resaved: [] })
 
 // served: { plan, start, build, checks: [record names or returns] (the first check's asks),
-//   checkRounds: { <round>: [returns] }, prove: { <round>: return }, reviews: { <label>: return },
+//   checkRounds: { <round>: [returns] }, prove: { <round>: return or [returns by ask] }, reviews: { <label>: return },
 //   skeptic: (finding) => return, repair: { <round>: return }, release }
 // By default every check passes on its round's head, prove proves it, the axes find nothing, a skeptic
 // refutes, and repair round r returns REPAIR_HEADS[r - 1].
@@ -104,9 +104,12 @@ function stub(served) {
       asked[round] = (asked[round] || 0) + 1
       const item = list[Math.min(asked[round] - 1, list.length - 1)]
       out = typeof item === 'string' ? courierReturn(RUN[item]) : item
-    } else if ((m = /^prove:(\d+)$/.exec(label))) {
+    } else if ((m = /^prove:(\d+)(?::(\d+))?$/.exec(label))) {
+      // A round's prove is served one return, or a list served by ask, the last repeated.
       const round = Number(m[1])
-      out = served.prove && round in served.prove ? served.prove[round] : courierReturn(proveOn(headOf(round)))
+      const ask = Number(m[2] || 1)
+      const item = served.prove && round in served.prove ? served.prove[round] : courierReturn(proveOn(headOf(round)))
+      out = Array.isArray(item) ? item[Math.min(ask - 1, item.length - 1)] : item
     } else if (/^(standards|spec):\d+$/.test(label)) {
       const axis = label.startsWith('standards') ? 'Standards' : 'Spec'
       out = served.reviews && label in served.reviews ? served.reviews[label] : axisReturn(axis)
@@ -336,6 +339,21 @@ try {
       const y = await execute(second(), { prove: { 0: courierReturn(rec) } })
       if (y.result.stop !== 'prove-unjudged' || y.labels.some((l) => /^(standards|repair|release)/.test(l))) fail(`a prove ${label}: ran ${y.labels.join(', ')}; ${y.result.stop}`)
     }
+    // #1614: a prove whose record says running is asked again, and the run moves to the review only on
+    // proved or gaps; running at every ask stops with the branch kept, and one of another head stops.
+    const running = courierReturn(RUN.proveRunning)
+    if (RUN.proveRunning.state !== 'running' || RUN.proveRunning.head !== RUN.checkPass.head) fail(`the fixture's proveRunning is not a running record on checkPass's head: ${RUN.proveRunning.state}`)
+    const resumed = await execute(second(), { prove: { 0: [running, running, courierReturn(RUN.prove)] } })
+    if (resumed.labels.join() !== 'start,build,check:1,prove:0,prove:0:2,prove:0:3,standards:0,spec:0,findings' || resumed.result.done !== true || !same(resumed.result.prove, RUN.prove)) fail(`a prove running twice, then proved: ran ${resumed.labels.join(', ')}; ${JSON.stringify(resumed.result).slice(0, 200)}`)
+    for (const l of ['prove:0:2', 'prove:0:3']) if (!resumed.prompt(l).includes(`python3 -I tools/implement_ticket.py prove ${ISSUE}\``)) fail(`the ${l} courier does not run the tool's prove`)
+    const gapped = await execute(second(), { prove: { 0: [running, courierReturn(proveOn(RUN.checkPass.head, ['did-not-fail', 'no-test']))] } })
+    if (!gapped.labels.includes('standards:0') || !/Box 1's mutation proof is did-not-fail/.test(gapped.prompt('repair:1'))) fail(`a prove running, then gaps: ran ${gapped.labels.join(', ')}`)
+    const always = await execute(second(), { prove: { 0: [running] } })
+    const asks = always.labels.filter((l) => l.startsWith('prove:'))
+    if (always.result.stop !== 'prove-running' || asks.length !== 16 || always.labels.some((l) => /^(standards|spec|repair|release)/.test(l))) fail(`a prove running at every ask: ran ${always.labels.join(', ')}; ${always.result.stop}`)
+    if (!String(always.result.next).includes(`python3 -I tools/implement_ticket.py prove ${ISSUE}`) || !same(always.result.proveRecord, RUN.proveRunning)) fail(`a prove running at every ask: next ${always.result.next}`)
+    const elsewhere = await execute(second(), { prove: { 0: [courierReturn({ ...RUN.proveRunning, head: 'e'.repeat(40) })] } })
+    if (elsewhere.result.stop !== 'prove-unjudged' || elsewhere.labels.filter((l) => l.startsWith('prove:')).length !== 1) fail(`a running prove of another head: ran ${elsewhere.labels.join(', ')}; ${elsewhere.result.stop}`)
     const bad = await execute(second(), { prove: { 0: courierReturn({ ...RUN.prove, state: 'fail', verdict: 'fail', exit: 1, why: 'name: its sidecar names ../x.py, a path outside the worktree', boxes: undefined }) } })
     if (!/The saved mutations cannot be proved/.test(bad.prompt('repair:1')) || !bad.result.done) fail(`a prove failed on a bad sidecar does not reach the repair: ${bad.labels.join(', ')}`)
   }

@@ -783,6 +783,21 @@ THING_TESTS = ('import pathlib, unittest\n'
                '    def test_the_name(self):\n'
                '        self.assertNotIn("broken", pathlib.Path("tools/thing.py").read_text())\n'
                'unittest.main()\n')
+# A call whose project runs are given 3 s and whose judging after them 2 s.
+SHORT = {"IMPLEMENT_TICKET_WAIT": "3", "IMPLEMENT_TICKET_RESERVE": "2"}
+# A test project like THING_TESTS that counts its runs in $STUB_DIR/prove-runs, a line a run, and
+# hangs on each run $STUB_DIR/hang-on names: the counter shows which runs a call made, and a hang puts
+# a call's deadline after a chosen run without timing the others.
+COUNT_TESTS = ('import os, time\n'
+               + THING_TESTS.split("\nclass ", 1)[0] + '\n'
+               'stub = pathlib.Path(os.environ["STUB_DIR"])\n'
+               'with (stub / "prove-runs").open("a") as runs:\n'
+               '    runs.write("run\\n")\n'
+               'count = len((stub / "prove-runs").read_text().splitlines())\n'
+               'hang = stub / "hang-on"\n'
+               'if hang.exists() and str(count) in hang.read_text().split():\n'
+               '    time.sleep(120)\n'
+               'class ' + THING_TESTS.split("\nclass ", 1)[1])
 CONFIRMED = {"seams": [{"name": "the command line", "interface": "thing.py's stdout",
                         "boxes": [1]}],
              "noTest": [{"box": 2, "why": "the companion is the test"}]}
@@ -998,16 +1013,105 @@ class Prove(Harness):
             self.assertEqual("fail", record["state"])
             self.assert_no_throwaway()
 
-    def test_a_project_that_hangs_ends_the_call_unjudged_and_the_throwaway_is_gone(self):
+    def test_a_baseline_that_does_not_end_in_a_whole_call_is_refused_by_name_not_running(self):
+        """#1614 item 2: the call's first run was given the whole bound, so no later call fits it."""
         commit_files(self, {"tools/slow_tests.py": "import time\ntime.sleep(120)\n"})
         save_mutation(self, "slow", 1, "tools/slow_tests.py",
                       {"tools/thing.py": "print('broken')\n"})
         self.checked()
         began = time.monotonic()
-        code, record, verdict, _ = self.prove(
-            env={"IMPLEMENT_TICKET_WAIT": "3", "IMPLEMENT_TICKET_RESERVE": "2"}, timeout=60)
+        code, record, verdict, _ = self.prove(env=SHORT, timeout=60)
         self.assertLess(time.monotonic() - began, 30)
-        self.assert_unjudged(code, record, verdict, "prove", "did not end within")
+        self.assert_verdict(code, verdict, "prove", 1, "tools/slow_tests.py", "baseline")
+        self.assertEqual(record, self.saved("prove"))
+        self.assertEqual(("too-long", None), (record["state"], record.get("remaining")))
+        long = record["tooLong"]
+        self.assertEqual(("tools/slow_tests.py", None), (long["project"], long["patch"]))
+        # SHORT gives a project run 3 s, less what the worktree's setup took.
+        self.assertTrue(1 < long["seconds"] <= 3, long)
+        self.assertIn(f"{long['seconds']:.1f} s", verdict)
+        self.assert_no_throwaway()
+
+    def counted(self) -> int:
+        """How many runs of tools/count_tests.py there have been."""
+        path = self.stub / "prove-runs"
+        return len(path.read_text().splitlines()) if path.exists() else 0
+
+    def hang_on(self, *runs: int) -> None:
+        (self.stub / "hang-on").write_text("".join(f"{run}\n" for run in runs))
+
+    def count_project(self, *names: str) -> str:
+        """tools/count_tests.py committed, a breaking patch saved under each name, and the head
+        checked."""
+        commit_files(self, {"tools/count_tests.py": COUNT_TESTS})
+        for name in names:
+            save_mutation(self, name, 1, "tools/count_tests.py",
+                          {"tools/thing.py": f"print('broken {name}')\n"})
+        return self.checked()
+
+    def test_a_call_whose_deadline_falls_after_two_of_four_patches_records_them_and_resumes(self):
+        """#1614 item 1: the first call records the baseline and patches a and b and says running;
+        the next runs only c and d, reusing the rest, and ends proved."""
+        head = self.count_project("a", "b", "c", "d")
+        self.hang_on(4)  # the baseline is run 1, a 2, b 3: c hangs
+        code, record, verdict, _ = self.prove(env=SHORT, timeout=60)
+        self.assert_verdict(code, verdict, "prove", 2, "2 of 4 patch(es) remain")
+        self.assertEqual(record, self.saved("prove"))
+        self.assertEqual(("running", head, ["c", "d"]),
+                         (record["state"], record["head"], record["remaining"]))
+        self.assertEqual({"a": "proved", "b": "proved"}, self.rows(record))
+        self.assertEqual(["tools/count_tests.py"], [row["project"] for row in record["baselines"]])
+        self.assertNotIn("boxes", record)
+        self.assertEqual(4, self.counted())
+        self.assert_no_throwaway()
+
+        (self.stub / "hang-on").unlink()
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 0)
+        self.assertEqual(6, self.counted(), "the second call runs c and d alone")
+        self.assertEqual({"a": "proved", "b": "proved", "c": "proved", "d": "proved"},
+                         self.rows(record))
+        self.assertEqual({"a": True, "b": True, "c": False, "d": False},
+                         {row["patch"]: row["reused"] for row in record["patches"]})
+        self.assertEqual([True], [row["reused"] for row in record["baselines"]])
+        self.assertEqual(("proved", ["proved", "no-test"]), (record["state"], self.boxes(record)))
+        self.assert_no_throwaway()
+
+    def test_a_recorded_result_is_reused_only_for_its_head_and_its_patchs_bytes(self):
+        self.count_project("a")
+        self.assert_verdict(*self.prove()[::2], "prove", 0)
+        self.assertEqual(2, self.counted())
+        self.assert_verdict(*self.prove()[::2], "prove", 0)
+        self.assertEqual(2, self.counted(), "the same head and patch run nothing again")
+
+        # The patch's bytes changed: it is run again, the baseline is not.
+        save_mutation(self, "a", 1, "tools/count_tests.py",
+                      {"tools/thing.py": "print('the thing, harmless')\n"})
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 1, "did-not-fail")
+        self.assertEqual(3, self.counted())
+        self.assertEqual({"a": "did-not-fail"}, self.rows(record))
+
+        # Another head: the baseline and the patch are both run again.
+        commit_files(self, {"docs/thing.md": "a later head\n"})
+        head = self.checked()
+        code, record, verdict, _ = self.prove()
+        self.assertEqual((1, head), (code, record["head"]))
+        self.assertEqual(5, self.counted(), "a new head runs the baseline and the patch")
+        self.assertEqual([False], [row["reused"] for row in record["baselines"]])
+
+    def test_a_patch_run_that_does_not_end_in_a_whole_call_is_refused_by_name(self):
+        """A mutation that hangs its test: the first call is running, the next refuses it."""
+        self.count_project("a")
+        self.hang_on(2, 3)
+        code, record, _verdict, _ = self.prove(env=SHORT, timeout=60)
+        self.assertEqual((2, "running", ["a"]), (code, record["state"], record["remaining"]))
+        code, record, verdict, _ = self.prove(env=SHORT, timeout=60)
+        self.assert_verdict(code, verdict, "prove", 1, "patch a", "tools/count_tests.py")
+        self.assertEqual(("too-long", "tools/count_tests.py", "a"),
+                         (record["state"], record["tooLong"]["project"],
+                          record["tooLong"]["patch"]))
+        self.assertEqual(3, self.counted(), "the baseline is reused, not run again")
         self.assert_no_throwaway()
 
     def test_a_docs_only_ticket_passes_with_nothing_to_prove(self):
@@ -1503,9 +1607,17 @@ def run_records(case: Harness) -> dict:
     (case.stub / "behaviour.sh").unlink()
     (case.log_dir() / "check.pid").unlink(missing_ok=True)
     commit_files(case, {"docs/thing.md": "the thing\n", "tools/thing.py": THING,
-                        "tools/thing_tests.py": THING_TESTS})
+                        "tools/thing_tests.py": THING_TESTS, "tools/count_tests.py": COUNT_TESTS})
     save_mutation(case, "name", 1, "tools/thing_tests.py", {"tools/thing.py": "print('broken')\n"})
     out["checkPass"] = case.tool("check", "7")[1]
+    # A second project whose baseline hangs past a short call's deadline, once name's baseline has
+    # run: the call ends running, with no patch judged, as every baseline runs before any patch.
+    # Without it, the next call reuses name's baseline and runs its patch.
+    save_mutation(case, "wait", 1, "tools/count_tests.py", {"tools/thing.py": "print('broken')\n"})
+    (case.stub / "hang-on").write_text("1\n")
+    out["proveRunning"] = case.tool("prove", "7", env=SHORT, timeout=60)[1]
+    for path in (case.log_dir() / "mutations").glob("wait.*"):
+        path.unlink()
     out["prove"] = case.tool("prove", "7")[1]
     findings = case.log_dir() / "findings.json"
     findings.write_text(json.dumps({"outstanding": []}))

@@ -101,9 +101,19 @@ confirmed noTest lists it, `unproved` when it has no patch otherwise (under seam
 noTest is confirmed), the first of did-not-fail, did-not-run, did-not-apply and baseline-red among
 its patches' results, or `proved`. The state is
 `proved` (exit 0) when every box is proved or no-test, and `gaps` (exit 1) naming each box that is
-not. A project run is given the time left before the call's deadline, in a session of its own, and
-one that does not end in it is killed and the call is unjudged. The throwaway worktree is removed
-whatever happens, with CLEANUP seconds of its own past that deadline.
+not. A project run is given the time left before the call's wait ends (the reserve after it is for
+restoring the tree and writing the record), in a session of its own, and one that does not end in
+it is killed. prove resumes across calls (#1614): the record a call writes when it ends holds each
+baseline and each patch result it finished or reused, a patch's with the sha256 of its bytes, and a
+call reuses what the last prove record holds for the same head, a patch's result only while its
+digest, project and kind are unchanged and its project's baseline is reused with it, and runs only
+the rest. A call whose deadline kills a run after it finished another records what it
+finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
+naming how many remain. A call whose first run is killed gave that run the whole bound, so no call
+fits it: the state is `too-long` (exit 1), and `tooLong` names the project, the patch (null for a
+baseline) and the seconds it was given. Any other failure to judge records what was finished, with
+state `unjudged`. The throwaway worktree is removed whatever happens, with CLEANUP seconds of its own
+past the call's deadline.
 
 handover (#1567) builds what goes to the remote from the records, and nothing unverified goes. It
 refuses, with state `refused`, exit 1 and nothing written, unless check.json records a pass on the
@@ -148,6 +158,7 @@ import contextlib
 import copy
 import fcntl
 import fnmatch
+import hashlib
 import importlib.util
 import json
 import os
@@ -200,6 +211,15 @@ class Unjudged(Exception):
 
 class Failed(Exception):
     """Judged, and a gate or a step failed: exit 1."""
+
+
+class OutOfTime(Unjudged):
+    """A project run did not end in the time it was given (#1614): prove records what it finished
+    and says what remains, rather than dropping it."""
+
+    def __init__(self, message: str, given: float):
+        super().__init__(message)
+        self.given = given
 
 
 def test_command(kind: str, project: str) -> list[str] | None:
@@ -921,6 +941,9 @@ MUTATION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A patch's result, and a box's state when one of its patches has it, in the order a box takes the
 # first it finds: a box is proved only when every patch it has is.
 GAPS = ("did-not-fail", "did-not-run", "did-not-apply", "baseline-red")
+# The patch results a later call for the same head reuses when the patch's bytes, project and kind
+# are unchanged (#1614).
+REUSED = ("proved", "did-not-fail", "did-not-run", "did-not-apply")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Whether a run that exited non-zero failed a test, by its kind, from its exit and its output: #1566
 # item 2 says a patch is proved when a test failed, and a build, syntax or collection error is no
@@ -1006,13 +1029,15 @@ def mutations(directory: pathlib.Path, wt: pathlib.Path, boxes: int) -> tuple[li
 
 
 def run_project(kind: str, project: str, cwd: pathlib.Path) -> dict:
-    """One run of a project's tests by its kind's command, given the time left before DEADLINE, in
-    a session of its own, so a test host it starts is killed with it; failedATest is read from its
+    """One run of a project's tests by its kind's command, given the time left before the call's
+    wait ends, so the reserve after it is left for restoring the tree and writing the record; in a
+    session of its own, so a test host it starts is killed with it; failedATest is read from its
     whole output, not the tail it keeps."""
     command = test_command(kind, project)
-    left = DEADLINE - time.monotonic()
+    began = time.monotonic()
+    left = DEADLINE - reserve() - began
     if left <= 0:
-        raise Unjudged(f"{' '.join(command)} was not run: the call's time bound has passed")
+        raise OutOfTime(f"{' '.join(command)} was not run: the call's time bound has passed", 0.0)
     try:
         process = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -1027,10 +1052,11 @@ def run_project(kind: str, project: str, cwd: pathlib.Path) -> dict:
         # A grandchild that left the session may hold the pipe: the wait for it is bounded too.
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.communicate(timeout=5)
-        raise Unjudged(f"{' '.join(command)} did not end within the call's time bound "
-                       f"({left:.1f} s were left), so it was killed") from error
+        raise OutOfTime(f"{' '.join(command)} did not end within the call's time bound "
+                        f"({left:.1f} s were left), so it was killed", left) from error
     output = ANSI.sub("", output or "")
     return {"command": command, "exit": process.returncode, "tail": output.splitlines()[-5:],
+            "seconds": round(time.monotonic() - began, 1),
             "failedATest": FAILED_A_TEST[kind](process.returncode, output)}
 
 
@@ -1060,6 +1086,39 @@ def box_rows(boxes: list[str], patches: list[dict], no_test: set[int]) -> list[d
         rows.append({"box": at, "text": text, "state": state,
                      "patches": [row["patch"] for row in mine]})
     return rows
+
+
+def digest(path: str) -> str:
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def recorded(number: int, head: str) -> tuple[dict, dict]:
+    """The baselines, by project, and the patch results, by (digest, project, kind), that the last
+    prove record holds for head; none when it is another head's, missing or misshapen. A patch's
+    baseline-red is read again from its baseline, so it is not reused. The key leaves out the tool's
+    own FAILED_A_TEST, which reads a run as proved or did-not-run: a change to it is a change to the
+    main checkout, which a later head's check and prove follow."""
+    try:
+        last = json.loads(record_path(number, "prove").read_text())
+    except (OSError, ValueError):
+        return {}, {}
+    if not isinstance(last, dict) or not head or last.get("head") != head:
+        return {}, {}
+
+    def rows(key: str) -> list[dict]:
+        found = last.get(key)
+        return [row for row in found if isinstance(row, dict)] if isinstance(found, list) else []
+
+    def number_or_none(value) -> bool:
+        return value is None or (isinstance(value, int) and not isinstance(value, bool))
+
+    baselines = {row["project"]: row for row in rows("baselines")
+                 if isinstance(row.get("project"), str) and isinstance(row.get("kind"), str)
+                 and row.get("exit") is not None and number_or_none(row.get("exit"))}
+    patches = {(row["digest"], row["project"], row["kind"]): row for row in rows("patches")
+               if all(isinstance(row.get(key), str) for key in ("digest", "project", "kind"))
+               and row.get("result") in REUSED and number_or_none(row.get("exit"))}
+    return baselines, patches
 
 
 def do_prove(number: int, args) -> tuple[int, dict, str]:
@@ -1096,37 +1155,84 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
     no_test = ({entry["box"] for entry in confirmed.get("noTest", [])}
                if isinstance(confirmed, dict) else set())
 
+    # What an earlier call recorded for this head is reused, and only the rest is run (#1614).
+    old_baselines, old_patches = recorded(number, head)
+    projects = list(dict.fromkeys(row["project"] for row in found))
+    baselines = {}
+    for row in found:
+        row["digest"] = digest(row["path"])
+        old = old_baselines.get(row["project"])
+        if old is not None and old["kind"] == row["kind"]:
+            baselines[row["project"]] = {**old, "reused": True}
+        old = old_patches.get((row["digest"], row["project"], row["kind"]))
+        # A patch's result stands on the baseline it was judged against, so it is reused only with it.
+        if old is not None and row["project"] in baselines:
+            row.update({key: old[key] for key in ("result", "exit", "tail", "seconds")
+                        if key in old}, reused=True)
+
     throwaway = pathlib.Path(tempfile.mkdtemp(prefix=f"implement-prove-{number}-"))
     record["throwaway"] = str(throwaway)
+    ran_here, current, stopped, unjudged = 0, None, None, None
     try:
         git("worktree", "add", "-q", "--detach", str(throwaway), head)
-        baselines = {}
         for row in found:
             if row["project"] not in baselines:
+                current = (row["project"], None)
                 ran = run_project(row["kind"], row["project"], throwaway)
+                ran_here += 1
                 del ran["failedATest"]
                 baselines[row["project"]] = {"project": row["project"], "kind": row["kind"],
-                                             **ran}
+                                             **ran, "reused": False}
                 reset(throwaway)
         for row in found:
+            if "result" in row:
+                continue
             if baselines[row["project"]]["exit"] != 0:
-                row.update(result="baseline-red")
+                row.update(result="baseline-red", reused=False)
                 continue
             applied = run(["git", "apply", row["path"]], cwd=throwaway, check=False)
             if applied.returncode != 0:
-                row.update(result="did-not-apply",
+                row.update(result="did-not-apply", reused=False,
                            tail=(applied.stderr or applied.stdout).strip().splitlines()[-5:])
                 reset(throwaway)
                 continue
+            current = (row["project"], row["patch"])
             ran = run_project(row["kind"], row["project"], throwaway)
+            ran_here += 1
             row.update(result=("did-not-fail" if ran["exit"] == 0 else
                                "proved" if ran["failedATest"] else "did-not-run"),
-                       exit=ran["exit"], tail=ran["tail"])
+                       exit=ran["exit"], tail=ran["tail"], seconds=ran["seconds"], reused=False)
             reset(throwaway)
+    except OutOfTime as error:
+        stopped = error
+    except Unjudged as error:
+        # Kept, with what this call finished, so the results already recorded are not lost.
+        unjudged = error
     finally:
         remove_throwaway(throwaway)
+    finished = [row for row in found if "result" in row]
+    record.update(baselines=[baselines[project] for project in projects if project in baselines],
+                  patches=finished)
+    if stopped is not None and not ran_here and stopped.given > 0:
+        project, patch = current
+        seconds = round(stopped.given, 1)
+        record.update(state="too-long",
+                      tooLong={"project": project, "patch": patch, "seconds": seconds})
+        what = f"{project}'s baseline" if patch is None else f"patch {patch}'s run of {project}"
+        return 1, record, (f"{what} did not end in the {seconds:.1f} s a whole call gives a project "
+                           "run, so prove cannot judge it in any call: run it by hand, or prove "
+                           "the box with a quicker project")
+    if stopped is not None and ran_here:
+        remaining = [row["patch"] for row in found if "result" not in row]
+        record.update(state="running", remaining=remaining)
+        return 2, record, (f"{len(remaining)} of {len(found)} patch(es) remain to run on "
+                           f"{head[:12]} ({stopped}): {len(finished)} judged so far are recorded, "
+                           "so call prove again for the rest")
+    if stopped is not None or unjudged is not None:
+        record["state"] = "unjudged"
+        return 2, record, str(stopped or unjudged)
     rows = box_rows(boxes, found, no_test)
-    record.update(baselines=list(baselines.values()), patches=found, boxes=rows)
+    record.update(boxes=rows)
     gaps = [f"box {row['box']} {row['state']}" + (f" ({', '.join(row['patches'])})"
                                                   if row["patches"] else "")
             for row in rows if row["state"] not in ("proved", "no-test")]
