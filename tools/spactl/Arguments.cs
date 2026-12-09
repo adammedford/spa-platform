@@ -7,7 +7,7 @@ namespace Spactl;
 internal sealed class Arguments
 {
     /// <summary>Options that take no value.</summary>
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "--offline" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "--offline", "--dry-run" };
 
     private readonly Dictionary<string, string?> options = new(StringComparer.Ordinal);
 

@@ -15,7 +15,11 @@ namespace Spactl;
 /// <see cref="CheckAndWriteAsync"/>: the one validator the gateway uses (ADR-0002), the release prefix
 /// check only spactl makes (contracts/README.md), and a write conditional on the live version
 /// (contracts/s3-layout.md). Messages name appIds, hosts, releases, keys and parameter names, which
-/// the registry already publishes; never a document body (AGENTS.md, N-16).
+/// the registry already publishes; never a document body (AGENTS.md, N-16), apart from a dry run's
+/// diff (<see cref="RegistryDiff"/>), which prints the entries a change touches as the registry holds
+/// them. The registry schema admits a secret only as its reference (<c>clientSecretRef</c>), and the
+/// proposed side is printed only after the validator has passed it; the live side is printed as the
+/// bucket holds it, so it carries a secret only if someone wrote one there past spactl.
 /// </summary>
 internal sealed class Commands(Arguments arguments, SpactlEnvironment environment)
 {
@@ -57,18 +61,18 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             return 0;
         }
 
-        return await CheckAndWriteAsync(document, await ReadLiveAsync(ct), policy, write: false, ct);
+        return await CheckAndWriteAsync(document, await ReadLiveAsync(ct), policy, WriteMode.Check, ct);
     }
 
     public async Task<int> RegistryApplyAsync(CancellationToken ct)
     {
-        string path = arguments.Operands(2, 1, "registry apply <registry.json> --config <platform-config.json>")[0];
+        string path = arguments.Operands(2, 1, "registry apply <registry.json> --config <platform-config.json> [--dry-run]")[0];
         string document = ReadFile(path);
         PlatformPolicy policy = Policy();
 
         // The file's own revision is applied as written; the validator refuses one that does not exceed
         // the live revision (contracts/README.md, "revision must be greater than the live one").
-        return await CheckAndWriteAsync(document, await ReadLiveAsync(ct), policy, write: true, ct);
+        return await CheckAndWriteAsync(document, await ReadLiveAsync(ct), policy, Mode(), ct);
     }
 
     /// <summary>
@@ -85,7 +89,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> RegistryRollbackAsync(CancellationToken ct)
     {
-        arguments.Operands(2, 0, "registry rollback [--to-revision <N>] --config <platform-config.json>");
+        arguments.Operands(2, 0, "registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run]");
         long? toRevision = arguments.Option("--to-revision") is { } value ? ParseRevision("--to-revision", value) : null;
         PlatformPolicy policy = Policy();
 
@@ -121,8 +125,11 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         long? restored = RevisionOf(earlier);
         earlier["revision"] = live.Revision!.Value + 1;
         KeepSchemaVersion(earlier, live.Document);
-        int result = await CheckAndWriteAsync(earlier.ToJsonString(Indented), live, policy, write: true, ct);
-        await Out.WriteLineAsync($"Rolled back to the content of revision {restored}.");
+        WriteMode mode = Mode();
+        int result = await CheckAndWriteAsync(earlier.ToJsonString(Indented), live, policy, mode, ct);
+        await Out.WriteLineAsync(mode == WriteMode.DryRun
+            ? $"The rollback would restore the content of revision {restored}."
+            : $"Rolled back to the content of revision {restored}.");
         return result;
     }
 
@@ -313,7 +320,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> ReleaseActivateAsync(CancellationToken ct)
     {
-        IReadOnlyList<string> operands = arguments.Operands(2, 2, "release activate <appId> <release> --config <platform-config.json>");
+        IReadOnlyList<string> operands = arguments.Operands(2, 2, "release activate <appId> <release> --config <platform-config.json> [--dry-run]");
         string appId = AppId(operands[0]);
         string release = Release(operands[1]);
 
@@ -340,7 +347,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> FragmentActivateAsync(CancellationToken ct)
     {
-        IReadOnlyList<string> operands = arguments.Operands(2, 3, "fragment activate <appId> <fragmentId> <release> --config <platform-config.json>");
+        IReadOnlyList<string> operands = arguments.Operands(2, 3, "fragment activate <appId> <fragmentId> <release> --config <platform-config.json> [--dry-run]");
         string appId = AppId(operands[0]);
         string fragmentId = FragmentId(operands[1]);
         string release = Release(operands[2]);
@@ -396,7 +403,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// </summary>
     public async Task<int> AppAddAsync(CancellationToken ct)
     {
-        string path = arguments.Operands(2, 1, "app add <definition.json> [--release <release>] [--fragment-release <id=release,...>] --config <platform-config.json>")[0];
+        string path = arguments.Operands(2, 1, "app add <definition.json> [--release <release>] [--fragment-release <id=release,...>] --config <platform-config.json> [--dry-run]")[0];
         string text = ReadFile(path);
         PlatformPolicy policy = Policy();
         string? release = arguments.Option("--release") is { } value ? Release(value) : null;
@@ -451,7 +458,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     public async Task<int> AppRemoveAsync(CancellationToken ct)
     {
-        string appId = AppId(arguments.Operands(2, 1, "app remove <appId> --config <platform-config.json>")[0]);
+        string appId = AppId(arguments.Operands(2, 1, "app remove <appId> --config <platform-config.json> [--dry-run]")[0]);
 
         // An empty apps array is a valid document (contracts/README.md); deployment, not spactl, refuses
         // to start a gateway against one (task 1.7).
@@ -563,7 +570,8 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// <summary>
     /// Reads the live registry, applies <paramref name="change"/> to its <c>apps</c>, raises the revision
     /// by one and writes it through <see cref="CheckAndWriteAsync"/>. A change that returns null changed
-    /// nothing, and nothing is written.
+    /// nothing, and nothing is written. Under <c>--dry-run</c> the change's own line, which says what was
+    /// done, is not printed: nothing was.
     /// </summary>
     private async Task<int> ChangeAsync(Func<JsonArray, string?> change, bool createIfAbsent, CancellationToken ct)
     {
@@ -586,22 +594,30 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
         document["revision"] = (live.Revision ?? 0) + 1;
         KeepSchemaVersion(document, live.Document);
-        int result = await CheckAndWriteAsync(document.ToJsonString(Indented), live, policy, write: true, ct);
-        await Out.WriteLineAsync(done);
+        WriteMode mode = Mode();
+        int result = await CheckAndWriteAsync(document.ToJsonString(Indented), live, policy, mode, ct);
+        if (mode == WriteMode.Write)
+        {
+            await Out.WriteLineAsync(done);
+        }
+
         return result;
     }
 
     /// <summary>
-    /// Every check a registry document must pass before it is written, then, when
-    /// <paramref name="write"/>, the write: conditional on the live object's ETag, or create-only when
-    /// there is no live object (<see cref="IObjectStore.PutAsync"/>). Throws when refused.
+    /// Every check a registry document must pass before it is written, then, by <paramref name="mode"/>:
+    /// the write, conditional on the live object's ETag, or create-only when there is no live object
+    /// (<see cref="IObjectStore.PutAsync"/>); the change printed in its place (<see cref="WriteMode.DryRun"/>);
+    /// or a line saying it is valid (<see cref="WriteMode.Check"/>). Throws when refused, with the same
+    /// text in every mode, since every check's refusal comes before the mode is read; the one refusal
+    /// after it is the write's own, a live version that changed under the put, which only a write meets.
     ///
     /// The checks run on the proposed document, every shell and every fragment of it, not only the one
     /// a command changed, so a write never leaves a live entry the gateway cannot serve
     /// (contracts/s3-layout.md, "A fragment release is complete when its entry file exists"; the
     /// fragments spec, #961, "The import map").
     /// </summary>
-    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, bool write, CancellationToken ct)
+    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, WriteMode mode, CancellationToken ct)
     {
         RegistryValidation validation = Validate(document, policy, live.Revision);
         JsonObject proposed = JsonNode.Parse(document)!.AsObject();
@@ -670,11 +686,22 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             throw new RefusedException("Refused: " + string.Join(Environment.NewLine + "  ", reasons));
         }
 
-        if (!write)
+        if (mode == WriteMode.Check)
         {
             await Out.WriteLineAsync(
                 $"Valid: revision {validation.Revision}, {validation.Apps.Length} app(s), every release published, " +
                 "every fragment's entry file present and every import map admitted.");
+            return 0;
+        }
+
+        if (mode == WriteMode.DryRun)
+        {
+            foreach (string line in RegistryDiff.Lines(live.Document, proposed, validation.Revision, live.Revision))
+            {
+                await Out.WriteLineAsync(line);
+            }
+
+            await Out.WriteLineAsync("Dry run: nothing was written.");
             return 0;
         }
 
@@ -1114,6 +1141,22 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
     private static RefusedException Refused(string what, ImmutableArray<RegistryIssue> errors) =>
         new($"{what}:{Environment.NewLine}  {string.Join(Environment.NewLine + "  ", errors)}");
+
+    /// <summary>A registry write's mode: <see cref="WriteMode.DryRun"/> under <c>--dry-run</c> (#1627).</summary>
+    private WriteMode Mode() => arguments.Has("--dry-run") ? WriteMode.DryRun : WriteMode.Write;
+
+    /// <summary>What <see cref="CheckAndWriteAsync"/> does once every check has passed.</summary>
+    private enum WriteMode
+    {
+        /// <summary>Prints that the document is valid: registry validate.</summary>
+        Check,
+
+        /// <summary>Prints the change the write would make and writes nothing.</summary>
+        DryRun,
+
+        /// <summary>Writes the document.</summary>
+        Write,
+    }
 
     /// <summary>What was live when a command read it. All null when there is no registry yet.</summary>
     private sealed record LiveDocument(JsonObject? Document, string? ETag, long? Revision);

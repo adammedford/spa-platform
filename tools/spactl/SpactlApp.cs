@@ -17,16 +17,18 @@ public static class SpactlApp
     public const string Usage = """
         Usage:
           spactl registry validate <registry.json> --config <platform-config.json> [--offline]
-          spactl registry apply    <registry.json> --config <platform-config.json>
-          spactl registry rollback [--to-revision <N>] --config <platform-config.json>
+          spactl registry apply    <registry.json> --config <platform-config.json> [--dry-run]
+          spactl registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run]
           spactl release publish   <appId> <directory> <release>
-          spactl release activate  <appId> <release> --config <platform-config.json>
+          spactl release activate  <appId> <release> --config <platform-config.json> [--dry-run]
           spactl fragment publish  <appId> <fragmentId> <directory> <release> [--entry <file>]
           spactl fragment activate <appId> <fragmentId> <release> --config <platform-config.json>
+                                   [--dry-run]
           spactl app validate      <definition.json> --config <platform-config.json>
           spactl app add           <definition.json> [--release <release>]
                                    [--fragment-release <fragmentId=release,...>] --config <platform-config.json>
-          spactl app remove        <appId> --config <platform-config.json>
+                                   [--dry-run]
+          spactl app remove        <appId> --config <platform-config.json> [--dry-run]
           spactl wait              --url <gateway origin> --revision <N> [--instances <id,id,...>]
                                    [--timeout <seconds>]
 
@@ -34,24 +36,29 @@ public static class SpactlApp
         document, or from --bucket and --region; there is no default. app add always needs --outputs,
         for the app's client. --config is a platform configuration file in the shape of
         contracts/platform-config.schema.json; its Policy and Issuers sections bound the registry.
+        --dry-run reads the live registry, builds the next one and makes every check the write makes,
+        then prints the next revision and each entry it would add, remove or change, and writes nothing.
         """;
 
     /// <summary>The bucket options every command that reaches the store accepts.</summary>
     private static readonly string[] Bucket = ["--outputs", "--bucket", "--region"];
 
+    /// <summary>The flag every registry write accepts: check and print the change, write nothing (#1627).</summary>
+    private const string DryRun = "--dry-run";
+
     /// <summary>The options each command reads, as <see cref="Usage"/> lists them; any other is refused.</summary>
     private static readonly Dictionary<string, HashSet<string>> Options = new(StringComparer.Ordinal)
     {
         ["registry validate"] = [.. Bucket, "--config", "--offline"],
-        ["registry apply"] = [.. Bucket, "--config"],
-        ["registry rollback"] = [.. Bucket, "--config", "--to-revision"],
+        ["registry apply"] = [.. Bucket, "--config", DryRun],
+        ["registry rollback"] = [.. Bucket, "--config", "--to-revision", DryRun],
         ["release publish"] = [.. Bucket],
-        ["release activate"] = [.. Bucket, "--config"],
+        ["release activate"] = [.. Bucket, "--config", DryRun],
         ["fragment publish"] = [.. Bucket, "--entry"],
-        ["fragment activate"] = [.. Bucket, "--config"],
+        ["fragment activate"] = [.. Bucket, "--config", DryRun],
         ["app validate"] = ["--config"],
-        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release"],
-        ["app remove"] = [.. Bucket, "--config"],
+        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release", DryRun],
+        ["app remove"] = [.. Bucket, "--config", DryRun],
         ["wait"] = ["--url", "--revision", "--instances", "--timeout"],
     };
 
