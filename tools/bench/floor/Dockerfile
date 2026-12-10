@@ -15,7 +15,7 @@
 # Build from the repository root, as the gateway's is:
 #   docker build -f tools/bench/floor/Dockerfile -t spa-bench/floor .
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG TARGETARCH
 WORKDIR /src
 
@@ -29,7 +29,7 @@ RUN dotnet publish tools/bench/floor/Bench.Floor.csproj -a "$TARGETARCH" --no-re
 # The gateway's permission step, for the same reason: the final stage runs as $APP_UID (#204).
 RUN chmod -R a+rX,go-w /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:cae5b962bfb786606def03d250c6a645cc98839095c89e806e4bd8978a68115b AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS final
 WORKDIR /app
 
 # The gateway's diagnostics switch: with it off the runtime opens no diagnostic port at start, so
