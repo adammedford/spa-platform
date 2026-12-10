@@ -106,12 +106,14 @@ EVIDENCE_PREFIXES = ("docs/adr/",)
 # version ("the handler 10.0.12"). The trial scope is not typed here: it is derived from the
 # reference map, the test projects that reach a member. frameworkWide families trial the whole
 # solution and the smoke test. AWSSDK.Signin joined the AWS family under #206, and AWSSDK.DynamoDBv2 and
-# Amazon.AspNetCore.DataProtection.SSM under #336, after #82 was written.
+# Amazon.AspNetCore.DataProtection.SSM under #336, after #82 was written. Microsoft.Bcl.Cryptography joined
+# the ASP.NET Core and IdentityModel family under #1645: a transitive floor under IdentityModel, it moves with it.
 FAMILIES = [
     {"id": "aspnetcore", "name": "ASP.NET Core and IdentityModel", "frameworkWide": True, "reportOnly": False,
      "members": {"Microsoft.AspNetCore.Authentication.OpenIdConnect": ["OpenIdConnect", "OpenID Connect", "ASP.NET Core", ".NET", "the handler"],
                  "Microsoft.AspNetCore.Authentication.JwtBearer": ["JwtBearer", "JWT bearer"],
-                 "Microsoft.IdentityModel.JsonWebTokens": ["JsonWebTokens", "IdentityModel"]}},
+                 "Microsoft.IdentityModel.JsonWebTokens": ["JsonWebTokens", "IdentityModel"],
+                 "Microsoft.Bcl.Cryptography": ["Bcl.Cryptography"]}},
     {"id": "duende", "name": "Token management (Duende)", "frameworkWide": False, "reportOnly": False,
      "members": {"Duende.AccessTokenManagement.OpenIdConnect": ["AccessTokenManagement", "token-management", "token management"],
                  "Duende.IdentityModel": ["Duende.IdentityModel"]}},

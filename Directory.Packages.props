@@ -8,6 +8,11 @@
 
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- #1645: a PackageVersion below also sets the floor of the package where it is only a
+         transitive dependency, which is how the Microsoft.Bcl.Cryptography pin reaches every graph.
+         NuGet's transitive pinning; a pin below what a dependency asks for is NU1109, not a downgrade:
+         https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management#transitive-pinning -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup Label="Identity">
@@ -55,6 +60,11 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <!-- Same IdentityModel version the two ASP.NET Core authentication packages depend on. -->
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />
+    <!-- #1645: no project references it. Microsoft.IdentityModel.Tokens 8.19.2 asks for 10.0.2, which
+         carries CVE-2026-128145 (HIGH), fixed in 10.0.16; IdentityModel 8.25.0, the newest, still asks
+         for 10.0.2. Transitive pinning lifts it in every graph that resolves IdentityModel. Confirmed on
+         nuget.org on 10 December 2026. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">
