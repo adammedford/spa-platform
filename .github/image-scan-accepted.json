@@ -1,4 +1,13 @@
 {
   "about": "Findings the image scan accepts (#785, #779 answer 2). tools/image_scan.py reads this file and its docstring holds the rules: each entry is {\"id\": the finding's id, \"package\": the package it is in, \"issue\": the number of the issue that tracks it, \"accepted\": the day it was accepted, \"expires\": at most 30 days later, \"reason\": why it can wait}. An accepted finding passes through its expiry day and fails the scan from the day after.",
-  "accepted": []
+  "accepted": [
+    {
+      "id": "CVE-2026-136270",
+      "package": "libc6",
+      "issue": 1640,
+      "accepted": "2026-12-10",
+      "expires": "2027-01-09",
+      "reason": "The fix is libc6 2.39-0ubuntu8.13, and no published base carries it yet: on 2026-12-10 the newest mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra digest ships 2.39-0ubuntu8.12, and a chiseled image has no package manager to patch it in place."
+    }
+  ]
 }
