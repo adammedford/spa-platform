@@ -134,14 +134,14 @@ def drop_pin(text: str, pid: str) -> str:
 class Parsing(Case):
     def test_the_pins_file_as_the_spec_counted_it_yields_20_pins_in_the_labelled_groups(self):
         # #82 counted 20 on 17 October 2026; #206 added AWSSDK.Signin, #336 the DynamoDB and
-        # DataProtection.SSM pins and #607 the three analyzer packages after it. The copy without them is
+        # DataProtection.SSM pins, #607 the three analyzer packages and #1645 Microsoft.Bcl.Cryptography after it. The copy without them is
         # the file #82 counted; a pin added later joins this drop list, and the live copy is held to
         # the family table below.
         r = self.repo()
         text = r.read(PROPS)
         for later in ("AWSSDK.Signin", "AWSSDK.DynamoDBv2", "Amazon.AspNetCore.DataProtection.SSM",
                       "Meziantou.Analyzer", "Microsoft.VisualStudio.Threading.Analyzers",
-                      "Microsoft.CodeAnalysis.BannedApiAnalyzers"):
+                      "Microsoft.CodeAnalysis.BannedApiAnalyzers", "Microsoft.Bcl.Cryptography"):
             text = drop_pin(text, later)
         r.write(PROPS, text)
         data = self.inventory(r)
@@ -155,7 +155,7 @@ class Parsing(Case):
         r = self.repo()
         data = self.inventory(r)
         # Counted from the file itself, so a pin added after this was written is held to the family
-        # table rather than breaking a literal. 21 when #269 landed, 23 when #336 did, 26 when #607 did.
+        # table rather than breaking a literal. 21 when #269 landed, 23 when #336 did, 26 when #607 did, 27 when #1645 did.
         self.assertEqual(len(re.findall(r"<PackageVersion\s", r.read(PROPS))), len(data["pins"]))
         self.assertEqual([], [p["id"] for p in data["pins"] if not p["family"]])
         self.assertEqual(["aspnetcore", "duende", "yarp", "aws-sdk", "opentelemetry", "xunit", "playwright",
