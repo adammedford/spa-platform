@@ -55,15 +55,17 @@ IMAGE_PROJECTS = ("src/Gateway/Gateway.csproj", "fixtures/MockApi/MockApi.csproj
 RESTORE: subprocess.CompletedProcess | None = None
 
 
-def setUpModule():  # noqa: N802 - unittest's name
+def setUpModule():
     global RESTORE
     RESTORE = subprocess.run(["dotnet", "restore", str(SOLUTION)], cwd=ROOT, capture_output=True,
                              text=True, check=False)
 
 
-def version(text: str) -> tuple[int, ...]:
-    """A NuGet release version as numbers; a prerelease suffix orders it below nothing here."""
-    return tuple(int(part) for part in re.match(r"^[0-9.]+", text).group(0).rstrip(".").split("."))
+def version(text: str) -> tuple[tuple[int, ...], int]:
+    """A NuGet version as numbers, then 0 for a prerelease and 1 for a release, so 10.0.16-rc.1
+    orders below 10.0.16, as NuGet orders it."""
+    release, _, suffix = text.partition("-")
+    return tuple(int(part) for part in release.split(".")), 0 if suffix else 1
 
 
 def pins() -> dict[str, str]:
