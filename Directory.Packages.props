@@ -9,7 +9,9 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- #1645: a PackageVersion below also sets the floor of the package where it is only a
-         transitive dependency, which is how the Microsoft.Bcl.Cryptography pin reaches every graph. -->
+         transitive dependency, which is how the Microsoft.Bcl.Cryptography pin reaches every graph.
+         NuGet's transitive pinning; a pin below what a dependency asks for is NU1109, not a downgrade:
+         https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management#transitive-pinning -->
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
