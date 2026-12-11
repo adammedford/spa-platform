@@ -595,9 +595,16 @@ function stub(env, scriptArgs, served) {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(file, written)
         out = returnLine(prompt, label)
+        // served.followUps.noSizes: a reader that returns no sizes and no error, as one that dropped them would.
+        if (f.noSizes) delete out.sizes
       } else if (label.startsWith('followups-part:')) {
         // A part reader (#1649): what its RETURN line's jq prints from the file the follow-ups reader wrote.
+        // served.partMangle: {k: {dropRows: [n], error}}, a part reader k that drops those numbers' listing
+        // rows, or reports an error beside what it returned.
         out = returnLine(prompt, label)
+        const mangle = (served.partMangle || {})[label.split(':')[1]] || {}
+        out.rows = out.rows.filter((r) => !(mangle.dropRows || []).includes(r.number))
+        if (mangle.error) out.error = mangle.error
         written = JSON.stringify(out)
       } else if (label.startsWith('followups-batch:')) {
         // A record reader: each record its prompt names, verbatim, and the issues already filed from its
@@ -695,7 +702,8 @@ function stub(env, scriptArgs, served) {
         const error = `Result too large to return whole: the complete read succeeded and is written as JSON to ${file}, about ${Math.round(Buffer.byteLength(written) / 1000)} KB. Rather than return a truncated result that looks complete, this return is left empty on purpose. Read the file as the result.`
         out = label === 'followups-window' ? { listing: out.listing, error } : { error }
       }
-      const dropped = label === 'verify' ? (served.verifyDrop || []).map((f) => `$.${f}: missing`) : []
+      const dropped = label === 'verify' ? (served.verifyDrop || []).map((f) => `$.${f}: missing`)
+        : label === 'followups' && (served.followUps || {}).noSizes ? ['$.sizes: missing'] : []
       // served.indexEntry bends the index past its schema on purpose; the script's own guard is what answers it (#1098).
       const bad = overflowed ? [] : validate(opts.schema, out).filter((b) => !dropped.includes(b) && !(label === 'comments' && served.indexEntry && /\.tail: /.test(b)))
       if (bad.length) env.schemaFailures.push(`${label}: ${bad.slice(0, 3).join('; ')}`)
@@ -1076,8 +1084,9 @@ try {
 
   // 9. Budget. The morning pass takes four agents at most (#1082): Replay, Verify, the comments index
   //    and the hand-over. The follow-ups pass, with follow-ups to file, takes six besides the
-  //    followups-batch readers of the records (#514, one per 24 KB): the window reader, the reader, the
-  //    filer, the comments index and the poster. At the default maxParallel the after pass groups a
+  //    followups-part readers of its read (#1649, one per 16 KB) and the followups-batch readers of the
+  //    records (#514, one per 24 KB): the window reader, the reader, the filer, the comments index and
+  //    the poster. At the default maxParallel the after pass groups a
   //    night of eight tickets of every kind into at most three appliers and drops none of them; its
   //    body readers pack the questions and Confirm comments in order toward BATCH_BYTES, a packing
   //    target and no cap (#661). Each return counts what ran. The one budget these replaced grew as
@@ -1089,8 +1098,9 @@ try {
     if (morning.labels.length > 4 || morning.result.agents !== morning.labels.length) fail(`budget: the morning pass took ${morning.labels.length} agents and counts ${morning.result.agents}: ${morning.labels.join(', ')}`)
     const fu = await execute(newRepo(), { date: DATE, followups: true }, { followUps: FU287 })
     if (!fu.labels.includes('followups-file')) fail('budget: no follow-up was filed, so the filer was not counted')
-    const fuCore = fu.labels.filter((l) => !l.startsWith('followups-batch:'))
-    if (fuCore.length > 6 || fu.result.agents !== fu.labels.length) fail(`budget: the follow-ups pass took ${fuCore.length} agents besides the record readers, and counts ${fu.result.agents} of ${fu.labels.length}: ${fu.labels.join(', ')}`)
+    const fuCore = fu.labels.filter((l) => !l.startsWith('followups-batch:') && !l.startsWith('followups-part:'))
+    if (fuCore.length > 6 || fu.result.agents !== fu.labels.length) fail(`budget: the follow-ups pass took ${fuCore.length} agents besides the part and record readers, and counts ${fu.result.agents} of ${fu.labels.length}: ${fu.labels.join(', ')}`)
+    if (fu.labels.filter((l) => l.startsWith('followups-part:')).length !== 1) fail(`budget: ${fu.labels.filter((l) => l.startsWith('followups-part:')).length} part readers for one pull request's read`)
     if (fu.labels.filter((l) => l.startsWith('followups-batch:')).length !== 1) fail(`budget: ${fu.labels.filter((l) => l.startsWith('followups-batch:')).length} record readers for one pull request's latest record`)
     if (fu.labels.some((l) => l === 'replay' || l === 'verify' || l === 'classify' || l.startsWith('apply:') || l.startsWith('comments-batch:'))) fail(`budget: the follow-ups pass ran an agent of another pass: ${fu.labels.join(', ')}`)
     const kinds = { 1: 'integrator-edit', 2: 'integrator-edit', 3: 'workstream-ticket', 4: 'workstream-ticket', 5: 'decision-to-record', 6: 'decision-to-record', 7: 'integrator-edit', 8: 'workstream-ticket' }
@@ -2289,6 +2299,7 @@ try {
       ['the window reader\'s error beside an empty listing of the issues', { windowRead: { issues: { count: 0, limit: 2000, numbers: [], error: NO_DATA }, handovers: [] } }, LATE, /window reader/],
       ['the follow-ups reader\'s 2026-12-10 shape', { overflow: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning nothing', { nothingFrom: ['followups'] }, LATE, /follow-ups (agent|reader)/],
+      ['the follow-ups reader returning no sizes and no error', {}, { ...LATE, noSizes: true }, /follow-ups (agent|reader)/],
       ['a part reader\'s 2026-12-10 shape', { overflow: ['followups-part:2'] }, MANY, /part reader 2\b/],
       ['a part reader returning nothing', { nothingFrom: ['followups-part:2'] }, MANY, /part reader 2\b/],
     ]) {
@@ -2304,8 +2315,23 @@ try {
       const again = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S2, followUps: fixture })
       if (sinceOf(again) !== CP) fail(`#1649 box 2: after ${what}, the next sound pass opened at ${sinceOf(again) || 'nothing'}, not the old checkpoint ${CP}`)
       const want = fixture === MANY ? MANY_TITLES : [F_LATE]
+      if (fixture.noSizes) continue
       const got = (env.filed || []).map((i) => i.title)
       if (want.some((t) => !got.includes(t))) fail(`#1649 box 2: after ${what}, the next sound pass filed ${got.length} of the ${want.length} findings`)
+    }
+    // A part that returned its data is no partial read, but what it did not return is a gap (#514 box 7):
+    // the checkpoint is kept, the gap is named, and the findings that were read are filed. A part that
+    // drops a pull request's listing row reads that pull request as unlisted, so the count names it.
+    for (const [what, mangle, names] of [
+      ['a part reader\'s error beside its data', { 2: { error: 'HTTP 502 reading part 2' } }, /part reader 2 [^|]*: HTTP 502 reading part 2/],
+      ['a part reader that drops a listing row', { 2: { dropRows: [MANY.prs[35].number, MANY.prs[30].number] } }, /held 60 rows, and its parts returned 58/],
+    ]) {
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: MANY, partMangle: mangle })
+      if (BOUNDARY_LINE.test(windowOf(r)) || !windowOf(r).includes('coverage incomplete')) fail(`#1649: ${what} advanced the checkpoint:\n${windowOf(r)}`)
+      if (!names.test(windowOf(r))) fail(`#1649: the window line does not name ${what}:\n${windowOf(r)}`)
+      const got = (env.filed || []).map((i) => i.title)
+      if (!got.length) fail(`#1649: beside ${what}, no finding that was read was filed`)
     }
     // The window reader returning nothing ends the pass at its lookup, as every other refused lookup does.
     {
@@ -2315,8 +2341,8 @@ try {
     }
 
     // The backfill: 2026-12-10's 322 pull requests into main, 271 of them with a record whose latest carries
-    // a follow-ups row, each index about the size of that night's (two records, one #1150-sized outlier with
-    // forty), read whole with no checkpoint: no return is over the limit, every pull request is in a part,
+    // a follow-ups row, each index about the size of that night's (two records, and one outlier with forty,
+    // as that night's largest index ran to 12 KB), read whole with no checkpoint: no return is over the limit, every pull request is in a part,
     // and every finding is filed.
     const BIG = { prs: Array.from({ length: 322 }, (_, k) => {
       const n = 1000 + k

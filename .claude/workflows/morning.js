@@ -762,8 +762,8 @@ const followUpsToFile = (read, mdir) => {
 //   body; the script picks each kept pull request's latest record from it by the record grammar, and one
 //   record reader per BATCH_BYTES of them returns those bodies, with the issues already filed from their
 //   pull requests (the only ones filedAs is asked about).
-// - A return too large (#1649). On 2026-12-10 the window reader wrote 59 hand-overs, 31 KB of their
-//   window lines, to its OUTPUT FILE and returned a pointer to it in error with no hand-overs; the pass took
+// - A return too large (#1649). On 2026-12-10 the window reader wrote 59 hand-overs, 31 KB as its jq
+//   printed them, to its OUTPUT FILE and returned a pointer to it in error with no hand-overs; the pass took
 //   that as no checkpoint and backfilled, and the follow-ups reader wrote its 322 pull requests, 217 KB, and
 //   returned a pointer too, so nothing was filed. So the window reader's jq keeps only what judgeWindow
 //   reads, each comment's last window line when it advanced a checkpoint, cut to WINDOW_HEAD; a window read
@@ -808,7 +808,8 @@ const judgeWindow = (w) => {
   if (best && startedAt && startedAt < best.since) unread.push(`the discovery start ${startedAt} is before the checkpoint ${best.since}`)
   const failed = !Array.isArray(w.handovers) || !Array.isArray(iss.numbers) ? `the window reader returned no hand-overs${w.error ? `: ${w.error}` : ''}`
     : !best && missed.length ? `the window reader found no checkpoint, and its read failed: ${missed.join(' | ')}` : ''
-  return { since: best ? best.since : '', source: best ? best.source : '', startedAt, unread, failed }
+  // A refused read names why in failed alone: the rest of what it left unread says nothing more.
+  return { since: best ? best.since : '', source: best ? best.source : '', startedAt, unread: failed ? [] : unread, failed }
 }
 // Whether an index entry is a record by latestRecordOf's rule: a repository account, a comment or a
 // COMMENTED review, a line the record grammar reads.
@@ -888,7 +889,6 @@ const judgeParts = (parts, got) => {
     if (g.error) unread.push(`${who}: ${g.error}`)
     rows.push(...g.rows)
     prs.push(...g.prs)
-    for (const n of p.numbers) if (!g.rows.some((r) => r && r.number === n) && !g.prs.some((x) => x && x.number === n)) unread.push(`#${n} was in the follow-ups read, and ${who} returned neither its row nor its pull request`)
   })
   return { rows, prs, unread, refused }
 }
