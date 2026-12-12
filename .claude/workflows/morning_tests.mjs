@@ -533,7 +533,8 @@ function stub(env, scriptArgs, served) {
         // its "Follow-ups window:" lines, as the prompt's jq cuts them: the fixture's earlier hand-overs, then
         // those posted on env. The jq is step 4's own, cut from the prompt and run on gh's pages of each
         // issue's comments, so what the reader returns is what the script asked for (#1649). served.startedAt,
-        // served.windowRead: the reader's own fields, as it returned them.
+        // served.windowRead: the reader's own fields, as it returned them; served.windowDrop, the schema
+        // failures a field it drops makes.
         env.clock = (env.clock || 0) + 1
         const hs = [...(served.handovers || []), ...(env.handovers || [])]
         const jqW = /^4\. [^\n]*?\| jq '([^']+)'`/m.exec(prompt)
@@ -705,7 +706,8 @@ function stub(env, scriptArgs, served) {
         out = label === 'followups-window' ? { listing: out.listing, error } : { error }
       }
       const dropped = label === 'verify' ? (served.verifyDrop || []).map((f) => `$.${f}: missing`)
-        : label === 'followups' && (served.followUps || {}).noSizes ? ['$.sizes: missing'] : []
+        : label === 'followups' && (served.followUps || {}).noSizes ? ['$.sizes: missing']
+        : label === 'followups-window' ? served.windowDrop || [] : []
       // served.indexEntry bends the index past its schema on purpose; the script's own guard is what answers it (#1098).
       const bad = overflowed ? [] : validate(opts.schema, out).filter((b) => !dropped.includes(b) && !(label === 'comments' && served.indexEntry && /\.tail: /.test(b)))
       if (bad.length) env.schemaFailures.push(`${label}: ${bad.slice(0, 3).join('; ')}`)
@@ -2303,6 +2305,11 @@ try {
       ['the window reader\'s 2026-12-10 shape', { overflow: ['followups-window'] }, LATE, /window reader/],
       ['the window reader\'s error beside empty data', { windowRead: { handovers: [], unread: [], error: NO_DATA } }, LATE, /window reader/],
       ['the window reader\'s error beside an empty listing of the issues', { windowRead: { issues: { count: 0, limit: 2000, numbers: [], error: NO_DATA }, handovers: [] } }, LATE, /window reader/],
+      // A window reader that returns its listing but no hand-overs, and no error, is no usable result either:
+      // the harness does not enforce WINDOW_READ's required fields, so judgeWindow refuses it itself.
+      // served.windowDrop exempts the field it drops from the drift check, as verifyDrop does.
+      ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: undefined, expected array'] }, LATE, /window reader returned no hand-overs/],
+      ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no hand-overs/],
       ['the follow-ups reader\'s 2026-12-10 shape', { overflow: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning nothing', { nothingFrom: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning no sizes and no error', {}, { ...LATE, noSizes: true }, /follow-ups (agent|reader)/],
