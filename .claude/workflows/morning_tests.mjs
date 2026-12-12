@@ -2312,6 +2312,8 @@ try {
       // served.windowDrop exempts the field it drops from the drift check, as verifyDrop does.
       ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: undefined, expected array'] }, LATE, /window reader returned no hand-overs/],
       ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no numbers in its listing of the Overnight issues/],
+      // A listing that failed and left its numbers out: the refusal names the listing's own error.
+      ['the window reader returning no numbers beside its listing\'s error', { windowRead: { issues: { count: 0, limit: 2000, error: 'HTTP 502 listing issues' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /no numbers in its listing of the Overnight issues: HTTP 502 listing issues/],
       ['the follow-ups reader\'s 2026-12-10 shape', { overflow: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning nothing', { nothingFrom: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning no sizes and no error', {}, { ...LATE, noSizes: true }, /follow-ups (agent|reader)/],

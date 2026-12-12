@@ -807,7 +807,7 @@ const judgeWindow = (w) => {
   }
   if (best && startedAt && startedAt < best.since) unread.push(`the discovery start ${startedAt} is before the checkpoint ${best.since}`)
   const failed = !Array.isArray(w.handovers) ? `the window reader returned no hand-overs${w.error ? `: ${w.error}` : ''}`
-    : !Array.isArray(iss.numbers) ? `the window reader returned no numbers in its listing of the Overnight issues${w.error ? `: ${w.error}` : ''}`
+    : !Array.isArray(iss.numbers) ? `the window reader returned no numbers in its listing of the Overnight issues${[iss.error, w.error].filter(Boolean).map((e) => `: ${e}`).join('')}`
     : !best && missed.length ? `the window reader found no checkpoint, and its read failed: ${missed.join(' | ')}` : ''
   // A refused read names why in failed alone: the rest of what it left unread says nothing more.
   return { since: best ? best.since : '', source: best ? best.source : '', startedAt, unread: failed ? [] : unread, failed }
@@ -1571,8 +1571,9 @@ const BATCH_BYTES = 24000
 // 31 KB and 217 KB came back as a pointer to the file, 24 KB is the size a return is kept to.
 const READ_PART_BYTES = 16000
 // What the window reader returns of a window line (#1649): the line up to the ';' that ends its boundary,
-// which BOUNDARY needs whole so that a boundary that is not a timestamp is named, however long; a line with
-// no ';' is cut to WINDOW_HEAD, as BOUNDARY reads nothing from it. The rest is the unread list, up to 5 KB
+// which BOUNDARY needs whole, so a boundary with no whitespace that is not a timestamp is named however
+// long. A line with no ';', or whose boundary holds whitespace, BOUNDARY does not match, cut or uncut, and
+// judgeWindow passes it over unnamed, as before #1649; a line with no ';' is cut to WINDOW_HEAD. The rest is the unread list, up to 5 KB
 // on 2026-11-05, which judgeWindow never reads.
 const WINDOW_HEAD = 120
 // The comments Apply reads (readQuestions, readConfirmations), picked from the index in order by
