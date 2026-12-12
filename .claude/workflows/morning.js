@@ -2570,7 +2570,11 @@ if (AFTER) {
 if (FOLLOWUPS_PASS) {
   phase('Follow-ups')
   const wr = await run(windowPrompt(), { label: 'followups-window', phase: 'Follow-ups', schema: WINDOW_READ })
-  const look = judgeLookup(wr && wr.listing, false, true)
+  // A reader that returned no listing is refused by name before the lookup is judged (#1661): judgeLookup
+  // reads an absent listing as an empty one, and would blame a missing Overnight issue for the reader. A
+  // listing it did return, empty or not, is the lookup's to judge.
+  if (!wr || !Array.isArray(wr.listing)) return { mode: 'followups', halted: `the window reader (followups-window) returned ${wr ? 'no listing' : 'nothing'}${wr && wr.error ? `: ${wr.error}` : ''}, so no Overnight issue was looked up; nothing was read, filed or posted; relaunch the follow-ups pass`, agents: agentsRun }
+  const look = judgeLookup(wr.listing, false, true)
   if (look.refused) return { mode: 'followups', halted: look.refused, agents: agentsRun }
   const DATE = look.date
   const ISSUE = look.issue
