@@ -1737,11 +1737,11 @@ ${rewriteRecord(date, issue, p.mdir)}`
 const JQ_LINES = '"\\r\\n|[\\n\\u000b\\f\\r\\u001c-\\u001e\\u0085\\u2028\\u2029]"'
 // A comment's or a review's index entry (#514), as INDEXED: the lines that look like a record line, a
 // pattern looser than RECORD, which the script applies, so the cut drops no record.
+const JQ_INDEX = (at, state) => `[.[][] | (.body // "") as $b | {url: .html_url, at: (.${at} // ""), association: .author_association, state: ${state}, bytes: ($b | utf8bytelength), hasTable: ($b | contains("${FOLLOW_UP_HEAD_FOUR}")), lines: [$b | splits(${JQ_LINES}) | select(test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)"))]} | select(.lines | length > 0)]`
 // What the follow-ups reader returns of its read (#1649): the listing's count, limit and error, the comment
 // listing, the Apply tickets, OWNERSHIP.md, the error, and sizes: [number, bytes] for each pull request its
 // listing rows and entries name, the bytes of its row and its entry together, by which readParts packs it.
 const JQ_SIZES = '{listing: {count: (.listing.rows // [] | length), limit: .listing.limit, error: .listing.error}, commentPrs, applyTickets, ownership, error, sizes: ([(.listing.rows // [])[], (.prs // [])[] | select(.number | type == "number") | {n: .number, b: (tojson | utf8bytelength)}] | group_by(.n) | map([.[0].n, (map(.b) | add)]))}'
-const JQ_INDEX = (at, state) => `[.[][] | (.body // "") as $b | {url: .html_url, at: (.${at} // ""), association: .author_association, state: ${state}, bytes: ($b | utf8bytelength), hasTable: ($b | contains("${FOLLOW_UP_HEAD_FOUR}")), lines: [$b | splits(${JQ_LINES}) | select(test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)"))]} | select(.lines | length > 0)]`
 // The issues already filed from pull request <pr>, cut from the "Raised by #<pr> in:body" listing (#1155).
 // That search matches loosely: 30 issues and about 400 KB for #38 to #40, whole Overnight reports for
 // #475 and #474, so every record reader overflowed and the checkpoint never advanced. This keeps the
@@ -1791,7 +1791,9 @@ RETURN: \`jq -c '${JQ_SIZES}' ${p.mdir}/followups-read.txt\``
 }
 
 // A part reader (#1649): the listing rows and index entries of the numbers it is given, cut from the file
-// the follow-ups reader wrote, so no one return carries the whole read.
+// the follow-ups reader wrote, so no one return carries the whole read. Its jq reads null or missing rows
+// as none, as JQ_SIZES does, so a failed listing still returns the pull requests commentPrs named (Q12:
+// what was returned is filed).
 const followupsPartPrompt = (date, k, numbers) => {
   const p = paths(date)
   const list = numbers.join(',')
@@ -1803,7 +1805,7 @@ OUTPUT FILE: ${p.mdir}/followups-part-${k}.txt
 PART: ${JSON.stringify(numbers)}
 1. Run the RETURN line's command, write what it prints to the OUTPUT FILE, and return exactly that: {rows, prs, error}.
 2. If the file cannot be read or the command fails, return {rows: [], prs: [], error: why}.
-RETURN: \`jq -c '{rows: [.listing.rows[] | select(.number | IN(${list}))], prs: [.prs[] | select(.number | IN(${list}))], error: ""}' ${p.mdir}/followups-read.txt\``
+RETURN: \`jq -c '{rows: [(.listing.rows // [])[] | select(.number | IN(${list}))], prs: [(.prs // [])[] | select(.number | IN(${list}))], error: ""}' ${p.mdir}/followups-read.txt\``
 }
 
 const recordsPrompt = (date, k, items) => {

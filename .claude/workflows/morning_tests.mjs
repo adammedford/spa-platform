@@ -571,12 +571,14 @@ function stub(env, scriptArgs, served) {
         const prs = servedPrs(f)
         const limit = f.limit || 1000
         const rows = prs.map((p) => ({ number: p.number, state: p.state, mergedAt: p.mergedAt, updatedAt: p.updatedAt }))
-        const listing = f.listingError ? { rows: [], limit, error: f.listingError } : { rows: rows.slice(0, limit), limit, error: '' }
+        // served.followUps.listingRows: the rows a failed listing serves, null, or undefined for none at all.
+        const listing = f.listingError ? { rows: 'listingRows' in f ? f.listingRows : [], limit, error: f.listingError } : { rows: rows.slice(0, limit), limit, error: '' }
         const recorded = since ? prs.filter((p) => (p.comments || []).some((c) => (c.created_at || '') >= since && LOOSE.test(c.body || ''))).map((p) => p.number) : []
         const commentPrs = since && f.commentsError ? { numbers: [], error: f.commentsError } : { numbers: recorded, error: '' }
-        const listed = new Set(listing.rows.map((r) => r.number))
-        const toRead = !since ? listing.rows.map((r) => r.number) : [
-          ...listing.rows.filter((r) => r.state === 'OPEN' || (r.mergedAt || '') >= since || (r.updatedAt || '') >= since).map((r) => r.number),
+        const listedRows = listing.rows || []
+        const listed = new Set(listedRows.map((r) => r.number))
+        const toRead = !since ? listedRows.map((r) => r.number) : [
+          ...listedRows.filter((r) => r.state === 'OPEN' || (r.mergedAt || '') >= since || (r.updatedAt || '') >= since).map((r) => r.number),
           ...commentPrs.numbers.filter((n) => listing.error || listed.has(n)),
         ]
         out = {
@@ -2098,6 +2100,10 @@ try {
     }
     for (const [what, served, names] of [
       ['a failed listing', { followUps: { ...pair, listingError: 'HTTP 502 listing pull requests' } }, /HTTP 502 listing pull requests/],
+      // A failed listing whose rows are null or missing (#1649): the part readers' jq still reads the pull
+      // requests commentPrs named, so the one that was returned is filed.
+      ['a failed listing with null rows', { followUps: { ...pair, listingError: 'HTTP 502 listing pull requests', listingRows: null } }, /HTTP 502 listing pull requests/],
+      ['a failed listing with no rows', { followUps: { ...pair, listingError: 'HTTP 502 listing pull requests', listingRows: undefined } }, /HTTP 502 listing pull requests/],
       ['a truncated listing', { followUps: { ...pair, limit: 1 } }, /at its limit of 1/],
       ['a partial listing (the issue comments)', { followUps: { ...pair, commentsError: 'HTTP 502 listing comments' } }, /HTTP 502 listing comments/],
       ['a failed per-PR read', { followUps: { ...pair, prErrors: { 722: `HTTP 502 reading ${cite(722)}` } } }, new RegExp(`HTTP 502 reading ${cite(722)}`)],
