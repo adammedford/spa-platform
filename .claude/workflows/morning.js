@@ -405,7 +405,7 @@ const APPLIED = {
 // The follow-ups window reader (#514): the lookup (#1082 Q9), the discovery start and the "Follow-ups
 // window:" lines of every "## Morning" and "## Follow-ups" comment on an Overnight issue (#1082 Q7),
 // cut by its jq so no body is carried, and since #1649 only a comment whose last window line advanced a
-// checkpoint, that line alone and cut to its head (WINDOW_HEAD).
+// checkpoint, that line alone and cut after its boundary (WINDOW_HEAD).
 const WINDOW_READ = {
   type: 'object',
   properties: {
@@ -766,7 +766,7 @@ const followUpsToFile = (read, mdir) => {
 //   printed them, to its OUTPUT FILE and returned a pointer to it in error with no hand-overs; the pass took
 //   that as no checkpoint and backfilled, and the follow-ups reader wrote its 322 pull requests, 217 KB, and
 //   returned a pointer too, so nothing was filed. So the window reader's jq keeps only what judgeWindow
-//   reads, each comment's last window line when it advanced a checkpoint, cut to WINDOW_HEAD; a window read
+//   reads, each comment's last window line when it advanced a checkpoint, cut after its boundary (WINDOW_HEAD); a window read
 //   that failed with no checkpoint found is refused, never read as none; and the follow-ups reader returns
 //   the sizes of what it wrote, which part readers, one per READ_PART_BYTES, return from its file. A reader
 //   that returns no usable result is named among the refusals, the checkpoint is kept, and nothing is filed.
@@ -806,7 +806,8 @@ const judgeWindow = (w) => {
     if (!best || m[1] > best.since) best = { since: m[1], source: h.url || `a hand-over on #${h.issue}` }
   }
   if (best && startedAt && startedAt < best.since) unread.push(`the discovery start ${startedAt} is before the checkpoint ${best.since}`)
-  const failed = !Array.isArray(w.handovers) || !Array.isArray(iss.numbers) ? `the window reader returned no hand-overs${w.error ? `: ${w.error}` : ''}`
+  const failed = !Array.isArray(w.handovers) ? `the window reader returned no hand-overs${w.error ? `: ${w.error}` : ''}`
+    : !Array.isArray(iss.numbers) ? `the window reader returned no numbers in its listing of the Overnight issues${w.error ? `: ${w.error}` : ''}`
     : !best && missed.length ? `the window reader found no checkpoint, and its read failed: ${missed.join(' | ')}` : ''
   // A refused read names why in failed alone: the rest of what it left unread says nothing more.
   return { since: best ? best.since : '', source: best ? best.source : '', startedAt, unread: failed ? [] : unread, failed }
@@ -886,6 +887,9 @@ const judgeParts = (parts, got) => {
     const who = `the follow-ups part reader ${k + 1} (${p.numbers.length} pull requests, #${p.numbers[0]} to #${p.numbers[p.numbers.length - 1]})`
     if (!g) { refused.push(`${who} returned nothing`); return }
     if (!Array.isArray(g.rows) || !Array.isArray(g.prs)) { refused.push(`${who} returned no rows or pull requests${g.error ? `: ${g.error}` : ''}`); return }
+    // Empty rows and pull requests are what followupsPartPrompt's step 2 returns when its read failed: a part
+    // names at least one pull request, so a sound read returns it, and nothing returned is no usable result.
+    if (!g.rows.length && !g.prs.length) { refused.push(`${who} returned no rows or pull requests${g.error ? `: ${g.error}` : ''}`); return }
     if (g.error) unread.push(`${who}: ${g.error}`)
     rows.push(...g.rows)
     prs.push(...g.prs)
@@ -1566,8 +1570,10 @@ const BATCH_BYTES = 24000
 // to 12 KB (2026-12-10: 322 pull requests, 562 bytes each on average). Since the 2026-12-10 returns of
 // 31 KB and 217 KB came back as a pointer to the file, 24 KB is the size a return is kept to.
 const READ_PART_BYTES = 16000
-// What the window reader returns of a window line (#1649): BOUNDARY needs its first 63 characters; the
-// rest is the unread list, up to 5 KB on 2026-11-05, which judgeWindow never reads.
+// What the window reader returns of a window line (#1649): the line up to the ';' that ends its boundary,
+// which BOUNDARY needs whole so that a boundary that is not a timestamp is named, however long; a line with
+// no ';' is cut to WINDOW_HEAD, as BOUNDARY reads nothing from it. The rest is the unread list, up to 5 KB
+// on 2026-11-05, which judgeWindow never reads.
 const WINDOW_HEAD = 120
 // The comments Apply reads (readQuestions, readConfirmations), picked from the index in order by
 // the readers' own predicates (isQuestions, isConfirm) run on each comment's head, and packed into
@@ -1765,7 +1771,7 @@ OUTPUT FILE: ${p.mdir}/followups-window.txt
 ${LOOKUP(`The date${A.date ? ` is ${A.date}` : ' is the one in that title'}; call it <date> above and below.`, false, true)}
 2. Before any other command after the lookup: \`date -u +%Y-%m-%dT%H:%M:%SZ\`. startedAt is what it prints, exactly: the discovery start, which the follow-ups comment records as the next checkpoint.
 3. The Overnight issues: \`cd ${REPO} && gh issue list --state all --limit 2000 --json number,title --jq '{count: length, numbers: [.[] | select(.title | test("^Overnight [0-9]{4}-[0-9]{2}-[0-9]{2}$")) | .number]}'\`. issues is {count, numbers} as it prints them, limit 2000, and error, "" or why it failed. It lists without --search, whose index can miss an issue filed minutes ago.
-4. For each of those numbers: \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '[.[][] | select((.body // "") | startswith("## Morning ") or startswith("## Follow-ups ")) | {url: .html_url, author: .user.login, createdAt: .created_at, lines: ([(.body // "") | splits(${JQ_LINES}) | select(startswith("${WINDOW_LINE}"))] | if length > 0 then [last | .[0:${WINDOW_HEAD}]] else [] end)} | select(.lines | length > 0 and (.[0] | startswith("${WINDOW_LINE}checkpoint advanced to ")))]'\`. Each entry it prints, with issue set to that number, is one of handovers, in the order printed; an issue whose read failed is one of unread, {issue, error}. The jq keeps only a comment whose last window line advanced a checkpoint, and that line's head, so handovers stays small however many hand-overs there are (#1649): return them all.
+4. For each of those numbers: \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '[.[][] | select((.body // "") | startswith("## Morning ") or startswith("## Follow-ups ")) | {url: .html_url, author: .user.login, createdAt: .created_at, lines: ([(.body // "") | splits(${JQ_LINES}) | select(startswith("${WINDOW_LINE}"))] | if length > 0 then [last | (index(";")) as $i | if $i then .[0:$i + 1] else .[0:${WINDOW_HEAD}] end] else [] end)} | select(.lines | length > 0 and (.[0] | startswith("${WINDOW_LINE}checkpoint advanced to ")))]'\`. Each entry it prints, with issue set to that number, is one of handovers, in the order printed; an issue whose read failed is one of unread, {issue, error}. The jq keeps only a comment whose last window line advanced a checkpoint, and that line's head, so handovers stays small however many hand-overs there are (#1649): return them all.
 5. If GitHub cannot be reached, error says so. error is "" when nothing stopped you.
 Write the whole result as JSON to the OUTPUT FILE, then return it.`
 }

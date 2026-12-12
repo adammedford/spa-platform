@@ -607,6 +607,8 @@ function stub(env, scriptArgs, served) {
         out = returnLine(prompt, label)
         const mangle = (served.partMangle || {})[label.split(':')[1]] || {}
         out.rows = out.rows.filter((r) => !(mangle.dropRows || []).includes(r.number))
+        // mangle.empty: the {rows: [], prs: [], error} that followupsPartPrompt's step 2 asks for when its read fails.
+        if (mangle.empty) { out.rows = []; out.prs = [] }
         if (mangle.error) out.error = mangle.error
         written = JSON.stringify(out)
       } else if (label.startsWith('followups-batch:')) {
@@ -2309,12 +2311,14 @@ try {
       // the harness does not enforce WINDOW_READ's required fields, so judgeWindow refuses it itself.
       // served.windowDrop exempts the field it drops from the drift check, as verifyDrop does.
       ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: undefined, expected array'] }, LATE, /window reader returned no hand-overs/],
-      ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no hand-overs/],
+      ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no numbers in its listing of the Overnight issues/],
       ['the follow-ups reader\'s 2026-12-10 shape', { overflow: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning nothing', { nothingFrom: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning no sizes and no error', {}, { ...LATE, noSizes: true }, /follow-ups (agent|reader)/],
       ['a part reader\'s 2026-12-10 shape', { overflow: ['followups-part:2'] }, MANY, /part reader 2\b/],
       ['a part reader returning nothing', { nothingFrom: ['followups-part:2'] }, MANY, /part reader 2\b/],
+      // The shape followupsPartPrompt's step 2 asks for when its read fails: no data, so no usable result.
+      ['a part reader\'s error beside empty data', { partMangle: { 2: { empty: true, error: NO_DATA } } }, MANY, /part reader 2\b[^|]*Result too large/],
     ]) {
       const env = newRepo()
       const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: fixture, ...served })
@@ -2345,6 +2349,17 @@ try {
       if (!names.test(windowOf(r))) fail(`#1649: the window line does not name ${what}:\n${windowOf(r)}`)
       const got = (env.filed || []).map((i) => i.title)
       if (!got.length) fail(`#1649: beside ${what}, no finding that was read was filed`)
+    }
+    // A hand-over whose checkpoint is no UTC timestamp, and runs past WINDOW_HEAD, is named and passed
+    // over, as a short one is: the window reader's cut keeps the boundary whole up to its ';'.
+    {
+      const LONG = `2026-10-30-at-nine-in-the-morning-written-by-hand-into-the-hand-over-by-mistake-${'x'.repeat(40)}`
+      const bad = { issue: 529, url: `${URL(529)}#issuecomment-2`, author: 'adammedford', createdAt: '2026-10-30T10:16:02Z', body: `## Follow-ups 2026-10-30\n\nOvernight #529.\n\n### Follow-ups window\n\nFollow-ups window: checkpoint advanced to ${LONG}; window since ${CP}` }
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { handovers: [...PRIOR, bad], startedAt: S1, followUps: LATE })
+      const said = [windowOf(r), ...(r.result.refusals || [])].join('\n')
+      if (!said.includes(`${URL(529)}#issuecomment-2 records the boundary`) || !said.includes('which is not a UTC timestamp')) fail(`#1649: a long malformed checkpoint was passed over without being named:\n${said}`)
+      if (sinceOf(r) !== CP) fail(`#1649: beside a long malformed checkpoint the window opened at ${sinceOf(r) || 'nothing'}, not ${CP}`)
     }
     // The window reader returning nothing ends the pass at its lookup, as every other refused lookup does.
     {
