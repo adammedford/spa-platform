@@ -259,7 +259,7 @@ const commands = (prompt) => {
   return [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
 }
 // -X and --method are flags only after a space: a temporary directory's random name can hold "-X".
-const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method)\b|pr\s+(create|edit|comment|merge|close))/
+const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))/
 
 const failures = []
 const fail = (msg) => failures.push(msg)
@@ -681,18 +681,18 @@ try {
   }
 
   // 19. GH_WRITE reads -X and --method as flags only after whitespace (#1667, proposal 14 of #272).
-  //     The throwaway repository is os.tmpdir()'s truth-audit-tests- plus six random characters, and
-  //     a gh api read's redirect into its log carries that path: one starting with X held "-X", and
-  //     the pattern before #1667 counted the read as a write, failing a run at random. The first
-  //     read is that path; the second ends a segment in -X, which only the whitespace keeps from
-  //     counting, since the word boundary after the flag already refuses the first.
+  //     A random temp name or a path segment can contain -X. The short flag can take its
+  //     value directly (-XPATCH), while --methods.json is a redirect target, not --method.
   checks++
   {
     const log = '/var/folders/x1/T/truth-audit-tests-Xk3f9q/.scratch/truth-audit/log'
     for (const [cmd, write] of [
       [`gh api repos/adammedford/spa-platform/issues --paginate > ${log}/issues.json`, false],
       ['gh api repos/adammedford/spa-platform/contents/a-X/b.md --jq .content', false],
+      ['gh api repos/adammedford/spa-platform/issues > --methods.json', false],
+      ['gh api -XPATCH repos/adammedford/spa-platform/issues/1', true],
       ['gh api -X PATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api --method=POST repos/adammedford/spa-platform/issues/1/comments', true],
       ['gh api repos/adammedford/spa-platform/issues/1/comments --method POST -f body=x', true],
     ]) if (GH_WRITE.test(cmd) !== write) fail(`GH_WRITE reads \`${cmd}\` as ${write ? 'no write' : 'a write'}`)
   }
