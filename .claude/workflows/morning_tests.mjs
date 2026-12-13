@@ -2363,11 +2363,25 @@ try {
       if (!said.includes(`${URL(529)}#issuecomment-2 records the boundary`) || !said.includes('which is not a UTC timestamp')) fail(`#1649: a long malformed checkpoint was passed over without being named:\n${said}`)
       if (sinceOf(r) !== CP) fail(`#1649: beside a long malformed checkpoint the window opened at ${sinceOf(r) || 'nothing'}, not ${CP}`)
     }
-    // The window reader returning nothing ends the pass at its lookup, as every other refused lookup does.
-    {
+    // The window reader returning nothing ends the pass at its lookup, as every other refused lookup does,
+    // and the refusal names the reader, never a count of issues or an issue not found (#1661): by date and
+    // by issue number. One that returned an error and no listing is refused by name with that error.
+    for (const [what, a, served, said] of [
+      ['a window reader that returned nothing, by date', FU_ARGS, { nothingFrom: ['followups-window'] }, /followups-window/],
+      ['a window reader that returned nothing, by issue', { issue: 98, followups: true }, { nothingFrom: ['followups-window'] }, /followups-window/],
+      ['a window reader that returned an error and no listing', FU_ARGS, { windowRead: { listing: undefined, error: 'HTTP 502 listing issues' }, windowDrop: ['$.listing: undefined, expected array'] }, /followups-window[^\n]*: HTTP 502 listing issues/],
+    ]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: LATE, nothingFrom: ['followups-window'] })
-      if (!r.result.halted || r.labels.join() !== 'followups-window' || (env.filed || []).length) fail(`#1649 box 2: a window reader that returned nothing did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
+      const r = await execute(env, a, { handovers: PRIOR, startedAt: S1, followUps: LATE, ...served })
+      if (!r.result.halted || r.labels.join() !== 'followups-window' || (env.filed || []).length) fail(`#1649 box 2, #1661: ${what} did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
+      else if (!said.test(r.result.halted) || /found \d+ issues|not found/.test(r.result.halted)) fail(`#1661: ${what} halted with a refusal that does not name the reader: ${JSON.stringify(r.result.halted)}`)
+    }
+    // A listing the reader did return, holding no Overnight issue of that date, keeps the lookup's own refusal (#1661).
+    for (const [what, listing] of [['an empty listing', []], ['a listing of another title', [{ number: 78, title: 'morning: land an overnight run', state: 'OPEN' }]]]) {
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: LATE, listing })
+      if (!r.result.halted || r.labels.join() !== 'followups-window' || (env.filed || []).length) fail(`#1661: ${what} did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
+      else if (!/found 0 issues, open or closed, titled "Overnight 2026-10-21"/.test(r.result.halted) || /followups-window/.test(r.result.halted)) fail(`#1661: ${what} was not refused by the lookup: ${JSON.stringify(r.result.halted)}`)
     }
 
     // The backfill: 2026-12-10's 322 pull requests into main, 271 of them with a record whose latest carries
@@ -3972,6 +3986,7 @@ try {
     for (const [label, listing] of [['none', []], ['another title', [{ number: 78, title: 'morning: land an overnight run', state: 'OPEN' }]], ['two', [{ number: ISSUE, title: `Overnight ${DATE}`, state: 'OPEN' }, { number: 227, title: `Overnight ${DATE}`, state: 'CLOSED' }]]]) {
       const r = await execute(newRepo(), FU_ARGS, { listing, followUps: FU801 })
       if (!r.result.halted || !/Overnight 2026-10-21/.test(r.result.halted) || r.labels.join() !== 'followups-window') fail(`#1082 Q9, ${label}: dispatched ${r.labels.join(', ')}, returned ${JSON.stringify(r.result.halted)}`)
+      else if (label === 'none' && !/found 0 issues, open or closed, titled "Overnight 2026-10-21"/.test(r.result.halted)) fail(`#1661, ${label}: an empty listing was not refused by the lookup: ${JSON.stringify(r.result.halted)}`)
     }
     const byNumber = await execute(newRepo(), { issue: 98, followups: true }, { listing: [{ number: 98, title: 'Not a run', state: 'OPEN' }] })
     if (!byNumber.result.halted || byNumber.labels.join() !== 'followups-window') fail(`#1082 Q9: an issue number that is no Overnight issue: dispatched ${byNumber.labels.join(', ')}`)
