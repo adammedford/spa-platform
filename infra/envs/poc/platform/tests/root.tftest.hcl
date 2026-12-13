@@ -370,6 +370,45 @@ run "the_root_s_default_gateway_root_is_read_only" {
   }
 }
 
+# #1648. The root passes fragments_per_shell to the module unchanged, and null sets no key, so the
+# gateway keeps its placeholder; sitting E sets 6 for O1's run only (#1011). Read from the gateway
+# container's environment in the task definition, as the two runs above read its root.
+# Mutations that turn these two runs red: the root's argument to the module removed, or given a
+# literal in place of the variable (the second); a root default other than null (the first).
+run "the_root_s_default_fragments_per_shell_sets_no_policy_key" {
+  command = plan
+
+  assert {
+    condition = try(
+      length([
+        for e in one([for c in jsondecode(module.cell.container_definitions) : c if c.name == "gateway"]).environment :
+        e if e.name == "Policy__FragmentsPerShell"
+      ]) == 0,
+      false
+    )
+    error_message = "With fragments_per_shell unset the gateway's environment carries no Policy__FragmentsPerShell, so the gateway keeps its placeholder (#1648)."
+  }
+}
+
+run "the_root_passes_fragments_per_shell_to_the_module" {
+  command = plan
+
+  variables {
+    fragments_per_shell = 6
+  }
+
+  assert {
+    condition = try(
+      one([
+        for e in one([for c in jsondecode(module.cell.container_definitions) : c if c.name == "gateway"]).environment :
+        e.value if e.name == "Policy__FragmentsPerShell"
+      ]) == "6",
+      false
+    )
+    error_message = "fragments_per_shell = 6 at the root reaches the gateway's environment as Policy__FragmentsPerShell \"6\", O1's raise (#1011, #1648)."
+  }
+}
+
 run "a_certificate_domain_carries_no_wildcard" {
   command = plan
 

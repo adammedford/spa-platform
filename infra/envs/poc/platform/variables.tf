@@ -193,7 +193,13 @@ variable "allowed_upstreams" {
 }
 
 variable "fragments_per_shell" {
-  description = "The maximum number of fragments per registry entry. Null leaves the gateway default in effect."
+  description = <<-EOT
+    The most fragments one registry entry may list, passed unchanged to the cell, or null to leave
+    the key out and take the gateway's placeholder (contracts/platform-config.schema.json ->
+    Policy.FragmentsPerShell). The cell module refuses a value that is not a whole number of at
+    least 1. Sitting E sets 6 for O1's run only and sets it back after (#1011, #1648); merge_budget
+    is not passed, since no row of E sets it on the cell.
+  EOT
   type        = number
   default     = null
 }
