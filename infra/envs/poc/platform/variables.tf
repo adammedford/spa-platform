@@ -192,6 +192,12 @@ variable "allowed_upstreams" {
   default     = ["http://127.0.0.1:5080", "http://127.0.0.1:5081"]
 }
 
+variable "fragments_per_shell" {
+  description = "The maximum number of fragments per registry entry. Null leaves the gateway default in effect."
+  type        = number
+  default     = null
+}
+
 # --- Continuity (#347 Q7): the inputs #338 and #347 gave the cell, passed through ----------------
 #
 # Each defaults to Phase 1's value, so a terraform.tfvars that names none of them plans the one-task
