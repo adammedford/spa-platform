@@ -39,7 +39,7 @@ checkout -- <path>`), admits that one fast-forward and that one restore, and nam
 The same file sets `CLAUDE_CODE_SHELL=/bin/bash`, which a Claude Code process reads when it starts:
 after a change to `.claude/settings.json` or after trusting a checkout, restart Claude Code (the
 editor, for the extension), and confirm with `ps -p $$ -o comm=` in the Bash tool, which should
-print `/bin/bash` (#183).
+print `/bin/bash`, or `bash` on Linux, whose `ps` prints the name without its path (#183).
 
 ## Build it
 

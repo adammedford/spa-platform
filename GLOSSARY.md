@@ -498,6 +498,12 @@ _Avoid_: "summary" or "see also" for a line that restates a rule.
 common directory. Concurrent sessions share it. What a session may do there:
 `docs/agents/landing-work.md` → "Take a task".
 
+**Main-checkout guard** — the Claude Code hook that refuses, in the main checkout, the git
+commands that move its branch or change its files or index, and names the worktree route. It
+binds agent sessions, never a person's terminal, and is a tripwire for a session that mistook the
+checkout for its own, not a sandbox. _Avoid_: check, which is held by the pre-push hook, CI or
+`tools/land.sh`; and "the hook", which also names the pre-push hook.
+
 **Review** — a two-axis `/code-review` (Standards and Spec) of one pull request head. Not a GitHub
 approval, which one account cannot give its own pull request. Who may review:
 `docs/agents/review.md` → "Landing or holding". _Avoid_: approval, sign-off.
