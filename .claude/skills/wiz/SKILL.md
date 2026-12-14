@@ -189,8 +189,8 @@ Q3, Q6, Q7, Q11 and Q14 read here as its "Decided in a session" comment corrects
 
 ## Stage 0: where things stand
 
-Ask first whether this is a `--dry-run` (list every command, run nothing but the tracker reads
-that offer W's walks, below, post nothing), so the answer governs Stage 0 too. Then pin the
+Ask first whether this is a `--dry-run` (list every command, run nothing but the `for n in` tracker
+loop below, in a call of its own, and the "Offering W's walks" block, post nothing), so the answer governs Stage 0 too. Then pin the
 sitting's date, once, in a call of its own before the first prelude, and name the date it prints:
 
 ```bash

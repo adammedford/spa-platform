@@ -315,9 +315,10 @@ finished steps changed, on approval and with the runbook's own means where it of
 rollback's roll-forward line, a second registry rollback, the re-add that ends an app's sessions,
 its step 4); where it offers none, record what now differs, so that R's end-state line is true.
 
-W ends after walk 4's post. R follows, and the end state Q99 names goes in its post; when R
-neither runs nor posts, because #244's box already ticks on #242's run and #242 needs no rollback,
-the end-state paragraph goes in walk 4's post, with the gateway on C1's build.
+W ends after the post of the last walk Stage 0 offered among walks 1 to 4 (walk 4's, when it is
+offered). R follows, and the end state Q99 names goes in its post; when R neither runs nor posts,
+because #244's box already ticks on #242's run and #242 needs no rollback, the end-state paragraph
+goes in that last walk's post, with the gateway on C1's build.
 
 **R, gateway rollback: `rollback.sh` by its runbook (#242 box 6, #244 box 6; #286 Q70, Q97),**
 after W, so that the G3 to G5 rows share one deploy (#63's Q84) and because it signs every user out
