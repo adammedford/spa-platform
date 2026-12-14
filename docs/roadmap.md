@@ -361,7 +361,7 @@ each gap as it was found.
 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on | `contracts/telemetry.md` |
 | MR-7 | Package advisories only warn, and no cadence moves the pins | The build properties, by the change request #1679 |
 | MR-8 | Platform configuration is not validated at start-up | Hosting, and the smoke test |
-| MR-9 | A rollback across a session-record change is undefined | S8, with the durable store |
+| MR-9 | A rollback across a session-record change is undefined | G9's sitting, by #1678's decision; across a format change, deferred in GAP-11 |
 | MR-10 | No support statement and no service objectives, so "mature" has no measure | S10 |
 
 **MR-1. The gateway has no version, and nothing says which registry documents a build accepts.**
