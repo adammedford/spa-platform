@@ -122,9 +122,10 @@ data "aws_region" "current" {}
 #
 # fixtures/MockApi/Dockerfile declares three keys and fixtures/MockApi/Program.cs refuses to start
 # without them; a fourth, MockApi__FragmentClients, is optional and the Dockerfile leaves it unset
-# (#1662), and this root always sets it (#1663). The client ids come from the apps root's state above: nothing about a client id is
-# written into this root or the module, which is what keeps onboarding a third app out of this
-# root's plan (docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries, F-07).
+# (#1662), and this root always sets it (#1663). The client ids come from the apps root's state
+# above: nothing about a client id is written into this root or the module, which is what keeps
+# onboarding a third app without fragments out of this root's plan
+# (docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries, F-07; #1663 for fragments).
 locals {
   mock_api_container_name = "mock-api"
 
