@@ -275,15 +275,23 @@ it recognises and fails on one it does not, so a widened grant cannot pass by be
 unmentioned. The execution role is separate and holds image pull and log writes only;
 neither role can do the other's job.
 
-Those two are the whole role on the default inputs, the contract's "Always" group. Two
-Phase 2 inputs add more, and only when set (#338), the contract's groups for
-`Session:Store` = `dynamodb` and for `DataProtection:ParameterPrefix`:
+Those two are the whole role on the default inputs, the contract's "Always" group. Three
+Phase 2 inputs add more, and only when set (#338, #1665), the contract's groups for
+`Session:Store` = `dynamodb` and for `DataProtection:ParameterPrefix`, and that group's
+sentence on `DataProtection:KmsKeyId`:
 
 | Grant | Behind | Scope |
 | --- | --- | --- |
 | `ReadWriteSessions` | `session_store = "dynamodb"` | `GetItem`, `PutItem`, `DeleteItem`, `Query` and `BatchWriteItem` on the session table's own ARN and its `index/appId`, the DynamoDB store's operations (change request P2-1) and nothing else of DynamoDB |
 | `ReadWriteKeyRing` | `data_protection_parameter_prefix` | `ssm:PutParameter` and `ssm:GetParametersByPath` on `/spa-platform/{cell}/data-protection` and its children (P2-2 decision 12) |
 | `TagKeyRingOnCreate` | `data_protection_parameter_prefix` | `ssm:AddTagsToResource` on the ring's parameters, conditioned on exactly `Platform`, `Cell` and `ManagedBy = gateway` (#274) |
+| `KmsKeyRing` | `data_protection_kms_key_id` | `kms:Encrypt` and `kms:Decrypt` on that key alone, by its key ARN, and only through Systems Manager in this Region (`kms:ViaService`) (#1665) |
+
+`data_protection_kms_key_id` takes a key id or a key ARN, and refuses an alias or an alias
+ARN at plan: an IAM grant on an alias authorises nothing on the key it names, so the grant
+has to name the key. A bare key id is granted as this account's key in this Region. The
+key's own policy has to admit the task role as well; that policy is the key owner's, not
+this module's.
 
 No statement grants `ssm:DeleteParameter`: nothing in the platform deletes a key, and
 `teardown.sh` deletes the ring as the operator. `session_store = "dynamodb"` with no ring

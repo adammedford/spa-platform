@@ -69,7 +69,7 @@ this project's own cell and adopting it, and the path table below gives every tr
 tools/preflight.sh                    # 1. what this machine is missing
 brew bundle                           # 2. install the tools in the Brewfile, or only the missing ones
 git config core.hooksPath .githooks   # 3. once per clone: the pre-push checks
-dotnet build                          # 4. the whole solution: warnings are errors, package advisories warn
+dotnet build                          # 4. the whole solution: warnings are errors; a high or critical package advisory fails only in CI
 ```
 
 Then the tests, the gateway's own exit test for Gate G1a, and the checks the hook from step 3 runs:

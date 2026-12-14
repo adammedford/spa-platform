@@ -124,8 +124,8 @@
 #             was lost for the night (#1471). A hit under the read-only archives .scratch/ and
 #             docs/plan/ is not one: no lane writes them, so it would hold the ticket with no fix
 #             (Adam's decision on #1471). A Moves line not read whole as such pairs is a skip
-#             candidate too, so a path it could not read is never passed. No line, or `none`, moves
-#             nothing.
+#             candidate too, so a path it could not read is never passed. No line, or a value that
+#             is `none` alone, moves nothing; `none` beside a pair is such a line (#1653).
 #   unblocks  The five open blockers with the most downstream tickets, each counted once however
 #             many paths reach it, transitively over the forecast's known blockedBy edges in
 #             collect's answer, not over every issue in the repository, so no GraphQL walk is made;
@@ -851,7 +851,9 @@ for n in judged:
     if not line:
         continue
     value = line.group("value").replace("`", "").strip()
-    if re.fullmatch(r"(?i)none\b.*", value):
+    # `none` moves nothing only as the whole value: `none, a -> b` opening with it must still have
+    # its pairs searched, so it falls through and is read as a line not whole as pairs (#1653).
+    if value.lower() == "none":
         continue
     pairs = PAIR.findall(value)
     if not pairs or re.sub(r"[\s,;]", "", PAIR.sub("", value)):

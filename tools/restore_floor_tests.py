@@ -22,7 +22,10 @@ read each solution project's obj/project.assets.json, the file restore writes
   it, and in the gateway's and the mock API's, the two images the scan reads, so lowering the pin
   itself is caught.
 
-A failed restore fails the cases rather than skipping them. Restore needs the .NET SDK and NuGet's
+A solution that lists no project, or a props file that names no `PackageVersion`, fails with a
+discovery diagnostic rather than leaving the cases nothing to read, and both are read by each
+element's local name, so a root written with an `xmlns` still finds them (#1647). A failed restore
+fails the cases rather than skipping them. Restore needs the .NET SDK and NuGet's
 sources or its local cache.
 
 Checkout inputs: Directory.Packages.props Directory.Build.props global.json nuget.config SpaPlatform.slnx *.csproj
@@ -68,14 +71,39 @@ def version(text: str) -> tuple[tuple[int, ...], int]:
     return tuple(int(part) for part in release.split(".")), 0 if suffix else 1
 
 
-def pins() -> dict[str, str]:
-    root = ET.fromstring(PROPS.read_text())
-    return {item.get("Include"): item.get("Version") for item in root.iter("PackageVersion")}
+class DiscoveryError(AssertionError):
+    """The solution named no project, or the props file no pin, so the cases would read nothing
+    and pass (#1647)."""
 
 
-def projects() -> list[str]:
-    root = ET.fromstring(SOLUTION.read_text())
-    return [item.get("Path") for item in root.iter("Project")]
+def elements(root: ET.Element, name: str) -> list[ET.Element]:
+    """Every element under root whose local name is name, in any XML namespace or none: a root
+    written `<Solution xmlns="...">` names its children `{...}Project`, which iter("Project")
+    does not match (#1647). ElementTree writes a namespaced tag as `{uri}local`:
+    https://docs.python.org/3/library/xml.etree.elementtree.html#parsing-xml-with-namespaces"""
+    return [item for item in root.iter() if item.tag.rpartition("}")[2] == name]
+
+
+def pins(text: str | None = None) -> dict[str, str]:
+    """The central pins: Directory.Packages.props's, or those of the props text given."""
+    source = PROPS.name if text is None else "the props file given"
+    root = ET.fromstring(PROPS.read_text() if text is None else text)
+    found = {item.get("Include"): item.get("Version") for item in elements(root, "PackageVersion")}
+    if not found:
+        raise DiscoveryError(f"pin discovery found no PackageVersion in {source}: "
+                             "the every-pin case would hold no floor and pass")
+    return found
+
+
+def projects(text: str | None = None) -> list[str]:
+    """The project paths the solution lists: SpaPlatform.slnx, or the solution text given."""
+    source = SOLUTION.name if text is None else "the solution given"
+    root = ET.fromstring(SOLUTION.read_text() if text is None else text)
+    found = [item.get("Path") for item in elements(root, "Project")]
+    if not found:
+        raise DiscoveryError(f"solution discovery found no projects in {source}: "
+                             "every case would read no restore graph and pass")
+    return found
 
 
 def resolved(project: str) -> dict[str, str]:
@@ -122,6 +150,34 @@ class AdvisoryFloors(Case):
         missing = [f"{project}: no {pid}" for project in IMAGE_PROJECTS
                    for pid in ADVISORY_FLOORS if pid.lower() not in resolved(project)]
         self.assertEqual([], missing)
+
+
+class SolutionDiscovery(unittest.TestCase):
+    """What the solution reader finds, from solutions written here, without a restore (#1647)."""
+
+    def test_a_solution_with_no_projects_fails_with_a_discovery_diagnostic(self):
+        with self.assertRaisesRegex(AssertionError, r"solution discovery found no projects"):
+            projects("<Solution>\n  <Folder Name=\"/src/\" />\n</Solution>\n")
+
+    def test_a_namespaced_solution_discovers_its_projects(self):
+        text = ('<Solution xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\n'
+                '  <Folder Name="/src/">\n    <Project Path="src/A/A.csproj" />\n  </Folder>\n'
+                '  <Project Path="tests/B/B.csproj" />\n</Solution>\n')
+        self.assertEqual(["src/A/A.csproj", "tests/B/B.csproj"], projects(text))
+
+    def test_the_solution_lists_the_image_projects(self):
+        missing = [project for project in IMAGE_PROJECTS if project not in projects()]
+        self.assertEqual([], missing)
+
+    def test_a_props_file_with_no_pins_fails_with_a_discovery_diagnostic(self):
+        with self.assertRaisesRegex(AssertionError, r"pin discovery found no PackageVersion"):
+            pins("<Project>\n  <ItemGroup />\n</Project>\n")
+
+    def test_a_namespaced_props_file_discovers_its_pins(self):
+        text = ('<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\n'
+                '  <ItemGroup>\n    <PackageVersion Include="A" Version="1.2.3" />\n'
+                '  </ItemGroup>\n</Project>\n')
+        self.assertEqual({"A": "1.2.3"}, pins(text))
 
 
 if __name__ == "__main__":

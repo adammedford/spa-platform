@@ -45,6 +45,58 @@ public sealed record MockApiOptions(
                     Audience: null,
                     AdmittedClients: [app2Client]),
             ]);
+
+    /// <summary>
+    /// The options the task environment configures, which is what <c>Program.cs</c> starts: the
+    /// <see cref="Default"/> pair from <c>MockApi:Issuer</c>, <c>MockApi:MetadataAddress</c> (the
+    /// issuer's discovery document when absent), <c>MockApi:App1Client</c> and
+    /// <c>MockApi:App2Client</c>, with the clients <c>MockApi:FragmentClients</c> names admitted on
+    /// each listener's <c>/pad</c> beside its own app (#1662). The value is client ids separated by
+    /// commas; blanks around an id and empty entries are ignored, and absent or empty it admits
+    /// nothing more. It cannot say which listener a fragment's API is, because the apps root's
+    /// outputs carry a fragment client's id but not its APIs, so every listener admits every one,
+    /// on <c>/pad</c> and nowhere else: O9's drive calls <c>/pad</c> through a fragment's API route
+    /// with that fragment's own client (contracts/upstream-contract.md -> "Fragment routes").
+    /// </summary>
+    public static MockApiOptions FromConfiguration(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        string Required(string key) =>
+            configuration[key] is { Length: > 0 } value
+                ? value
+                : throw new InvalidOperationException(
+                    $"{key} is not set. The mock API needs the issuer, its metadata address and one client id per API.");
+
+        string issuer = Required("MockApi:Issuer");
+        string metadata = configuration["MockApi:MetadataAddress"] is { Length: > 0 } address
+            ? address
+            : issuer.TrimEnd('/') + "/.well-known/openid-configuration";
+        MockApiOptions options = Default(issuer, metadata, Required("MockApi:App1Client"), Required("MockApi:App2Client"));
+
+        ImmutableArray<string> fragmentClients =
+        [
+            .. (configuration["MockApi:FragmentClients"] ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+        ];
+
+        // A route admission replaces the listener's clients on that route (ClientAdmission), so the
+        // listener's own app is kept on /pad beside the fragments' clients, and with none given no
+        // route has an admission of its own: each listener admits what it did before #1662.
+        return fragmentClients.IsEmpty
+            ? options
+            : options with
+            {
+                Listeners =
+                [
+                    .. options.Listeners.Select(listener => listener with
+                    {
+                        RouteAdmissions = listener.RouteAdmissions.SetItem(
+                            "/pad", [.. listener.AdmittedClients, .. fragmentClients]),
+                    }),
+                ],
+            };
+    }
 }
 
 /// <summary>

@@ -127,8 +127,11 @@ public sealed class IdpProfileTests
     public async Task The_standard_profile_leaves_the_handlers_rp_initiated_request_as_built()
     {
         // The handler builds the request from discovery before the event and adds its state after it;
-        // the standard profile keeps it, so the handler redirects (R-C6).
-        RedirectContext context = SignOutContext();
+        // the standard profile keeps it, so the handler redirects (R-C6). The handler has a client to
+        // name, so a request left without client_id is the profile's choice, not a null it copied (#1657).
+        // Mutation: set client_id whatever the hint; the hinted request gains one and this fails.
+        RedirectContext context = SignOutContext(clientId: "handlers-client");
+        Assert.Null(context.ProtocolMessage.ClientId);
 
         await Profiles()["standard"].RedirectToSignOutAsync(context, App1, Pool with { Profile = "standard" });
 

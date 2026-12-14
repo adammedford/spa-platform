@@ -1348,6 +1348,67 @@ class MovesTests(PreflightTestCase):
                               f"new path pairs: {said})", result.row("moves")[1])
                 self.assertEqual(["issue-12"], result.arguments()["skip"])
 
+    def test_a_moves_line_of_none_alone_moves_nothing(self):
+        # The old path is cited outside the Touches, so only the none branch keeps it out of skip.
+        for moves in ("none", "`none`", "None  "):
+            with self.subTest(moves=moves):
+                case = Case(self)
+                land_on_origin(case, CITED)
+                case.issue(12, "ready-for-agent", moving("`tools/cell/`", moves))
+                result = case.run()
+                self.assertOnlyFails(result)
+                self.assertEqual(("pass", "4 ready-for-agent and needs-triage tickets read; none moves a "
+                                          "path cited outside its Touches"), result.row("moves"))
+                self.assertEqual([], result.arguments()["skip"])
+
+    def test_a_pair_after_none_is_never_passed_unsearched(self):
+        # #1653: `none` opened the line, and the whole line passed, so the pair after it went
+        # unsearched. `none` beside a pair is a line not read whole as pairs, with either arrow.
+        for arrow in ("->", "→"):
+            for moves in (f"none, `tools/cell/old.sh` {arrow} `tools/cell/poc/old.sh`",
+                          f"`tools/cell/old.sh` {arrow} `tools/cell/poc/old.sh`, none"):
+                with self.subTest(moves=moves):
+                    case = Case(self)
+                    land_on_origin(case, CITED)
+                    case.issue(12, "ready-for-agent", moving("`tools/cell/`", moves))
+                    result = case.run()
+                    self.assertOnlyFails(result)
+                    said = moves.replace("`", "")
+                    self.assertEqual(("pass", "4 ready-for-agent and needs-triage tickets read; these move "
+                                              "a path cited outside their Touches and are skip candidates: "
+                                              f"issue-12 (#12: its Moves line is not read as old path -> new "
+                                              f"path pairs: {said})"), result.row("moves"))
+                    self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_pair_with_the_unicode_arrow_is_searched_as_one_with_the_ascii_arrow(self):
+        for arrow in ("->", "→"):
+            with self.subTest(arrow=arrow):
+                case = Case(self)
+                land_on_origin(case, CITED)
+                case.issue(12, "ready-for-agent", moving(
+                    "`tools/cell/`", f"`tools/cell/old.sh` {arrow} `tools/cell/poc/old.sh`"))
+                result = case.run()
+                self.assertOnlyFails(result)
+                self.assertEqual(("pass", "4 ready-for-agent and needs-triage tickets read; these move a "
+                                          "path cited outside their Touches and are skip candidates: "
+                                          "issue-12 (#12: tools/cell/old.sh is cited at docs/runbook.md:1, "
+                                          "tools/old_tests.py:2)"), result.row("moves"))
+                self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_ticket_shape_that_cannot_be_loaded_fails_the_line_and_passes_nothing(self):
+        # Exit 3: origin/main's tools/ticket_shape.py raises as it loads, so no Touches line is read.
+        case = Case(self)
+        land_on_origin(case, {**CITED, "tools/ticket_shape.py":
+                              (case.pusher / "tools/ticket_shape.py").read_text()
+                              + "\nraise RuntimeError('broken on origin')\n"})
+        case.issue(12, "ready-for-agent", moving("`tools/cell/`", "`tools/cell/old.sh` -> `tools/cell/poc/old.sh`"))
+        result = case.run()
+        self.assertEqual("fail", result.row("moves")[0])
+        self.assertEqual("origin/main's tools/ticket_shape.py could not be loaded, so no ticket's Touches "
+                         "line was read", result.row("moves")[1])
+        self.assertNotIn("none moves", result.row("moves")[1])
+        self.assertNotIn("issue-12", result.arguments()["skip"])
+
     def test_a_cited_line_holding_a_form_feed_is_named_by_its_file_and_line(self):
         case = Case(self)
         # A form feed is a line break to str.splitlines() and not to git grep.

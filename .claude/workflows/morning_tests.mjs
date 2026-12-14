@@ -532,9 +532,10 @@ function stub(env, scriptArgs, served) {
         // run on one checkout, and every "## Morning" and "## Follow-ups" comment on an Overnight issue with
         // its "Follow-ups window:" lines, as the prompt's jq cuts them: the fixture's earlier hand-overs, then
         // those posted on env. The jq is step 4's own, cut from the prompt and run on gh's pages of each
-        // issue's comments, so what the reader returns is what the script asked for (#1649). served.startedAt,
-        // served.windowRead: the reader's own fields, as it returned them; served.windowDrop, the schema
-        // failures a field it drops makes.
+        // issue's comments, so what the reader reads is what the script asked for (#1649). The whole read goes
+        // to the OUTPUT FILE, and what the reader returns is what its RETURN line's jq prints from that file,
+        // its hand-overs reduced across the issues (#1651). served.startedAt, served.windowRead: the reader's
+        // own fields, as it wrote them; served.windowDrop, the schema failures a field it drops makes.
         env.clock = (env.clock || 0) + 1
         const hs = [...(served.handovers || []), ...(env.handovers || [])]
         const jqW = /^4\. [^\n]*?\| jq '([^']+)'`/m.exec(prompt)
@@ -555,7 +556,12 @@ function stub(env, scriptArgs, served) {
           unread: [], error: '',
           ...(served.windowRead || {}),
         }
+        // As JSON carries it: a key served undefined is absent.
         written = JSON.stringify(out)
+        const file = (/^OUTPUT FILE: (\S+)$/m.exec(prompt) || [])[1]
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, written)
+        out = returnLine(prompt, label)
       } else if (label === 'followups') {
         // The pull requests into main as gh serves them, played through the prompt's steps: the listing,
         // the issue comments since the window (none on a backfill), the pull requests the prompt says to
@@ -2310,7 +2316,7 @@ try {
       // A window reader that returns its listing but no hand-overs, and no error, is no usable result either:
       // the harness does not enforce WINDOW_READ's required fields, so judgeWindow refuses it itself.
       // served.windowDrop exempts the field it drops from the drift check, as verifyDrop does.
-      ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: undefined, expected array'] }, LATE, /window reader returned no hand-overs/],
+      ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: missing'] }, LATE, /window reader returned no hand-overs/],
       ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no numbers in its listing of the Overnight issues/],
       // A listing that failed and left its numbers out: the refusal names the listing's own error.
       ['the window reader returning no numbers beside its listing\'s error', { windowRead: { issues: { count: 0, limit: 2000, error: 'HTTP 502 listing issues' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /no numbers in its listing of the Overnight issues: HTTP 502 listing issues/],
@@ -2369,7 +2375,7 @@ try {
     for (const [what, a, served, said] of [
       ['a window reader that returned nothing, by date', FU_ARGS, { nothingFrom: ['followups-window'] }, /followups-window/],
       ['a window reader that returned nothing, by issue', { issue: 98, followups: true }, { nothingFrom: ['followups-window'] }, /followups-window/],
-      ['a window reader that returned an error and no listing', FU_ARGS, { windowRead: { listing: undefined, error: 'HTTP 502 listing issues' }, windowDrop: ['$.listing: undefined, expected array'] }, /followups-window[^\n]*: HTTP 502 listing issues/],
+      ['a window reader that returned an error and no listing', FU_ARGS, { windowRead: { listing: undefined, error: 'HTTP 502 listing issues' }, windowDrop: ['$.listing: missing'] }, /followups-window[^\n]*: HTTP 502 listing issues/],
     ]) {
       const env = newRepo()
       const r = await execute(env, a, { handovers: PRIOR, startedAt: S1, followUps: LATE, ...served })
@@ -2411,6 +2417,41 @@ try {
     const unfiled = BIG.prs.slice(0, 271).filter((p) => !filedB.has(`Backfill finding on #${p.number}`)).map((p) => p.number)
     if (unfiled.length) fail(`#1649 backfill: ${unfiled.length} of 271 findings were not filed: ${unfiled.slice(0, 5).join(', ')}\n${(b.result.refusals || []).join('\n').slice(0, 2000)}`)
     if (!(b.result.followUps.window || {}).advanced) fail(`#1649 backfill: the whole read did not advance the checkpoint:\n${windowOf(b)}`)
+
+    // #1651. The window reader's return grew by one hand-over for every pass that advanced a checkpoint,
+    // since its jq runs once per issue and nothing reduced the list across issues; past the return limit
+    // every pass was refused. 200 hand-overs that advanced a checkpoint, one per Overnight issue so no
+    // reduction within an issue bounds them, with the latest checkpoint in the middle of the order, a later
+    // boundary by another account, a later one on an issue the listing does not name as an Overnight issue,
+    // a later one that is not a UTC timestamp and, after the latest, a second hand-over at that same
+    // checkpoint: the return stays within the limit, the window opens at the latest checkpoint by Adam on an
+    // Overnight issue, the first hand-over that records it is its source, as judgeWindow takes a tie, and
+    // the malformed boundary is still named.
+    {
+      const N = 200
+      const MID = 117
+      const LATEST = '2026-12-12T10:00:00Z'
+      const at = (k) => k === MID ? LATEST : `2026-11-${String(1 + (k % 28)).padStart(2, '0')}T${String(k % 24).padStart(2, '0')}:${String(k % 60).padStart(2, '0')}:00Z`
+      const ho = (k, boundary, author = 'adammedford') => ({
+        issue: 2000 + k, url: `${URL(2000 + k)}#issuecomment-${7000000000 + k}`, author, createdAt: boundary.length === 20 ? boundary : '2026-12-12T12:00:00Z',
+        body: `## Follow-ups ${boundary.slice(0, 10)}\n\nOvernight #${2000 + k}.\n\n### Follow-ups window\n\n${`Follow-ups window: checkpoint advanced to ${boundary}; window since 2026-10-01T00:00:00Z; unread or unprocessed: `.padEnd(380, 'x')}`,
+      })
+      const MALFORMED = '2026-12-31-written-into-the-hand-over-by-hand'
+      const many = [...Array.from({ length: N }, (_, k) => ho(k, at(k))), ho(N, '2026-12-13T01:00:00Z', 'someone-else'), ho(N + 1, MALFORMED), ho(N + 2, '2026-12-13T02:00:00Z'), ho(N + 3, LATEST)]
+      // The listing of the Overnight issues names every issue but N + 2's.
+      const overnight = { count: 300, limit: 2000, numbers: [ISSUE, ...many.map((h) => h.issue).filter((i) => i !== 2000 + N + 2)], error: '' }
+      // Each hand-over as the window reader's jq cut it at #1649, its last window line up to the ';' after
+      // its boundary: together they are over the return limit, so the case reproduces the growth.
+      const cut = many.map((h) => ({ issue: h.issue, url: h.url, author: h.author, createdAt: h.createdAt, lines: [h.body.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop().replace(/;.*$/, ';')] }))
+      if (Buffer.byteLength(JSON.stringify(cut)) <= RETURN_BYTES) fail(`#1651: the fixture's ${many.length} hand-overs, as #1649's jq cut them, are ${Buffer.byteLength(JSON.stringify(cut))} bytes, within the return limit, so they do not reproduce the growth`)
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { handovers: many, startedAt: '2026-12-13T08:00:00Z', followUps: LATE, windowRead: { issues: overnight } })
+      const said = [windowOf(r), ...(r.result.refusals || [])].join('\n')
+      if ((env.overflowed || []).length) fail(`#1651 box 1: with ${N} hand-overs that advanced a checkpoint, a reader's return was over the return limit: ${env.overflowed.join(', ')}`)
+      if (sinceOf(r) !== LATEST) fail(`#1651 box 1: with ${N} hand-overs the window opened at ${sinceOf(r) || 'nothing'}, not at the latest checkpoint by Adam on an Overnight issue ${LATEST}:\n${said}`)
+      else if (!windowOf(r).includes(`checkpoint source ${URL(2000 + MID)}#issuecomment-${7000000000 + MID}`)) fail(`#1651 box 1: the window line does not name the latest hand-over as the checkpoint's source:\n${windowOf(r)}`)
+      if (!said.includes(`${URL(2000 + N + 1)}#issuecomment-${7000000000 + N + 1} records the boundary ${JSON.stringify(MALFORMED)}`)) fail(`#1651 box 2: among ${N} hand-overs, the one whose boundary is not a UTC timestamp was not named among what was not read:\n${said}`)
+    }
   }
 
   // 18. The follow-ups table has one grammar: morning.js's copy of its header, its "this record" cell,

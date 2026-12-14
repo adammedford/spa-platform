@@ -11,7 +11,8 @@
 # can read the answer -- which halves of the repository the change touches. Those two run when
 # their inputs changed: the solution builds and every test project runs
 # for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
-# infra/ and the floor's own file and helper. The hook shares these path patterns
+# infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
+# and helper. The hook shares these path patterns
 # through .github/touches.sh. CI's decision step also runs both jobs, and the workflow companions,
 # for changes to its workflow, the classifier, tools/smoke.sh, tools/image-check.sh or the image
 # scan's script, policy and accepted findings, or when the base cannot be resolved.
@@ -538,6 +539,13 @@ jobs:
         # script with a docker double, so it needs no image, no Trivy and no network.
         run: python3 -I tools/image_scan_tests.py
 
+      - name: An accepted package advisory is declared once, in Directory.Build.props, with its issue and at most 30 days
+        # tools/nuget_audit_accepted.py holds the rule Directory.Build.props states for its
+        # NuGetAuditSuppress items (#1673, #1679), and the Build job runs it with --expiry. The
+        # companion runs it against a dotnet double, item by item and project by project, so it
+        # needs no SDK, no restore and no network.
+        run: python3 -I tools/nuget_audit_accepted_tests.py
+
       - name: An image build sends no secret or host build output, and the runtime user can read the image
         # A workstation's image build sent the local CA's private key, the scratch directory and
         # its own bin/ and obj/ to the builder, and the gateway it built could not read its own
@@ -757,8 +765,17 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', 'global.json') }}
           restore-keys: nuget-${{ runner.os }}-
 
+      - name: Every accepted package advisory names its issue and has not expired
+        # #1673: an accepted high or critical advisory is a NuGetAuditSuppress item in
+        # Directory.Build.props, at most 30 days. CI's alone, like the image scan, because its
+        # verdict moves with the date, not with the change.
+        run: python3 -I tools/nuget_audit_accepted.py --expiry
+
       - name: Build
-        # Warnings are errors, set in Directory.Build.props. Package advisories warn (NU1901-NU1904).
+        # Warnings are errors, set in Directory.Build.props. A low or moderate package advisory
+        # (NU1901, NU1902) warns. A high or critical one (NU1903, NU1904) is an error here, where
+        # GITHUB_ACTIONS is true, unless Directory.Build.props accepts it (#1673). An audit with no
+        # vulnerability data (NU1900) is an error everywhere.
         run: dotnet build --configuration Release
 
       - name: A build without .editorconfig or .globalconfig stops on the error naming the missing file
@@ -812,7 +829,7 @@ jobs:
     name: Terraform
     runs-on: ubuntu-latest
     needs: documents
-    # Only when infra/ or the floor changed; the header says why this is an `if` and why it says `!cancelled()`.
+    # Only when infra/, contracts/ or the floor changed; the header says why this is an `if` and why it says `!cancelled()`.
     if: ${{ !cancelled() && needs.documents.outputs.terraform != 'false' }}
     steps:
       - uses: actions/checkout@v4
@@ -922,8 +939,10 @@ jobs:
 
       - name: Build
         # CI's own build of the solution, on the SDK setup-dotnet resolved from global.json. CodeQL's
-        # tracer adds its own properties to it (#587, section 3).
-        run: dotnet build SpaPlatform.slnx -c Release
+        # tracer adds its own properties to it (#587, section 3). A package advisory never fails
+        # it: the Build job is the advisory gate (#1673), and SpaPackageAdvisoriesFail=false keeps a
+        # high or critical one a warning here, so the analysis still runs.
+        run: dotnet build SpaPlatform.slnx -c Release -p:SpaPackageAdvisoriesFail=false
 
       - uses: github/codeql-action/analyze@v4
         with:

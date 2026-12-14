@@ -3122,12 +3122,20 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
 //     implement and review prompts told it to launch sub-agents with run_in_background: false, and the #1349 and
 //     #1350 reviewers each said "No sub-agent tool was available" before doing both axes themselves. No prompt names
 //     run_in_background, says "use the Agent tool", or puts a launch, spawn, start, dispatch or run within three words
-//     of a sub-agent or a background agent, and every review prompt, the second review
-//     after a conflict included, asks for the two axes in turn as two separate reports, overriding the code-review
+//     of a sub-agent (spelled joined, hyphenated or spaced, #1655) or a background agent, and every review prompt,
+//     the second review after a conflict included, asks for the two axes in turn as two separate reports, overriding the code-review
 //     skill's parallel sub-agents. A prompt that calls a skill whose steps hand work to an agent (research's
 //     background agent, grilling's fact-finding sub-agent, tdd's hand-on to codebase-design's parallel sub-agents) carries the override that keeps the step in its session.
 {
-  const ASKS_FOR_AGENT = /run_in_background|\b(launch|spawn|start|dispatch|run)\w*\s+(?:\S+\s+){0,3}?(?:background |sub-?)agents?\b|\buse (?:the |an )?Agent tool/i
+  const ASKS_FOR_AGENT = /run_in_background|\b(launch|spawn|start|dispatch|run)\w*\s+(?:\S+\s+){0,3}?(?:background |sub[- ]?)agents?\b|\buse (?:the |an )?Agent tool/i
+  // The pattern itself, on sentences no rendered prompt holds: each sub-agent spelling, joined, hyphenated and spaced,
+  // is caught, and an instruction that delegates to no agent is not (#1655: "sub agent" passed before).
+  for (const s of ['Launch a sub agent to read the plan.', 'Launch a subagent to read the plan.', 'Launch a sub-agent to read the plan.', 'Spawn two sub agents for the axes.']) {
+    if (!ASKS_FOR_AGENT.test(s)) fail(`#1655: check 54's pattern lets ${JSON.stringify(s)} through`)
+  }
+  for (const s of ['Launch the check and wait for its verdict.', 'Start the agent check yourself.', 'Run the sub step, then hand its log to the sub agent.']) {
+    if (ASKS_FOR_AGENT.test(s)) fail(`#1655: check 54's pattern flags ${JSON.stringify(s)}, which delegates to no agent`)
+  }
   for (const c of allPrompts) {
     const m = ASKS_FOR_AGENT.exec(c.prompt)
     if (m) fail(`#1475: the ${c.label} prompt asks for a sub-agent its agent has no Agent tool to launch: ${JSON.stringify(m[0])}`)

@@ -158,12 +158,12 @@ TEST_DIRS = ["infra/modules/m", "infra/roots/b"]
 # half now names the version it ran, in a line of its own and in the last line. #205 added a check,
 # the file modes, and so a name to the list of what ran; #291 added the part-row merges, and #296
 # the full-landing merges; #606 added the analysis guard, #760 the endpoint paths, and #1344 the mode
-# split.
+# split. #1679 added the accepted advisories, after the build.
 HOOK_RAN = ("A-05, the steering documents, every ticket citation, the ticket numbers, the part-row merges, "
             "the full-landing merges, the roadmap, the analysis guard, the endpoint paths, the mode split, "
             "the artifacts, the file modes")
 HOOK_BUILD_SKIPPED = "pre-push: build skipped: no .NET source changed."
-HOOK_TERRAFORM_SKIPPED = "pre-push: Terraform skipped: nothing under infra/ or the floor changed."
+HOOK_TERRAFORM_SKIPPED = "pre-push: Terraform skipped: nothing under infra/ or contracts/, nor the floor, changed."
 HOOK_FIX = "pre-push: fix it, or push with --no-verify if you mean it."
 
 # The steering check is handed the base A-05 judges against, for its authority rule's range
@@ -189,6 +189,9 @@ PYTHON_CHECKS = [
 LANDING_SUBJECTS_FULL = LANDING_SUBJECTS + ["--fail-unchecked"]
 FULL_PYTHON_CHECKS = [LANDING_SUBJECTS_FULL if call == LANDING_SUBJECTS else call for call in PYTHON_CHECKS]
 BUILD = [["dotnet", "build", "--nologo", "--verbosity", "quiet"]]
+# The accepted package advisories' shape (#1679) runs after a build that passed, in both modes.
+ADVISORIES = [["python3", "-I", "tools/nuget_audit_accepted.py"]]
+BUILT = BUILD + ADVISORIES
 TESTS = [["dotnet", "test", "--solution", "SpaPlatform.slnx", "--no-build", "--ignore-exit-code", "8"]]
 SMOKE = [["smoke", "Debug", PORT]]
 IMAGE = [["image"]]
@@ -427,10 +430,10 @@ class HookTests(CheckTestCase):
         result = case.run(hook=True)
         self.assertEqual(0, result.status, result.stderr)
         # The build's own output is not shown: the hook sends it to /dev/null.
-        self.assertLines([HOOK_TERRAFORM_SKIPPED, f"pre-push: {HOOK_RAN}, the build pass."],
+        self.assertLines([HOOK_TERRAFORM_SKIPPED, f"pre-push: {HOOK_RAN}, the build, the accepted advisories pass."],
                          result.stdout)
         self.assertEqual("", result.stderr)
-        self.assertEqual(PYTHON_CHECKS + BUILD, case.calls())
+        self.assertEqual(PYTHON_CHECKS + BUILT, case.calls())
 
     def test_a_change_under_infra(self):
         case = Case(self, change="infra/roots/a/main.tf")
@@ -538,10 +541,10 @@ class HookTests(CheckTestCase):
                           "pre-push: part-row merges not checked: no main to diff against.",
                           "pre-push: full-landing merges not checked: no main to diff against."], result.stderr)
         self.assertLines([at_the_floor("pre-push", case.bin / "terraform"), the_cache("pre-push", case.home),
-                          f"pre-push: {HOOK_RAN}, the build, Terraform {FLOOR} pass."], result.stdout)
+                          f"pre-push: {HOOK_RAN}, the build, the accepted advisories, Terraform {FLOOR} pass."], result.stdout)
         # No base, so the steering check is handed none and reads every commit HEAD reaches, and the
         # full-landing merges, like the part-row merges, are not judged.
-        self.assertEqual([STEERING] + PYTHON_CHECKS[3:] + BUILD + terraform_checks(), case.calls())
+        self.assertEqual([STEERING] + PYTHON_CHECKS[3:] + BUILT + terraform_checks(), case.calls())
 
     def test_duplicated_build_artifacts(self):
         case = Case(self, change="docs/notes.md")
@@ -664,12 +667,12 @@ class FullModeTests(CheckTestCase):
     def test_a_dotnet_change_runs_the_build_the_tests_the_smoke_test_and_the_image(self):
         case = Case(self, change="src/App/App.cs")
         result = self.full(case)
-        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, the tests, the smoke test, "
+        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, the accepted advisories, the tests, the smoke test, "
                                       "the gateway image.")
-        self.assertEqual(FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE + IMAGE, case.calls())
+        self.assertEqual(FULL_PYTHON_CHECKS + BUILT + TESTS + SMOKE + IMAGE, case.calls())
         # Shown, not hidden: a lane reads its failure from the log.
         self.assertIn("dotnet double ran: build --nologo --verbosity quiet", result.stdout)
-        self.assertIn("check: Terraform and its tests skipped: nothing under infra/ or the floor changed.",
+        self.assertIn("check: Terraform and its tests skipped: nothing under infra/ or contracts/, nor the floor, changed.",
                       result.stdout)
         self.assertNotIn("pre-push", result.stdout + result.stderr)
 
@@ -677,9 +680,9 @@ class FullModeTests(CheckTestCase):
         # .dockerignore decides what the image is built from, so it is in the build half (#210).
         case = Case(self, change=".dockerignore")
         result = self.full(case)
-        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, the tests, the smoke test, "
+        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, the accepted advisories, the tests, the smoke test, "
                                       "the gateway image.")
-        self.assertEqual(FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE + IMAGE, case.calls())
+        self.assertEqual(FULL_PYTHON_CHECKS + BUILT + TESTS + SMOKE + IMAGE, case.calls())
         self.assertIn("image double ran: ", result.stdout)
 
     def test_skip_tests_runs_all_but_the_suite_and_names_the_skip(self):
@@ -687,9 +690,9 @@ class FullModeTests(CheckTestCase):
         # reach. Everything after the suite still runs, and the verdict says the suite did not.
         case = Case(self, change="src/App/App.cs")
         result = self.full(case, "--skip-tests")
-        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, not the tests (--skip-tests), "
+        self.assertVerdict(result, 0, f"check: pass: {FULL_RAN}, the build, the accepted advisories, not the tests (--skip-tests), "
                                       "the smoke test, the gateway image.")
-        self.assertEqual(FULL_PYTHON_CHECKS + BUILD + SMOKE + IMAGE, case.calls())
+        self.assertEqual(FULL_PYTHON_CHECKS + BUILT + SMOKE + IMAGE, case.calls())
         self.assertIn("check: the tests skipped: --skip-tests says they were run another way (#375).",
                       result.stdout)
 
@@ -697,7 +700,7 @@ class FullModeTests(CheckTestCase):
         case = Case(self, change="src/App/App.cs", fails_on={"smoke": "Debug"})
         result = self.full(case, "--skip-tests")
         self.assertVerdict(result, 1, "check: fail: the smoke test failed.")
-        self.assertEqual(FULL_PYTHON_CHECKS + BUILD + SMOKE, case.calls())
+        self.assertEqual(FULL_PYTHON_CHECKS + BUILT + SMOKE, case.calls())
 
     def test_a_change_under_infra_runs_terraform_test_where_there_are_tests(self):
         case = Case(self, change="infra/roots/a/main.tf")
@@ -771,13 +774,16 @@ class FullModeTests(CheckTestCase):
         cases = {
             "the build": ({"dotnet": "build"}, "src/App/App.cs", "check: fail: the solution does not build.",
                           FULL_PYTHON_CHECKS + BUILD),
+            "the accepted advisories": ({"python3": "tools/nuget_audit_accepted.py"}, "src/App/App.cs",
+                                        "check: fail: an accepted package advisory breaks Directory.Build.props's "
+                                        "rule, or none was judged.", FULL_PYTHON_CHECKS + BUILT),
             "the tests": ({"dotnet": "test"}, "src/App/App.cs", "check: fail: the tests failed.",
-                          FULL_PYTHON_CHECKS + BUILD + TESTS),
+                          FULL_PYTHON_CHECKS + BUILT + TESTS),
             "the smoke test": ({"smoke": "Debug"}, "src/App/App.cs", "check: fail: the smoke test failed.",
-                               FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE),
+                               FULL_PYTHON_CHECKS + BUILT + TESTS + SMOKE),
             "the gateway image": ({"image": "*"}, "src/App/App.cs",
                                   "check: fail: the image check failed; see image-check's diagnostic "
-                                  "above.", FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE + IMAGE),
+                                  "above.", FULL_PYTHON_CHECKS + BUILT + TESTS + SMOKE + IMAGE),
             "terraform test": ({"terraform": "test"}, "infra/roots/a/main.tf",
                                "check: fail: terraform test failed in infra/modules/m.",
                                FULL_PYTHON_CHECKS + terraform_checks() + TERRAFORM_TESTS[:1]),
@@ -879,10 +885,10 @@ class BothHalvesTests(CheckTestCase):
         result = case.run("--full", "--port", PORT, "--both-halves")
         self.assertEqual(0, result.status, result.stderr)
         self.assertEqual(
-            f"check: pass: {FULL_RAN}, the build, the tests, the smoke test, the gateway image, Terraform {FLOOR}, "
+            f"check: pass: {FULL_RAN}, the build, the accepted advisories, the tests, the smoke test, the gateway image, Terraform {FLOOR}, "
             "the Terraform tests, the Dockerfiles' lint.",
             result.last_line(result.stdout))
-        self.assertEqual(FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE + IMAGE + terraform_checks() + TERRAFORM_TESTS
+        self.assertEqual(FULL_PYTHON_CHECKS + BUILT + TESTS + SMOKE + IMAGE + terraform_checks() + TERRAFORM_TESTS
                          + LINT, case.calls())
         self.assertNotIn("skipped", result.stdout)
 
@@ -891,8 +897,8 @@ class BothHalvesTests(CheckTestCase):
         result = case.run("--both-halves")
         self.assertEqual(0, result.status, result.stderr)
         self.assertLines([at_the_floor("pre-push", case.bin / "terraform"), the_cache("pre-push", case.home),
-                          f"pre-push: {HOOK_RAN}, the build, Terraform {FLOOR} pass."], result.stdout)
-        self.assertEqual(PYTHON_CHECKS + BUILD + terraform_checks(), case.calls())
+                          f"pre-push: {HOOK_RAN}, the build, the accepted advisories, Terraform {FLOOR} pass."], result.stdout)
+        self.assertEqual(PYTHON_CHECKS + BUILT + terraform_checks(), case.calls())
 
 
 LINT_SKIPPED = "check: the Dockerfiles' lint skipped: no Dockerfile, .hadolint.yaml or tools/dockerfile-lint.sh changed."
@@ -912,7 +918,7 @@ class DockerfileLintTests(CheckTestCase):
                                ("tools/bench/floor/Dockerfile", []),
                                (".hadolint.yaml", []),
                                ("tools/dockerfile-lint.sh", []),
-                               ("src/App/Dockerfile", BUILD + TESTS + SMOKE + IMAGE)):
+                               ("src/App/Dockerfile", BUILT + TESTS + SMOKE + IMAGE)):
             with self.subTest(change=change):
                 case = Case(self, change=change)
                 result = self.full(case)
@@ -2474,7 +2480,7 @@ class ElapsedTests(CheckTestCase):
         case = Case(self, change="src/App/App.cs")
         result = case.run("--full", "--port", PORT, merged=True)
         self.assertEqual(0, result.status, result.raw_stdout)
-        self.assertEqual(ELAPSED_STEPS + ["the build", "the tests", "the smoke test", "the gateway image", REACH, "total"],
+        self.assertEqual(ELAPSED_STEPS + ["the build", "the accepted advisories", "the tests", "the smoke test", "the gateway image", REACH, "total"],
                          self.steps(result))
         # Each line comes after its step's own output.
         lines = result.raw_stdout.splitlines()
@@ -2485,7 +2491,7 @@ class ElapsedTests(CheckTestCase):
         case = Case(self, change="src/App/App.cs")
         result = case.run("--full", "--port", PORT, "--skip-tests")
         self.assertEqual(0, result.status, result.stderr)
-        self.assertEqual(ELAPSED_STEPS + ["the build", "the smoke test", "the gateway image", REACH, "total"],
+        self.assertEqual(ELAPSED_STEPS + ["the build", "the accepted advisories", "the smoke test", "the gateway image", REACH, "total"],
                          self.steps(result))
 
     def test_a_change_under_infra_times_terraform_and_its_tests(self):
@@ -2523,16 +2529,16 @@ class ElapsedTests(CheckTestCase):
         result = case.run(hook=True, merged=True)
         self.assertEqual(0, result.status, result.raw_stdout)
         # The hook's lines say "pre-push:", as the header says of the default mode; it finds no companions.
-        self.assertEqual(ELAPSED_STEPS + ["the build", "total"], self.steps(result))
+        self.assertEqual(ELAPSED_STEPS + ["the build", "the accepted advisories", "total"], self.steps(result))
         self.assertEqual({"pre-push"}, {me for me, _, _ in result.elapsed()})
-        self.assertTotalBeforeVerdict(result, "pre-push", f"pre-push: {HOOK_RAN}, the build pass.")
+        self.assertTotalBeforeVerdict(result, "pre-push", f"pre-push: {HOOK_RAN}, the build, the accepted advisories pass.")
 
     def test_a_failed_check_ends_on_the_total_and_then_its_verdict(self):
         # The step that failed writes no line of its own; the total still comes before the verdict.
         case = Case(self, change="src/App/App.cs", fails_on={"smoke": "Debug"})
         result = case.run("--full", "--port", PORT, merged=True)
         self.assertEqual(1, result.status)
-        self.assertEqual(ELAPSED_STEPS + ["the build", "the tests", "total"], self.steps(result))
+        self.assertEqual(ELAPSED_STEPS + ["the build", "the accepted advisories", "the tests", "total"], self.steps(result))
         self.assertTotalBeforeVerdict(result, "check", "check: fail: the smoke test failed.")
 
     def test_a_failure_in_the_hook_puts_the_total_before_its_two_lines(self):
