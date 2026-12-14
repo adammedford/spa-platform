@@ -1127,6 +1127,16 @@ class Prove(Harness):
                                  ({row["patch"]: row["reused"] for row in record["patches"]},
                                   [row["reused"] for row in record["baselines"]]))
 
+    def test_a_comment_and_a_moved_line_leave_the_judge_and_reuse_the_judgment(self):
+        """#1660: judge() reads the entry's parse, not its text's place, so a trunk that only adds
+        a comment and blank lines above FAILED_A_TEST runs nothing again."""
+        self.proved_once()
+        self.rejudge("\nFAILED_A_TEST = {", "\n# a comment\n\n\nFAILED_A_TEST = {")
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 0)
+        self.assertEqual(2, self.counted(), "a comment and a line move run nothing again")
+        self.assertEqual([True], [row["reused"] for row in record["patches"]])
+
     def test_a_changed_classifier_judges_the_patch_again_at_the_same_head(self):
         """#1660 box 1: FAILED_A_TEST no longer reads the script companion's FAILED summary as a
         failed test. The patch is run again and judged by the new classifier: its run exits non-zero

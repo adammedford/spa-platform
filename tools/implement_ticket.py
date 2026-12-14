@@ -110,8 +110,8 @@ as this file's source spells it. A call reuses what the last prove record holds 
 baseline only while its kind and command are unchanged, and a patch's result only while its digest,
 project, kind, command and judge are unchanged and its project's baseline is reused with it, so a
 main checkout updated to a trunk that changed the tool's judge judges again (#1660); a row that
-records no command or judge is not reused. It runs only the rest. A call whose deadline kills a run after it finished another records what it
-finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
+records no command or judge is not reused. It runs only the rest. A call whose deadline kills a
+run after it finished another records what it finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
 naming how many remain. A call whose first run is killed gave that run the whole bound, so no call
 fits it: the state is `too-long` (exit 1), and `tooLong` names the project, the patch (null for a
 baseline) and the seconds it was given. Any other failure to judge records what was finished, with
@@ -945,8 +945,8 @@ MUTATION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A patch's result, and a box's state when one of its patches has it, in the order a box takes the
 # first it finds: a box is proved only when every patch it has is.
 GAPS = ("did-not-fail", "did-not-run", "did-not-apply", "baseline-red")
-# The patch results a later call for the same head reuses when the patch's bytes, project and kind
-# are unchanged (#1614).
+# The patch results a later call for the same head reuses when the patch's bytes, project, kind,
+# command and judge are unchanged (#1614, #1660).
 REUSED = ("proved", "did-not-fail", "did-not-run", "did-not-apply")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Whether a run that exited non-zero failed a test, by its kind, from its exit and its output: #1566
@@ -978,7 +978,8 @@ def judge(kind: str) -> str:
     tree = ast.parse(pathlib.Path(__file__).read_text())
     for node in tree.body:
         names = [getattr(target, "id", None) for target in getattr(node, "targets", [])]
-        if isinstance(node, ast.Assign) and names == ["FAILED_A_TEST"]:
+        if (isinstance(node, ast.Assign) and names == ["FAILED_A_TEST"]
+                and isinstance(node.value, ast.Dict)):
             for key, value in zip(node.value.keys, node.value.values):
                 if isinstance(key, ast.Constant) and key.value == kind:
                     return hashlib.sha256(ast.dump(value).encode()).hexdigest()
@@ -1119,7 +1120,9 @@ def recorded(number: int, head: str) -> tuple[dict, dict]:
     misshapen. A patch's baseline-red is read again from its baseline, so it is not reused. The tool
     that judges is the main checkout's, which moves without the head (#1660): a baseline is kept
     only with the command it was run by, and a patch result only with its command and the judge it
-    was read by, so a row that records neither, as one written before #1660 does, is no key's."""
+    was read by, so a patch row that records no judge, as one written before #1660 does, is no
+    key's. A baseline row written before #1660 holds its command already, and is judged by its exit
+    alone, so it is kept while that command is unchanged."""
     try:
         last = json.loads(record_path(number, "prove").read_text())
     except (OSError, ValueError):
