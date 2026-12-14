@@ -79,7 +79,8 @@ class DiscoveryError(AssertionError):
 def elements(root: ET.Element, name: str) -> list[ET.Element]:
     """Every element under root whose local name is name, in any XML namespace or none: a root
     written `<Solution xmlns="...">` names its children `{...}Project`, which iter("Project")
-    does not match (#1647)."""
+    does not match (#1647). ElementTree writes a namespaced tag as `{uri}local`:
+    https://docs.python.org/3/library/xml.etree.elementtree.html#parsing-xml-with-namespaces"""
     return [item for item in root.iter() if item.tag.rpartition("}")[2] == name]
 
 
