@@ -9,9 +9,41 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- A newly published package advisory warns. It must not stop every agent's build. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <!-- Package advisories (#1673; this request's decision). Restore audits every package,
+         transitive ones included, in every project: NuGetAuditMode all is net10.0's default, set
+         here so a framework change cannot narrow it. A low or moderate advisory (NU1901, NU1902)
+         warns everywhere. A high or critical one (NU1903, NU1904) fails where
+         SpaPackageAdvisoriesFail is true: by default where GITHUB_ACTIONS is true, which is CI.
+         Elsewhere it warns, so a newly published advisory stops no agent's local build, check or
+         push. An audit that could not read the vulnerability data (NU1900, NU1905) is an error
+         everywhere, as TreatWarningsAsErrors makes it, so no build passes unaudited. The CodeQL builds pass
+         -p:SpaPackageAdvisoriesFail=false, so an advisory never stops CodeQL's analysis. An
+         image's restore runs inside Docker, which does not see GITHUB_ACTIONS, and warns. The
+         shape is Microsoft's "Running NuGet Audit in CI":
+         https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902</WarningsNotAsErrors>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <SpaPackageAdvisoriesFail Condition="'$(SpaPackageAdvisoriesFail)' == ''">$(GITHUB_ACTIONS)</SpaPackageAdvisoriesFail>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SpaPackageAdvisoriesFail)' != 'true'">
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(SpaPackageAdvisoriesFail)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- An accepted high or critical advisory is one item here, named by its advisory URL:
+         <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-..." Issue="NNN"
+                             Accepted="YYYY-MM-DD" Expires="YYYY-MM-DD" />
+       Issue is its tracking issue, one for each advisory, which closes when the item is removed.
+       Expires is at most 30 days after Accepted; the item covers its advisory through that day.
+       A renewal is a new dated entry whose issue says why no fix is available yet. The item lives
+       in this file, not in one project, because a suppression reaches only the projects that
+       evaluate it, and NuGet says nothing about a URL that matches no advisory.
+       tools/nuget_audit_accepted.py checks the items: their shape in tools/check.sh, their expiry
+       in CI alone (#1673). None today. -->
 
   <!-- Source analysis in every build, dotnet build, tools/check.sh, CI and each image's publish alike
        (ADR-0035 decisions 5 and 14). Every SDK rule is on, at warning, which TreatWarningsAsErrors

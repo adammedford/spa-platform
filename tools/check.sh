@@ -71,7 +71,10 @@
 # scan's files change; this check does not, so a change to one of those is proved in CI, and
 # tools/image-check.sh and the image scan by their companions here as well. The image scan itself,
 # tools/image-scan.sh, is CI's alone: it downloads Trivy's database each run, and its verdict moves
-# with the database rather than with the change (#785).
+# with the database rather than with the change (#785). So is the expiry of an accepted package
+# advisory, `tools/nuget_audit_accepted.py --expiry`, whose verdict moves with the date; the .NET
+# half here runs the same tool without it, the shape check, whose verdict moves only with the
+# change (#1673, #1679).
 #
 # Both modes run Terraform at the floor, the version CI runs, when this machine has it, and name the
 # version in the last line either way (#69). Without the floor they run the terraform on PATH and
@@ -750,6 +753,14 @@ if touches build; then
   quietly dotnet build --nologo --verbosity quiet || fail "the solution does not build."
   elapsed "the build"
   ran="$ran, the build"
+  # The accepted package advisories' shape (#1673, #1679): each NuGetAuditSuppress item is declared
+  # in Directory.Build.props alone, with its issue and at most 30 days. Without --expiry, which is
+  # CI's, as the header says; its exit 2, a project it could not evaluate, fails here as a finding does.
+  command -v python3 > /dev/null || fail "python3 is not on PATH."
+  python3 -I tools/nuget_audit_accepted.py \
+    || fail "an accepted package advisory breaks Directory.Build.props's rule, or none was judged."
+  elapsed "the accepted advisories"
+  ran="$ran, the accepted advisories"
   if $full; then
     if $skip_tests; then
       echo "check: the tests skipped: --skip-tests says they were run another way (#375)."

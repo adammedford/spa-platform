@@ -46,6 +46,16 @@
          takes the 4.0.104.2 pin above and with it Core 4.0.102.9, which is why P2-2 Decision 3 gives
          Platform.Hosting that reference. Confirmed on nuget.org on 21 October 2026. -->
     <PackageVersion Include="Amazon.AspNetCore.DataProtection.SSM" Version="4.0.3" />
+    <!-- #1673: no project references them. Amazon.AspNetCore.DataProtection.SSM 4.0.3 floors
+         Microsoft.AspNetCore.DataProtection at 10.0.7, which asks for System.Security.Cryptography.Xml
+         10.0.7, and Xml asks for .Pkcs 10.0.7. Those carry ten GitHub advisories, nine of them high,
+         which CI fails; 10.0.13 fixes all ten. Transitive pinning lifts both in the five graphs that
+         resolve them. The gateway and the mock API prune both and run the shared framework's copy,
+         which the image's runtime patch covers. 10.0.16 matches the Microsoft.Bcl.Cryptography pin,
+         on which both depend. Both are pinned so that Pkcs's floor does not ride on Xml's
+         dependency. Confirmed on nuget.org on 13 December 2026. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Telemetry">
