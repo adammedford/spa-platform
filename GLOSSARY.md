@@ -69,8 +69,9 @@ the marker's text, the session state an app's page shows on an `other` line, or 
 message when an AWS call fails. _Avoid_: "read-back", which the glossary keeps for AWS's own API
 report, and "screenshot".
 
-**Observation box** — an acceptance box whose evidence is a count reported by a later run's retro,
-such as #109's per-run refusal count. A ticket whose open boxes are all observation boxes is an
+**Observation box** — an acceptance box whose evidence is what a later run's record shows: a count
+its retro reports, such as #109's per-run refusal count, or a lane's comments, report or logs in
+that run, such as #1386's Status note. A ticket whose open boxes are all observation boxes is an
 observation ticket. Its ticket's routing, dependencies and how it is ticked:
 `docs/agents/tracker-policy.md` → "This repository's additions", ticket-shape rule 2. _Avoid_:
 "sitting box" for a criterion that needs later run evidence rather than a hands-on sitting.
@@ -439,6 +440,12 @@ work only the human can steer or approve as it happens. _Avoid_: "interactive se
 reviewer, a griller, the report writer. See ADR-0021.
 _Avoid_: "background agent", "subagent", for this.
 
+**Courier** — a scripted session that runs exactly one tools command and returns the record that command printed, unchanged.
+
+**Tools reader** — a command under `tools/` that reads GitHub or git itself and prints a record for a workflow script.
+
+**Verified read** — a workflow script's read of text it cannot read itself, held to an index the script read separately.
+
 **Pre-accepted answer** — an answer written under a standing answer: the recommendation, taken on
 the night. Provisional until confirmed: a lane's code may rest on it until the human lands. Not
 "accepted". See ADR-0021.
@@ -497,6 +504,12 @@ _Avoid_: "summary" or "see also" for a line that restates a rule.
 **Main checkout** — the clone's own working tree: git's main worktree, whose git directory is the
 common directory. Concurrent sessions share it. What a session may do there:
 `docs/agents/landing-work.md` → "Take a task".
+
+**Main-checkout guard** — the Claude Code hook that refuses, in the main checkout, the git
+commands that move its branch or change its files or index, and names the worktree route. It
+binds agent sessions, never a person's terminal, and is a tripwire for a session that mistook the
+checkout for its own, not a sandbox. _Avoid_: check, which is held by the pre-push hook, CI or
+`tools/land.sh`; and "the hook", which also names the pre-push hook.
 
 **Review** — a two-axis `/code-review` (Standards and Spec) of one pull request head. Not a GitHub
 approval, which one account cannot give its own pull request. Who may review:

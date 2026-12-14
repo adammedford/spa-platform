@@ -6,27 +6,27 @@ using MockApi;
 //
 // Everything this reads has to come from configuration rather than from a fixture file, because a
 // client id is created by Terraform and known to nobody before that.
+//
+// The keys, read by MockApiOptions.FromConfiguration (environment variables spell ':' as '__'):
+//   MockApi:Issuer           required; the iss every token must carry.
+//   MockApi:MetadataAddress  optional; the issuer's discovery document when absent.
+//   MockApi:App1Client       required; the client the orders listener admits.
+//   MockApi:App2Client       required; the client the reports listener admits.
+//   MockApi:FragmentClients  optional (#1662); fragment client ids separated by commas, as
+//                            "id1,id2", blanks around an id and empty entries ignored. Each is
+//                            admitted on /pad of both listeners, beside the listener's own app, and
+//                            on no other route, for O9's drive through a fragment's API route.
+//                            Absent or empty, the listeners admit exactly what they did before.
+//                            The Dockerfile sets no default for it: unset is the default.
 
 IConfigurationRoot configuration = new ConfigurationBuilder()
     .AddEnvironmentVariables()
     .AddCommandLine(args)
     .Build();
 
-string Required(string key) =>
-    configuration[key] is { Length: > 0 } value
-        ? value
-        : throw new InvalidOperationException(
-            $"{key} is not set. The mock API needs the issuer, its metadata address and one client id per API.");
-
-string issuer = Required("MockApi:Issuer");
-string metadata = configuration["MockApi:MetadataAddress"] is { Length: > 0 } address
-    ? address
-    : issuer.TrimEnd('/') + "/.well-known/openid-configuration";
-
 // The two listeners the plan fixes, and only those. A task environment that named its own would be
 // a second configuration path with nothing reading it, and the row fixes the pair.
-MockApiOptions options = MockApiOptions.Default(
-    issuer, metadata, Required("MockApi:App1Client"), Required("MockApi:App2Client"));
+MockApiOptions options = MockApiOptions.FromConfiguration(configuration);
 
 await using MockApiHost host = await MockApiHost.StartAsync(options, CancellationToken.None);
 

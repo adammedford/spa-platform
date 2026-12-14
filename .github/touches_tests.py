@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import textwrap
@@ -86,6 +87,42 @@ class ClassifierTests(unittest.TestCase):
                      "tools/scripts/terraform-floor.sh"):
             with self.subTest(path=path):
                 self.assertEqual(1, self.classify("terraform", [path]))
+
+    def test_a_contract_file_alone_triggers_the_terraform_half(self):
+        # The cell suite holds the task role's actions to contracts/runtime-contract.md -> Identity and
+        # the bucket's prefixes to contracts/s3-layout.md, both read with file(), so a change to either
+        # alone changes what terraform test asserts (#1664). The bootstrap suite reads
+        # contracts/registry.schema.json, and the cell suite lists contracts/changes/ with fileset().
+        for path in ("contracts/runtime-contract.md", "contracts/s3-layout.md",
+                     "contracts/registry.schema.json", "contracts/changes/p2-1-example.md"):
+            with self.subTest(path=path):
+                self.assertEqual(0, self.classify("terraform", [path]))
+
+    def test_neighbours_of_the_contracts_folder_do_not_trigger_the_terraform_half(self):
+        for path in ("docs/contracts/runtime-contract.md", "contracts.md", "src/contracts/s3-layout.md",
+                     "docs/plan/02-contracts.md"):
+            with self.subTest(path=path):
+                self.assertEqual(1, self.classify("terraform", [path]))
+
+    def test_every_contract_file_a_terraform_root_reads_triggers_the_terraform_half(self):
+        # Derived from the tree, so a suite or a root that adds a file() or fileset() read of a contract
+        # file is held by this test without anyone remembering to add the path here.
+        call = re.compile(r'\b(file|fileset|fileexists|templatefile|filesha256|filemd5)\("([^"]*)"')
+        reads = set()
+        for source in sorted((ROOT / "infra").rglob("*")):
+            if source.suffix not in (".tf", ".hcl"):
+                continue
+            for name, argument in call.findall(source.read_text()):
+                found = re.search(r"(?:^|/)(contracts/[^\"$]*)$", argument)
+                if found:
+                    read = found.group(1).rstrip("/")
+                    # fileset() names a folder; a file it would list stands for it.
+                    reads.add(f"{read}/example.md" if name == "fileset" else read)
+        self.assertIn("contracts/runtime-contract.md", reads)
+        self.assertIn("contracts/s3-layout.md", reads)
+        for path in sorted(reads):
+            with self.subTest(path=path):
+                self.assertEqual(0, self.classify("terraform", [path]))
 
     def test_anything_under_the_workflows_folder_triggers_the_workflows_half(self):
         # A script, a companion or a fixture: the companions share the fixtures (#276).
@@ -171,9 +208,16 @@ class WorkflowDecisionTests(unittest.TestCase):
                 self.assertEqual({"build": "true", "terraform": "false"},
                                  self.decide([path], event="pull_request"))
 
-    def test_a_schema_only_push_runs_build_and_tests(self):
-        self.assertEqual({"build": "true", "terraform": "false"},
+    def test_a_schema_only_push_runs_build_and_terraform(self):
+        # The bootstrap suite reads the registry schema with file() (#1664).
+        self.assertEqual({"build": "true", "terraform": "true"},
                          self.decide(["contracts/registry.schema.json"]))
+
+    def test_a_contract_only_pull_request_runs_terraform(self):
+        # The cell suite holds the task role's actions to contracts/runtime-contract.md -> Identity, so
+        # removing a row there alone must run terraform test (#1664).
+        self.assertEqual({"build": "true", "terraform": "true"},
+                         self.decide(["contracts/runtime-contract.md"], event="pull_request"))
 
     def test_raising_the_floor_runs_the_terraform_job(self):
         self.assertEqual({"build": "false", "terraform": "true"},

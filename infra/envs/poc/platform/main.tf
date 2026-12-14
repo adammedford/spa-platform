@@ -40,6 +40,12 @@ data "aws_caller_identity" "current" {}
 # state: the client ids of apps 1 and 2, for the mock API's allowlists. App 3 is not among them, so
 # onboarding it leaves the platform plan empty."
 #
+# #1663 widens that read by the fragment clients' ids, for the mock API's /pad admission: applying a
+# fragment-bearing definition to the apps root changes this root's next plan, through the mock
+# API's environment. An app without fragments, app 3 among them, still leaves it unchanged. The
+# cell's mock API carries a fragment client only after a platform apply that follows the apps-root
+# apply creating it (step 2 of #1011's order).
+#
 # The key is the apps root's backend key (infra/envs/poc/apps/versions.tf), and the bucket name is
 # built the same way the apps root builds the identity root's.
 data "terraform_remote_state" "apps" {
@@ -77,6 +83,19 @@ locals {
     app1 = try(local.app_clients["app1"].clientId, "")
     app2 = try(local.app_clients["app2"].clientId, "")
   }
+
+  # Every fragment client's id in the apps root's state, at clients.<appId>.fragments.<fragmentId>
+  # (infra/envs/poc/apps/outputs.tf), for the mock API's /pad admission (#1663): O9's drive reaches
+  # /pad through a fragment's API route, with the fragment's own client's token. An app's own
+  # client is never among them, app 3's included. try() absorbs an app with no fragments, which
+  # is every app an ordinary apps-root apply leaves (infra/envs/poc/apps/variables.tf), so that
+  # state plans and gives an empty list. Sorted, so the value is the same whatever order the state
+  # lists them in, and a re-plan replaces nothing.
+  mock_api_fragment_clients = sort(flatten([
+    for app_id, app in local.app_clients : [
+      for fragment_id, fragment in try(app.fragments, {}) : fragment.clientId
+    ]
+  ]))
 }
 
 # The teardown role infra/bootstrap creates (change request 1.5, ADR-0014). The name is derived and
@@ -102,9 +121,11 @@ data "aws_region" "current" {}
 # --- The mock API: this root's extra container (#1342) ------------------------------------------
 #
 # fixtures/MockApi/Dockerfile declares three keys and fixtures/MockApi/Program.cs refuses to start
-# without them. The client ids come from the apps root's state above: nothing about a client id is
-# written into this root or the module, which is what keeps onboarding a third app out of this
-# root's plan (docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries, F-07).
+# without them; a fourth, MockApi__FragmentClients, is optional and the Dockerfile leaves it unset
+# (#1662), and this root always sets it (#1663). The client ids come from the apps root's state
+# above: nothing about a client id is written into this root or the module, which is what keeps
+# onboarding a third app without fragments out of this root's plan
+# (docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries, F-07; #1663 for fragments).
 locals {
   mock_api_container_name = "mock-api"
 
@@ -117,6 +138,10 @@ locals {
     "MockApi__Issuer"     = local.mock_api_issuer_authority
     "MockApi__App1Client" = local.mock_api_clients.app1
     "MockApi__App2Client" = local.mock_api_clients.app2
+    # fixtures/MockApi/Program.cs's format, "id1,id2". Present and empty with no fragment client
+    # in the state, which Program.cs reads as none, so the container's keys do not depend on the
+    # apps root's definitions.
+    "MockApi__FragmentClients" = join(",", local.mock_api_fragment_clients)
   }
 
   # The module adds nothing to an extra container, so this definition carries what the gateway's
@@ -200,6 +225,7 @@ module "cell" {
   issuers               = var.issuers
   allowed_host_suffixes = var.allowed_host_suffixes
   allowed_upstreams     = var.allowed_upstreams
+  fragments_per_shell   = var.fragments_per_shell
 
   # Continuity (#347 Q7). The two-task switch, the durable store, the shared key ring and its key,
   # each defaulting to Phase 1's value and set by the G6 sitting in terraform.tfvars

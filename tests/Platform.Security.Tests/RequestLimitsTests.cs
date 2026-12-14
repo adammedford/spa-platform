@@ -117,17 +117,77 @@ public sealed class RequestLimitsTests
             options.Limits.MaxRequestHeaderCount = 1;
             options.Limits.MaxRequestLineSize = 1;
             options.Limits.MaxRequestBodySize = 1;
+            options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(1);
+            options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(1);
+            options.AddServerHeader = true;
         });
 
         builder.AddPlatformSecurity();
 
         using ServiceProvider services = builder.Services.BuildServiceProvider();
-        var limits = services
+        Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions kestrel = services
             .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>>()
-            .Value.Limits;
+            .Value;
+        var limits = kestrel.Limits;
         Assert.Equal(PlatformSecurityLimits.MaxRequestHeadersTotalSize, limits.MaxRequestHeadersTotalSize);
         Assert.Equal(PlatformSecurityLimits.MaxRequestHeaderCount, limits.MaxRequestHeaderCount);
         Assert.Equal(PlatformSecurityLimits.MaxRequestLineSize, limits.MaxRequestLineSize);
         Assert.Equal(PlatformSecurityLimits.MaxRequestBodySize, limits.MaxRequestBodySize);
+
+        // The ticket's values as literals (#1634), not the constants, so a constant moved by
+        // mistake fails here as well as one never applied.
+        Assert.Equal(TimeSpan.FromSeconds(30), limits.RequestHeadersTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(130), limits.KeepAliveTimeout);
+        Assert.False(kestrel.AddServerHeader);
+    }
+
+    [Fact]
+    public async Task An_incomplete_request_gets_408_at_the_header_deadline()
+    {
+        await using SecurityHost host = await SecurityHost.StartAsync(Ct, "10.20.0.0/16");
+
+        // Kestrel checks its timeouts on a one-second heartbeat and adds one interval to every
+        // deadline, so the 408 comes between the deadline and about two seconds after it (31.96 s
+        // was measured against the built gateway on 2026-11-27, #1578). The tolerance is the
+        // heartbeat's two seconds plus three for a loaded machine's scheduling. The clock starts
+        // before the connect, so the answer cannot be early by the connect's own time.
+        TimeSpan deadline = TimeSpan.FromSeconds(PlatformSecurityLimits.RequestHeadersTimeoutSeconds);
+        TimeSpan tolerance = TimeSpan.FromSeconds(5);
+        using CancellationTokenSource bound = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        bound.CancelAfter(deadline + TimeSpan.FromSeconds(30));
+
+        // No blank line: the headers never end, so only the header deadline can answer.
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        RawResponse response = await RawHttp.SendAsync(
+            host.BaseAddress, $"GET / HTTP/1.1\r\nHost: {host.BaseAddress.Authority}\r\nX-Partial: a\r\n", bound.Token);
+        TimeSpan elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+
+        Assert.Equal(408, response.StatusCode);
+        Assert.InRange(elapsed, deadline, deadline + tolerance);
+    }
+
+    [Fact]
+    public async Task A_normal_response_names_no_server()
+    {
+        await using SecurityHost host = await SecurityHost.StartAsync(Ct, "10.20.0.0/16");
+
+        RawResponse response = await host.RawAsync(
+            $"GET / HTTP/1.1\r\nHost: {host.BaseAddress.Authority}\r\nConnection: close", Ct);
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Empty(response.Values("Server"));
+    }
+
+    [Fact]
+    public async Task Kestrels_own_431_names_no_server()
+    {
+        await using SecurityHost host = await SecurityHost.StartAsync(Ct, "10.20.0.0/16");
+
+        // Refused by Kestrel before any middleware runs, so only Kestrel's own option can drop it.
+        RawResponse response = await host.RawAsync(
+            $"GET / HTTP/1.1\r\nHost: {host.BaseAddress.Authority}\r\nX-Big: {new string('a', PlatformSecurityLimits.MaxRequestHeadersTotalSize)}", Ct);
+
+        Assert.Equal(431, response.StatusCode);
+        Assert.Empty(response.Values("Server"));
     }
 }

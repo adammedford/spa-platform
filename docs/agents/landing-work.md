@@ -39,7 +39,7 @@ checkout -- <path>`), admits that one fast-forward and that one restore, and nam
 The same file sets `CLAUDE_CODE_SHELL=/bin/bash`, which a Claude Code process reads when it starts:
 after a change to `.claude/settings.json` or after trusting a checkout, restart Claude Code (the
 editor, for the extension), and confirm with `ps -p $$ -o comm=` in the Bash tool, which should
-print `/bin/bash` (#183).
+print `/bin/bash`, or `bash` on Linux, whose `ps` prints the name without its path (#183).
 
 ## Build it
 
@@ -348,7 +348,12 @@ Workflow({ scriptPath: "/Users/adammedford/Projects/spa-platform/.claude/workflo
 The after pass, once `tools/land.sh` has merged the pull request: it refuses until `origin/main`
 contains the integration tip identified from the merged landing pull request, then closes the
 landed tickets, unassigns, removes the worktrees whose tips are on `origin/main`, the integration
-worktree last, and prunes.
+worktree last, and prunes. Then it runs `tools/scratch_sweep.py --apply` in the main checkout,
+which deletes the caches under `.scratch/overnight/log/`, packs the cold nights there into its
+`archive/` and deletes stale directories under `.scratch/` (#943), and its `## After <date>`
+comment records the sweep's last line; a sweep that exits non-zero is reported there and fails
+nothing else. The first `--apply` on the main checkout is a human's, after reading the dry
+listing `tools/scratch_sweep.py` prints with no argument.
 
 The after pass also applies every confirmed answer. It closes the
 Overnight issue once every question on it is settled: answered no, applied, or held by a ticket

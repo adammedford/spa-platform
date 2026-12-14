@@ -258,7 +258,8 @@ const commands = (prompt) => {
   const text = prompt.replace(/^BEGIN (\S+(?: \S+)?)\n[\s\S]*?\nEND \1$/gm, '').replace(/^[A-Z][A-Z ]*(?: \S+)?: [[{].*$/gm, '')
   return [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
 }
-const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*(-X|--method)|pr\s+(create|edit|comment|merge|close))/
+// -X and --method are flags only after a space: a temporary directory's random name can hold "-X".
+const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))/
 
 const failures = []
 const fail = (msg) => failures.push(msg)
@@ -677,6 +678,23 @@ try {
     const file = prompt('file')
     only('rule-reading', [...captures(setup, /^RULE ISSUE: (\S+)$/gm), ...captures(setup, /gh issue view (\S+)/g)])
     only('pending-write', [...captures(file, /gh issue comment (\S+)/g), ...captures(file, /\{issue: (\S+?), action: "comment"/g)])
+  }
+
+  // 19. GH_WRITE reads -X and --method as flags only after whitespace (#1667, proposal 14 of #272).
+  //     A random temp name or a path segment can contain -X. The short flag can take its
+  //     value directly (-XPATCH), while --methods.json is a redirect target, not --method.
+  checks++
+  {
+    const log = '/var/folders/x1/T/truth-audit-tests-Xk3f9q/.scratch/truth-audit/log'
+    for (const [cmd, write] of [
+      [`gh api repos/adammedford/spa-platform/issues --paginate > ${log}/issues.json`, false],
+      ['gh api repos/adammedford/spa-platform/contents/a-X/b.md --jq .content', false],
+      ['gh api repos/adammedford/spa-platform/issues > --methods.json', false],
+      ['gh api -XPATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api -X PATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api --method=POST repos/adammedford/spa-platform/issues/1/comments', true],
+      ['gh api repos/adammedford/spa-platform/issues/1/comments --method POST -f body=x', true],
+    ]) if (GH_WRITE.test(cmd) !== write) fail(`GH_WRITE reads \`${cmd}\` as ${write ? 'no write' : 'a write'}`)
   }
 } catch (e) {
   console.error(`truth-audit tests: the script did not run: ${e && e.stack ? e.stack : e}`)

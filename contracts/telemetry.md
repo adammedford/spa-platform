@@ -169,9 +169,9 @@ One type writes every audit event. `IAuditEvents` in `src/Platform.Abstractions`
 project that raises the event calls, and `Platform.Telemetry` implements it, owning the shape, the
 sequence and the two counters below; no other project formats an audit event. The writer reads the
 instance's id through `IGatewayInstance` in `src/Platform.Abstractions`, which `Platform.Hosting`
-implements, since the writer may reference no other workstream's project. A refresh's other lines,
-about its lease and its retries, are diagnostic lines and not audit events, and this contract says
-nothing of their shape.
+implements, since `Platform.Telemetry` references `Platform.Abstractions` and no other gateway
+project (A-03). A refresh's other lines, about its lease and its retries, are diagnostic lines and
+not audit events, and this contract says nothing of their shape.
 
 `auth.logins` and `auth.refreshes` are the third exception to "the instrument belongs to the
 project that raises the event": the writer counts each, tagged `app_id` and `outcome`, from the

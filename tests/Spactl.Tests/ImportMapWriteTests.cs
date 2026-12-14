@@ -183,4 +183,43 @@ public sealed class ImportMapWriteTests : IDisposable
         // Removing the violating entry itself is a write that no longer carries it, so it passes.
         Assert.Equal(0, await Spactl.Run("app", "remove", AppId));
     }
+
+    [Theory]
+    [InlineData("svg", "release activate")]
+    [InlineData("svg", "app add")]
+    [InlineData("svg", "registry apply")]
+    [InlineData("math", "release activate")]
+    [InlineData("math", "app add")]
+    [InlineData("math", "registry apply")]
+    public async Task A_map_hidden_behind_a_script_inside_svg_or_math_is_refused_before_the_write(string root, string write)
+    {
+        // #1652: a shell whose map M3 follows '<svg><script></svg>' (or the same in <math>), which a
+        // browser runs and the merged script-src, admitting H1 and H2 only, blocks.
+        await LiveAtR2();
+        string index = $"<!doctype html><html><head><{root}><script></{root}>{FragmentWorld.ImportMapTag(M3)}</head><body></body></html>";
+        Assert.Equal(0, await world.PublishShell("r3", more: new Dictionary<string, string> { ["index.html"] = index }));
+        string before = (await Spactl.Store.TextAsync(Harness.RegistryKey))!;
+        int versions = Spactl.Store.VersionCount(Harness.RegistryKey);
+
+        int exit = write switch
+        {
+            "release activate" => await Spactl.Run("release", "activate", AppId, "r3"),
+            "app add" => await Spactl.Run("app", "add", Definition(H1, H2), "--release", "r3"),
+            _ => await ApplyAtR3(),
+        };
+
+        Assert.Equal(1, exit);
+        Assert.Contains("a <script tag inside <svg> or <math>", Error, StringComparison.Ordinal);
+        Assert.Equal(versions, Spactl.Store.VersionCount(Harness.RegistryKey));
+        Assert.Equal(before, await Spactl.Store.TextAsync(Harness.RegistryKey));
+    }
+
+    /// <summary>A raw apply of the live document, one revision on, with the shell entry at r3.</summary>
+    private async Task<int> ApplyAtR3()
+    {
+        JsonObject document = await Spactl.LiveRegistry();
+        document["revision"] = document["revision"]!.GetValue<long>() + 1;
+        document["apps"]![0]!["release"] = "r3";
+        return await Spactl.Run("registry", "apply", Spactl.WriteFile("registry.json", document.ToJsonString()));
+    }
 }

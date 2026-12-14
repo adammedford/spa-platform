@@ -18,7 +18,7 @@
 # The build stage stays on the full Ubuntu SDK: Microsoft produces no SDK image of the chiseled type
 # (https://learn.microsoft.com/en-us/dotnet/core/docker/container-images#images-optimized-for-size),
 # and nothing of this stage reaches the final image but /app.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG TARGETARCH
 WORKDIR /src
 
@@ -65,7 +65,7 @@ RUN chmod -R a+rX,go-w /app
 # (https://learn.microsoft.com/en-us/dotnet/core/docker/container-images#scenario-based-images).
 # Pinned by digest for the reason above the build stage's FROM. tools/image-check.sh fails an image
 # that has /bin/sh.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:cae5b962bfb786606def03d250c6a645cc98839095c89e806e4bd8978a68115b AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS final
 WORKDIR /app
 
 # Off: the runtime's debugger, profiler and EventPipe diagnostics, and with them the diagnostic port

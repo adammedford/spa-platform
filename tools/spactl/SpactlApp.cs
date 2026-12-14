@@ -7,26 +7,35 @@ namespace Spactl;
 /// spactl's commands (plan row 2.6; docs/plan/05-infrastructure-and-cost.md, "Deployment and rollback"):
 /// <c>registry validate</c>, <c>registry apply</c>, <c>registry rollback</c>, <c>release publish</c>,
 /// <c>release activate</c>, <c>fragment publish</c>, <c>fragment activate</c>, <c>app validate</c>,
-/// <c>app add</c>, <c>app remove</c> and <c>wait</c>.
+/// <c>app add</c>, <c>app remove</c>, <c>app list</c>, <c>app show</c> and <c>wait</c>.
 ///
 /// Exit codes: 0 done, 1 refused (the reason is on standard error, and nothing was written that the
-/// reason names), 2 a command line spactl cannot run.
+/// reason names), 2 a command line spactl cannot run. The one exit 1 after a write is a registry write's
+/// <c>--wait</c> timing out (<c>Commands.WaitForAsync</c>, #1629): its reason says the revision was written.
 /// </summary>
 public static class SpactlApp
 {
     public const string Usage = """
         Usage:
           spactl registry validate <registry.json> --config <platform-config.json> [--offline]
-          spactl registry apply    <registry.json> --config <platform-config.json>
-          spactl registry rollback [--to-revision <N>] --config <platform-config.json>
+          spactl registry apply    <registry.json> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
+          spactl registry rollback [--to-revision <N>] --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl release publish   <appId> <directory> <release>
-          spactl release activate  <appId> <release> --config <platform-config.json>
+          spactl release activate  <appId> <release> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl fragment publish  <appId> <fragmentId> <directory> <release> [--entry <file>]
           spactl fragment activate <appId> <fragmentId> <release> --config <platform-config.json>
+                                   [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
           spactl app validate      <definition.json> --config <platform-config.json>
           spactl app add           <definition.json> [--release <release>]
                                    [--fragment-release <fragmentId=release,...>] --config <platform-config.json>
-          spactl app remove        <appId> --config <platform-config.json>
+                                   [--dry-run] [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
+          spactl app remove        <appId> --config <platform-config.json> [--dry-run]
+                                   [--wait --url <gateway origin> [--instances <id,id,...>] [--timeout <seconds>]]
+          spactl app list
+          spactl app show          <appId>
           spactl wait              --url <gateway origin> --revision <N> [--instances <id,id,...>]
                                    [--timeout <seconds>]
 
@@ -34,24 +43,45 @@ public static class SpactlApp
         document, or from --bucket and --region; there is no default. app add always needs --outputs,
         for the app's client. --config is a platform configuration file in the shape of
         contracts/platform-config.schema.json; its Policy and Issuers sections bound the registry.
+        --dry-run reads the live registry, builds the next one and makes every check the write makes,
+        then prints the next revision and each entry it would add, remove or change, and writes nothing.
+        --wait, after a write that applied a revision, waits for that revision as spactl wait does, with
+        its --url, --instances and --timeout, and exits with the wait's result; a refused write and
+        "Nothing to change" never wait, and --wait with --dry-run is refused: a dry run writes nothing.
+        app list and app show read the live registry back and write nothing: list prints each app's host
+        and release, and each fragment's, show one entry as the registry holds it; each ends with the
+        live revision it read.
         """;
 
     /// <summary>The bucket options every command that reaches the store accepts.</summary>
     private static readonly string[] Bucket = ["--outputs", "--bucket", "--region"];
 
+    /// <summary>The flag every registry write accepts: check and print the change, write nothing (#1627).</summary>
+    private const string DryRun = "--dry-run";
+
+    /// <summary>
+    /// The options every registry write accepts to wait for the revision it applied (#1629): --wait,
+    /// and <c>spactl wait</c>'s own options but --revision, which the write supplies.
+    /// </summary>
+    private static readonly string[] Wait = [Commands.WaitFlag, .. Commands.WaitOptions];
+
     /// <summary>The options each command reads, as <see cref="Usage"/> lists them; any other is refused.</summary>
     private static readonly Dictionary<string, HashSet<string>> Options = new(StringComparer.Ordinal)
     {
         ["registry validate"] = [.. Bucket, "--config", "--offline"],
-        ["registry apply"] = [.. Bucket, "--config"],
-        ["registry rollback"] = [.. Bucket, "--config", "--to-revision"],
+        ["registry apply"] = [.. Bucket, "--config", DryRun, .. Wait],
+        ["registry rollback"] = [.. Bucket, "--config", "--to-revision", DryRun, .. Wait],
         ["release publish"] = [.. Bucket],
-        ["release activate"] = [.. Bucket, "--config"],
+        ["release activate"] = [.. Bucket, "--config", DryRun, .. Wait],
         ["fragment publish"] = [.. Bucket, "--entry"],
-        ["fragment activate"] = [.. Bucket, "--config"],
+        ["fragment activate"] = [.. Bucket, "--config", DryRun, .. Wait],
         ["app validate"] = ["--config"],
-        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release"],
-        ["app remove"] = [.. Bucket, "--config"],
+        ["app add"] = [.. Bucket, "--config", "--release", "--fragment-release", DryRun, .. Wait],
+        ["app remove"] = [.. Bucket, "--config", DryRun, .. Wait],
+
+        // Read-only (#1628): they validate nothing, so they take no --config.
+        ["app list"] = [.. Bucket],
+        ["app show"] = [.. Bucket],
         ["wait"] = ["--url", "--revision", "--instances", "--timeout"],
     };
 
@@ -69,15 +99,17 @@ public static class SpactlApp
             return command switch
             {
                 "registry validate" => await commands.RegistryValidateAsync(ct),
-                "registry apply" => await commands.RegistryApplyAsync(ct),
-                "registry rollback" => await commands.RegistryRollbackAsync(ct),
+                "registry apply" => await commands.WriteAsync(commands.RegistryApplyAsync, ct),
+                "registry rollback" => await commands.WriteAsync(commands.RegistryRollbackAsync, ct),
                 "release publish" => await commands.ReleasePublishAsync(ct),
-                "release activate" => await commands.ReleaseActivateAsync(ct),
+                "release activate" => await commands.WriteAsync(commands.ReleaseActivateAsync, ct),
                 "fragment publish" => await commands.FragmentPublishAsync(ct),
-                "fragment activate" => await commands.FragmentActivateAsync(ct),
+                "fragment activate" => await commands.WriteAsync(commands.FragmentActivateAsync, ct),
                 "app validate" => await commands.AppValidateAsync(),
-                "app add" => await commands.AppAddAsync(ct),
-                "app remove" => await commands.AppRemoveAsync(ct),
+                "app add" => await commands.WriteAsync(commands.AppAddAsync, ct),
+                "app remove" => await commands.WriteAsync(commands.AppRemoveAsync, ct),
+                "app list" => await commands.AppListAsync(ct),
+                "app show" => await commands.AppShowAsync(ct),
                 "wait" => await commands.WaitAsync(ct),
                 _ => throw new UsageException(Usage),
             };

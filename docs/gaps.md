@@ -144,22 +144,23 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
 
 ## What a mature release still needs (GAP-3 to GAP-12)
 
-Each is argued in `docs/roadmap.md` → "What a mature release still needs, and nothing has written
-down", under its MR number, which also names where it would land. Found by reading the plan against
-the question "could another team adopt this".
+Each is argued in `docs/roadmap.md` → "What a mature release still needs", under its MR number. The
+Status column is where each one's home is kept: closed, with its merge, or open, with the issue that
+owns it, as in the GAP-17 to GAP-27 table. Found by reading the plan against the question "could
+another team adopt this".
 
-| Entry | Roadmap | Gap |
-| --- | --- | --- |
-| GAP-3 | MR-1 | No gateway version, and no rule for which registry documents a build accepts |
-| GAP-4 | MR-2 | Start-up and shut-down under load are undefined |
-| GAP-5 | MR-3 | No performance budget and no capacity model, so the load test has no pass mark |
-| GAP-6 | MR-4 | No upstream timeout, no per-app bound, no trigger for rate limiting |
-| GAP-7 | MR-5 | No catalogue of what the gateway does when a dependency is down |
-| GAP-8 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on |
-| GAP-9 | MR-7 | Package advisories only warn, and no cadence moves the pins |
-| GAP-10 | MR-8 | Platform configuration is not validated at start-up |
-| GAP-11 | MR-9 | A rollback across a session-record change is undefined |
-| GAP-12 | MR-10 | No support statement and no service objectives |
+| Entry | Roadmap | Gap | Status |
+| --- | --- | --- | --- |
+| GAP-3 | MR-1 | No gateway version, and no rule for which registry documents a build accepts | Open. ADR-0019 settles which `schemaVersion` a build accepts; the build version and the rolling `schemaVersion` guards are specced in #1607, from the closed map #1580. |
+| GAP-4 | MR-2 | Start-up and shut-down under load are undefined | Closed under the register's rule: #359 merged in [b637464](https://github.com/adammedford/spa-platform/commit/b63746420dd7955d5126360dc0b3171a38d38281), #363 in [043bb52](https://github.com/adammedford/spa-platform/commit/043bb52ebe67aff13b915363b42c71ebc0c6a2c8) and #541 in [6422a2a](https://github.com/adammedford/spa-platform/commit/6422a2a2c46ca03f6f6152e3123c6df3810ea18b). |
+| GAP-5 | MR-3 | No performance budget and no capacity model, so the load test has no pass mark | Open. #1260 decided the budgets, the capacity figures and the rule that sets each from a measurement; the numbers wait on P2-10's load test, under the map #1251. |
+| GAP-6 | MR-4 | No upstream timeout, no per-app bound, no trigger for rate limiting | Open. The upstream timeout is `contracts/upstream-contract.md` → "Timeouts and failures", and the HTTP/1.1 connection bound per app's API merged in [7c7be7d](https://github.com/adammedford/spa-platform/commit/7c7be7de60df53cf64c58b43e422d9cf7f817fb1), with GAP-29 carrying its HTTP/2 half. Per-app concurrency, login-start budgets and the contention measurement are #1579; the rate-limiting trigger is #1674. |
+| GAP-7 | MR-5 | No catalogue of what the gateway does when a dependency is down | Closed under the register's rule: #543 and #739 merged in [c084038](https://github.com/adammedford/spa-platform/commit/c0840384031edb26222169903974fc654e0d9989), `contracts/http-contract.md` → "When a dependency is unavailable". #1605 extends the catalogue, and #1262 sets a recovery objective for each failure. |
+| GAP-8 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on | Open. The log and metric schema, with error-to-log correlation, is specced in #1607, from the closed map #1580. |
+| GAP-9 | MR-7 | Package advisories only warn, and no cadence moves the pins | Open on #1679, the change request that fails CI on a high or critical advisory, decided on #1673. The image half and its pin cadence are ADR-0036 (#779, #1164); pins are swept by #82. |
+| GAP-10 | MR-8 | Platform configuration is not validated at start-up | Closed under the register's rule: #1400 merged in [6e15f39](https://github.com/adammedford/spa-platform/commit/6e15f39363342a9497cbaf40716360077ede1f7d). |
+| GAP-11 | MR-9 | A rollback across a session-record change is undefined | Open on #1678, which decides whether a deployed rollback with live durable sessions is owed; #1675 found that none has run. |
+| GAP-12 | MR-10 | No support statement and no service objectives | Open. The support statement is the change request #1683; the service objectives are #1262. |
 
 ## Threats accepted rather than refused (GAP-13 to GAP-16)
 

@@ -2361,10 +2361,171 @@ run "a_kms_key_with_no_ring_is_refused" {
   command = plan
 
   variables {
-    data_protection_kms_key_id = "alias/spa-platform-poc"
+    data_protection_kms_key_id = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
   }
 
   expect_failures = [var.data_protection_kms_key_id]
+}
+
+# An alias names a key, but an IAM statement whose resource is an alias ARN authorises no
+# cryptographic operation on the key it names (#1665), so a grant built from an alias would plan
+# and then be refused at the gateway's first ring write. The input takes a key id or a key ARN, and
+# the refusal says so at plan.
+run "a_kms_alias_is_refused" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+    data_protection_kms_key_id       = "alias/spa-platform-poc"
+  }
+
+  expect_failures = [var.data_protection_kms_key_id]
+}
+
+run "a_kms_alias_arn_is_refused" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+    data_protection_kms_key_id       = "arn:aws:kms:us-east-1:111122223333:alias/spa-platform-poc"
+  }
+
+  expect_failures = [var.data_protection_kms_key_id]
+}
+
+# contracts/runtime-contract.md -> "Identity": with DataProtection:KmsKeyId naming a customer managed
+# key, the role also needs kms:Encrypt and kms:Decrypt on that key (#1665). The grant names the key's
+# own ARN, written out here for this file's account and Region, and nothing else; the closures of
+# the Phase 1 run hold with the new statement in the document they read.
+#
+# Mutations that turn this run red: the KmsKeyRing statement's condition made false; a third kms
+# action (kms:GenerateDataKey); the resource widened to key/*; kms:ViaService replaced by another
+# condition key; the statement's effect made Deny; kms:Decrypt added to ReadWriteKeyRing. The input
+# admitting an alias again fails a_kms_alias_is_refused or a_kms_alias_arn_is_refused above instead.
+run "with_a_kms_key_the_task_role_encrypts_and_decrypts_under_that_key_alone" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+    data_protection_kms_key_id       = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+  }
+
+  # Known at plan, so the closures below can read every statement's resources.
+  override_resource {
+    target          = aws_dynamodb_table.sessions[0]
+    override_during = plan
+    values          = { arn = "arn:aws:dynamodb:us-east-1:111122223333:table/the-arn-aws-returns" }
+  }
+
+  assert {
+    condition = (
+      toset([for s in data.aws_iam_policy_document.task.statement : s.sid])
+      == toset(["ReadRegistryAndReleases", "ReadClientSecrets", "ReadWriteSessions", "ReadWriteKeyRing", "TagKeyRingOnCreate", "KmsKeyRing"])
+    )
+    error_message = "With a key id the task role holds the dynamodb cell's five grants and one more, KmsKeyRing, the key's encrypt and decrypt (#1665)."
+  }
+
+  assert {
+    condition = (
+      one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "KmsKeyRing"]).actions
+      == toset(["kms:Encrypt", "kms:Decrypt"])
+    )
+    error_message = "The key grant is kms:Encrypt and kms:Decrypt, what a standard-tier SecureString write and read need (contracts/runtime-contract.md -> \"Identity\"), and no other KMS action."
+  }
+
+  assert {
+    condition = (
+      one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "KmsKeyRing"]).resources
+      == toset(["arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"])
+    )
+    error_message = "The key grant names the one key data_protection_kms_key_id names, by its key ARN, and no other resource."
+  }
+
+  # The gateway reaches the key only through Parameter Store, so the grant holds only for calls
+  # Systems Manager makes on the role's behalf in this Region.
+  assert {
+    condition = (
+      toset([
+        for c in one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "KmsKeyRing"]).condition :
+        { test = c.test, variable = c.variable, values = toset(c.values) }
+      ])
+      == toset([
+        { test = "StringEquals", variable = "kms:ViaService", values = toset(["ssm.us-east-1.amazonaws.com"]) },
+      ])
+    )
+    error_message = "The key grant holds only for calls Systems Manager makes in this Region (kms:ViaService = ssm.<region>.amazonaws.com)."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      alltrue([for action in s.actions : !startswith(lower(action), "kms:")]) if s.sid != "KmsKeyRing"
+    ])
+    error_message = "Only the key grant carries a KMS action."
+  }
+
+  # The closures of the Phase 1 run, over the document that now holds the key grant: every grant an
+  # Allow, no wildcard action, no grant on "*", no ssmmessages action (#787), and no NotAction or
+  # NotResource.
+  assert {
+    condition = (
+      alltrue([for s in data.aws_iam_policy_document.task.statement : s.effect == "Allow"])
+      && alltrue([for s in data.aws_iam_policy_document.task.statement : !anytrue([for action in s.actions : strcontains(action, "*")])])
+      && length([for s in data.aws_iam_policy_document.task.statement : s.sid if contains(s.resources, "*")]) == 0
+      && !anytrue([for s in data.aws_iam_policy_document.task.statement : anytrue([for action in s.actions : startswith(lower(action), "ssmmessages:")])])
+      && alltrue([
+        for s in data.aws_iam_policy_document.task.statement :
+        length(coalesce(s.not_actions, toset([]))) == 0 && length(coalesce(s.not_resources, toset([]))) == 0
+      ])
+    )
+    error_message = "The key grant keeps the task role's closures: Allow only, no wildcard action, nothing on \"*\", no ssmmessages action (#787), no NotAction or NotResource."
+  }
+}
+
+# A bare key id resolves in the caller's own account and Region, so the grant is the ARN of that key
+# there.
+#
+# Mutation that turns this run red: the resource left as the bare key id.
+run "a_bare_kms_key_id_is_granted_as_this_account_s_key_arn" {
+  command = plan
+
+  variables {
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+    data_protection_kms_key_id       = "1234abcd-12ab-34cd-56ef-1234567890ab"
+  }
+
+  assert {
+    condition = (
+      one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "KmsKeyRing"]).resources
+      == toset(["arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"])
+    )
+    error_message = "A bare key id is granted as this account's key ARN in this Region, the key Parameter Store resolves it to."
+  }
+}
+
+# With the ring set and no key id, the ring uses the account's aws/ssm key, whose own policy admits
+# the call through Systems Manager, and the role names no KMS action at all.
+#
+# Mutation that turns this run red: the KmsKeyRing statement's condition made the ring's rather than
+# the key id's.
+run "with_a_ring_and_no_kms_key_the_task_role_names_no_kms_action" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      alltrue([for action in s.actions : !startswith(lower(action), "kms:")])
+    ])
+    error_message = "With no data_protection_kms_key_id the task role names no kms: action: the aws/ssm key needs none."
+  }
 }
 
 # The task role under the durable store and the ring: exactly the grants #338 names, and the three of
@@ -2516,35 +2677,51 @@ run "under_dynamodb_the_task_role_holds_exactly_the_table_and_ring_grants" {
 #
 # Actions only: the resources each statement names are held by the runs above, and that the
 # contract names nothing the image does not call is a review of src/. The contract's prose names
-# kms:Encrypt and kms:Decrypt for a customer managed key; those sit outside its tables, and this
-# module grants neither (variables.tf -> data_protection_kms_key_id). Every statement is compared:
+# kms:Encrypt and kms:Decrypt for a customer managed key, outside its tables (#1347's accepted
+# draft, item 16 on #1335), and the module grants both under data_protection_kms_key_id (iam.tf ->
+# KmsKeyRing, #1665). So with the key set the expected set is the tables' rows and the kms actions
+# that one sentence names, read out of the contract as the rows are. Every statement is compared:
 # the SessionManagerMessages statement the tie once had to leave out went with #787, and the
 # bastion's role, which holds the tunnel's grant, is not the gateway's.
 #
 # Mutations that turn this run red: a row dropped from one of the contract's Identity tables
 # (dynamodb:BatchWriteItem); an action added to a task-role statement in iam.tf
-# (ssm:GetParameters on ReadClientSecrets).
+# (ssm:GetParameters on ReadClientSecrets); the KmsKeyRing statement dropped from iam.tf; a third
+# kms action added to it (kms:GenerateDataKey).
 run "with_every_optional_input_the_task_role_s_actions_are_the_runtime_contract_s" {
   command = plan
 
   variables {
     session_store                    = "dynamodb"
     data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
-    data_protection_kms_key_id       = "alias/spa-platform-poc-data-protection"
+    data_protection_kms_key_id       = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
     multi_task                       = true
   }
 
   assert {
     condition = (
       toset(flatten([for s in data.aws_iam_policy_document.task.statement : s.actions]))
-      == toset([
-        for m in regexall(
-          "(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|",
-          regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]
-        ) : m[0]
-      ])
+      == setunion(
+        toset([
+          for m in regexall(
+            "(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|",
+            regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]
+          ) : m[0]
+        ]),
+        # The sentence after the ring's table: "With `DataProtection:KmsKeyId` naming a customer
+        # managed key, the role also needs `kms:Encrypt` and `kms:Decrypt` on that key".
+        toset(var.data_protection_kms_key_id == "" ? [] : [
+          for m in regexall(
+            "`(kms:[A-Za-z]+)`",
+            regex(
+              "(?s)With `DataProtection:KmsKeyId` naming a customer managed key,\\s+the role also needs (.*?) on that key",
+              regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]
+            )[0]
+          ) : m[0]
+        ])
+      )
     )
-    error_message = "The task role's actions are exactly the ones contracts/runtime-contract.md -> \"Identity\" names, no more and no fewer. The role grants ${jsonencode(sort(flatten([for s in data.aws_iam_policy_document.task.statement : s.actions])))}; contracts/runtime-contract.md names ${jsonencode(sort([for m in regexall("(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|", regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]) : m[0]]))}. A call the image adds is a change request to contracts/runtime-contract.md before it is a grant here."
+    error_message = "The task role's actions are exactly the ones contracts/runtime-contract.md -> \"Identity\" names in its tables and, with the key set, its sentence on a customer managed key, no more and no fewer. The role grants ${jsonencode(sort(flatten([for s in data.aws_iam_policy_document.task.statement : s.actions])))}; contracts/runtime-contract.md names ${jsonencode(sort(concat([for m in regexall("(?m)^\\| `([a-z0-9-]+:[A-Za-z]+)` \\|", regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0]) : m[0]], [for m in regexall("`(kms:[A-Za-z]+)`", regex("(?s)With `DataProtection:KmsKeyId` naming a customer managed key,\\s+the role also needs (.*?) on that key", regex("(?s)\n## Identity\n(.*?)\n## ", file("../../../contracts/runtime-contract.md"))[0])[0]) : m[0]])))}, the last two from the sentence on a customer managed key. A call the image adds is a change request to contracts/runtime-contract.md before it is a grant here."
   }
 }
 
@@ -2557,7 +2734,7 @@ run "under_dynamodb_the_task_environment_names_the_table_the_ring_and_its_key" {
   variables {
     session_store                    = "dynamodb"
     data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
-    data_protection_kms_key_id       = "alias/spa-platform-poc"
+    data_protection_kms_key_id       = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
   }
 
   override_resource {
@@ -2572,7 +2749,7 @@ run "under_dynamodb_the_task_environment_names_the_table_the_ring_and_its_key" {
         "Session__Store"                  = "dynamodb"
         "Session__TableName"              = "spa-platform-poc-sessions"
         "DataProtection__ParameterPrefix" = "/spa-platform/poc/data-protection/"
-        "DataProtection__KmsKeyId"        = "alias/spa-platform-poc"
+        "DataProtection__KmsKeyId"        = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
         } : one([
           for e in one([
             for c in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : c if c.name == "gateway"

@@ -10,7 +10,7 @@
 # the two containers run in one task, so they build on the same layers, and the gateway Dockerfile's
 # comments say why each base is named by digest beside its tag (#781). Fixtures.Tests holds the two
 # files to the same lines, so a new digest there fails that suite until it is taken here too.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 ARG TARGETARCH
 WORKDIR /src
 
@@ -44,7 +44,7 @@ RUN chmod -R a+rX,go-w /app
 # package manager, and a non-root user by default; -extra for its ICU and tzdata, since the mock API
 # does not set InvariantGlobalization either
 # (https://learn.microsoft.com/en-us/dotnet/core/docker/container-images#scenario-based-images).
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:cae5b962bfb786606def03d250c6a645cc98839095c89e806e4bd8978a68115b AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS final
 WORKDIR /app
 
 # Off, as in the gateway's image: the runtime's debugger, profiler and EventPipe diagnostics, and

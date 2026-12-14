@@ -55,7 +55,7 @@ All pinned in `Directory.Packages.props`. Each pinned version was confirmed to e
 | AWSSDK.SimpleSystemsManagement | 4.0.104.2 | Apache-2.0 | `Platform.Registry`, `Platform.Hosting` | Parameter Store |
 | AWSSDK.Signin | 4.0.101.13 | Apache-2.0 | `spactl` | The project's profile signs in with `login_session`, which the AWS CLI and Terraform resolve on their own and the .NET SDK resolves only with this assembly; without it every provider in the credential chain fails with `Assembly AWSSDK.Signin could not be found or loaded` (#206). Its `AWSSDK.Core` floor is 4.0.102.9, the Core the solution already resolves, so it moves no other version. It brings `BouncyCastle.Cryptography` 2.6.2 (MIT) in transitively, a package new to the solution. |
 | AWSSDK.DynamoDBv2 | 4.0.108 | Apache-2.0 | `Platform.Identity` | The Phase 2 session store (P2-1). Confirmed on nuget.org on 2026-10-19. Lifts the transitive `AWSSDK.Core` to 4.0.102.12 in the graphs that carry it, `Platform.Identity` and the gateway. |
-| Amazon.AspNetCore.DataProtection.SSM | 4.0.3 | Apache-2.0 (the package's LICENSE file; its nuspec names no expression) | `Platform.Hosting` | The shared key ring (P2-2). Confirmed on nuget.org on 2026-10-19, and on 2026-10-21 as still the newest. Brings `AWSSDK.Extensions.NETCore.Setup` 4.0.3.25, transitive. Needs no KMS package: Parameter Store encrypts on the server. It registers `XmlDeletableKeyManager` as `IKeyManager` with `AddSingleton`, replacing the framework's `XmlKeyManager`, so a test that substitutes `IKeyManager` registers after it. `Platform.Hosting` also references `AWSSDK.SimpleSystemsManagement` directly, or its graph floors that SDK at 4.0.7.3 and `AWSSDK.Core` at 4.0.3.17. Its `Microsoft.AspNetCore.DataProtection` 10.0.7 floor leaves `System.Security.Cryptography.Xml` and `.Pkcs` 10.0.7 in five `Microsoft.NET.Sdk` graphs (`Platform.Hosting`, `Platform.Hosting.Tests`, `Gateway.TestHarness`, `Gateway.IntegrationTests`, `Gateway.SecurityTests`), ten NU1902/NU1903 warnings each and 50 in all: expected, and they pass because `Directory.Build.props` downgrades advisories to warnings. They are not pinned away, because the gateway prunes both packages and runs the shared framework's copy, so a pin would change only the test hosts; and not suppressed, because a suppression would also hide the advisories that name the 10.0.12 runtime itself, whose patch is #273. |
+| Amazon.AspNetCore.DataProtection.SSM | 4.0.3 | Apache-2.0 (the package's LICENSE file; its nuspec names no expression) | `Platform.Hosting` | The shared key ring (P2-2). Confirmed on nuget.org on 2026-10-19, and on 2026-10-21 as still the newest. Brings `AWSSDK.Extensions.NETCore.Setup` 4.0.3.25, transitive. Needs no KMS package: Parameter Store encrypts on the server. It registers `XmlDeletableKeyManager` as `IKeyManager` with `AddSingleton`, replacing the framework's `XmlKeyManager`, so a test that substitutes `IKeyManager` registers after it. `Platform.Hosting` also references `AWSSDK.SimpleSystemsManagement` directly, or its graph floors that SDK at 4.0.7.3 and `AWSSDK.Core` at 4.0.3.17. Its `Microsoft.AspNetCore.DataProtection` 10.0.7 floor asks for `System.Security.Cryptography.Xml` and `.Pkcs` 10.0.7, which carry ten GitHub advisories, nine of them high. Both are pinned at 10.0.16 (#1673), the rows below, because CI fails a high advisory in any graph. The pin changes only the five graphs that resolve them: `Platform.Hosting` and four test hosts. The gateway and the mock API prune both and run the shared framework's copy, which the image's runtime patch covers. |
 | OpenTelemetry.Extensions.Hosting | 1.19.1 | Apache-2.0 | `Platform.Telemetry` |  |
 | OpenTelemetry.Instrumentation.AspNetCore | 1.19.0 | Apache-2.0 | `Platform.Telemetry` |  |
 | OpenTelemetry.Instrumentation.Http | 1.19.0 | Apache-2.0 | `Platform.Telemetry` |  |
@@ -63,6 +63,9 @@ All pinned in `Directory.Packages.props`. Each pinned version was confirmed to e
 | OpenTelemetry.Exporter.InMemory | 1.19.1 | Apache-2.0 | Telemetry tests | F-11 |
 | Microsoft.AspNetCore.Authentication.JwtBearer | 10.0.12 | MIT | `fixtures/MockApi` |  |
 | Microsoft.IdentityModel.JsonWebTokens | 8.19.2 | MIT | `fixtures/TestIdp`, `Platform.Identity` | Signing for the test identity provider, and the client assertion under `PrivateKeyJwt` (change request P2-6). Already in `Platform.Identity`'s closure through the handler package. |
+| Microsoft.Bcl.Cryptography | 10.0.16 | MIT | No project references it: every graph that resolves `Microsoft.IdentityModel.Tokens` 8.19.2, the gateway's and the mock API's among them | Pinned for CVE-2026-128145 (HIGH), which the image scan (#779) finds in 10.0.2, the version IdentityModel 8.19.2 asks for; fixed in 10.0.16 (#1645). IdentityModel 8.25.0, the newest, still asks for 10.0.2, so the fix is the pin, not an IdentityModel upgrade. It reaches the graphs through `CentralPackageTransitivePinningEnabled` in `Directory.Packages.props`, which makes every `PackageVersion` the floor of that package where it is only transitive ([NuGet: transitive pinning](https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management#transitive-pinning)); on 10 December 2026 that moved no other package in any project's `obj/project.assets.json`. Confirmed on nuget.org on 10 December 2026. |
+| System.Security.Cryptography.Pkcs | 10.0.16 | MIT | No project references it: the five graphs that resolve `Microsoft.AspNetCore.DataProtection` (`Platform.Hosting`, `Platform.Hosting.Tests`, `Gateway.TestHarness`, `Gateway.IntegrationTests`, `Gateway.SecurityTests`) resolve it transitively | Pinned for GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7 (GitHub medium, NU1902), which name 10.0.7, the version `System.Security.Cryptography.Xml` 10.0.7 asks for; fixed in 10.0.10 or 10.0.13 (#1673). 10.0.16 matches the `Microsoft.Bcl.Cryptography` pin it depends on. Transitive pinning lifts it, as for `Microsoft.Bcl.Cryptography` above; on 14 December 2026 the pins moved no other package in any project's `obj/project.assets.json`. The gateway and the mock API prune it and run the shared framework's copy. Confirmed on nuget.org on 14 December 2026. |
+| System.Security.Cryptography.Xml | 10.0.16 | MIT | No project references it: the same five graphs resolve it transitively | Pinned for eight GitHub advisories, all high, which name 10.0.7, the version `Microsoft.AspNetCore.DataProtection` 10.0.7 asks for: GHSA-23rf-6693-g89p, GHSA-7hqp-7c5m-4vq6, GHSA-8q5v-6pqq-x66h, GHSA-c399-9853-6jmj, GHSA-cvvh-rhrc-wg4q, GHSA-g8r8-53c2-pm3f, GHSA-mmjf-rqrv-855v and GHSA-r955-8q5j-3h83; fixed in 10.0.10 or 10.0.13 (#1673). 10.0.16 matches the `Microsoft.Bcl.Cryptography` pin it depends on. Transitive pinning lifts it. The gateway and the mock API prune it and run the shared framework's copy. Confirmed on nuget.org on 14 December 2026. |
 | xunit.v3 | 4.0.2 | Apache-2.0 | Every `*Tests` project | Added by `Directory.Build.props`. Runs on Microsoft Testing Platform v2. |
 | xunit.v3.extensibility.core | 4.0.2 | Apache-2.0 | `Platform.Testing` | The attributes without the runner. xUnit refuses `xunit.v3` on a library that is not an executable and names this instead. Already a transitive dependency of `xunit.v3`. |
 | xunit.v3.assert | 4.0.2 | Apache-2.0 | `Platform.Testing` | `Assert`, for the store contract suites that each implementation subclasses (task 3.4). Same 4.0.2 set. |
@@ -83,14 +86,14 @@ test hosts and a workstation's test hosts. The test hosts load the SDK's runtime
 Five GitHub advisories cover `System.Security.Cryptography.Xml` and `System.Security.Cryptography.Pkcs`
 `>= 10.0.0, <= 10.0.12` and are fixed in 10.0.13 (GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj,
 GHSA-r955-8q5j-3h83, GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7). The gateway prunes both packages
-from its restore graph and runs the framework's own copy, so only a runtime patch clears them (#216,
-#222, #273).
+from its restore graph and runs the framework's own copy, so in the gateway only a runtime patch
+clears them; the graphs that resolve the packages take the 10.0.16 pins (#1673) (#216, #222, #273).
 
 Each is read with `dotnet --list-runtimes`, the image's from inside it:
 
 | Where | Read on 22 October 2026 | Command |
 | --- | --- | --- |
-| The gateway image | `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0.15, read on 11 November 2026 (#1176), clearing CVE-2026-114146, CVE-2026-114147 and CVE-2026-114149 in 10.0.14; the final stage's `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra` is pinned to manifest list `sha256:cae5b962bfb786606def03d250c6a645cc98839095c89e806e4bd8978a68115b`, the tag's digest that day by `docker buildx imagetools inspect` | `docker build -f src/Gateway/Dockerfile -t gateway . && docker run --rm --entrypoint dotnet gateway --list-runtimes`. `tools/image-check.sh` prints the same reading of the image it builds |
+| The gateway image | `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0.16, read on 10 December 2026 (#1641); the final stage's `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra` is pinned to manifest list `sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e`, the tag's digest that day by `docker buildx imagetools inspect`. Its `libc6` 2.39-0ubuntu8.12 carries CVE-2026-136270, which `.github/image-scan-accepted.json` accepts on #1640 until 2027-01-09 | `docker build -f src/Gateway/Dockerfile -t gateway . && docker run --rm --entrypoint dotnet gateway --list-runtimes`. `tools/image-check.sh` prints the same reading of the image it builds |
 | CI's build job | SDK 10.0.402, runtime 10.0.13, as `actions/setup-dotnet` installs them from `global.json`; this reading is from setup-dotnet's install log (run 39713194106 on main), since the step that reads it lands with #273 | `dotnet --version && dotnet --list-runtimes`, the step after `setup-dotnet` in `.github/workflows/ci.yml` |
 | This workstation | SDK 10.0.401, runtime 10.0.12 | `dotnet --version && dotnet --list-runtimes` |
 
@@ -202,7 +205,8 @@ it from another (`2c9962f`).
 The companion is `tools/land_tests.py`, run as `python3 -I`, and nothing is added to any package
 list. It names `/bin/bash` rather than trusting the shebang, so each run tests one known shell. CI
 holds both major versions the shebang `#!/usr/bin/env bash` can pick: bash 3.2.57 on
-`macos-latest` (macOS 26 Arm64), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
+`macos-15-intel` (macOS 15 Intel; `macos-latest`'s Arm64 pool left the job unacquired on
+30 November and on 10 and 14 December, and the Intel label retires on 29 November 2027), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
 the image's `/bin/bash` changes, and bash 5.2.21 on `ubuntu-latest` (Ubuntu 24.04). A Mac with
 Homebrew's bash first on PATH runs bash 5 too, but a newer one (5.3.20 on 18 October 2026), which no
 job runs.
@@ -258,6 +262,13 @@ and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner
 [macOS 26 Arm64](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
 and [Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
 image notes.
+Read on 14 December 2026: the runner images' label table again, which maps `macos-15-intel` to
+macOS 15 x64; the [macOS 15 Intel](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+image notes, which list Bash 3.2.57(1)-release in image 20261207.0896.2; the
+[macOS 15 retirement notice](https://github.com/actions/runner-images/issues/15456), which retires
+`macos-15-intel` with the other macOS 15 labels on 29 November 2027; and the runner-images
+maintainers' [reading of the unacquired jobs](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)
+as a capacity issue on the macOS hosts.
 
 ## Open decisions
 

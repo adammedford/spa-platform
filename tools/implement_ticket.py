@@ -104,11 +104,14 @@ its patches' results, or `proved`. The state is
 not. A project run is given the time left before the call's wait ends (the reserve after it is for
 restoring the tree and writing the record), in a session of its own, and one that does not end in
 it is killed. prove resumes across calls (#1614): the record a call writes when it ends holds each
-baseline and each patch result it finished or reused, a patch's with the sha256 of its bytes, and a
-call reuses what the last prove record holds for the same head, a patch's result only while its
-digest, project and kind are unchanged and its project's baseline is reused with it, and runs only
-the rest. A call whose deadline kills a run after it finished another records what it
-finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
+baseline and each patch result it finished or reused, each with the test command it was run by and
+a patch's with the sha256 of its bytes and the judge, the sha256 of its kind's FAILED_A_TEST entry
+as this file's source spells it. A call reuses what the last prove record holds for the same head: a
+baseline only while its kind and command are unchanged, and a patch's result only while its digest,
+project, kind, command and judge are unchanged and its project's baseline is reused with it, so a
+main checkout updated to a trunk that changed the tool's judge judges again (#1660); a row that
+records no command or judge is not reused. It runs only the rest. A call whose deadline kills a
+run after it finished another records what it finished, with state `running`, the patches still to run as `remaining`, and exit 2, its `fail:` line
 naming how many remain. A call whose first run is killed gave that run the whole bound, so no call
 fits it: the state is `too-long` (exit 1), and `tooLong` names the project, the patch (null for a
 baseline) and the seconds it was given. Any other failure to judge records what was finished, with
@@ -154,6 +157,7 @@ failing, since its own removal went through.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import copy
 import fcntl
@@ -941,8 +945,8 @@ MUTATION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # A patch's result, and a box's state when one of its patches has it, in the order a box takes the
 # first it finds: a box is proved only when every patch it has is.
 GAPS = ("did-not-fail", "did-not-run", "did-not-apply", "baseline-red")
-# The patch results a later call for the same head reuses when the patch's bytes, project and kind
-# are unchanged (#1614).
+# The patch results a later call for the same head reuses when the patch's bytes, project, kind,
+# command and judge are unchanged (#1614, #1660).
 REUSED = ("proved", "did-not-fail", "did-not-run", "did-not-apply")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Whether a run that exited non-zero failed a test, by its kind, from its exit and its output: #1566
@@ -964,6 +968,24 @@ FAILED_A_TEST = {
     "workflow": lambda code, out: code == 1 and re.search(
         r"\bFAILED\b|^FAIL: ", out, re.MULTILINE) is not None,
 }
+
+
+def judge(kind: str) -> str:
+    """The sha256 of FAILED_A_TEST's entry for kind as this file's source spells it, parsed, so a
+    comment or a line moved elsewhere leaves it, and a change to the entry's own expression moves
+    it: prove keys a reused result on it (#1660). It covers the entry's text only, not a name the
+    entry calls (re's behaviour, a helper it might call), which a change to would not move it."""
+    tree = ast.parse(pathlib.Path(__file__).read_text())
+    for node in tree.body:
+        names = [getattr(target, "id", None) for target in getattr(node, "targets", [])]
+        if (isinstance(node, ast.Assign) and names == ["FAILED_A_TEST"]
+                and isinstance(node.value, ast.Dict)):
+            for key, value in zip(node.value.keys, node.value.values):
+                if isinstance(key, ast.Constant) and key.value == kind:
+                    return hashlib.sha256(ast.dump(value).encode()).hexdigest()
+    raise Unjudged(f"{__file__} spells no FAILED_A_TEST entry for {kind}")
+
+
 # How long the throwaway worktree's removal may take, after the call's deadline if need be: a project
 # that hung is the case that most needs it.
 CLEANUP = 30.0
@@ -1093,11 +1115,14 @@ def digest(path: str) -> str:
 
 
 def recorded(number: int, head: str) -> tuple[dict, dict]:
-    """The baselines, by project, and the patch results, by (digest, project, kind), that the last
-    prove record holds for head; none when it is another head's, missing or misshapen. A patch's
-    baseline-red is read again from its baseline, so it is not reused. The key leaves out the tool's
-    own FAILED_A_TEST, which reads a run as proved or did-not-run: a change to it is a change to the
-    main checkout, which a later head's check and prove follow."""
+    """The baselines, by project, and the patch results, by (digest, project, kind, command,
+    judge), that the last prove record holds for head; none when it is another head's, missing or
+    misshapen. A patch's baseline-red is read again from its baseline, so it is not reused. The tool
+    that judges is the main checkout's, which moves without the head (#1660): a baseline is kept
+    only with the command it was run by, and a patch result only with its command and the judge it
+    was read by, so a patch row that records no judge, as one written before #1660 does, is no
+    key's. A baseline row written before #1660 holds its command already, and is judged by its exit
+    alone, so it is kept while that command is unchanged."""
     try:
         last = json.loads(record_path(number, "prove").read_text())
     except (OSError, ValueError):
@@ -1112,11 +1137,20 @@ def recorded(number: int, head: str) -> tuple[dict, dict]:
     def number_or_none(value) -> bool:
         return value is None or (isinstance(value, int) and not isinstance(value, bool))
 
+    def command_of(row: dict) -> tuple | None:
+        found = row.get("command")
+        return (tuple(found) if isinstance(found, list) and found
+                and all(isinstance(part, str) for part in found) else None)
+
     baselines = {row["project"]: row for row in rows("baselines")
                  if isinstance(row.get("project"), str) and isinstance(row.get("kind"), str)
+                 and command_of(row) is not None
                  and row.get("exit") is not None and number_or_none(row.get("exit"))}
-    patches = {(row["digest"], row["project"], row["kind"]): row for row in rows("patches")
-               if all(isinstance(row.get(key), str) for key in ("digest", "project", "kind"))
+    patches = {(row["digest"], row["project"], row["kind"], command_of(row), row["judge"]): row
+               for row in rows("patches")
+               if all(isinstance(row.get(key), str)
+                      for key in ("digest", "project", "kind", "judge"))
+               and command_of(row) is not None
                and row.get("result") in REUSED and number_or_none(row.get("exit"))}
     return baselines, patches
 
@@ -1158,13 +1192,18 @@ def do_prove(number: int, args) -> tuple[int, dict, str]:
     # What an earlier call recorded for this head is reused, and only the rest is run (#1614).
     old_baselines, old_patches = recorded(number, head)
     projects = list(dict.fromkeys(row["project"] for row in found))
-    baselines = {}
+    baselines, judges = {}, {}
     for row in found:
-        row["digest"] = digest(row["path"])
+        if row["kind"] not in judges:
+            judges[row["kind"]] = judge(row["kind"])
+        # What judges a row is written on every row, reused or run, so the next call can key it.
+        row.update(digest=digest(row["path"]), command=test_command(row["kind"], row["project"]),
+                   judge=judges[row["kind"]])
         old = old_baselines.get(row["project"])
-        if old is not None and old["kind"] == row["kind"]:
+        if old is not None and old["kind"] == row["kind"] and old["command"] == row["command"]:
             baselines[row["project"]] = {**old, "reused": True}
-        old = old_patches.get((row["digest"], row["project"], row["kind"]))
+        old = old_patches.get((row["digest"], row["project"], row["kind"],
+                               tuple(row["command"]), row["judge"]))
         # A patch's result stands on the baseline it was judged against, so it is reused only with it.
         if old is not None and row["project"] in baselines:
             row.update({key: old[key] for key in ("result", "exit", "tail", "seconds")
