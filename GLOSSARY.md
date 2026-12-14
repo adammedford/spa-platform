@@ -439,6 +439,12 @@ work only the human can steer or approve as it happens. _Avoid_: "interactive se
 reviewer, a griller, the report writer. See ADR-0021.
 _Avoid_: "background agent", "subagent", for this.
 
+**Courier** — a scripted session that runs exactly one tools command and returns the record that command printed, unchanged.
+
+**Tools reader** — a command under `tools/` that reads GitHub or git itself and prints a record for a workflow script.
+
+**Verified read** — a workflow script's read of text it cannot read itself, held to an index the script read separately.
+
 **Pre-accepted answer** — an answer written under a standing answer: the recommendation, taken on
 the night. Provisional until confirmed: a lane's code may rest on it until the human lands. Not
 "accepted". See ADR-0021.
