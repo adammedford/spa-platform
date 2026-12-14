@@ -15,6 +15,11 @@ It asks MSBuild, not the XML: `dotnet msbuild <file> -getItem:NuGetAuditSuppress
 as evaluated, with their metadata and MSBuild's well-known `DefiningProjectFullPath`, the file that
 declared each one (https://learn.microsoft.com/en-us/visualstudio/msbuild/evaluate-items-and-properties
 and https://learn.microsoft.com/en-us/visualstudio/msbuild/msbuild-well-known-item-metadata).
+Each file is evaluated twice: with MSBuild's default properties, as a local build evaluates it, and
+with `-p:Configuration=Release`, as the advisory gate, ci.yml's `dotnet build --configuration
+Release`, evaluates it; the rules below hold in both. An item conditioned on Release is effective in
+the gate and absent from a default evaluation, and passed the first version of this (the review of
+#1679). An item conditioned on any other property this does not set is still unseen.
 
 - **The central items**, Directory.Build.props evaluated alone. Each fails, naming it, when it has
   no `Issue`, `Accepted` or `Expires`; when `Issue` is not an issue number; when a date is not
@@ -58,6 +63,9 @@ METADATA = ("Issue", "Accepted", "Expires")
 # https://docs.python.org/3/library/datetime.html#datetime.date.fromisoformat
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 ISSUE = re.compile(r"^[1-9][0-9]*$")
+# None is MSBuild's default; "Release" is the configuration ci.yml's Build step, the advisory gate,
+# builds, which the companion reads from the workflow.
+CONFIGURATIONS = (None, "Release")
 
 
 class Unjudged(Exception):
@@ -72,11 +80,14 @@ def err(line: str):
     print(f"nuget-audit-accepted: {line}", file=sys.stderr)
 
 
-def evaluate(path: pathlib.Path, root: pathlib.Path) -> list[dict]:
-    """The NuGetAuditSuppress items MSBuild evaluates in path."""
+def evaluate(path: pathlib.Path, root: pathlib.Path, configuration: str | None) -> list[dict]:
+    """The NuGetAuditSuppress items MSBuild evaluates in path, under configuration when one is named."""
     name = path.relative_to(root).as_posix()
+    if configuration:
+        name += f" with Configuration={configuration}"
+    chosen = [f"-p:Configuration={configuration}"] if configuration else []
     try:
-        completed = subprocess.run(["dotnet", "msbuild", str(path), "-getItem:NuGetAuditSuppress"],
+        completed = subprocess.run(["dotnet", "msbuild", str(path), *chosen, "-getItem:NuGetAuditSuppress"],
                                    cwd=root, capture_output=True, text=True, timeout=300, check=False)
     except FileNotFoundError:
         raise Unjudged("dotnet is not on PATH") from None
@@ -218,22 +229,31 @@ def main(argv: list[str]) -> int:
 
         central = root / "Directory.Build.props"
         listed = projects(root)
-        items = evaluate(central, root)
+        runs = [(configuration, path) for configuration in CONFIGURATIONS for path in [None, *listed]]
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            evaluated = list(pool.map(lambda p: (p, evaluate(root / p, root)), listed))
+            evaluated = list(pool.map(
+                lambda run: run + (evaluate(central if run[1] is None else root / run[1], root, run[0]),), runs))
     except Unjudged as error:
         err(f"fail: not judged: {error}.")
         return 2
 
-    broken = check_central(items, central)
-    if expiry:
-        broken += check_expiry(items, today)
-    governed = {key(entry) for entry in items}
-    for name, found in evaluated:
-        broken += check_project(name, found, central, governed)
+    # Each configuration is judged on its own; an item both evaluate is reported once.
+    broken: list[str] = []
+    urls: set[str] = set()
+    for configuration in CONFIGURATIONS:
+        items = next(found for c, p, found in evaluated if c == configuration and p is None)
+        urls.update(entry["Identity"] for entry in items)
+        broken += check_central(items, central)
+        if expiry:
+            broken += check_expiry(items, today)
+        governed = {key(entry) for entry in items}
+        for c, name, found in evaluated:
+            if c == configuration and name is not None:
+                broken += check_project(name, found, central, governed)
+    broken = list(dict.fromkeys(broken))
 
-    count = "no accepted advisory" if not items else (
-        "1 accepted advisory" if len(items) == 1 else f"{len(items)} accepted advisories")
+    count = "no accepted advisory" if not urls else (
+        "1 accepted advisory" if len(urls) == 1 else f"{len(urls)} accepted advisories")
     dates = f", dated against {today}" if expiry else "; the dates are CI's, under --expiry"
     if broken:
         for line in broken:

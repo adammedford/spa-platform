@@ -14,7 +14,9 @@ or a date that is not YYYY-MM-DD, an Expires before Accepted or more than 30 day
 items naming one advisory and two advisories sharing one issue, and under `--expiry` alone an
 Accepted after today or a today after Expires. The decision on #1679 adds the evaluated projects:
 an item a project file declares, one an import brings in, one a project's `Update` changes, and a
-solution that lists no project each fail.
+solution that lists no project each fail. The review of #1679 adds the gate's configuration: the
+tool evaluates each file again with `-p:Configuration=Release`, the double answers that call from a
+`<file>|Release` answer when the case wrote one, and an item only Release evaluates fails.
 
 **The workflows and the check** are read as they stand: the companion runs in the Documents job,
 the `--expiry` step runs in the Build job before its build with no `if` of its own, the CodeQL
@@ -56,10 +58,12 @@ answers = json.load(open(os.environ["NUGET_AUDIT_DOUBLE"]))
 with open(os.environ["NUGET_AUDIT_DOUBLE"] + ".calls", "a") as calls:
     calls.write(json.dumps(sys.argv[1:]) + "\\n")
 args = sys.argv[1:]
+configuration = args.pop(2)[len("-p:Configuration="):] if len(args) == 4 and args[2].startswith("-p:Configuration=") else None
 if len(args) != 3 or args[0] != "msbuild" or args[2] != "-getItem:NuGetAuditSuppress":
-    print("double: unexpected call " + " ".join(args), file=sys.stderr)
+    print("double: unexpected call " + " ".join(sys.argv[1:]), file=sys.stderr)
     sys.exit(97)
-answer = answers.get(args[1])
+# A file's answer under a configuration is its own when the case wrote one, else the default's.
+answer = answers.get(args[1] + "|" + configuration, answers.get(args[1])) if configuration else answers.get(args[1])
 if answer is None:
     print("MSBUILD : error MSB1009: Project file does not exist.", file=sys.stderr)
     sys.exit(1)
@@ -129,7 +133,9 @@ class Tree:
         env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}",
                    NUGET_AUDIT_DOUBLE=str(self.answers_file))
         dated = ["--today", today] if today is not None else []
-        return subprocess.run(["python3", "-I", str(TOOL), "--root", str(self.dir), *dated, *args],
+        # This interpreter, not PATH's python3, so the YYYY-MM-DD case is held under the Python the
+        # companion was run with (from 3.11, fromisoformat alone would read 20261201).
+        return subprocess.run([sys.executable, "-I", str(TOOL), "--root", str(self.dir), *dated, *args],
                               capture_output=True, text=True, timeout=60, env=env, check=False)
 
     def calls(self) -> list[list[str]]:
@@ -157,9 +163,13 @@ class CentralShape(Verdicts):
         tree.accept()
         completed = tree.run()
         self.assertVerdict(completed, 0, "pass:", "no accepted advisory")
-        # The central file and every listed project were evaluated.
-        self.assertEqual(sorted([str(tree.central)] + [str(tree.project(p)) for p in PROJECTS]),
-                         sorted(c[1] for c in tree.calls()))
+        # The central file and every listed project were evaluated, by default and as the gate's
+        # Release build evaluates them.
+        files = [str(tree.central)] + [str(tree.project(p)) for p in PROJECTS]
+        self.assertEqual(sorted([["msbuild", f, "-getItem:NuGetAuditSuppress"] for f in files]
+                                + [["msbuild", f, "-p:Configuration=Release", "-getItem:NuGetAuditSuppress"]
+                                   for f in files]),
+                         sorted(tree.calls()))
 
     def test_a_well_formed_item_passes(self):
         tree = Tree(self)
@@ -307,6 +317,23 @@ class Projects(Verdicts):
         tree.answers[str(tree.project(PROJECTS[0]))] = listing(item(defined_by=tree.central, Expires="2099-01-01"))
         self.assertVerdict(tree.run(), 1, "fail:", ADVISORY, PROJECTS[0], "2099-01-01")
 
+    def test_a_project_item_only_the_release_build_evaluates_fails(self):
+        # The review of #1679: an item conditioned on Release is effective in ci.yml's gate build and
+        # absent from a default evaluation.
+        tree = Tree(self)
+        tree.accept()
+        local = tree.project(PROJECTS[0])
+        tree.answers[f"{local}|Release"] = listing(item(defined_by=local))
+        self.assertVerdict(tree.run(), 1, "fail:", ADVISORY, PROJECTS[0], str(local))
+
+    def test_a_central_item_only_the_release_build_evaluates_is_judged(self):
+        tree = Tree(self)
+        tree.accept()
+        bare = item(Issue=None, Accepted=None, Expires=None, defined_by=tree.central)
+        for path in [tree.central] + [tree.project(p) for p in PROJECTS]:
+            tree.answers[f"{path}|Release"] = listing(bare)
+        self.assertVerdict(tree.run(), 1, "fail:", ADVISORY, "Issue, Accepted, Expires")
+
     def test_a_project_without_a_central_item_passes(self):
         # A project that drops an acceptance audits more, not less.
         tree = Tree(self)
@@ -360,6 +387,14 @@ class Workflow(unittest.TestCase):
         self.assertEqual(1, len(build), "build-and-test has no one Build step")
         self.assertLess(runs[0], build[0], "the --expiry step runs after the build")
         self.assertNotRegex(steps[runs[0]], r"(?m)^        if:", "the --expiry step has an if of its own")
+
+    def test_the_tool_evaluates_the_configuration_the_gate_builds(self):
+        # The Build step is the advisory gate; an item conditioned on its configuration must be seen.
+        build = [s for s in self.steps(self.jobs(WORKFLOW)["build-and-test"]) if s.startswith("name: Build\n")]
+        self.assertEqual(1, len(build))
+        configuration = re.search(r"(?m)^        run: dotnet build --configuration (\S+)$", build[0])
+        self.assertIsNotNone(configuration, "the Build step names no --configuration")
+        self.assertIn(f'CONFIGURATIONS = (None, "{configuration.group(1)}")\n', TOOL.read_text())
 
     def test_the_codeql_builds_do_not_fail_on_an_advisory(self):
         for path, job in ((WORKFLOW, "codeql"), (WEEKLY, "codeql")):
