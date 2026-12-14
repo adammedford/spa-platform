@@ -437,19 +437,30 @@ const slot = async (fn) => {
     else running--
   }
 }
-const run = (prompt, opts) => slot(() => { agentsRun++; return agent(prompt, opts) })
+// Each agent's scratch directory (#1671). Every agent of a run is handed the session's one scratchpad,
+// and on 2026-12-13 the inventory agents of #1666 and #1669 ran at once, each saved gh's output as
+// pr.json at the scratchpad's top, and #1669's inventory was built from #1666's. So the house rules
+// name a directory under the scratchpad for each agent, after its label, which no two agents of a run
+// share. The script has no filesystem and the scratchpad's path is in each agent's own system prompt,
+// so the directory is written relative to it. HOUSE holds SCRATCH where that directory goes, and run
+// writes in the directory of the label it starts the agent with, so a prompt and its label cannot
+// disagree.
+const SCRATCH = '<<scratch directory>>'
+const scratchOf = (label) => `<scratchpad>/review-queue-${DATE}/${label.replace(/[^A-Za-z0-9._-]/g, '-')}/`
+const run = (prompt, opts) => slot(() => { agentsRun++; return agent(prompt.split(SCRATCH).join(scratchOf(opts.label)), opts) })
 
 // ---------------------------------------------------------------- shared rules
 const HOUSE = `House rules (a review run; you write nothing under review):
+- Your scratch directory is \`${SCRATCH}\`, whose part before \`/review-queue-\` is the directory your system prompt names for temporary files. Make it with \`mkdir -p\` before you write there. It is yours alone, since every agent of this run is handed that one directory: put every scratch file there (a saved gh or git output, a helper script, a draft), never at that directory's top nor in another agent's, and read back only what you wrote there in this session. On 2026-12-13 two inventory agents ran at once, each saved gh's output as pr.json at its top, and one pull request's inventory was built from the other's (#1671).
 - The main checkout ${REPO} is read-only. Never commit, checkout, switch, stash, reset, build or edit there. The only files you may write there are under ${LOG}/, and git's own bookkeeping for \`git fetch\` and \`git worktree\` is the only other change allowed.
 - Run every \`gh\` command with \`cd ${REPO} &&\` in front so it resolves this repository.
 - Read the branch through origin, with docs/agents/review.md -> "Read the branch, never the checkout": \`git -C ${REPO} fetch origin --tags\`, \`git -C ${REPO} diff <fork>...<head>\`, \`git -C ${REPO} log <fork>..<head> --oneline\`, \`git -C ${REPO} show <head>:<path>\`, \`git -C ${REPO} show origin/main:<path>\`. Never check the branch out.
 - CI has already run. Rebuild nothing and never run the solution. Where a runtime claim genuinely must be run, make a throwaway worktree under ${WTROOT}, detached at the head, run the one project there, and remove it with \`git -C ${REPO} worktree remove --force <path>\` and \`git -C ${REPO} worktree prune\` before you return.
 - Never push, merge, tag, label, assign, or edit a pull request's body or branch. Never start a process on a port.
 - Never log or quote a credential, token, cookie, authorization code or state value.
-- A probe that needs its own \`HOME\`, \`NUGET_PACKAGES\` or \`TF_PLUGIN_CACHE_DIR\` (a clean NuGet home, a Terraform provider download) points it at a directory of its own under your scratchpad or \`$TMPDIR\`, removed before you return, never under ${REPO}/.scratch/overnight/log/ nor ${LOG}/: tools/scratch_sweep.py's rule 1 deletes every entry of the overnight log holding a .terraform/, .nuget/, .local/, bin/ or obj/ directory, and on 2026-11-04 four 216 MB NuGet homes a review probe had left there were among the 1.64 GB it found (#943). That directory is the one place besides those the last rule names where you may write.
-- To change an existing file with Edit or Write, open it with the Read tool first in this session, not with \`cat\`, \`head\` or \`sed -n\`: for a file you will change, this rule overrides the auto-mode advice to read with Bash. Open it with Read again after anything else wrote it (a script, the check, a merge, \`git\`). Otherwise make the change with a short script written to a file under your scratchpad and run by its path. Edit and Write refuse a file not read since its last write: 16 calls went to that refusal on 2026-10-18 and 16 over the four launches from 2026-10-19 to 2026-10-21 (#109).
-- Write each OUTPUT FILE line's path exactly as given, and no other file outside a throwaway worktree under ${WTROOT} but a script the edit rule above has you write under your scratchpad.`
+- A probe that needs its own \`HOME\`, \`NUGET_PACKAGES\` or \`TF_PLUGIN_CACHE_DIR\` (a clean NuGet home, a Terraform provider download) points it at a directory of its own under your scratch directory or \`$TMPDIR\`, removed before you return, never under ${REPO}/.scratch/overnight/log/ nor ${LOG}/: tools/scratch_sweep.py's rule 1 deletes every entry of the overnight log holding a .terraform/, .nuget/, .local/, bin/ or obj/ directory, and on 2026-11-04 four 216 MB NuGet homes a review probe had left there were among the 1.64 GB it found (#943). That directory is the one place besides those the last rule names where you may write.
+- To change an existing file with Edit or Write, open it with the Read tool first in this session, not with \`cat\`, \`head\` or \`sed -n\`: for a file you will change, this rule overrides the auto-mode advice to read with Bash. Open it with Read again after anything else wrote it (a script, the check, a merge, \`git\`). Otherwise make the change with a short script written to a file under your scratch directory and run by its path. Edit and Write refuse a file not read since its last write: 16 calls went to that refusal on 2026-10-18 and 16 over the four launches from 2026-10-19 to 2026-10-21 (#109).
+- Write each OUTPUT FILE line's path exactly as given, and no other file outside a throwaway worktree under ${WTROOT} but a file under your scratch directory.`
 
 const AXIS_GUIDE = `Read docs/agents/review.md (at origin/main) before anything else: it is the review guide, with the sources each axis holds the diff to and the bar for a finding. CODING_STANDARDS.md is the standard. Read both yourself; this prompt does not transcribe them.`
 
@@ -697,7 +708,7 @@ OUTPUT FILE: ${DIR(n)}/inventory.json
 
 1. \`git -C ${REPO} fetch origin --tags\`. Then \`cd ${REPO} && gh pr view ${n} --json number,title,author,headRefName,baseRefName,headRefOid,state,body,statusCheckRollup\`.
 2. If the pull request is not OPEN or its base is not main, set error to say which, fill what you read, and stop.
-3. head = headRefOid (40 hex). baseTip = \`git -C ${REPO} rev-parse origin/main\`. forkPoint = \`git -C ${REPO} merge-base origin/main <head>\`. commits = \`git -C ${REPO} log --format=%H <forkPoint>..<head>\`. changedFiles = \`git -C ${REPO} diff --name-only <forkPoint>...<head>\`.
+3. number = gh's number, as printed: the script refuses an inventory of any pull request but #${n}. head = headRefOid (40 hex). baseTip = \`git -C ${REPO} rev-parse origin/main\`. forkPoint = \`git -C ${REPO} merge-base origin/main <head>\`. commits = \`git -C ${REPO} log --format=%H <forkPoint>..<head>\`. changedFiles = \`git -C ${REPO} diff --name-only <forkPoint>...<head>\`.
 3b. reviewCommits: from \`git -C ${REPO} log --format='%H%x09%s' <forkPoint>..<head>\`, one entry per commit whose subject starts \`Review:\`: sha, subject, and files = \`git -C ${REPO} diff-tree --no-commit-id --name-only -r <sha>\` (for a merge, \`git -C ${REPO} diff --name-only <sha>^1 <sha>\`). [] when none.
 4. ownership: run \`cd ${REPO} && python3 -I .github/path-ownership.py <forkPoint> <head>\`; owners = the owner sets it names, ok = whether it exited 0, output = its last lines.
 5. ci: one row per check of statusCheckRollup, state one of success, failure, pending, skipped.
@@ -1656,6 +1667,12 @@ const readMessages = async (n, inv) => {
 const reviewOne = async (n, res, at) => {
   const inv = await run(inventoryPrompt(n), { label: `inventory:${n}`, phase: 'Inventory', schema: INVENTORY })
   if (!inv || inv.error) return failed(res, 'inventory' + (inv ? ': ' + inv.error : ': the inventory agent returned nothing'))
+  // An inventory that names another pull request is refused whole, before any body is read for it
+  // (#1671). On 2026-12-13 #1669's inventory agent read #1666's gh output from the shared scratchpad;
+  // the value it returned was #1669's own and only its file was mixed, so this check would not have
+  // caught that night: the scratch directory of each agent (SCRATCH above) removes the cause, and this
+  // refuses a return that names the wrong pull request outright.
+  if (inv.number !== n) return failed(res, `inventory: the inventory agent returned pull request #${inv.number}, not #${n}, the one it was asked about, so nothing it read is taken`)
   if (!/^[0-9a-f]{40}$/.test(inv.head) || !/^[0-9a-f]{40}$/.test(inv.forkPoint)) return failed(res, 'inventory: head or fork point is not a full sha')
   const unread = await readBodies(n, inv)
   if (unread) return failed(res, `inventory: ${unread}`)

@@ -172,7 +172,7 @@ function run(scriptArgs, served, behave = {}) {
     const [kind, n] = opts.label.split(':')
     calls.push(opts.label)
     prompts[opts.label] = prompt
-    allPrompts.push({ label: opts.label, prompt })
+    allPrompts.push({ label: opts.label, prompt, date: args.date })
     // behave.delay: how many milliseconds an agent takes, by label, so agents overlap in time.
     const ms = behave.delay ? behave.delay(opts.label) : 0
     if (ms) await new Promise((resolve) => setTimeout(resolve, ms))
@@ -2447,7 +2447,7 @@ try {
   // line verbatim, Edit and Write both, and no prompt still carries the Edit-only line it replaced.
   checks++
   {
-    const EDIT_RULE = '- To change an existing file with Edit or Write, open it with the Read tool first in this session, not with `cat`, `head` or `sed -n`: for a file you will change, this rule overrides the auto-mode advice to read with Bash. Open it with Read again after anything else wrote it (a script, the check, a merge, `git`). Otherwise make the change with a short script written to a file under your scratchpad and run by its path. Edit and Write refuse a file not read since its last write: 16 calls went to that refusal on 2026-10-18 and 16 over the four launches from 2026-10-19 to 2026-10-21 (#109).'
+    const EDIT_RULE = '- To change an existing file with Edit or Write, open it with the Read tool first in this session, not with `cat`, `head` or `sed -n`: for a file you will change, this rule overrides the auto-mode advice to read with Bash. Open it with Read again after anything else wrote it (a script, the check, a merge, `git`). Otherwise make the change with a short script written to a file under your scratch directory and run by its path. Edit and Write refuse a file not read since its last write: 16 calls went to that refusal on 2026-10-18 and 16 over the four launches from 2026-10-19 to 2026-10-21 (#109).'
     const housed = allPrompts.filter((c) => /(House|Read-only) rules \(/.test(c.prompt))
     if (!housed.length) fail('no prompt carries the house rules, so the edit-rule search read nothing')
     for (const c of housed) if (!c.prompt.includes(EDIT_RULE)) fail(`the ${c.label} prompt's house rules lack the edit rule of #109`)
@@ -2457,7 +2457,7 @@ try {
   // The cache-directory rule (#943): on 2026-11-04 four 216 MB NuGet homes a review probe left under
   // .scratch/overnight/log/ were among the 1.64 GB of caches there, which tools/scratch_sweep.py's rule
   // 1 deletes. Every prompt carrying the house rules, the mutation runs that may run Terraform among
-  // them, has one rule naming the three variables, the scratchpad or $TMPDIR as their place, the
+  // them, has one rule naming the three variables, the agent's own scratch directory (#1671) or $TMPDIR as their place, the
   // overnight log as where they never go, and rule 1 as the reason.
   checks++
   {
@@ -2468,10 +2468,32 @@ try {
       if (rule.length !== 1) { fail(`#943: the ${c.label} prompt has ${rule.length} rules naming NUGET_PACKAGES, not one`); continue }
       const r = rule[0]
       for (const want of ['`HOME`', '`NUGET_PACKAGES`', '`TF_PLUGIN_CACHE_DIR`']) if (!r.includes(want)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name ${want}`)
-      if (!/points it at a directory of its own under your scratchpad or `\$TMPDIR`/.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not put the directory under the scratchpad or $TMPDIR`)
+      if (!/points it at a directory of its own under your scratch directory or `\$TMPDIR`/.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not put the directory under the agent's scratch directory or $TMPDIR`)
       if (!/never under \S*\/\.scratch\/overnight\/log\/ /.test(r)) fail(`#943: the ${c.label} prompt's cache-directory rule does not name .scratch/overnight/log/ as where it never goes`)
       if (!r.includes("tools/scratch_sweep.py's rule 1")) fail(`#943: the ${c.label} prompt's cache-directory rule does not name the sweep's rule 1 as its reason`)
     }
+  }
+
+  // An inventory of another pull request (#1671). On 2026-12-13 one inventory agent read another's gh
+  // output, and an inventory naming a pull request other than the one it was asked about is refused at
+  // the inventory, with both numbers, before any review agent reads it.
+  checks++
+  {
+    const asked = 1669
+    const read = 1666
+    const env = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md'], { number: read }) })
+    const result = await execute(env)
+    const r = resultOf(asked, result)
+    const stage = String(r.stage || '')
+    if (r.outcome !== 'failed') fail(`#1671: an inventory of #${read} returned for #${asked} gives outcome ${r.outcome}, expected failed`)
+    if (!stage.startsWith('inventory')) fail(`#1671: the stage ${JSON.stringify(stage)} does not name the inventory`)
+    for (const want of [asked, read]) if (!new RegExp(`#${want}(?!\\d)`).test(stage)) fail(`#1671: the stage ${JSON.stringify(stage)} does not name #${want}`)
+    const after = env.calls.filter((c) => c !== 'launch' && !c.startsWith('inventory:'))
+    if (after.length) fail(`#1671: agents ran after an inventory of another pull request: ${after.join(', ')}`)
+    // The same pull request with its own number reaches its verdict, so the refusal is the number's.
+    const same = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md']) })
+    const ok = resultOf(asked, await execute(same))
+    if (ok.outcome !== 'recorded') fail(`#1671: an inventory of #${asked} itself gives outcome ${ok.outcome} at ${JSON.stringify(ok.stage)}, expected recorded`)
   }
 
   // A script that is not origin/main's (#687; ADR-0026 decision 3: no launch runs a scriptPath from an
@@ -3539,6 +3561,34 @@ try {
       result = await execute(env)
       const h = (resultOf(1316, result).mutations || []).find((x) => x.kind === 'held') || {}
       if (h.result !== 'reproduced' || ((env.mutations[0] || {}).prompt || '').includes('a container of the image')) fail(`#1327 cause 3: a Broken cell with no (run in ...) suffix gives ${h.result} or names a container, expected a host run reproduced`)
+    }
+  }
+
+  // Each agent's scratch directory (#1671), read last so every builder's prompts are among those
+  // sent. Every agent of a run shares the session's one scratchpad, and on 2026-12-13 the inventory
+  // agents of two pull requests ran at once, each saved gh's output as pr.json at its top, and one
+  // built its inventory from the other's. Every prompt the run sends, of every builder, has one house
+  // rule giving its scratch directory, read from the prompt: under the scratchpad, named after that
+  // agent's label, holding every scratch file; the prompt names the scratchpad nowhere else, so no
+  // rule sends a file to its top; and no two labels are given one directory.
+  checks++
+  {
+    const own = (c) => `<scratchpad>/review-queue-${c.date}/${c.label.replace(/[^A-Za-z0-9._-]/g, '-')}/`
+    const KINDS = ['launch', 'queue', 'inventory', 'inventory:body', 'inventory:messages', 'range', 'standards', 'spec', 'mutate', 'verdict', 'post']
+    const kindOf = (label) => { const [k, , sub] = label.split(':'); return k === 'inventory' && (sub === 'body' || sub === 'messages') ? `${k}:${sub}` : k }
+    const seen = new Set(allPrompts.map((c) => kindOf(c.label)))
+    for (const k of KINDS) if (!seen.has(k)) fail(`#1671: no ${k} prompt was sent in any run, so the scratch-directory search did not read that builder`)
+    const given = new Map()   // a directory a prompt gives -> the first label it was given to
+    for (const c of allPrompts) {
+      const rule = c.prompt.split('\n').filter((l) => l.startsWith('- Your scratch directory is `'))
+      if (rule.length !== 1) { fail(`#1671: the ${c.label} prompt has ${rule.length} house rules giving its scratch directory, not one`); continue }
+      const dir = (/^- Your scratch directory is `([^`]+)`/.exec(rule[0]) || [])[1]
+      if (dir !== own(c)) fail(`#1671: the ${c.label} prompt gives the scratch directory ${dir}, not ${own(c)}, the one named after its label`)
+      if (!/put every scratch file there/.test(rule[0])) fail(`#1671: the ${c.label} prompt's scratch-directory rule does not send every scratch file there`)
+      if (/scratchpad/i.test(c.prompt.split(dir).join(''))) fail(`#1671: the ${c.label} prompt names the scratchpad outside its own scratch directory ${dir}`)
+      const other = given.get(dir)
+      if (other !== undefined && other !== c.label) fail(`#1671: the ${c.label} and ${other} agents are given one scratch directory, ${dir}`)
+      if (other === undefined) given.set(dir, c.label)
     }
   }
 
