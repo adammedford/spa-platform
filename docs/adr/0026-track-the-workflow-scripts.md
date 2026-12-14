@@ -2,7 +2,10 @@
 
 - **Status:** Accepted. **Amended 2026-10-21 by ADR-0027:** decision 1 also un-ignores the
   overnight script's test companion, its fixtures and the project skills under `.claude/skills/`;
-  the other decisions are unchanged.
+  the other decisions are unchanged. **Amended 2026-12-13 by
+  [ADR-0046](0046-the-workflow-folder-tracks-each-scripts-companion-and-the-commands-beside-the-scripts.md):**
+  decision 1 tracks each workflow script's test companion and each command beside the scripts, not
+  the scripts alone.
   See #213 for the ticket that tracks the mock harness, which the body calls "#133's follow-up",
   and the collect step of `.claude/workflows/overnight.js` for that step's current wording.
 - **Date:** 2026-10-21
