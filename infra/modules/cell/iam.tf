@@ -320,9 +320,13 @@ data "aws_iam_policy_document" "task" {
   # encrypts a standard-tier SecureString with kms:Encrypt on PutParameter and decrypts it with
   # kms:Decrypt on a read WithDecryption, in the caller's name, so the role needs both on the key
   # (contracts/runtime-contract.md -> "Identity"); a standard parameter takes no data key, so no
-  # GenerateDataKey. The resource is the key's ARN, which variables.tf holds the input to: an alias
-  # ARN as the resource would authorise nothing on the key. kms:ViaService confines the grant to
-  # calls Parameter Store makes in this Region, the one way the gateway reaches the key:
+  # GenerateDataKey:
+  # https://docs.aws.amazon.com/kms/latest/developerguide/services-parameter-store.html#parameter-policy-kms-encryption
+  # The resource is the key's ARN, which variables.tf holds the input to: an IAM statement names a
+  # KMS key by its key ARN, never a key id, alias name or alias ARN:
+  # https://docs.aws.amazon.com/kms/latest/developerguide/cmks-in-iam-policies.html
+  # kms:ViaService confines the grant to calls Parameter Store makes in this Region, the one way the
+  # gateway reaches the key:
   # https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html#conditions-kms-via-service
   # The key's own policy has to admit the role too; that policy is the key owner's, not this module's.
   dynamic "statement" {

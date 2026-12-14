@@ -409,8 +409,9 @@ variable "data_protection_kms_key_id" {
 
   # Narrower than the API's own KeyId pattern (P2-2 decision 15), which admits an alias and an alias
   # ARN as well. An IAM statement whose resource is an alias ARN authorises no cryptographic
-  # operation on the key the alias names, so the grant has to name the key (#1665). A bare key id
-  # is granted as this account's key in this Region, where Parameter Store resolves it.
+  # operation on the key the alias names, so the grant has to name the key (#1665):
+  # https://docs.aws.amazon.com/kms/latest/developerguide/cmks-in-iam-policies.html
+  # A bare key id is granted as this account's key in this Region, where Parameter Store resolves it.
   validation {
     condition = var.data_protection_kms_key_id == "" || can(regex(
       "^(arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/)?(mrk-[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
