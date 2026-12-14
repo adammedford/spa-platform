@@ -297,6 +297,51 @@ public sealed class ImportMapTests : IDisposable
     }
 
     [Theory]
+    [InlineData("<svg><script></svg>{0}")]
+    [InlineData("<math><script></math>{0}")]
+    [InlineData("<SVG><script></SVG>{0}")]
+    [InlineData("<svg></math><script></svg>{0}")]
+    [InlineData("<svg><p><math></svg><script></math>{0}")]
+    [InlineData("<svg><svg></svg><script></svg>{0}")]
+    [InlineData("<svg a=/><script></svg>{0}")]
+    [InlineData("<svg><desc><div></svg></div></desc><script></svg>{0}")]
+    [InlineData("<svg><foreignObject><div></svg></div></foreignObject><script></svg>{0}")]
+    [InlineData("<math><mi><div></math></div></mi><script></math>{0}")]
+    [InlineData("<svg><![CDATA[ > </svg> ]]><script></svg>{0}")]
+    [InlineData("<svg><style><desc><div></style></svg></div></desc></style><script></svg>{0}")]
+    public async Task A_script_tag_inside_svg_or_math_is_refused_rather_than_read_as_script_data(string around)
+    {
+        // Inside <svg> or <math> a <script start tag leaves the tokenizer reading markup, so its
+        // </svg> or </math> is an end tag and the map after it is live
+        // (https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign). Read as a
+        // classic script, its data would run to the map's end tag and hide the map; the first two
+        // inputs are #1652's. The rest are the ways the scan could think foreign content ended before a
+        // browser does: an end tag of the other root's name, a nested root, a self-closing guess, an
+        // HTML element under an integration point, whose end tag a browser ignores, a CDATA section, and
+        // a raw-text skip that hides an integration point; each keeps the scan inside, so it refuses.
+        string map = FragmentWorld.Map("m9");
+        string html = Html(string.Format(System.Globalization.CultureInfo.InvariantCulture, around, FragmentWorld.ImportMapTag(map)));
+
+        Assert.Equal(1, await Validate(html, FragmentWorld.HashSource(Map)));
+        Assert.Contains("a <script tag inside <svg> or <math>", Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("<svg><path d=\"M0 0\"/></svg>{0}")]
+    [InlineData("<svg><g><svg></svg></g></svg>{0}")]
+    [InlineData("<math><mrow></mrow></math>{0}")]
+    [InlineData("{0}<svg><desc></desc></svg>")]
+    public async Task An_admitted_map_outside_svg_and_math_still_passes(string around)
+    {
+        // Foreign content the scan sees close, with no integration point, raw text or CDATA in it,
+        // leaves the map after it unambiguous; and a map before any foreign content is read before it.
+        // A <script inside <svg> or <math> is refused wherever the map is, as the test above shows.
+        string html = Html(string.Format(System.Globalization.CultureInfo.InvariantCulture, around, FragmentWorld.ImportMapTag(Map)));
+
+        Assert.Equal(0, await Validate(html, FragmentWorld.HashSource(Map)));
+    }
+
+    [Theory]
     [InlineData("</scriptx")]
     [InlineData("</SCRIPT-")]
     public async Task A_map_ends_at_an_end_tag_not_at_a_longer_name(string notAnEndTag)

@@ -29,6 +29,20 @@ internal static class ImportMap
     private static readonly ImmutableArray<string> RawTextElements =
         ["title", "textarea", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext"];
 
+    /// <summary>
+    /// The two start tags that open foreign content in HTML, inside which a <c>&lt;script</c> start tag
+    /// leaves the tokenizer reading markup (https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody).
+    /// </summary>
+    private static readonly ImmutableArray<string> ForeignRoots = ["svg", "math"];
+
+    /// <summary>
+    /// The integration points, inside which a browser parses HTML and ignores an end tag of a foreign
+    /// root while an HTML element is current, so after one the scan cannot tell where foreign content
+    /// ends (https://html.spec.whatwg.org/multipage/parsing.html#html-integration-point).
+    /// </summary>
+    private static readonly ImmutableArray<string> IntegrationPoints =
+        ["foreignobject", "desc", "title", "annotation-xml", "mi", "mo", "mn", "ms", "mtext"];
+
     /// <summary>The three hash algorithms CSP's hash-source grammar names, by their source prefix.</summary>
     private static readonly ImmutableArray<(string Prefix, Func<byte[], byte[]> Hash)> Algorithms =
     [
@@ -48,9 +62,10 @@ internal static class ImportMap
         bool cspMeta = CarriesCspMeta(html);
         string? map = null;
         int at = 0;
+        Foreign foreign = new();
         while (true)
         {
-            int? next = NextScriptTag(html, at, out string? skippedRefusal);
+            int? next = NextScriptTag(html, at, foreign, out string? skippedRefusal);
             if (skippedRefusal is not null)
             {
                 return Scan.Refused(skippedRefusal, cspMeta);
@@ -215,9 +230,12 @@ internal static class ImportMap
     /// https://html.spec.whatwg.org/multipage/parsing.html#rawtext-state,
     /// https://html.spec.whatwg.org/multipage/parsing.html#bogus-comment-state).
     /// <paramref name="skippedRefusal"/> is set, and the search stops, at skipped text a browser could
-    /// read as markup holding a map: the scan refuses it rather than trust its own reading.
+    /// read as markup holding a map, and at a <c>&lt;script</c> start tag inside <c>&lt;svg&gt;</c> or
+    /// <c>&lt;math&gt;</c>, whose content a browser reads as markup, not script data: the scan refuses
+    /// it rather than trust its own reading. <paramref name="foreign"/> carries the foreign content the
+    /// walk is in from one call to the next.
     /// </summary>
-    private static int? NextScriptTag(string html, int from, out string? skippedRefusal)
+    private static int? NextScriptTag(string html, int from, Foreign foreign, out string? skippedRefusal)
     {
         skippedRefusal = null;
         int index = from;
@@ -253,6 +271,13 @@ internal static class ImportMap
                     continue;
                 }
 
+                if (foreign.Inside && html.AsSpan(open).StartsWith("<![CDATA[", StringComparison.OrdinalIgnoreCase))
+                {
+                    // In foreign content a CDATA section runs to "]]>", not to the first '>', so the walk
+                    // could read an end tag a browser reads as text.
+                    foreign.StayToTheEnd();
+                }
+
                 // <!x, <?x, </ x and a doctype end at the first '>', quoted or not.
                 int bogusClose = html.IndexOf('>', open);
                 index = bogusClose < 0 ? html.Length : bogusClose + 1;
@@ -276,6 +301,14 @@ internal static class ImportMap
             string name = html[nameStart..nameEnd];
             if (!endTag && string.Equals(name, "script", StringComparison.OrdinalIgnoreCase))
             {
+                if (foreign.Inside)
+                {
+                    // A browser reads what follows it as markup, so its </svg> or </math> could end the
+                    // foreign content and make the map after it live (#1652).
+                    skippedRefusal = "a <script tag inside <svg> or <math> is markup to a browser, not script data, and the scan cannot tell where it ends.";
+                    return null;
+                }
+
                 return open;
             }
 
@@ -288,6 +321,8 @@ internal static class ImportMap
                 skippedRefusal = $"a <{(endTag ? "/" : "")}{name}> tag holds '<script', and the scan cannot tell whether a browser reads it as a tag.";
                 return null;
             }
+
+            foreign.Walk(name, endTag);
 
             if (!endTag && RawTextElements.FirstOrDefault(element => string.Equals(element, name, StringComparison.OrdinalIgnoreCase)) is { } rawText)
             {
@@ -430,6 +465,55 @@ internal static class ImportMap
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The foreign content the walk is in: the <c>&lt;svg&gt;</c> and <c>&lt;math&gt;</c> start tags it
+    /// has seen that no end tag has closed. It must never believe it has left foreign content before a
+    /// browser has; leaving late only refuses more. So every such start tag opens one, self-closing or
+    /// not (<c>&lt;svg a=/&gt;</c> is open), an end tag closes only the innermost and only by its own
+    /// name, and after an integration point, a raw-text element or a CDATA section, where a browser can
+    /// ignore or never see such an end tag, the walk stays inside to the end of the document.
+    /// </summary>
+    private sealed class Foreign
+    {
+        private readonly Stack<string> open = new();
+        private bool toTheEnd;
+
+        public bool Inside => open.Count > 0;
+
+        public void StayToTheEnd() => toTheEnd = true;
+
+        /// <summary>Reads one start or end tag, by its name, that the walk does not skip.</summary>
+        public void Walk(string name, bool endTag)
+        {
+            string lower = name.ToLowerInvariant();
+            if (!endTag && ForeignRoots.Contains(lower, StringComparer.Ordinal))
+            {
+                open.Push(lower);
+                return;
+            }
+
+            if (!Inside)
+            {
+                return;
+            }
+
+            if (endTag)
+            {
+                if (!toTheEnd && string.Equals(open.Peek(), lower, StringComparison.Ordinal))
+                {
+                    open.Pop();
+                }
+
+                return;
+            }
+
+            if (IntegrationPoints.Contains(lower, StringComparer.Ordinal) || RawTextElements.Contains(lower, StringComparer.Ordinal))
+            {
+                StayToTheEnd();
+            }
+        }
     }
 
     /// <summary>What <see cref="Read"/> found.</summary>
