@@ -2476,24 +2476,27 @@ try {
 
   // An inventory of another pull request (#1671). On 2026-12-13 one inventory agent read another's gh
   // output, and an inventory naming a pull request other than the one it was asked about is refused at
-  // the inventory, with both numbers, before any review agent reads it.
+  // the inventory, with both numbers, before any body, messages or review agent reads it: only the
+  // launch and the inventory agent itself run.
   checks++
   {
     const asked = 1669
     const read = 1666
-    const env = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md'], { number: read }) })
+    const env = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md'], { number: read, reviews: [CLEARED_76] }) })
     const result = await execute(env)
     const r = resultOf(asked, result)
     const stage = String(r.stage || '')
     if (r.outcome !== 'failed') fail(`#1671: an inventory of #${read} returned for #${asked} gives outcome ${r.outcome}, expected failed`)
     if (!stage.startsWith('inventory')) fail(`#1671: the stage ${JSON.stringify(stage)} does not name the inventory`)
     for (const want of [asked, read]) if (!new RegExp(`#${want}(?!\\d)`).test(stage)) fail(`#1671: the stage ${JSON.stringify(stage)} does not name #${want}`)
-    const after = env.calls.filter((c) => c !== 'launch' && !c.startsWith('inventory:'))
+    const after = env.calls.filter((c) => c !== 'launch' && c !== `inventory:${asked}`)
     if (after.length) fail(`#1671: agents ran after an inventory of another pull request: ${after.join(', ')}`)
-    // The same pull request with its own number reaches its verdict, so the refusal is the number's.
-    const same = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md']) })
+    // The same pull request with its own number reaches its verdict, so the refusal is the number's,
+    // and its run sends a body or messages agent, so their absence above is the refusal's doing.
+    const same = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md'], { reviews: [CLEARED_76] }) })
     const ok = resultOf(asked, await execute(same))
     if (ok.outcome !== 'recorded') fail(`#1671: an inventory of #${asked} itself gives outcome ${ok.outcome} at ${JSON.stringify(ok.stage)}, expected recorded`)
+    if (!same.calls.some((c) => c.startsWith(`inventory:${asked}:`))) fail(`#1671: the positive control sent no body or messages agent, so the refusal's run cannot show they were held back`)
   }
 
   // A script that is not origin/main's (#687; ADR-0026 decision 3: no launch runs a scriptPath from an
