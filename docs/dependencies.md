@@ -203,7 +203,8 @@ it from another (`2c9962f`).
 The companion is `tools/land_tests.py`, run as `python3 -I`, and nothing is added to any package
 list. It names `/bin/bash` rather than trusting the shebang, so each run tests one known shell. CI
 holds both major versions the shebang `#!/usr/bin/env bash` can pick: bash 3.2.57 on
-`macos-latest` (macOS 26 Arm64), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
+`macos-15-intel` (macOS 15 Intel; `macos-latest`'s Arm64 pool left the job unacquired on
+14 December), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
 the image's `/bin/bash` changes, and bash 5.2.21 on `ubuntu-latest` (Ubuntu 24.04). A Mac with
 Homebrew's bash first on PATH runs bash 5 too, but a newer one (5.3.20 on 18 October 2026), which no
 job runs.
