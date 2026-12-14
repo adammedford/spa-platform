@@ -17,7 +17,8 @@ explain each step before running it), `tools/aws-project.env`, the proof cell's 
 both (#1357), `GLOSSARY.md` → *Sitting*, *Unattended run*, *Read-back*, *Sample image*,
 *Platform project*, and the tickets this sitting serves: #242 (the four scripts), #63 (the deployed
 gate rows), #236 (seed with the profile alone), #244 (the runbook walks, their observables and their
-end state), and for D #348 (the G6 run, its rows and their questions) and #358 (the deployed
+end state), #1359 (secret rotation walked again across both notes, which W's walk 3 posts on), and
+for D #348 (the G6 run, its rows and their questions) and #358 (the deployed
 continuity class).
 
 ## Rules that hold in every stage
@@ -188,9 +189,9 @@ Q3, Q6, Q7, Q11 and Q14 read here as its "Decided in a session" comment corrects
 
 ## Stage 0: where things stand
 
-Ask first whether this is a `--dry-run` (list every command, run nothing, post nothing), so the
-answer governs Stage 0 too. Then pin the sitting's date, once, in a call of its own before the
-first prelude, and name the date it prints:
+Ask first whether this is a `--dry-run` (list every command, run nothing but the `for n in` tracker
+loop below, in a call of its own, and the "Offering W's walks" block, post nothing), so the answer governs Stage 0 too. Then pin the
+sitting's date, once, in a call of its own before the first prelude, and name the date it prints:
 
 ```bash
 bash "$(git rev-parse --path-format=absolute --git-common-dir)/../tools/wiz_prelude.sh" --pin
@@ -206,7 +207,7 @@ filter='$1=="sleep" {s=$2; print} END {exit (s=="" || s!=0)}'; echo "\$ pmset -g
 filter='{print} /Container engine/ {ok=($1=="ok")} END {exit !ok}'; echo "\$ tools/preflight.sh | awk '$filter'" >> "$R"; tools/preflight.sh | awk "$filter" | tee -a "$R"; echo "preflight exit=${PIPESTATUS[0]} engine exit=${PIPESTATUS[1]}" | tee -a "$R"   # preflight 0: it ended ready and the account is the pin; engine 0, or stop: the Container engine row is not ok
 git fetch origin --tags && git status --short --branch   # on main, no tracked change
 git merge --ff-only --quiet origin/main  # a call of its own: the guard admits exactly this form, --quiet allowed
-for n in 63 242 236 244 348; do
+for n in 63 242 236 244 348 1359; do
   gh issue view "$n" --json number,state,title,body \
     --jq '"#\(.number) \(.state) \(.title)", (.body | split("\n")[] | select(test("^- \\[ \\]")))'
   gh api "repos/{owner}/{repo}/issues/$n/dependencies/blocked_by" --jq '.[] | select(.state == "open") | "  blocked by #\(.number) \(.state) \(.title)"'
@@ -236,6 +237,43 @@ which rows it holds and offer the rest. Then say which root is standing:
 
 Offer C2 and C3 only when `tests/e2e/Stack/DeployedStack.cs` (#209) is on `main`. List the stages
 with their tickets, and ask the human which to run.
+
+**Offering W's walks.** W offers each walk while its own box is open, and lists the walks with the
+stages. Walks 1, 2 and 4, and R as walk 5, are offered on #244's boxes and post there. Walk 3 is
+offered on #1359's first box alone and posts there, across both notes: #244's "Secret rotation
+walked" box stays ticked on its walk at `71d8602` (#1357), and neither box offers or withholds the
+other's walk. A closed ticket offers none of its walks. After the loop above, in a call of its own:
+
+```bash
+python3 -I - <<'EOF'
+import json, re, subprocess, sys
+walks = [(1, "Release rollback", "release-rollback.md", 244, "Release rollback walked"),
+         (2, "Registry rollback", "registry-rollback.md", 244, "Registry rollback walked"),
+         (3, "Secret rotation", "secret-rotation.md and poc/proof-cell.md together", 1359, "Secret rotation walked at sitting C"),
+         (4, "Ending an app's sessions", "end-app-sessions.md", 244, "Ending an app's sessions walked"),
+         (5, "Gateway rollback", "rollback.md, as R", 244, "Gateway rollback walked")]
+tickets, stop = {}, 0
+for n in sorted({w[3] for w in walks}):
+    got = subprocess.run(["gh", "issue", "view", str(n), "--json", "state,body"], capture_output=True, text=True)
+    if got.returncode != 0: sys.exit(f"stop: gh could not read #{n}: {got.stderr.strip()}")
+    t = json.loads(got.stdout)
+    tickets[n] = (t["state"], [(m.group(1) == " ", m.group(2)) for m in re.finditer(r"^- \[([ xX])\] (.*)$", t["body"], re.M)])
+for walk, name, files, n, box in walks:
+    state, boxes = tickets[n]
+    found = [is_open for is_open, text in boxes if text.startswith(box)]
+    if len(found) != 1:
+        print(f"stop: #{n} has no box starting {box!r}" if not found else f"stop: #{n} has {len(found)} boxes starting {box!r}", file=sys.stderr); stop = 1
+    elif state != "OPEN": print(f"walk {walk}, {name}: not offered, #{n} is closed")
+    elif found[0]: print(f"walk {walk}, {name}: offered, {files}, posts on #{n} under ## {name}")
+    else: print(f"walk {walk}, {name}: not offered, #{n}'s box is ticked")
+sys.exit(stop)
+EOF
+```
+
+A `stop:` line is a rule 7 stop naming the box: the ticket no longer carries the text W keys the walk
+to. R's offer is still R's own (`c.md`): walk 5's line tells it whether #244's box is open. A
+`--dry-run` runs the loop and this block, which only read the tracker, so the walks it lists are the
+ones a sitting would offer; it runs no AWS read.
 
 **Offering D.** Sitting D (#348) is offered only when every line below holds, and otherwise Stage 0
 names each missing piece (a tag not merged, each open edge by number and title, a standing root,
