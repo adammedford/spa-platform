@@ -405,7 +405,8 @@ const APPLIED = {
 // The follow-ups window reader (#514): the lookup (#1082 Q9), the discovery start and the "Follow-ups
 // window:" lines of every "## Morning" and "## Follow-ups" comment on an Overnight issue (#1082 Q7),
 // cut by its jq so no body is carried, and since #1649 only a comment whose last window line advanced a
-// checkpoint, that line alone and cut after its boundary (WINDOW_HEAD).
+// checkpoint, that line alone and cut after its boundary (WINDOW_HEAD); since #1651 only those JQ_WINDOW
+// keeps across the issues, the latest checkpoint and each boundary that is not a timestamp.
 const WINDOW_READ = {
   type: 'object',
   properties: {
@@ -770,6 +771,9 @@ const followUpsToFile = (read, mdir) => {
 //   that failed with no checkpoint found is refused, never read as none; and the follow-ups reader returns
 //   the sizes of what it wrote, which part readers, one per READ_PART_BYTES, return from its file. A reader
 //   that returns no usable result is named among the refusals, the checkpoint is kept, and nothing is filed.
+//   That jq runs once per issue, so the hand-overs still grew by one with every pass that advanced a
+//   checkpoint (#1651): the window reader writes them all to its OUTPUT FILE and returns what JQ_WINDOW
+//   prints from it, the latest checkpoint and each boundary that is not a timestamp.
 // - Failing closed (Q12). What was returned is filed; every listing, pull request or record not read and
 //   every finding not filed is named on the window line, and then the checkpoint is kept, so the next
 //   pass reads the same span again. A malformed or missing state or timestamp is such a gap (Q17).
@@ -1749,6 +1753,17 @@ const JQ_INDEX = (at, state) => `[.[][] | (.body // "") as $b | {url: .html_url,
 // listing, the Apply tickets, OWNERSHIP.md, the error, and sizes: [number, bytes] for each pull request its
 // listing rows and entries name, the bytes of its row and its entry together, by which readParts packs it.
 const JQ_SIZES = '{listing: {count: (.listing.rows // [] | length), limit: .listing.limit, error: .listing.error}, commentPrs, applyTickets, ownership, error, sizes: ([(.listing.rows // [])[], (.prs // [])[] | select(.number | type == "number") | {n: .number, b: (tojson | utf8bytelength)}] | group_by(.n) | map([.[0].n, (map(.b) | add)]))}'
+// What the window reader returns of its read (#1651): the read whole, but its hand-overs reduced across
+// every Overnight issue to those judgeWindow can act on. Step 4's jq runs once per issue, so before this
+// the return grew by about 290 bytes with every pass that advanced a checkpoint, and at about 80 it would
+// pass the 24 KB a return is kept to (READ_PART_BYTES), when every pass after is refused. It keeps, of the
+// hand-overs by ADAM on an issue the listing names whose last window line BOUNDARY reads, each whose boundary
+// is not a UTC timestamp, so judgeWindow still names it, and the first with the latest one that is, which
+// judgeWindow takes (a later one by another account, or not a timestamp, would be passed over there and
+// leave no checkpoint, so they are filtered out before the latest is taken). The rest judgeWindow passes
+// over unnamed. A handovers that is not an array is left as it is, so a read that returned none is still
+// refused rather than read as no checkpoint. The timestamp test is UTC's, with \d as [0-9].
+const JQ_WINDOW = String.raw`(.issues.numbers // null) as $n | if (.handovers | type) == "array" then .handovers |= ([.[] | select(.author == "${ADAM}" and (.issue as $i | ($n | type) == "array" and any($n[]; . == $i))) | {h: ., b: ([.lines[]? | strings | select(startswith("${WINDOW_LINE}"))] | last | if type == "string" then [capture("^${WINDOW_LINE}checkpoint advanced to (?<b>\\S+?);")][0].b else null end)} | select(.b != null) | .utc = (.b | test("${UTC.source.replace(/\\d/g, '[0-9]')}"))] | [(.[] | select(.utc | not) | .h)] + [reduce (.[] | select(.utc)) as $x (null; if . == null or $x.b > .b then $x else . end) | select(. != null) | .h]) else . end`
 // The issues already filed from pull request <pr>, cut from the "Raised by #<pr> in:body" listing (#1155).
 // That search matches loosely: 30 issues and about 400 KB for #38 to #40, whole Overnight reports for
 // #475 and #474, so every record reader overflowed and the checkpoint never advanced. This keeps the
@@ -1772,9 +1787,10 @@ OUTPUT FILE: ${p.mdir}/followups-window.txt
 ${LOOKUP(`The date${A.date ? ` is ${A.date}` : ' is the one in that title'}; call it <date> above and below.`, false, true)}
 2. Before any other command after the lookup: \`date -u +%Y-%m-%dT%H:%M:%SZ\`. startedAt is what it prints, exactly: the discovery start, which the follow-ups comment records as the next checkpoint.
 3. The Overnight issues: \`cd ${REPO} && gh issue list --state all --limit 2000 --json number,title --jq '{count: length, numbers: [.[] | select(.title | test("^Overnight [0-9]{4}-[0-9]{2}-[0-9]{2}$")) | .number]}'\`. issues is {count, numbers} as it prints them, limit 2000, and error, "" or why it failed. It lists without --search, whose index can miss an issue filed minutes ago.
-4. For each of those numbers: \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '[.[][] | select((.body // "") | startswith("## Morning ") or startswith("## Follow-ups ")) | {url: .html_url, author: .user.login, createdAt: .created_at, lines: ([(.body // "") | splits(${JQ_LINES}) | select(startswith("${WINDOW_LINE}"))] | if length > 0 then [last | (index(";")) as $i | if $i then .[0:$i + 1] else .[0:${WINDOW_HEAD}] end] else [] end)} | select(.lines | length > 0 and (.[0] | startswith("${WINDOW_LINE}checkpoint advanced to ")))]'\`. Each entry it prints, with issue set to that number, is one of handovers, in the order printed; an issue whose read failed is one of unread, {issue, error}. The jq keeps only a comment whose last window line advanced a checkpoint, and that line's head, so handovers stays small however many hand-overs there are (#1649): return them all.
+4. For each of those numbers: \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '[.[][] | select((.body // "") | startswith("## Morning ") or startswith("## Follow-ups ")) | {url: .html_url, author: .user.login, createdAt: .created_at, lines: ([(.body // "") | splits(${JQ_LINES}) | select(startswith("${WINDOW_LINE}"))] | if length > 0 then [last | (index(";")) as $i | if $i then .[0:$i + 1] else .[0:${WINDOW_HEAD}] end] else [] end)} | select(.lines | length > 0 and (.[0] | startswith("${WINDOW_LINE}checkpoint advanced to ")))]'\`. Each entry it prints, with issue set to that number, is one of handovers, in the order printed; an issue whose read failed is one of unread, {issue, error}. The jq keeps only a comment whose last window line advanced a checkpoint, and that line's head (#1649).
 5. If GitHub cannot be reached, error says so. error is "" when nothing stopped you.
-Write the whole result as JSON to the OUTPUT FILE, then return it.`
+6. Write the whole result, {listing, startedAt, issues, handovers, unread, error}, as JSON to the OUTPUT FILE, every hand-over in it. Then return exactly what the RETURN line's command prints: the same result with its hand-overs reduced across the issues to the latest checkpoint and each boundary that is not a timestamp, so the return stays small however many hand-overs there are (#1651).
+RETURN: \`jq -c '${JQ_WINDOW}' ${p.mdir}/followups-window.txt\``
 }
 
 const followupsPrompt = (date, since) => {
