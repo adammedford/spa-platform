@@ -615,12 +615,19 @@ jobs:
 
   scripts-bash-3-2:
     name: Scripts under bash 3.2
-    # Intel, not macos-latest: the arm64 pool macos-latest draws from ran short, and on run #916
-    # (14 December) GitHub gave up after 15 minutes with "The job was not acquired by Runner of
-    # type hosted even after multiple attempts", which reads as a cancelled job and turns the run
-    # red; the runs of 1, 7 and 9 December ended the same way at the same 15 minutes. /bin/bash is
-    # 3.2 on every macOS image, so the SCRIPT_TESTS_REQUIRE_BASH guard below still holds; the cost
-    # is that this label retires with GitHub's Intel images, and the job then fails loudly.
+    # Intel, not macos-latest: the arm64 pool macos-latest draws from ran short. On run #916
+    # (14 December) each of the three attempts waited 15 minutes and ended with "The job was not
+    # acquired by Runner of type hosted even after multiple attempts", beside GitHub's notice that
+    # macOS arm64 jobs may queue longer due to capacity constraints; such a job reads as cancelled
+    # and turns the run red. Runs #873 (30 November) and #894 (10 December) ended the same way.
+    # The runner-images maintainers call it a capacity issue seen on arm64 macos-15 and macos-26,
+    # and occasionally on macos-15-intel too:
+    # https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373
+    # /bin/bash is 3.2.57 on the Intel image as well, as its readme lists:
+    # https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md
+    # so the SCRIPT_TESTS_REQUIRE_BASH guard below still holds. The cost: the label retires on
+    # 29 November 2027, with brownouts that fail it in the weeks before, and the job then fails
+    # loudly: https://github.com/actions/runner-images/issues/15456
     runs-on: macos-15-intel
     # The companion's gh is a double and nothing here reaches AWS, so no token beyond reading the
     # repository, and no OIDC token.
