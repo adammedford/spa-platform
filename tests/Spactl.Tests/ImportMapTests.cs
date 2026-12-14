@@ -327,6 +327,23 @@ public sealed class ImportMapTests : IDisposable
     }
 
     [Theory]
+    [InlineData("<svg><style><a title=\"</style><!--\"></svg><script type=\"&#105;mportmap\">{0}</script>-->")]
+    [InlineData("<svg><title><a title=\"</title><!--\"></a></title></svg><script type=\"&#105;mportmap\">{0}</script>-->")]
+    [InlineData("<svg><![CDATA[ > <!-- ]]></svg><script type=\"&#105;mportmap\">{0}</script>-->")]
+    public async Task A_comment_inside_svg_or_math_that_holds_a_script_tag_is_refused(string around)
+    {
+        // Inside <svg> or <math> the scan reads a raw-text element's text, and a CDATA section up to its
+        // first '>', where a browser reads markup, so it can open a comment a browser never sees. A
+        // map spelled with a character reference, which names no importmap the comment rule sees, is
+        // then live to a browser and hidden from the scan. Every other text the walk skips already
+        // refuses '<script', so a comment inside foreign content refuses it too.
+        string html = Html(string.Format(System.Globalization.CultureInfo.InvariantCulture, around, FragmentWorld.Map("m9")));
+
+        Assert.Equal(1, await Validate(html, FragmentWorld.HashSource(Map)));
+        Assert.Contains("a comment inside <svg> or <math> holds '<script'", Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("<svg><path d=\"M0 0\"/></svg>{0}")]
     [InlineData("<svg><g><svg></svg></g></svg>{0}")]
     [InlineData("<math><mrow></mrow></math>{0}")]

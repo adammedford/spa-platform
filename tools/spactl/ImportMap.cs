@@ -251,6 +251,16 @@ internal static class ImportMap
                     return null;
                 }
 
+                if (foreign.Inside && html.AsSpan(open, index - open).Contains(ScriptOpen, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Inside <svg> or <math> the scan reads a raw-text element's text, and a CDATA section
+                    // up to its first '>', where a browser reads markup, so this comment may be one no
+                    // browser opens, and a map spelled with a character reference in it live (#1652).
+                    // Every other text the walk skips already refuses '<script'.
+                    skippedRefusal = "a comment inside <svg> or <math> holds '<script', and the scan cannot tell whether a browser reads it as a comment.";
+                    return null;
+                }
+
                 continue;
             }
 
