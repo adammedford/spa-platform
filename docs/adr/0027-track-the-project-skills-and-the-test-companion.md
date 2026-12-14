@@ -4,7 +4,10 @@
   file under `.claude/workflows/` changes, and runs every workflow script's test companion, not
   the overnight script's alone; `tools/check.sh --full` runs the same companions under the same
   condition, so the consequence that it does not run the companion no longer holds. The other
-  decisions are unchanged.
+  decisions are unchanged. **Amended 2026-12-13 by
+  [ADR-0046](0046-the-workflow-folder-tracks-each-scripts-companion-and-the-commands-beside-the-scripts.md):**
+  decision 1's "anything else in the workflows folder stays ignored" no longer holds for each
+  script's companion and the commands beside the scripts.
 - **Date:** 2026-10-21
 - **Deciders:** integrator
 - **Plan ref:** No decision row. #213, grilled Q1 to Q19 on its "## Grilling record" comment, which

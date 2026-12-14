@@ -64,6 +64,7 @@ Owner: integrator (`docs/plan/01-plan.md` → Workstreams).
 | [0043](0043-the-gated-session-rules-live-in-one-module-above-isessionstore-the-ticket-store-stays-an-ungated-adapter.md) | Keep the gated session rules in one module above `ISessionStore`, and the ticket store an ungated adapter | — |
 | [0044](0044-a-body-rewrite-posts-its-changed-paragraphs-as-a-diff.md) | A body rewrite posts its changed paragraphs as a diff naming the questions applied, and the issue's edit history holds the previous body verbatim; amends ADR-0021 decision 6 | — |
 | [0045](0045-audit-events-are-fixed-shape-lines-on-the-log-stream-from-one-writer-with-a-per-instance-sequence.md) | Audit events are fixed-shape lines on the log stream, `msg` `audit`, from one writer, `IAuditEvents`, implemented by `Platform.Telemetry`, with a per-instance `seq`; delivery is at least once to the P2-7 stand-in and a loss shows as a gap; a logout is one event about the session removal; neither the request line's nor the audit event's fields are renamed or removed | — |
+| [0046](0046-the-workflow-folder-tracks-each-scripts-companion-and-the-commands-beside-the-scripts.md) | The workflow folder tracks each script's test companion, the fixtures and each command beside the scripts, each by a negation line of its own; amends ADR-0026 decision 1 and ADR-0027 decision 1 | — |
 
 Those three open items closed on 2026-10-16, when Gate G0's items 2 and 3 passed against Cognito.
 ADR-0017 records what the run found and amends each of them: ADR-0001's mechanism held, ADR-0005's
