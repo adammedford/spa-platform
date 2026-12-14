@@ -204,7 +204,7 @@ The companion is `tools/land_tests.py`, run as `python3 -I`, and nothing is adde
 list. It names `/bin/bash` rather than trusting the shebang, so each run tests one known shell. CI
 holds both major versions the shebang `#!/usr/bin/env bash` can pick: bash 3.2.57 on
 `macos-15-intel` (macOS 15 Intel; `macos-latest`'s Arm64 pool left the job unacquired on
-14 December), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
+30 November and on 10 and 14 December, and the Intel label retires on 29 November 2027), the floor, where `SCRIPT_TESTS_REQUIRE_BASH=3.2` fails the job if
 the image's `/bin/bash` changes, and bash 5.2.21 on `ubuntu-latest` (Ubuntu 24.04). A Mac with
 Homebrew's bash first on PATH runs bash 5 too, but a newer one (5.3.20 on 18 October 2026), which no
 job runs.
@@ -260,6 +260,13 @@ and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner
 [macOS 26 Arm64](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
 and [Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
 image notes.
+Read on 14 December 2026: the runner images' label table again, which maps `macos-15-intel` to
+macOS 15 x64; the [macOS 15 Intel](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+image notes, which list Bash 3.2.57(1)-release in image 20261207.0896.2; the
+[macOS 15 retirement notice](https://github.com/actions/runner-images/issues/15456), which retires
+`macos-15-intel` with the other macOS 15 labels on 29 November 2027; and the runner-images
+maintainers' [reading of the unacquired jobs](https://github.com/actions/runner-images/issues/15291#issuecomment-7035028373)
+as a capacity issue on the macOS hosts.
 
 ## Open decisions
 
