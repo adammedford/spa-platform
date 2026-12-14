@@ -192,6 +192,18 @@ variable "allowed_upstreams" {
   default     = ["http://127.0.0.1:5080", "http://127.0.0.1:5081"]
 }
 
+variable "fragments_per_shell" {
+  description = <<-EOT
+    The most fragments one registry entry may list, passed unchanged to the cell, or null to leave
+    the key out and take the gateway's placeholder (contracts/platform-config.schema.json ->
+    Policy.FragmentsPerShell). The cell module refuses a value that is not a whole number of at
+    least 1. Sitting E sets 6 for O1's run only and sets it back after (#1011, #1648); merge_budget
+    is not passed, since no row of E sets it on the cell.
+  EOT
+  type        = number
+  default     = null
+}
+
 # --- Continuity (#347 Q7): the inputs #338 and #347 gave the cell, passed through ----------------
 #
 # Each defaults to Phase 1's value, so a terraform.tfvars that names none of them plans the one-task

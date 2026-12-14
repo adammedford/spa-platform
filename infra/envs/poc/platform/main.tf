@@ -200,6 +200,7 @@ module "cell" {
   issuers               = var.issuers
   allowed_host_suffixes = var.allowed_host_suffixes
   allowed_upstreams     = var.allowed_upstreams
+  fragments_per_shell   = var.fragments_per_shell
 
   # Continuity (#347 Q7). The two-task switch, the durable store, the shared key ring and its key,
   # each defaulting to Phase 1's value and set by the G6 sitting in terraform.tfvars

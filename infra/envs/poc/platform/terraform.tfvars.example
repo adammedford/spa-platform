@@ -65,3 +65,9 @@ additional_teardown_principal_arns = []
 # or rollback.sh rewrites it after the apply.
 # bastion       = true
 # bastion_image = "public.ecr.aws/nginx/nginx-unprivileged@sha256:<digest>"
+
+# The fragments cap (#1648). Unset, the cell sets no Policy__FragmentsPerShell
+# and the gateway keeps its placeholder. Sitting E raises it to 6 for O1's run
+# only, so the six-fragment entry is accepted, then removes the line and applies
+# again before row 2 (#1011). The cell module refuses a value below 1.
+# fragments_per_shell = 6
