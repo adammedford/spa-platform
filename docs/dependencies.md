@@ -259,7 +259,11 @@ and [runner pricing](https://docs.github.com/en/billing/reference/actions-runner
 [runner images' label table](https://github.com/actions/runner-images/blob/main/README.md) and the
 [macOS 26 Arm64](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
 and [Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
-image notes.
+image notes. Read on 14 December 2026: the label table again, which lists `macos-15-intel` for the
+x64 [macOS 15](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+image, and GitHub's [changelog of 19 September 2025](https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/),
+which ends Intel support on macOS when the macOS 15 image retires in fall 2027. The job's own log
+on that image printed `/bin/bash` 3.2.57(1)-release.
 
 ## Open decisions
 

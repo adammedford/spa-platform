@@ -610,9 +610,11 @@ jobs:
     # Intel, not macos-latest: the arm64 pool macos-latest draws from ran short, and on run #916
     # (14 December) GitHub gave up after 15 minutes with "The job was not acquired by Runner of
     # type hosted even after multiple attempts", which reads as a cancelled job and turns the run
-    # red; the runs of 1, 7 and 9 December ended the same way at the same 15 minutes. /bin/bash is
-    # 3.2 on every macOS image, so the SCRIPT_TESTS_REQUIRE_BASH guard below still holds; the cost
-    # is that this label retires with GitHub's Intel images, and the job then fails loudly.
+    # red; runs #873 (30 November) and #894 (10 December) ended the same way at the same 15 minutes.
+    # /bin/bash is 3.2 on every macOS image, so the SCRIPT_TESTS_REQUIRE_BASH guard below still
+    # holds. The cost: GitHub drops Intel on macOS when the macOS 15 image retires in fall 2027
+    # (github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down), and a
+    # label no runner matches leaves the job unacquired, so it fails loudly then (docs/dependencies.md).
     runs-on: macos-15-intel
     # The companion's gh is a double and nothing here reaches AWS, so no token beyond reading the
     # repository, and no OIDC token.
