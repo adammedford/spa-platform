@@ -600,7 +600,10 @@ run "the_mock_api_s_allowlists_come_from_the_apps_root_s_state" {
 
   # docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries: this root reads two values from
   # the apps root's state, the client ids of apps 1 and 2. App 3 is not among them, which is what
-  # keeps onboarding it out of this root's plan (F-07).
+  # keeps onboarding it out of this root's plan (F-07). #1663 widened the read by the fragment
+  # clients' ids, so applying a fragment-bearing definition to the apps root changes this root's
+  # plan; an app without fragments, app 3 among them, still does not
+  # (the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad).
   assert {
     condition = local.mock_api_clients == {
       app1 = "1example23456789"
@@ -640,6 +643,131 @@ run "an_apps_root_state_with_no_clients_output_leaves_the_mock_api_s_allowlists_
       app2 = ""
     }
     error_message = "An apps root state with no clients output must leave both client ids empty, not fail the plan: that is the missing output main.tf's try() absorbs."
+  }
+
+  # The same state carries no fragments either (#1663), so the fragment clients' value is empty,
+  # which fixtures/MockApi/Program.cs reads as no fragment clients.
+  assert {
+    condition     = local.mock_api_configuration["MockApi__FragmentClients"] == ""
+    error_message = "An apps root state with no clients output must plan and leave MockApi__FragmentClients empty."
+  }
+}
+
+# #1663: O9's drive sends its /pad probes through a fragment's API route, which the gateway forwards
+# with the fragment's own client's token (contracts/upstream-contract.md -> Fragment routes). The
+# mock API admits that client on /pad only when MockApi__FragmentClients names it, in the format
+# fixtures/MockApi/Program.cs states: ids separated by commas, as "id1,id2". This root reads every
+# fragment client's id from the apps root's state, at clients.<appId>.fragments.<fragmentId>.clientId
+# (infra/envs/poc/apps/outputs.tf), and passes them sorted, so the value does not depend on the
+# order the state lists them in. The override replaces the file's whole, so it restates the three
+# apps: app 1 with two fragments and app 2 with one, their ids declared out of sorted order, and
+# app 3 with none, present as F-07's state has it.
+#
+# Mutations that turn this run red: the key left out of mock_api_configuration; a stray fifth
+# MockApi__ key; app clients selected in place of fragment clients; ", " as the separator; the
+# ids left unsorted.
+run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" {
+  command = plan
+
+  override_data {
+    target = data.terraform_remote_state.apps
+    values = {
+      outputs = {
+        clients = {
+          app1 = {
+            clientId        = "1example23456789"
+            secretParameter = "/spa-platform/poc/apps/app1/client-secret"
+            secretVersion   = 1
+            fragments = {
+              orders-widget = {
+                clientId        = "1fragmentzzzzzz"
+                secretParameter = "/spa-platform/poc/apps/app1/fragments/orders-widget/client-secret"
+                secretVersion   = 1
+              }
+              orders-summary = {
+                clientId        = "1fragmentaaaaaa"
+                secretParameter = "/spa-platform/poc/apps/app1/fragments/orders-summary/client-secret"
+                secretVersion   = 1
+              }
+            }
+          }
+          app2 = {
+            clientId        = "2example23456789"
+            secretParameter = "/spa-platform/poc/apps/app2/client-secret"
+            secretVersion   = 1
+            fragments = {
+              reports-chart = {
+                clientId        = "0fragmentmmmmmm"
+                secretParameter = "/spa-platform/poc/apps/app2/fragments/reports-chart/client-secret"
+                secretVersion   = 1
+              }
+            }
+          }
+          app3 = {
+            clientId        = "3example23456789"
+            secretParameter = "/spa-platform/poc/apps/app3/client-secret"
+            secretVersion   = 1
+          }
+        }
+      }
+    }
+  }
+
+  variables {
+    mock_api_image = "111122223333.dkr.ecr.us-east-1.amazonaws.com/spa-poc/mock-api@sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+  }
+
+  # The expected value is written out, not rebuilt from the override: the three fragment clients'
+  # ids, sorted, joined by a comma with no blank.
+  assert {
+    condition = one([
+      for e in one([
+        for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
+      ]).environment : e if e.name == "MockApi__FragmentClients"
+    ]).value == "0fragmentmmmmmm,1fragmentaaaaaa,1fragmentzzzzzz"
+    error_message = "MockApi__FragmentClients must carry exactly the fragment clients' ids from the apps root's state, sorted and separated by commas, as fixtures/MockApi/Program.cs reads them."
+  }
+
+  # The app client keys are unchanged by fragments in the state.
+  assert {
+    condition = alltrue([
+      for key, expected in {
+        "MockApi__App1Client" = "1example23456789"
+        "MockApi__App2Client" = "2example23456789"
+        } : one([
+          for e in one([
+            for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
+          ]).environment : e if e.name == key
+      ]).value == expected
+    ])
+    error_message = "With fragments in the state, each listener's admitted client is still app 1's or app 2's."
+  }
+
+  # App 3 is present in the state and reaches no value the mock API is given, neither the
+  # fragment key nor an app client key (F-07).
+  assert {
+    condition = alltrue([
+      for e in one([
+        for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
+      ]).environment : !strcontains(e.value, "3example23456789")
+    ])
+    error_message = "App 3's client must not reach the mock API in any key: F-07 logs app 3 in and still expects a refusal."
+  }
+
+  # The keys are the Dockerfile's plus the one it leaves unset, with fragments in the state.
+  assert {
+    condition = (
+      toset(keys({
+        for e in one([
+          for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
+        ]).environment : e.name => e.value
+      }))
+      == setunion(
+        toset([for m in regexall("(?m)^ENV (MockApi__[A-Za-z0-9]+)=", file("../../../../fixtures/MockApi/Dockerfile")) : m[0]]),
+        toset(["MockApi__FragmentClients"]),
+      )
+    )
+    error_message = "With fragments in the state, the mock API container carries exactly the keys fixtures/MockApi/Dockerfile declares and MockApi__FragmentClients."
   }
 }
 
@@ -1373,8 +1501,9 @@ run "the_mock_api_container_is_absent_until_its_image_is_supplied" {
 }
 
 # Mutations that turn this run red: the module call's extra_containers left empty; the issuer or a
-# client id taken from the wrong place; a fourth MockApi__ key, or one of the three dropped; the
-# mock API placed before the gateway.
+# client id taken from the wrong place; a fifth MockApi__ key, or one of the four dropped; the
+# mock API placed before the gateway; MockApi__FragmentClients given a value with no fragment in
+# the state.
 run "the_mock_api_container_joins_with_the_client_ids_it_is_given" {
   command = plan
 
@@ -1389,7 +1518,9 @@ run "the_mock_api_container_joins_with_the_client_ids_it_is_given" {
   }
 
   # The keys are read out of the image's own Dockerfile, which declares the three the process refuses
-  # to start without (fixtures/MockApi/Program.cs -> Required).
+  # to start without (fixtures/MockApi/Program.cs -> Required), plus MockApi__FragmentClients
+  # (#1663), which the Dockerfile leaves unset because unset is its default. This file's state
+  # carries no fragments, so this is the key set without them; the fragment run above holds it with.
   assert {
     condition = (
       toset(keys({
@@ -1397,19 +1528,23 @@ run "the_mock_api_container_joins_with_the_client_ids_it_is_given" {
           for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
         ]).environment : e.name => e.value
       }))
-      == toset([
-        for m in regexall("(?m)^ENV (MockApi__[A-Za-z0-9]+)=", file("../../../../fixtures/MockApi/Dockerfile")) : m[0]
-      ])
+      == setunion(
+        toset([for m in regexall("(?m)^ENV (MockApi__[A-Za-z0-9]+)=", file("../../../../fixtures/MockApi/Dockerfile")) : m[0]]),
+        toset(["MockApi__FragmentClients"]),
+      )
     )
-    error_message = "The mock API container carries exactly the environment keys fixtures/MockApi/Dockerfile declares; the process refuses to start without them."
+    error_message = "The mock API container carries exactly the environment keys fixtures/MockApi/Dockerfile declares, which the process refuses to start without, and MockApi__FragmentClients."
   }
 
+  # With no fragment client in the state, MockApi__FragmentClients is present and empty, which
+  # fixtures/MockApi/Program.cs reads as no fragment clients (#1663).
   assert {
     condition = alltrue([
       for key, expected in {
-        "MockApi__App1Client" = "1example23456789"
-        "MockApi__App2Client" = "2example23456789"
-        "MockApi__Issuer"     = values(var.issuers)[0].authority
+        "MockApi__App1Client"      = "1example23456789"
+        "MockApi__App2Client"      = "2example23456789"
+        "MockApi__Issuer"          = values(var.issuers)[0].authority
+        "MockApi__FragmentClients" = ""
         } : one([
           for e in one([
             for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
@@ -1639,6 +1774,11 @@ run "the_mock_api_container_is_read_only_drops_every_capability_and_spells_out_e
 # A change to either container's definition, in this root or in the module, fails here, which is the
 # point: the operator's next plan of this root would show it. Change the digest only with the change
 # that means to move the task, and say so in that change.
+#
+# #1663 moved it on purpose: the mock API's environment gained MockApi__FragmentClients, present and
+# empty with no fragment client in the state, so the first platform plan after #1663 replaces the
+# task definition and rolls the service once even when no fragment exists. The digest below is that
+# plan's, with the same inputs; the bytes before #1663 were 43997e19....
 run "with_the_example_inputs_and_a_mock_api_image_the_task_s_containers_are_the_ones_planned_before_1342" {
   command = plan
 
@@ -1666,7 +1806,7 @@ run "with_the_example_inputs_and_a_mock_api_image_the_task_s_containers_are_the_
   }
 
   assert {
-    condition     = sha256(module.cell.container_definitions) == "43997e19d3768461462dac92128f270df55c88b799b279e159bee24b229f7c00"
+    condition     = sha256(module.cell.container_definitions) == "cd593b74a9b99b93627d284f82015f72ffd2cd5f2c2b3763929d5cfc0133eef6"
     error_message = "The task definition's container_definitions are not the bytes this root planned before #1342 with these inputs: the operator's next plan of the platform root would replace the task definition and roll the service. Its digest is ${sha256(module.cell.container_definitions)}."
   }
 }
