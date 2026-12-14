@@ -1100,6 +1100,79 @@ class Prove(Harness):
         self.assertEqual(5, self.counted(), "a new head runs the baseline and the patch")
         self.assertEqual([False], [row["reused"] for row in record["baselines"]])
 
+    def rejudge(self, old: str, new: str) -> None:
+        """The main checkout's tool rewritten in one place, the worktree's head left as it is: what
+        fast-forwarding the main checkout to a trunk that changed the tool's judge does (#1660)."""
+        path = self.checkout / TOOL
+        text = path.read_text()
+        self.assertEqual(1, text.count(old), f"{old!r} is not in {TOOL} exactly once")
+        self.replace_rule(TOOL, text.replace(old, new))
+
+    def proved_once(self) -> None:
+        """Patch a proved on a checked head, its baseline and its patch run once each."""
+        self.count_project("a")
+        self.assert_verdict(*self.prove()[::2], "prove", 0)
+        self.assertEqual(2, self.counted())
+
+    def test_identical_inputs_reuse_the_recorded_judgment_call_after_call(self):
+        """#1660 box 2: with the head, the patch, the classifier and the command unchanged, a
+        second and a third call run nothing: each reused row still carries what it was judged by."""
+        self.proved_once()
+        for call in (2, 3):
+            with self.subTest(call=call):
+                code, record, verdict, _ = self.prove()
+                self.assert_verdict(code, verdict, "prove", 0)
+                self.assertEqual(2, self.counted(), "identical inputs run nothing again")
+                self.assertEqual(({"a": True}, [True]),
+                                 ({row["patch"]: row["reused"] for row in record["patches"]},
+                                  [row["reused"] for row in record["baselines"]]))
+
+    def test_a_changed_classifier_judges_the_patch_again_at_the_same_head(self):
+        """#1660 box 1: FAILED_A_TEST no longer reads the script companion's FAILED summary as a
+        failed test. The patch is run again and judged by the new classifier: its run exits non-zero
+        with no failed test read, which #1566's mapping calls did-not-run (did-not-fail needs exit
+        0, which no classifier gives). The baseline, judged by its exit alone, is reused."""
+        self.proved_once()
+        self.rejudge(r'r"^FAILED \((failures|errors)="', r'r"^NEVER \((failures|errors)="')
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 1, "box 1", "did-not-run")
+        self.assertEqual(3, self.counted(), "the patch alone runs again")
+        self.assertEqual(({"a": "did-not-run"}, [False], [True]),
+                         (self.rows(record), [row["reused"] for row in record["patches"]],
+                          [row["reused"] for row in record["baselines"]]))
+
+    def test_a_changed_test_command_judges_the_baseline_and_the_patch_again(self):
+        """#1660 boxes 1 and 2: the script kind's command now only compiles the companion, so the
+        patch's run exits 0 and the reclassified example is did-not-fail, not the recorded proved."""
+        self.proved_once()
+        self.rejudge('("script", ("python3", "-I", "{project}")),',
+                     '("script", ("python3", "-I", "-m", "py_compile", "{project}")),')
+        code, record, verdict, _ = self.prove()
+        self.assert_verdict(code, verdict, "prove", 1, "box 1", "did-not-fail")
+        self.assertEqual(({"a": "did-not-fail"}, [False], [False]),
+                         (self.rows(record), [row["reused"] for row in record["patches"]],
+                          [row["reused"] for row in record["baselines"]]))
+        self.assertEqual([["python3", "-I", "-m", "py_compile", "tools/count_tests.py"]],
+                         [row["command"] for row in record["baselines"]])
+
+    def test_a_record_without_the_judge_it_was_made_by_is_not_reused(self):
+        """#1660 box 1: a prove record written before the key held the judge supplies no pass. A
+        patch row with no classifier identity runs the patch again; a baseline row with no command
+        runs the baseline and so the patch with it."""
+        self.proved_once()
+        path = self.log_dir() / "prove.json"
+        for field, rows, runs in (("judge", "patches", 3), ("command", "baselines", 5)):
+            with self.subTest(missing=field):
+                saved = json.loads(path.read_text())
+                for row in saved[rows]:
+                    self.assertIn(field, row)
+                    del row[field]
+                path.write_text(json.dumps(saved))
+                code, record, verdict, _ = self.prove()
+                self.assert_verdict(code, verdict, "prove", 0)
+                self.assertEqual(runs, self.counted())
+                self.assertEqual([False], [row["reused"] for row in record[rows]])
+
     def test_a_patch_run_that_does_not_end_in_a_whole_call_is_refused_by_name(self):
         """A mutation that hangs its test: the first call is running, the next refuses it."""
         self.count_project("a")
@@ -1167,6 +1240,8 @@ class FailedATest(unittest.TestCase):
             with self.subTest(kind=kind, failed=failed[1][:20]):
                 self.assertTrue(tool.FAILED_A_TEST[kind](*failed))
                 self.assertFalse(tool.FAILED_A_TEST[kind](*broken))
+        # #1660: prove keys a result on its kind's judge, so each kind has one of its own.
+        self.assertEqual(len(runnable), len({tool.judge(kind) for kind in runnable}))
 
 
 class Release(Harness):
