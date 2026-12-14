@@ -63,8 +63,9 @@
 #     STANDARDS.md describes as "a test that skips on the machine it runs on".
 #
 # Both modes skip the same halves: the build, the tests, the smoke test and the gateway image when
-# no .NET source changed, and Terraform and its tests when nothing under infra/ did, nor the floor's
-# file or its helper. .github/touches.sh says what each half is, and CI's jobs skip by the same
+# no .NET source changed, and Terraform and its tests when nothing under infra/ or contracts/ did,
+# whose files the Terraform suites read with file(), nor the floor's file or its helper.
+# .github/touches.sh says what each half is, and CI's jobs skip by the same
 # classifier, so a green full check predicts CI's verdict on the same diff. CI additionally runs
 # both halves when its workflow, the classifier, tools/smoke.sh, tools/image-check.sh or the image
 # scan's files change; this check does not, so a change to one of those is proved in CI, and
@@ -799,9 +800,9 @@ fi
 
 if ! $terraform_half; then
   if $full; then
-    echo "check: Terraform and its tests skipped: nothing under infra/ or the floor changed."
+    echo "check: Terraform and its tests skipped: nothing under infra/ or contracts/, nor the floor, changed."
   else
-    echo "pre-push: Terraform skipped: nothing under infra/ or the floor changed."
+    echo "pre-push: Terraform skipped: nothing under infra/ or contracts/, nor the floor, changed."
   fi
 elif [ -n "$terraform_bin" ]; then
   if [ "$terraform_used" = "$floor" ]; then

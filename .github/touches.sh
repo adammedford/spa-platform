@@ -2,7 +2,7 @@
 # Which half of the repository a change touches. Owner: integrator.
 #
 #     git diff --name-only <base>...<head> | .github/touches.sh build       # exit 0 when .NET changed
-#     git diff --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/ or the floor changed
+#     git diff --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/, contracts/ or the floor changed
 #     git diff --name-only <base>...<head> | .github/touches.sh workflows   # exit 0 when .claude/workflows/ changed
 #
 # tools/check.sh, which .githooks/pre-push runs, skips the build and Terraform when a change touches
@@ -31,8 +31,17 @@ case "${1:-}" in
   # has the SDK and the package cache, can run it (#1369).
   build) pattern='^(src|tests|fixtures|client|contracts|tools/spactl)/|\.(cs|csproj|props|targets|slnx|globalconfig)$|^(global\.json|nuget\.config|\.dockerignore|\.editorconfig)$|^BannedSymbols\.[^/]*\.txt$|^tools/analyzer_configs_build_tests\.py$' ;;
   # Every Terraform root and module is under infra/. The floor's file and the helper that reads it
-  # decide which Terraform checks them, so raising the floor runs them too (#69).
-  terraform) pattern='^infra/|^\.terraform-version$|^tools/terraform-floor\.sh$' ;;
+  # decide which Terraform checks them, so raising the floor runs them too (#69). The roots and their
+  # suites read contract files with file(), so a change to one alone changes what terraform test
+  # asserts (#1664): the cell module's suite reads runtime-contract.md -> Identity, s3-layout.md,
+  # resource-tags.md and the platform-config and infra-outputs schemas and examples, and lists
+  # contracts/changes/ with fileset(); the bootstrap suite reads registry.schema.json and the
+  # infra-outputs example; the PoC platform and apps suites read the schemas, examples and
+  # resource-tags.md; and the cell module's and the PoC platform root's variables and the apps root
+  # read the schemas too. The half counts the whole folder rather than a list of those files, which
+  # goes stale the next time a suite adds a read; .github/touches_tests.py derives the reads from
+  # infra/ and holds each one here.
+  terraform) pattern='^infra/|^contracts/|^\.terraform-version$|^tools/terraform-floor\.sh$' ;;
   # A workflow script, a test companion or a fixture the companions read: the companions share the
   # fixtures, so any change in the folder runs every one of them (#276).
   workflows) pattern='^\.claude/workflows/' ;;

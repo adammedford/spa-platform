@@ -11,7 +11,8 @@
 # can read the answer -- which halves of the repository the change touches. Those two run when
 # their inputs changed: the solution builds and every test project runs
 # for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
-# infra/ and the floor's own file and helper. The hook shares these path patterns
+# infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
+# and helper. The hook shares these path patterns
 # through .github/touches.sh. CI's decision step also runs both jobs, and the workflow companions,
 # for changes to its workflow, the classifier, tools/smoke.sh, tools/image-check.sh or the image
 # scan's script, policy and accepted findings, or when the base cannot be resolved.
@@ -806,7 +807,7 @@ jobs:
     name: Terraform
     runs-on: ubuntu-latest
     needs: documents
-    # Only when infra/ or the floor changed; the header says why this is an `if` and why it says `!cancelled()`.
+    # Only when infra/, contracts/ or the floor changed; the header says why this is an `if` and why it says `!cancelled()`.
     if: ${{ !cancelled() && needs.documents.outputs.terraform != 'false' }}
     steps:
       - uses: actions/checkout@v4

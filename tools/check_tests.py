@@ -163,7 +163,7 @@ HOOK_RAN = ("A-05, the steering documents, every ticket citation, the ticket num
             "the full-landing merges, the roadmap, the analysis guard, the endpoint paths, the mode split, "
             "the artifacts, the file modes")
 HOOK_BUILD_SKIPPED = "pre-push: build skipped: no .NET source changed."
-HOOK_TERRAFORM_SKIPPED = "pre-push: Terraform skipped: nothing under infra/ or the floor changed."
+HOOK_TERRAFORM_SKIPPED = "pre-push: Terraform skipped: nothing under infra/ or contracts/, nor the floor, changed."
 HOOK_FIX = "pre-push: fix it, or push with --no-verify if you mean it."
 
 # The steering check is handed the base A-05 judges against, for its authority rule's range
@@ -669,7 +669,7 @@ class FullModeTests(CheckTestCase):
         self.assertEqual(FULL_PYTHON_CHECKS + BUILD + TESTS + SMOKE + IMAGE, case.calls())
         # Shown, not hidden: a lane reads its failure from the log.
         self.assertIn("dotnet double ran: build --nologo --verbosity quiet", result.stdout)
-        self.assertIn("check: Terraform and its tests skipped: nothing under infra/ or the floor changed.",
+        self.assertIn("check: Terraform and its tests skipped: nothing under infra/ or contracts/, nor the floor, changed.",
                       result.stdout)
         self.assertNotIn("pre-push", result.stdout + result.stderr)
 
