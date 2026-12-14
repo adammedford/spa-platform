@@ -92,6 +92,12 @@ key there and still lists a continuity key set beside them. It holds N step 3 to
 forms, step 4's count to the bastion's service, D0 and D2 to the bastion's two keys, and C1 to the
 bastion's task as the hop.
 
+**Walk 3 on #1359 (#1654).** #244's "Secret rotation walked" box is ticked on its walk at `71d8602`, and
+#1359 carries the walk again across both notes, but Stage 0 read no box of #1359, so walk 3 was never
+offered. `SkillOffersEachWalkOnItsOwnTicket` runs Stage 0's loop and its "Offering W's walks" block as
+written, against a double of `gh` over fixture tickets whose box lines are the tracker's: walk 3 is
+offered on #1359's box alone, to both notes and to #1359, and the other walks on #244's.
+
 Checkout inputs: .claude/skills/wiz/*.md .gitignore infra/envs/poc/platform/terraform.tfvars.example tools/scripts/poc/platform-tfvars.sh infra/modules/idp-cognito/main.tf tests/e2e/Program.cs tests/e2e/Deployed/LoginKindsTests.cs tests/e2e/Stack/StackSwitch.cs tests/e2e/Stack/RollingDeployLoop.cs tests/e2e/Stack/ContinuityObserver.cs tests/e2e/Stack/DeployedStack.cs tools/wiz_d6.sh tools/wiz_row_post.py tools/wiz_redact.py tests/e2e/SittingBrowser/Observations.cs tests/e2e/SittingBrowser/ObservationLine.cs tests/e2e/SittingBrowser/SittingBrowser.cs tests/e2e/SittingBrowser/SittingCommand.cs
 """
 from __future__ import annotations
@@ -1436,6 +1442,159 @@ class WizPassword(Sitting):
         while self.read("clip").count("<end>") < 2 and datetime.datetime.now() < deadline:
             subprocess.run(["/bin/sleep", "0.2"], check=False)
         self.assertEqual(self.read("clip"), f"{self.CANARY}<end>\n<end>\n", "the job did not outlive the call")
+
+
+class SkillOffersEachWalkOnItsOwnTicket(unittest.TestCase):
+    """Stage 0 offers walk 3 on #1359's box, and walks 1, 2, 4 and 5 on #244's (#1654).
+
+    Stage 0 read boxes only from #63, #242, #236, #244 and #348. #244's "Secret rotation walked" box is
+    ticked on its walk at `71d8602`, and #1359 carries the walk again across both notes, so a sitting C
+    started with #1359 open never offered walk 3 and #1359's evidence was never collected. Each case runs
+    Stage 0's loop and its "Offering W's walks" block as the skill writes them, against a double of `gh`
+    that answers from fixture tickets and applies the loop's own `--jq` programs through jq.
+    """
+
+    # The box lines of #244 and #1359 as the tracker held them on 2026-12-14, an independent source for the
+    # text each walk's box starts with.
+    BOXES_244 = (
+        "Deploy and teardown exercised by 6.9: ticked on #63's and #242's deploy and teardown posts, each naming "
+        "the runbook file and the `main` commit followed, with any step that differed posted here",
+        'Release rollback walked, posted here under "## Release rollback"',
+        'Registry rollback walked, posted here under "## Registry rollback"',
+        'Secret rotation walked, posted here under "## Secret rotation"',
+        'Ending an app\'s sessions walked, posted here under "## Ending an app\'s sessions"',
+        'Gateway rollback walked, posted here under "## Gateway rollback", or ticked on #242\'s `rollback.sh` run '
+        "as Q97 allows",
+    )
+    BOXES_1359 = (
+        "Secret rotation walked at sitting C from `docs/runbooks/secret-rotation.md` and "
+        "`docs/runbooks/poc/proof-cell.md` together, as written on `main`, posted here under \"## Secret rotation\" "
+        "naming the commit, each command, its exit code and the observables above, redacted",
+        "Any step of either note that differed is posted here, with the workstream 6 follow-up it filed",
+    )
+    WALK_3 = ("walk 3, Secret rotation: offered, secret-rotation.md and poc/proof-cell.md together, posts on #1359 "
+              "under ## Secret rotation")
+
+    GH = r"""#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+args = sys.argv[1:]
+fixtures = os.environ["GH_FIXTURES"]
+jq = args[args.index("--jq") + 1] if "--jq" in args else None
+if args[:2] == ["issue", "view"]:
+    ticket = json.load(open(os.path.join(fixtures, args[2] + ".json")))
+    fields = args[args.index("--json") + 1].split(",")
+    out = {k: ticket[k] for k in fields}
+elif args[0] == "api":
+    n = re.fullmatch(r"repos/\{owner\}/\{repo\}/issues/(\d+)/dependencies/blocked_by", args[1]).group(1)
+    out = json.load(open(os.path.join(fixtures, n + ".json")))["blocked_by"]
+else:
+    sys.exit("gh double: unexpected call " + " ".join(args))
+text = json.dumps(out)
+if jq is None:
+    print(text)
+else:
+    sys.exit(subprocess.run(["jq", "-r", jq], input=text, text=True).returncode)
+"""
+
+    def ticket(self, n: int, title: str, boxes: tuple[str, ...], ticked: set[int], state: str = "OPEN") -> None:
+        lines = "\n".join(f"- [{'x' if i in ticked else ' '}] {box}" for i, box in enumerate(boxes))
+        body = f"## Acceptance criteria\n\n{lines}\n"
+        (self.fixtures / f"{n}.json").write_text(json.dumps(
+            {"number": n, "state": state, "title": title, "body": body, "blocked_by": []}))
+
+    def setUp(self) -> None:
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix="wiz-walks-")).resolve()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.fixtures = self.dir / "tickets"
+        self.fixtures.mkdir()
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "gh").write_text(self.GH)
+        (bin_dir / "gh").chmod(0o755)
+        jq = shutil.which("jq")
+        self.assertIsNotNone(jq, "jq is not on PATH")
+        self.env = {"PATH": ":".join(dict.fromkeys([str(bin_dir), str(pathlib.Path(jq).parent), tool_path()])),
+                    "GH_FIXTURES": str(self.fixtures), "LC_ALL": "C"}
+        for n in (63, 242, 236, 348):
+            self.ticket(n, f"ticket {n}", ("Done",), {0})
+
+    def stage_0(self) -> str:
+        section = re.search(r"^## Stage 0: where things stand$.*?(?=^## The sittings$)", (SKILL / "SKILL.md").read_text(),
+                            re.S | re.M)
+        self.assertIsNotNone(section, "SKILL.md has no Stage 0 section")
+        return section.group(0)
+
+    def offer(self) -> subprocess.CompletedProcess:
+        section = re.search(r"\*\*Offering W's walks\.\*\*.*?(?=^\*\*Offering D\.\*\*)", self.stage_0(), re.S | re.M)
+        self.assertIsNotNone(section, "Stage 0 has no Offering W's walks section before Offering D")
+        blocks = re.findall(r"^(python3 -I - <<'EOF'\n.*?^EOF)$", section.group(0), re.M | re.S)
+        self.assertEqual(len(blocks), 1, f"Offering W's walks should hold one Python block: {blocks}")
+        return subprocess.run(["/bin/bash", "-c", blocks[0]], cwd=self.dir, env=self.env, capture_output=True,
+                              text=True, timeout=60, check=False)
+
+    def walks(self, ticked_244: set[int], ticked_1359: set[int], state_1359: str = "OPEN") -> list[str]:
+        self.ticket(244, "Runbook walks", self.BOXES_244, ticked_244, "CLOSED" if len(ticked_244) == 6 else "OPEN")
+        self.ticket(1359, "Secret rotation walked again", self.BOXES_1359, ticked_1359, state_1359)
+        done = self.offer()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
+
+    ALL = {0, 1, 2, 3, 4, 5}
+
+    def test_with_244s_rotation_box_ticked_and_1359_open_walk_3_is_offered_on_both_notes_to_1359(self) -> None:
+        lines = self.walks(self.ALL, set())
+        self.assertIn(self.WALK_3, lines)
+        for walk in (1, 2, 4, 5):
+            self.assertIn(f"walk {walk},", " ".join(line for line in lines if "not offered" in line))
+
+    def test_with_both_complete_walk_3_is_absent(self) -> None:
+        lines = self.walks(self.ALL, {0, 1})
+        self.assertIn("walk 3, Secret rotation: not offered, #1359's box is ticked", lines)
+        self.assertFalse([line for line in lines if line.endswith(("under ## Secret rotation",))], lines)
+
+    def test_other_open_walks_appear_beside_walk_3_and_without_it(self) -> None:
+        open_244 = self.ALL - {1, 4}   # release rollback and ending an app's sessions left open
+        offered = [line for line in self.walks(open_244, set()) if ": offered," in line]
+        self.assertEqual([line.split(",")[0] for line in offered], ["walk 1", "walk 3", "walk 4"], offered)
+        self.assertIn("walk 1, Release rollback: offered, release-rollback.md, posts on #244 under ## Release rollback",
+                      offered)
+        offered = [line for line in self.walks(open_244, {0, 1}) if ": offered," in line]
+        self.assertEqual([line.split(",")[0] for line in offered], ["walk 1", "walk 4"], offered)
+
+    def test_244s_open_rotation_box_does_not_offer_walk_3(self) -> None:
+        # The old walk's box and the new evidence are independent: walk 3 posts on #1359 alone.
+        lines = self.walks(self.ALL - {3}, {0, 1})
+        self.assertIn("walk 3, Secret rotation: not offered, #1359's box is ticked", lines)
+
+    def test_a_closed_ticket_offers_none_of_its_walks(self) -> None:
+        lines = self.walks(self.ALL, set(), state_1359="CLOSED")
+        self.assertIn("walk 3, Secret rotation: not offered, #1359 is closed", lines)
+
+    def test_a_box_the_ticket_no_longer_carries_stops_the_offer(self) -> None:
+        boxes = tuple(box.replace("Secret rotation walked at sitting C", "Rotation walked") for box in self.BOXES_1359)
+        self.ticket(244, "Runbook walks", self.BOXES_244, self.ALL, "CLOSED")
+        self.ticket(1359, "Secret rotation walked again", boxes, set())
+        done = self.offer()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("#1359 has no box starting 'Secret rotation walked at sitting C'", done.stderr)
+
+    def test_stage_0s_loop_reads_1359s_open_boxes(self) -> None:
+        self.ticket(244, "Runbook walks", self.BOXES_244, self.ALL, "CLOSED")
+        self.ticket(1359, "Secret rotation walked again", self.BOXES_1359, set())
+        loop = re.search(r"^for n in [0-9 ]+; do\n.*?^done$", self.stage_0(), re.M | re.S)
+        self.assertIsNotNone(loop, "Stage 0 has no tracker loop")
+        done = subprocess.run(["/bin/bash", "-c", loop.group(0)], cwd=self.dir, env=self.env, capture_output=True,
+                              text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = done.stdout.splitlines()
+        self.assertIn("#1359 OPEN Secret rotation walked again", lines)
+        self.assertIn(f"- [ ] {self.BOXES_1359[0]}", lines)
+
+    def test_the_skill_reads_1359_first_and_w_posts_walk_3_there(self) -> None:
+        flat = " ".join((SKILL / "SKILL.md").read_text().split())
+        self.assertIn("#1359 (secret rotation walked again across both notes, which W's walk 3 posts on)", flat)
+        c = " ".join((SKILL / "c.md").read_text().split())
+        self.assertIn("except walk 3's: it goes on #1359 under `## Secret rotation`", c)
 
 
 if __name__ == "__main__":

@@ -159,9 +159,10 @@ comment of 2026-10-27 is the worked example; post the same shape.
 
 Post on #63: the test's run, and the clause's five steps with addresses and actions only.
 
-**W, the runbook walks (#244 boxes 2 to 6; #286 Q86 to Q99).** After C3 and before R, where Adam
-placed them once #468 had put R, T and N between C3 and C4
-(https://github.com/adammedford/spa-platform/issues/286#issuecomment-6507230119). A walk runs every
+**W, the runbook walks (#244 boxes 2 to 6, #1359 for walk 3; #286 Q86 to Q99).** After C3 and
+before R, where Adam placed them once #468 had put R, T and N between C3 and C4
+(https://github.com/adammedford/spa-platform/issues/286#issuecomment-6507230119). W runs the walks
+Stage 0's "Offering W's walks" offered. A walk runs every
 command of one runbook once, as written on `main`, against the deployed cell, and passes only if the
 runbook worked unedited (Q87). Five walks, in Q95's order, each from its file under
 `docs/runbooks/`, `docs/runbooks/poc/` included:
