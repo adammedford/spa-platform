@@ -607,7 +607,13 @@ jobs:
 
   scripts-bash-3-2:
     name: Scripts under bash 3.2
-    runs-on: macos-latest
+    # Intel, not macos-latest: the arm64 pool macos-latest draws from ran short, and on run #916
+    # (14 December) GitHub gave up after 15 minutes with "The job was not acquired by Runner of
+    # type hosted even after multiple attempts", which reads as a cancelled job and turns the run
+    # red; the runs of 1, 7 and 9 December ended the same way at the same 15 minutes. /bin/bash is
+    # 3.2 on every macOS image, so the SCRIPT_TESTS_REQUIRE_BASH guard below still holds; the cost
+    # is that this label retires with GitHub's Intel images, and the job then fails loudly.
+    runs-on: macos-15-intel
     # The companion's gh is a double and nothing here reaches AWS, so no token beyond reading the
     # repository, and no OIDC token.
     permissions:
@@ -623,9 +629,9 @@ jobs:
       - name: tools/land.sh before, at and after its merge, under the bash 3.2 macOS ships
         # The Linux runner has bash 5, so it can never show a failure only 3.2 has: under set -u,
         # 3.2 calls an empty "${array[@]}" an unbound variable where 5 expands it to nothing. The
-        # variable makes the companion fail, not skip, when /bin/bash is not 3.2, which is why
-        # this is macos-latest and not a pinned image: an image that changes the shell turns the
-        # job red rather than quietly testing bash 5. Free while the repository is public (D-3).
+        # variable makes the companion fail, not skip, when /bin/bash is not 3.2, so an image that
+        # changes the shell turns the job red rather than quietly testing bash 5. Free while the
+        # repository is public (D-3).
         env:
           SCRIPT_TESTS_REQUIRE_BASH: "3.2"
         run: python3 -I tools/land_tests.py
