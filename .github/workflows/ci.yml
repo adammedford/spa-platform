@@ -316,6 +316,13 @@ jobs:
         # the land.sh companion below runs only one case of each.
         run: python3 -I tools/decision_citation_tests.py
 
+      - name: The ticket-shape check fails each rule's breach and passes the bodies it must pass
+        # When tools/ticket_shape.py rejects a ready-for-agent ticket, ticket-shape.yml
+        # relabels it needs-triage (#247). tools/overnight_collect.py imports the checker,
+        # and the retro's filing step runs it. The companion tests each rule against the
+        # bodies #247 names, as filed.
+        run: python3 -I tools/ticket_shape_tests.py
+
       - name: The overnight answers reader lists the questions that wait on a landing, and whether a Confirm covers each
         # tools/land.sh prints, before it merges, each question on an open `Overnight <date>` issue
         # that names the pull request or a ticket it closes (#531), and this is the code that reads
