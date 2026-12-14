@@ -74,7 +74,10 @@ tools/check.sh --full --port 5180               # and the tests, the smoke test,
 - **Tests run on Microsoft Testing Platform**, set in `global.json`. Name what to run with `--solution` or `--project`: both forms work on every .NET 10 SDK.
 - **A project named `*Tests` is a test project.** `Directory.Build.props` makes it an executable and adds xUnit v3. Do not add xUnit yourself.
 - **Packages:** add `<PackageReference Include="Name" />` with no version to your own project file. The version comes from `Directory.Packages.props`.
-- **Warnings are errors.** Package advisories are the exception: they warn.
+- **Warnings are errors.** Package advisories are the exception, by severity. A low or moderate
+  one (NU1901, NU1902) warns everywhere. A high or critical one (NU1903, NU1904) warns in a local
+  build and fails in CI; an accepted one is a `NuGetAuditSuppress` item in `Directory.Build.props`,
+  whose comment gives the rule.
 - **Analyzers run in every build**, `dotnet build`, `tools/check.sh` and CI alike, at
   `AnalysisLevel` `10-all` (ADR-0035). A diagnostic id names its analyzer by prefix: `CA` is the
   SDK's code-quality rules, `IDE` its code-style rules, `MA` Meziantou, `VSTHRD` VS Threading,
