@@ -12,7 +12,7 @@ parallel and each needs to know what it owns. This file cuts the same work the o
 gateway's own capability ladder, from "the process starts" to a release an enterprise could adopt.
 It adds no work. It names the order the gateway's capabilities arrive in, what each one is proved
 by, and — at the top of the ladder, where the plan thins out — what a mature release still needs
-that nothing has yet written down.
+and where each of those needs is now owned.
 
 Owner: integrator. The plan is the plan; where this file and `docs/plan/` disagree about a task, the
 plan is right and this file is stale.
@@ -340,13 +340,16 @@ the ladder's coverage of the plan is complete rather than nearly complete.
 
 **Plan rows.** `I-7`, `6.8`
 
-## What a mature release still needs, and nothing has written down
+## What a mature release still needs
 
-Ten gaps, found by reading the plan against the question "could another team adopt this". Each is a
-gap in the **written plan**, not a task: `docs/plan/` is a frozen export and never edited in place,
+Ten gaps, found by reading the plan against the question "could another team adopt this". Each was
+a gap in the **written plan**, not a task: `docs/plan/` is a frozen export and never edited in place,
 so nothing here is committed work until it is an ADR, a row in a fresh export, or a change request,
 an issue labelled `change-request` that the human decides in a decision comment
-(`docs/agents/tracker-policy.md`, "Change requests"). Each names where it would land.
+(`docs/agents/tracker-policy.md`, "Change requests"). Each now has a home, and the register keeps it:
+`docs/gaps.md` → GAP-3 to GAP-12, whose Status column says whether a gap has closed, with its merge,
+or which issue owns it. The table below names where each was expected to land; the paragraphs argue
+each gap as it was found.
 
 | # | Gap | Where it lands |
 | --- | --- | --- |
@@ -356,7 +359,7 @@ an issue labelled `change-request` that the human decides in a decision comment
 | MR-4 | No upstream timeout, no per-app bound, no trigger for rate limiting | The proxy and the request gate |
 | MR-5 | No catalogue of what the gateway does when a dependency is down | The contracts, and the negative suite |
 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on | `contracts/telemetry.md` |
-| MR-7 | Package advisories only warn, and no cadence moves the pins | The build properties, and an ADR |
+| MR-7 | Package advisories only warn, and no cadence moves the pins | The build properties, by the change request #1679 |
 | MR-8 | Platform configuration is not validated at start-up | Hosting, and the smoke test |
 | MR-9 | A rollback across a session-record change is undefined | S8, with the durable store |
 | MR-10 | No support statement and no service objectives, so "mature" has no measure | S10 |
