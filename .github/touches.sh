@@ -35,10 +35,12 @@ case "${1:-}" in
   # suites read contract files with file(), so a change to one alone changes what terraform test
   # asserts (#1664): the cell module's suite reads runtime-contract.md -> Identity, s3-layout.md,
   # resource-tags.md and the platform-config and infra-outputs schemas and examples, and lists
-  # contracts/changes/ with fileset(); the bootstrap suite reads registry.schema.json; the cell
-  # module's and the PoC roots' variables and the apps root read the schemas too. The half counts the
-  # whole folder rather than a list of those files, which goes stale the next time a suite adds a
-  # read; .github/touches_tests.py derives the reads from infra/ and holds each one here.
+  # contracts/changes/ with fileset(); the bootstrap suite reads registry.schema.json and the
+  # infra-outputs example; the PoC platform and apps suites read the schemas, examples and
+  # resource-tags.md; and the cell module's and the PoC platform root's variables and the apps root
+  # read the schemas too. The half counts the whole folder rather than a list of those files, which
+  # goes stale the next time a suite adds a read; .github/touches_tests.py derives the reads from
+  # infra/ and holds each one here.
   terraform) pattern='^infra/|^contracts/|^\.terraform-version$|^tools/terraform-floor\.sh$' ;;
   # A workflow script, a test companion or a fixture the companions read: the companions share the
   # fixtures, so any change in the folder runs every one of them (#276).
