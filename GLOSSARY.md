@@ -69,8 +69,9 @@ the marker's text, the session state an app's page shows on an `other` line, or 
 message when an AWS call fails. _Avoid_: "read-back", which the glossary keeps for AWS's own API
 report, and "screenshot".
 
-**Observation box** — an acceptance box whose evidence is a count reported by a later run's retro,
-such as #109's per-run refusal count. A ticket whose open boxes are all observation boxes is an
+**Observation box** — an acceptance box whose evidence is what a later run's record shows: a count
+its retro reports, such as #109's per-run refusal count, or a lane's comments, report or logs in
+that run, such as #1386's Status note. A ticket whose open boxes are all observation boxes is an
 observation ticket. Its ticket's routing, dependencies and how it is ticked:
 `docs/agents/tracker-policy.md` → "This repository's additions", ticket-shape rule 2. _Avoid_:
 "sitting box" for a criterion that needs later run evidence rather than a hands-on sitting.
