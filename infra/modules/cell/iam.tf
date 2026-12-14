@@ -52,6 +52,19 @@ locals {
     ":parameter${trimsuffix(var.data_protection_parameter_prefix, "/")}",
   ])
 
+  # The ring's customer-managed key as an ARN, or null for the account's aws/ssm key (#1665). The
+  # input is a key ARN or a key id (variables.tf); a key id is the key of that id in this account
+  # and Region, which is where Parameter Store resolves it.
+  key_ring_kms_key_arn = (
+    var.data_protection_kms_key_id == "" ? null :
+    startswith(var.data_protection_kms_key_id, "arn:") ? var.data_protection_kms_key_id :
+    join("", [
+      "arn:${data.aws_partition.current.partition}:kms:",
+      "${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}",
+      ":key/${var.data_protection_kms_key_id}",
+    ])
+  )
+
   # The tags the gateway puts on each ring parameter it creates (#274): the platform's two, and
   # ManagedBy = gateway, since Terraform does not manage them (contracts/resource-tags.md).
   key_ring_tags = {
@@ -196,9 +209,10 @@ data "aws_iam_policy_document" "task" {
   # https://docs.aws.amazon.com/systems-manager/latest/userguide/ps-restrict-decryption.html
   # A customer-managed replacement key requires a reviewed, explicit kms:Decrypt grant for that
   # key; the AWS-managed-key assumption does not extend to customer-managed keys. The key ring's
-  # parameters below are SecureStrings the gateway writes as well as reads, so a customer-managed
-  # key, if data_protection_kms_key_id ever sets one, needs its encrypt side granted too, beside
-  # kms:Decrypt (P2-2 decision 12).
+  # parameters below are SecureStrings the gateway writes as well as reads, so the customer-managed
+  # key data_protection_kms_key_id sets is granted its encrypt side beside kms:Decrypt, in
+  # KmsKeyRing below (P2-2 decision 12, #1665). That grant is the ring's key alone, not these
+  # parameters'.
   statement {
     sid    = "ReadClientSecrets"
     effect = "Allow"
@@ -213,7 +227,7 @@ data "aws_iam_policy_document" "task" {
   # whole grant, below (#1167). They were the one statement on "*", and the tests now hold that no
   # statement is, and that no statement under any sid names an ssmmessages action.
 
-  # Continuity (#338). The three statements below exist only behind their inputs, so a Phase 1 cell
+  # Continuity (#338). The four statements below exist only behind their inputs, so a Phase 1 cell
   # holds the two grants above and nothing else.
   #
   # The DynamoDB store's five operations (change request P2-1, item 5 and Decision 7): GetItem, a
@@ -298,6 +312,32 @@ data "aws_iam_policy_document" "task" {
         test     = "ForAllValues:StringEquals"
         variable = "aws:TagKeys"
         values   = keys(local.key_ring_tags)
+      }
+    }
+  }
+
+  # The ring's customer-managed key, behind data_protection_kms_key_id (#1665). Systems Manager
+  # encrypts a standard-tier SecureString with kms:Encrypt on PutParameter and decrypts it with
+  # kms:Decrypt on a read WithDecryption, in the caller's name, so the role needs both on the key
+  # (contracts/runtime-contract.md -> "Identity"); a standard parameter takes no data key, so no
+  # GenerateDataKey. The resource is the key's ARN, which variables.tf holds the input to: an alias
+  # ARN as the resource would authorise nothing on the key. kms:ViaService confines the grant to
+  # calls Parameter Store makes in this Region, the one way the gateway reaches the key:
+  # https://docs.aws.amazon.com/kms/latest/developerguide/conditions-kms.html#conditions-kms-via-service
+  # The key's own policy has to admit the role too; that policy is the key owner's, not this module's.
+  dynamic "statement" {
+    for_each = local.key_ring_kms_key_arn != null ? [1] : []
+
+    content {
+      sid       = "KmsKeyRing"
+      effect    = "Allow"
+      actions   = ["kms:Encrypt", "kms:Decrypt"]
+      resources = [local.key_ring_kms_key_arn]
+
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${data.aws_region.current.region}.amazonaws.com"]
       }
     }
   }

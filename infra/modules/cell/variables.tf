@@ -400,18 +400,23 @@ variable "data_protection_parameter_prefix" {
 variable "data_protection_kms_key_id" {
   description = <<-EOT
     The KMS key the ring's SecureString parameters are encrypted under, or empty for the account's
-    aws/ssm key. Empty at G6 (#332 D6: no customer-managed key). A customer-managed key needs its
-    kms:Encrypt and kms:Decrypt granted to the task role, which this module does not hold; see the
-    comment beside the client secrets' grant in iam.tf.
+    aws/ssm key. Empty at G6 (#332 D6: no customer-managed key). Set, it is a key id or a key ARN,
+    and the task role is granted kms:Encrypt and kms:Decrypt on that key alone, through Systems
+    Manager (iam.tf -> KmsKeyRing, #1665). The key's own policy has to admit the role as well.
   EOT
   type        = string
   default     = ""
 
-  # The API's own KeyId pattern (P2-2 decision 15), which admits a key id, a key ARN, an alias and
-  # an alias ARN.
+  # Narrower than the API's own KeyId pattern (P2-2 decision 15), which admits an alias and an alias
+  # ARN as well. An IAM statement whose resource is an alias ARN authorises no cryptographic
+  # operation on the key the alias names, so the grant has to name the key (#1665). A bare key id
+  # is granted as this account's key in this Region, where Parameter Store resolves it.
   validation {
-    condition     = var.data_protection_kms_key_id == "" || can(regex("^[a-zA-Z0-9:/_-]{1,256}$", var.data_protection_kms_key_id))
-    error_message = "data_protection_kms_key_id is empty, or a KMS key id, key ARN, alias or alias ARN (^[a-zA-Z0-9:/_-]{1,256}$)."
+    condition = var.data_protection_kms_key_id == "" || can(regex(
+      "^(arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/)?(mrk-[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+      var.data_protection_kms_key_id
+    ))
+    error_message = "data_protection_kms_key_id is empty, or a KMS key id or key ARN. An alias or alias ARN is refused: the task role's grant has to name the key itself, and an IAM grant on an alias authorises nothing on its key (#1665)."
   }
 
   validation {
