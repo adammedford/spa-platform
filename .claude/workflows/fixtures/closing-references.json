@@ -69,6 +69,11 @@
   { "why": "a relative link merges", "description": "Fixes [the bug](/o/r/issues/145)", "commits": ["The change under review"], "unnamed": [] },
   { "why": "the keyword alone on its line merges", "description": "Fixes\n[the bug](https://github.com/o/r/issues/151)", "commits": ["The change under review"], "unnamed": [] },
   { "why": "a bold link merges", "description": "Fixes **[the bug](https://github.com/o/r/issues/165)**", "commits": ["The change under review"], "unnamed": [] },
-  { "why": "a link beside a pull request URL merges", "description": "Fixes [the bug](https://github.com/o/r/pull/165)", "commits": ["The change under review"], "unnamed": [] }
+  { "why": "a link beside a pull request URL merges", "description": "Fixes [the bug](https://github.com/o/r/pull/165)", "commits": ["The change under review"], "unnamed": [] },
+  { "why": "a carriage return between the keyword and the number", "description": "Fixes\r#352", "commits": ["The change under review"], "unnamed": ["352"] },
+  { "why": "a vertical tab between the keyword and the number", "description": "Fixes\u000b#352", "commits": ["The change under review"], "unnamed": ["352"] },
+  { "why": "a long s is no s to the rule", "description": "cloſes #352", "commits": ["The change under review"], "unnamed": [] },
+  { "why": "a dotted capital I is no i to the rule", "description": "fİx #352", "commits": ["The change under review"], "unnamed": [] },
+  { "why": "a digit outside ASCII is no digit to the rule", "description": "Fixes #٣٥٢", "commits": ["The change under review"], "unnamed": [] }
  ]
 }
