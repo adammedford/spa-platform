@@ -86,6 +86,7 @@ public sealed class DeployedStack : IBrowserStack
     private readonly IBrowser browser;
     private readonly CellAws aws;
     private readonly ICommandRunner runner;
+    private readonly Func<string, string?> environment;
     private readonly CellRuleLog rules;
     private readonly ForeignSites foreign;
     private readonly string outputsPath;
@@ -97,11 +98,12 @@ public sealed class DeployedStack : IBrowserStack
     private string user = User;
     private HttpClient? raw;
 
-    private DeployedStack(Cell cell, ICommandRunner runner, IBrowser browser, ForeignSites foreign, string outputsPath, int tunnelPort, DateTimeOffset started,
-        System.Net.Security.RemoteCertificateValidationCallback? rawValidation, TimeSpan ruleArrival)
+    private DeployedStack(Cell cell, ICommandRunner runner, Func<string, string?> environment, IBrowser browser, ForeignSites foreign, string outputsPath, int tunnelPort,
+        DateTimeOffset started, System.Net.Security.RemoteCertificateValidationCallback? rawValidation, TimeSpan ruleArrival)
     {
         Cell = cell;
         this.runner = runner;
+        this.environment = environment;
         aws = new CellAws(cell, runner);
         rules = new CellRuleLog(aws, ruleArrival);
         this.rawValidation = rawValidation;
@@ -189,7 +191,8 @@ public sealed class DeployedStack : IBrowserStack
                 $"--host-resolver-rules={foreign.ResolverRules}, {cell.ResolverRule(port)}",
                 ForeignSites.TrustSwitch([foreign.Spki, .. setup.TrustedKeys]));
 
-            return new DeployedStack(cell, setup.Runner, browser, foreign, setup.OutputsPath, port, DateTimeOffset.UtcNow - ClockMargin, setup.RawValidation, setup.RuleArrival ?? LogArrival);
+            return new DeployedStack(cell, setup.Runner, setup.Environment, browser, foreign, setup.OutputsPath, port, DateTimeOffset.UtcNow - ClockMargin, setup.RawValidation,
+                setup.RuleArrival ?? LogArrival);
         }
         catch
         {
@@ -442,24 +445,29 @@ public sealed class DeployedStack : IBrowserStack
         AwsProject.Read(AwsProject.PathIn(FixtureFiles.RepositoryRoot)),
         SendRawAsync));
 
-    private static string PlatformConfig(string why) =>
-        Environment.GetEnvironmentVariable(PlatformConfigVariable) is { Length: > 0 } named
+    private string PlatformConfig(string why) =>
+        environment(PlatformConfigVariable) is { Length: > 0 } named
             ? named
             : throw new InvalidOperationException(
                 $"{why}, which needs {PlatformConfigVariable}: the platform configuration the gateway runs with, as seed.sh reads it from the task definition.");
 
     /// <summary><c>SPACTL</c> when it names an executable, else <c>dotnet run --project tools/spactl</c>, as <c>tools/scripts/poc/seed.sh</c> runs it.</summary>
-    private static string[] Spactl() =>
-        Environment.GetEnvironmentVariable("SPACTL") is { Length: > 0 } spactl
+    private string[] Spactl() =>
+        environment("SPACTL") is { Length: > 0 } spactl
             ? [spactl]
             : ["dotnet", "run", "--project", Path.Combine(FixtureFiles.RepositoryRoot, "tools", "spactl"), "--"];
 
-    private static Task<string> SpactlAsync(string[] arguments) => SpactlAsync(arguments, TestContext.Current.CancellationToken);
+    private Task<string> SpactlAsync(string[] arguments) => SpactlAsync(arguments, TestContext.Current.CancellationToken);
 
-    private static Task<string> SpactlAsync(string[] arguments, CancellationToken ct)
+    /// <summary>
+    /// spactl on this stack's runner, the one its setup hands it, as the onboarding runs it, so a test's
+    /// recorded runner sees and answers a release's publish and switch (#1712). The call adds nothing to
+    /// the environment, as it never has: the argv and the environment the cell sees are unchanged.
+    /// </summary>
+    private Task<string> SpactlAsync(string[] arguments, CancellationToken ct)
     {
         string[] command = Spactl();
-        return new ProcessCommandRunner().RunAsync(command[0], [.. command.Skip(1), .. arguments], ct);
+        return runner.RunAsync(command[0], [.. command.Skip(1), .. arguments], ct);
     }
 
     private static bool MessageStarts(JsonElement line, string message) =>
@@ -523,4 +531,11 @@ internal sealed record DeployedStackSetup(Cell Cell, string OutputsPath, IComman
 
     /// <summary>The wait after the last stack ended; <see cref="DeployedStack.Quiet"/> when null.</summary>
     public TimeSpan? Quiet { get; init; }
+
+    /// <summary>
+    /// Where the stack reads <c>SPACTL</c> and <see cref="DeployedStack.PlatformConfigVariable"/>: the
+    /// process's variables in a sitting; in a test, the test's own, so a row's spactl argv is the test's
+    /// to name and no test sets a variable the process shares (#1712).
+    /// </summary>
+    public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
 }
