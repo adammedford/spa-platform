@@ -11,7 +11,9 @@
 // what it said; the appliers and the hand-over report what they were asked to do instead of doing it. The
 // window courier serves the records of .claude/workflows/fixtures/follow-ups-reader.json (#1714); the
 // discovery courier runs the real tools/follow_ups_reader.py discovery step against a gh double that
-// answers from the served pull requests (#1716), and its knobs bend what the courier hands back. No agent, gh or network call is
+// answers from the served pull requests (#1716), and its knobs bend what the courier hands back. Each row
+// of .claude/workflows/fixtures/overnight-questions.json, the questions case table, is served as the
+// Overnight issue's comments to the after pass (#1699). No agent, gh or network call is
 // made. The main checkout the script is given is a throwaway git repository with this repository's
 // .gitignore, and a stubbed agent writes every PHASE FILE and OUTPUT FILE its prompt names into it,
 // so a rerun reads back what the first run left. Every stub's return is validated against the
@@ -2895,10 +2897,11 @@ try {
   //      From a comment holding two full-form questions and a four-row table the reader yields six questions numbered
   //      Q1 to Q6, each row's recommendation its recommendation and the standing answer's yes its answer, so Apply
   //      sorts and sends the classifier exactly what it does for the same four written in the full form; the draft
-  //      Confirm command covers all six on "Confirm Q1 to Q6."; and a row the reader cannot number refuses the
-  //      comment, as a comment with no readable question does. The row, its heading and its answer line are built from
-  //      the example overnight.js's report prompt gives, read from that file (CODING_STANDARDS.md, "A guard reads the
-  //      thing it guards").
+  //      Confirm command covers all six on "Confirm Q1 to Q6."; and a full-form question with no Recommended: line
+  //      above the table does not carry it. The row, its heading and its answer line are built from the example
+  //      overnight.js's report prompt gives, read from that file (CODING_STANDARDS.md, "A guard reads the thing it
+  //      guards"). The rows the reader refuses (an unnumbered row, a bare "Q5") and an options table outside the
+  //      heading are rows of the questions case table, which 21b runs (#1699 Q8).
   checks++
   {
     const overnightSrc = fs.readFileSync(path.join(here, 'overnight.js'), 'utf8')
@@ -2956,21 +2959,6 @@ try {
     try { cj = JSON.parse(cli.stdout) } catch { /* reported below */ }
     if (!cj || cj.total !== 6 || JSON.stringify(cj.coveredList) !== '[1,2,3,4,5,6]' || cj.confirmed !== 6 || cj.applied !== 4 || JSON.stringify((cj.open || []).map((o) => o.q)) !== '[1,2]') fail(`pre-accepted rows: confirm_draft.mjs on "Confirm Q1 to Q6." gave ${cli.stdout}${cli.stderr}`)
 
-    // A row the reader cannot number is a refusal naming the comment, and none of that comment is read; the other
-    // comments still are.
-    const UNNUMBERED = ticket(72, `${FULL}\n${TABLE.replace(row(5, 5, 'Split the guide section?', 'No split; one section.'), `| Q-five | (${cite(330)} Q5) | Split the guide section? | No split; one section. |`)}`)
-    if (!UNNUMBERED.body.includes('| Q-five |') || UNNUMBERED.body.includes('**Q5.**')) fail('pre-accepted rows: the unnumbered fixture changed no row, so the refusal check below read nothing')
-    const other = comment(73, `## Questions: ${cite(331)}, issue-331, Other\n\n**Q7.** Keep it?\nRecommended: Yes.\n${PRE}\n`, '2026-10-21T06:00:01Z')
-    const bad = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([UNNUMBERED, other, comment(74, 'Confirm Q1 to Q7.\n', '2026-10-21T08:00:00Z')]) })
-    const refusal = bad.result.refusals.find((x) => x.includes(`#330`) && /cannot number/.test(x))
-    if (!refusal || !refusal.includes('| Q-five |')) fail(`pre-accepted rows: an unnumbered row was not refused by its comment and row: ${JSON.stringify(bad.result.refusals)}`)
-    const badQs = Object.keys(((bad.result.apply || {}).answers) || {})
-    if (badQs.join() !== '7') fail(`pre-accepted rows: with #330's comment refused, the morning read questions ${badQs}, expected only #331's Q7`)
-    // A first cell of "Q5" with no full stop is none of the three forms the reader names, so it is refused too.
-    const BARE = ticket(78, `${FULL}\n${TABLE.replace(row(5, 5, 'Split the guide section?', 'No split; one section.'), `| Q5 | (${cite(330)} Q5) | Split the guide section? | No split; one section. |`)}`)
-    if (!BARE.body.includes('| Q5 |')) fail('pre-accepted rows: the bare-number fixture changed no row, so the refusal check below read nothing')
-    const bare = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([BARE]) })
-    if (!bare.result.refusals.some((x) => x.includes('#330') && /cannot number/.test(x) && x.includes('| Q5 |'))) fail(`pre-accepted rows: a row numbered "Q5" with no full stop was not refused: ${JSON.stringify(bare.result.refusals)}`)
     // The heading and the rows are taken out before the full form is read: a full-form question with no Recommended:
     // line just above the table does not carry the table in its text, which is what an applier is handed once an
     // override answers it.
@@ -2979,10 +2967,89 @@ try {
     const overRead = Object.keys(((over.result.apply || {}).answers) || {}).join()
     const q1Sent = (jsonAfter(over.prompt('classify'), 'QUESTIONS') || []).find((q) => q.q === 1)
     if (overRead !== '1,3,4,5,6' || !q1Sent || q1Sent.text.includes('|') || q1Sent.text.includes('Pre-accepted') || q1Sent.text.includes('Answer for every row')) fail(`pre-accepted rows: a full-form question with no Recommended: line above the table: questions ${overRead}, its text ${JSON.stringify(q1Sent && q1Sent.text)}`)
-    // A table of options inside a full-form question, outside "### Pre-accepted", is the question's text, not rows.
-    const OPTIONS = ticket(75, `**Q1.** Which store?\n\n| Option | Cost |\n| --- | --- |\n| A | low |\n\nRecommended: A.\n${PRE}\n`)
-    const opt = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([OPTIONS]) })
-    if (opt.result.refusals.length || Object.keys(((opt.result.apply || {}).answers) || {}).join() !== '1') fail(`pre-accepted rows: an options table outside "### Pre-accepted" was read as rows: ${JSON.stringify(opt.result.refusals)}`)
+  }
+
+  // 21b. The questions case table (#1699, ticket 2): .claude/workflows/fixtures/overnight-questions.json, whose note
+  //      says what a row is. Each row's comments are served as the Overnight issue's comments to the whole script's
+  //      after pass, as 21a's are, an author of "human" being the script's own ADAM. The questions Apply sorts must be
+  //      the row's, each confirmed as its covered says, and the refusals the row's, one to one, each found by its
+  //      fragment; and each question handed to the classifier must open with the row's line. A row with no refusal
+  //      whose human Confirm overrides a question "yes" must hand it on, so a first-line row is never read with its
+  //      line unchecked (#1699 Q9). Each row runs in a throwaway repository of its own: rows were to share one where
+  //      the after pass writes nothing (Q10), and every after pass writes its after.md. Then the table is held to the
+  //      writer (Q7): each form overnight.js's report prompt gives (the pre-accepted heading, answer line and columns
+  //      constants, the row example, the two full-form openings) must open a line, and each cell form its per-ticket
+  //      grill prompt gives must be a whole cell, of a questions comment the morning reads, in a row it refuses nothing
+  //      on, digits and placeholders read as any number or text, so a new form at the writer turns this red until a
+  //      row has it.
+  checks++
+  {
+    const TABLE_PATH = path.join(here, 'fixtures', 'overnight-questions.json')
+    const table = JSON.parse(fs.readFileSync(TABLE_PATH, 'utf8'))
+    const rowsOf = Array.isArray(table.rows) ? table.rows : []
+    if (!table.note || !rowsOf.length) fail(`questions table: ${TABLE_PATH} has ${table.note ? '' : 'no note and '}${rowsOf.length} rows`)
+    const adamLine = /^const ADAM = '([^']+)'$/m.exec(fs.readFileSync(scriptPath, 'utf8'))
+    if (!adamLine) fail('questions table: morning.js has no ADAM line to serve the "human" author as')
+    const human = adamLine ? adamLine[1] : 'adammedford'
+    let linesChecked = 0
+    let k = 0
+    for (const row of rowsOf) {
+      const at = `questions table, row ${JSON.stringify(row.why)}`
+      const served = row.comments.map((c) => ({ author: c.author === 'human' ? human : c.author, createdAt: c.at, url: `${URL(ISSUE)}#issuecomment-${7000 + k++}`, body: c.body }))
+      const r = await execute(newRepo(), AFTER_ARGS, { issue: issueWith(served) })
+      const answers = ((r.result || {}).apply || {}).answers || {}
+      const want = row.questions.map((q) => q.q).sort((a, b) => a - b)
+      if (Object.keys(answers).join() !== want.join()) fail(`${at}: the after pass sorted questions ${Object.keys(answers).join() || 'none'}, expected ${want.join() || 'none'}`)
+      for (const q of row.questions) if (answers[q.q] && answers[q.q].confirmed !== q.covered) fail(`${at}: Q${q.q} is ${answers[q.q].confirmed ? '' : 'not '}confirmed, and the row says covered ${q.covered}`)
+      const left = [...((r.result || {}).refusals || [])]
+      for (const { says } of row.refused || []) {
+        const i = left.findIndex((x) => x.includes(says))
+        if (i < 0) fail(`${at}: no refusal says ${JSON.stringify(says)}`)
+        else left.splice(i, 1)
+      }
+      for (const x of left) fail(`${at}: a refusal the row does not list: ${x}`)
+      const sent = jsonAfter(r.prompt('classify'), 'QUESTIONS') || []
+      for (const s of sent) {
+        const q = row.questions.find((x) => x.q === s.q)
+        const first = String(s.text).split('\n')[0]
+        if (!q) fail(`${at}: Q${s.q} was handed to the classifier and the row yields no such question`)
+        else if (first !== q.line) fail(`${at}: Q${s.q} was handed on opening ${JSON.stringify(first)}, and the row's line is ${JSON.stringify(q.line)}`)
+        else linesChecked++
+      }
+      if (!(row.refused || []).length) {
+        const yes = new Map()
+        const confirms = row.comments.filter((c) => c.author === 'human' && /^Confirm\b/.test(c.body.trimStart())).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+        for (const c of confirms) for (const l of c.body.split('\n')) { const o = /^Q(\d+):[ \t]*(.+)$/.exec(l.trim()); if (o) yes.set(Number(o[1]), /^yes\b/i.test(o[2])) }
+        for (const [q, y] of yes) if (y && !sent.some((s) => s.q === q)) fail(`${at}: its Confirm overrides Q${q} yes and the classifier was not handed it, so its line went unchecked`)
+      }
+    }
+    if (!linesChecked) fail('questions table: no question reached the classifier, so no row\'s line was checked')
+
+    // The writer hold. A form's digits, its ${...} and <n> placeholders become any number, any other <...> any text.
+    const shapeOf = (form) => form.split(/(\$\{[^}]*\}|<n>|<[^>]*>|\d+)/).map((t, i) => (i % 2 === 0 ? t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : /^<(?!n>)/.test(t) ? '.+?' : '\\d+')).join('')
+    const overnightSrc = fs.readFileSync(path.join(here, 'overnight.js'), 'utf8')
+    const read = (what, re, after = '') => { const m = re.exec(overnightSrc); if (!m) fail(`questions table: overnight.js gives no ${what} to hold the table to`); return m ? m.slice(1).map((f) => ({ what, form: f + after })) : [] }
+    const lineForms = [
+      ...read('pre-accepted heading constant', /^const PRE_HEADING = '([^']+)'$/m),
+      ...read('pre-accepted answer-line constant', /^const PRE_LINE = '([^']+)' \+ DATE$/m, DATE),
+      ...read('pre-accepted columns constant', /^const PRE_COLUMNS = '([^']+)'$/m),
+      ...read('report step\'s row example', /one row each, as in "(\|[^"]+)"/),
+      ...read('report step\'s full-form opening example', /Each question opens with its night-wide number[^"]*? as in "([^"]+)"/),
+      ...read('report step\'s untagged full-form opening example', /opens with the night-wide number alone, as in "([^"]+)"/),
+    ]
+    const cellForms = read('grill prompt\'s two row cell forms', /one row each: its number as "([^"]+)", then "([^"]+)" with the same number/)
+    // Only text the morning reads holds a form: the human's questions comments, in rows it refuses nothing on. A
+    // Confirm's "Q2: no" line is no form of the writer's, and a refused row's "| Q5 |" no form the morning reads.
+    const bodies = rowsOf.filter((r) => !(r.refused || []).length).flatMap((r) => r.comments.filter((c) => c.author === 'human').map((c) => c.body)).filter((b) => b.startsWith('## Questions: '))
+    for (const { what, form } of lineForms) {
+      const re = new RegExp(`^${shapeOf(form)}`, 'm')
+      if (!bodies.some((b) => re.test(b))) fail(`questions table: no row's body has a line opening ${JSON.stringify(form)}, overnight.js's ${what}; add a row in that form`)
+    }
+    const cells = bodies.flatMap((b) => b.split('\n').filter((l) => /^[ \t]*\|/.test(l)).flatMap((l) => l.trim().split(/(?<!\\)\|/).slice(1).map((c) => c.trim())))
+    for (const { what, form } of cellForms) {
+      const re = new RegExp(`^${shapeOf(form)}$`)
+      if (!cells.some((c) => re.test(c))) fail(`questions table: no row has a cell in the form ${JSON.stringify(form)}, one of overnight.js's ${what}; add a row in that form`)
+    }
   }
 
   // 22. A draft Confirm is sorted the way the apply step would sort it, before it is posted (#302).

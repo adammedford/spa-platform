@@ -937,6 +937,10 @@ const openApplyTickets = (listed, filedToday) => {
 // taken out before the full form is read, so the last full-form question above the table does not
 // swallow it. A table's header row (the line above its "---" separator) and the separator are not
 // questions; any other row whose first cell carries no number is a refusal, as above.
+// The questions case table, .claude/workflows/fixtures/overnight-questions.json, is the statement of
+// this grammar both readers answer, this section and tools/overnight_answers.py, as rows of comment
+// bodies and what each yields; morning_tests.mjs runs every row through this script's after pass and
+// holds the table to the forms overnight.js writes (#1699).
 const HEADING = /^## Questions: #(\d+), ([^,]+), (.*)$/
 const PART = /\s*\(part (\d+) of (\d+)\)\s*$/
 const Q_MARK = /^[ \t]*(?:\*\*Q(\d+)\.?\*\*|Q(\d+)\.(?=[ \t]))[ \t]*/gm
