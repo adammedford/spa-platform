@@ -49,6 +49,18 @@ public sealed class ContinuityRunTests : IDisposable
         ["message"] = new JsonObject { ["msg"] = "request", ["trace_id"] = step.TraceId, ["route"] = step.Route ?? "bff", ["session_ref"] = "5e5510a0f00d" }.ToJsonString(),
     };
 
+    /// <summary>The step's request line, its CloudWatch timestamp <paramref name="stamped"/> after the step was sent.</summary>
+    private static JsonObject Line(string task, Step step, TimeSpan stamped)
+    {
+        JsonObject line = Line(task, step);
+        line["timestamp"] = step.At.Add(stamped).ToUnixTimeMilliseconds();
+        return line;
+    }
+
+    /// <summary>A control sent on a whole millisecond, so a CloudWatch timestamp loses nothing of it and a skew is exact.</summary>
+    private static Step WholeMillisecondControl() =>
+        Sent("control", route: "health") with { At = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) };
+
     private static Step Sent(string name, int? status = 200, string? route = null) =>
         new(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, status) { Expect = 200, Route = route };
 
@@ -86,6 +98,103 @@ public sealed class ContinuityRunTests : IDisposable
         Assert.Equal(ContinuityBounds.MaxAttempts, written.Attempts);
         Assert.True(written.WallSeconds >= 300);
         Assert.Equal(3, written.Steps.Count);
+    }
+
+    [Fact]
+    public async Task Each_read_records_the_controls_clock_as_logged_less_sent_signed_from_its_earliest_line()
+    {
+        // Mutation: dropping `clocks.Add(capture.Clock(control))` from ContinuityRun.TwoTaskRowAsync writes no clock and fails
+        // here; taking the skew's absolute value, or sent less logged, turns -1500 into 1500; Max in place of Min in
+        // GatewayCapture.Clock takes the later line, 400.
+        Step control = WholeMillisecondControl();
+        JsonArray lines = [Line(TaskA, control, TimeSpan.FromMilliseconds(-1500)), Line(TaskA, control, TimeSpan.FromMilliseconds(400))];
+
+        RowResult result = await Run(Runner(true, () => (JsonArray)lines.DeepClone())).TwoTaskRowAsync("row3", control, null,
+            (n, _) =>
+            {
+                Attempt attempt = new(n, [Sent("session-1"), Sent("session-2")]);
+                lines.Add(Line(TaskA, attempt.Steps[0]));
+                lines.Add(Line(TaskB, attempt.Steps[1]));
+                return Task.FromResult(attempt);
+            },
+            (attempts, capture) => ContinuityObserver.Crossing(attempts, capture, [("session-1", "session-2")]),
+            Ct);
+
+        Assert.Equal(Verdict.Passed, result.Verdict);
+        string text = await File.ReadAllTextAsync(Path.Combine(directory, "row3.json"), Ct);
+        ControlClock clock = Assert.Single(JsonSerializer.Deserialize<RowEvidence>(text)!.Clocks!);
+        Assert.Equal(control.TraceId, clock.TraceId);
+        Assert.Equal(control.At, clock.Sent);
+        Assert.Equal(control.At.AddMilliseconds(-1500), clock.Logged);
+        Assert.Equal(-1500, clock.SkewMilliseconds);
+        Assert.Contains("\"SkewMilliseconds\": -1500", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_control_on_no_stream_records_its_clock_with_no_line_and_no_skew()
+    {
+        // Mutation: recording a clock only when the control is placed (`if (placed) clock = …` in ContinuityRun.OnceAsync)
+        // writes none and fails here.
+        Step control = WholeMillisecondControl();
+
+        RowResult result = await Run(Runner(true, () => [])).OnceAsync("row6", control,
+            _ => Task.FromResult(0), _ => [], (_, _) => RowResult.Passed("", []), Ct);
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        ControlClock clock = Assert.Single(JsonSerializer.Deserialize<RowEvidence>(await File.ReadAllTextAsync(Path.Combine(directory, "row6.json"), Ct))!.Clocks!);
+        Assert.Equal(control.TraceId, clock.TraceId);
+        Assert.Null(clock.Logged);
+        Assert.Null(clock.SkewMilliseconds);
+    }
+
+    [Fact]
+    public async Task A_control_on_several_streams_records_no_line_and_no_skew()
+    {
+        // Mutation: dropping the OnTask guard from GatewayCapture.Clock reads the earlier of the two streams' lines and
+        // records a Logged and a skew for a control no read placed.
+        Step control = WholeMillisecondControl();
+        JsonArray lines = [Line(TaskA, control), Line(TaskB, control)];
+
+        RowResult result = await Run(Runner(true, () => (JsonArray)lines.DeepClone())).OnceAsync("row6", control,
+            _ => Task.FromResult(0), _ => [], (_, _) => RowResult.Passed("", []), Ct);
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        ControlClock clock = Assert.Single(JsonSerializer.Deserialize<RowEvidence>(await File.ReadAllTextAsync(Path.Combine(directory, "row6.json"), Ct))!.Clocks!);
+        Assert.Null(clock.Logged);
+        Assert.Null(clock.SkewMilliseconds);
+    }
+
+    [Fact]
+    public async Task A_file_written_before_the_clocks_still_budgets_a_rerun_and_each_rerun_adds_its_reads_clocks()
+    {
+        // Mutation: writing only this run's clocks in ContinuityEvidence.WriteAsync (dropping `earlier?.Clocks`) leaves one
+        // clock after the second run and fails here. The earlier file is a sitting's shape before #1708, with no Clocks.
+        const string before = """
+            { "Row": "row3", "Attempts": 1, "WallSeconds": 91.3, "Verdict": "NotProved", "Reason": "earlier", "Observations": [], "Steps": [], "Page": null }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(directory, "row3.json"), before, Ct);
+        Assert.Equal(ContinuityBounds.MaxAttempts - 1, ContinuityEvidence.Left(JsonSerializer.Deserialize<RowEvidence>(before)).Attempts);
+
+        for (int run = 1; run <= 2; run++)
+        {
+            Step control = WholeMillisecondControl();
+            JsonArray lines = [Line(TaskA, control)];
+            await Run(Runner(true, () => (JsonArray)lines.DeepClone())).TwoTaskRowAsync("row3", control, null,
+                (n, _) =>
+                {
+                    Attempt attempt = new(n, [Sent("session-1"), Sent("session-2")]);
+                    lines.Add(Line(TaskA, attempt.Steps[0]));
+                    lines.Add(Line(TaskB, attempt.Steps[1]));
+                    return Task.FromResult(attempt);
+                },
+                (attempts, capture) => ContinuityObserver.Crossing(attempts, capture, [("session-1", "session-2")]),
+                Ct);
+        }
+
+        RowEvidence written = JsonSerializer.Deserialize<RowEvidence>(await File.ReadAllTextAsync(Path.Combine(directory, "row3.json"), Ct))!;
+        Assert.Equal(3, written.Attempts);
+        Assert.Equal(2, written.Clocks!.Count);
+        Assert.All(written.Clocks, clock => Assert.Equal(0, clock.SkewMilliseconds));
     }
 
     [Fact]

@@ -511,6 +511,53 @@ public sealed class FragmentsRunTests : IDisposable
         Assert.Equal(1, written.Attempts);
         Assert.Equal(Verdict.NotProved, written.Verdict);
         Assert.Equal(result.Reason, written.Reason);
+        // #1708: the attempt still records its read's clock, with no line and no skew, which is how a skew below minus
+        // the margin shows. Mutation: recording the clock only for a placed control writes null here.
+        ControlClock clock = Assert.Single(written.Runs).Clock!;
+        Assert.Equal(control.TraceId, clock.TraceId);
+        Assert.Null(clock.Logged);
+        Assert.Null(clock.SkewMilliseconds);
+    }
+
+    [Fact]
+    public async Task Each_attempt_records_its_reads_control_clock_as_logged_less_sent_signed()
+    {
+        // Mutation: dropping `capture?.Clock(control)` from FragmentsRun.Recorded writes no clock and fails here; an absolute
+        // value, or sent less logged, turns the skew positive. The control is sent 2 s after its line's timestamp: a
+        // workstation clock 2 s ahead of the cell's.
+        Step logged = Control() with { At = DateTimeOffset.FromUnixTimeMilliseconds(Now.ToUnixTimeMilliseconds()) };
+        Step control = logged with { At = logged.At.AddSeconds(2) };
+
+        RowResult result = await Run(Runner(true, logged)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (d, _) => FragmentsObserver.Redirects(d.Record), Ct);
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        ControlClock clock = Assert.Single(Written(FragmentsBounds.O1).Runs).Clock!;
+        Assert.Equal(control.TraceId, clock.TraceId);
+        Assert.Equal(control.At, clock.Sent);
+        Assert.Equal(logged.At, clock.Logged);
+        Assert.Equal(-2000, clock.SkewMilliseconds);
+    }
+
+    [Fact]
+    public async Task A_file_written_before_the_clocks_still_reads_and_budgets_a_rerun()
+    {
+        // A sitting's file from before #1708 holds no Clock; it reads, budgets the rerun, and keeps its attempt's clock null
+        // beside the new attempt's. Mutation: dropping `capture?.Clock(control)` from FragmentsRun.Recorded fails here too.
+        Step control = Control();
+        string before = $$"""
+            { "Row": "{{FragmentsBounds.O1}}", "Attempts": 1, "WallSeconds": 10, "Verdict": "NotProved", "Reason": "earlier", "Observations": [],
+              "N": 2, "UserAgents": [], "TaskIds": [], "Runs": [ { "Number": 1, "Context": { "N": 2, "UserAgents": [], "TaskIds": [] }, "Steps": [], "Record": {} } ] }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), before, Ct);
+
+        await Run(Runner(true, control)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (d, _) => FragmentsObserver.Redirects(d.Record), Ct);
+
+        FragmentsRowEvidence written = Written(FragmentsBounds.O1);
+        Assert.Equal(2, written.Attempts);
+        Assert.Null(written.Runs[0].Clock);
+        Assert.NotNull(written.Runs[1].Clock);
     }
 
     // ---- the class: its skip on the local stack, and its names ----
