@@ -28,7 +28,7 @@ row's `given` numbers, expecting exactly the lines the row's `names`, `refused[]
 carry it. The cases written out here hold only the reader's own terms, which no row expresses:
 its arguments and input, the lookup form's calls, the issue-title filter, whole-number matching,
 the number reported, the authors it reads, the notice's wording, the order of its lines and the
-section rules copied from the morning that no row reaches yet. A change to the table earns this
+section rules copied from the morning that no row reaches. A change to the table earns this
 companion through the line below; CI runs it on every push.
 
 Checkout inputs: .claude/workflows/fixtures/overnight-questions.json
