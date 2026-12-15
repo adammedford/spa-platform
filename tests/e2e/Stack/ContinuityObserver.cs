@@ -226,17 +226,17 @@ public sealed class GatewayCapture(IReadOnlyList<GatewayEvent> events)
     public IReadOnlyList<GatewayEvent> Events { get; } = events;
 
     /// <summary>
-    /// The task that served the step: the one gateway stream holding a request line whose
-    /// <c>trace_id</c> is the step's client trace id (Q137). No other field places a request: not the
-    /// session, not the time, not the request before it.
-    /// </summary>
-    /// <summary>
     /// The clocks as this read met the control (#1708): its earliest request line's CloudWatch timestamp
     /// when <see cref="Locate"/> placed it on one task, and none otherwise.
     /// </summary>
     public ControlClock Clock(Step control) =>
         new(control.TraceId, control.At, Locate(control).Kind == PlacementKind.OnTask ? RequestLines(control).Min(line => line.Timestamp) : null);
 
+    /// <summary>
+    /// The task that served the step: the one gateway stream holding a request line whose
+    /// <c>trace_id</c> is the step's client trace id (Q137). No other field places a request: not the
+    /// session, not the time, not the request before it.
+    /// </summary>
     public Placement Locate(Step step)
     {
         if (step.Readiness)
