@@ -77,7 +77,7 @@ public sealed class RefreshTests
         using TestBrowser browser = harness.CreateBrowser();
 
         await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Ct);
-        BrowserResponse call =await browser.GetAsync("/api/orders/whoami", ct: Ct);
+        BrowserResponse call = await browser.GetAsync("/api/orders/whoami", ct: Ct);
 
         // Ten minutes past expiry is outside the mock API's clock skew, so the call could only succeed
         // with the token the refresh issued. Without a refresh this row would fail here.
