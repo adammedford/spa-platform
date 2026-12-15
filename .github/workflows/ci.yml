@@ -326,6 +326,16 @@ jobs:
         # the land.sh companion below runs only one case of each.
         run: python3 -I tools/decision_citation_tests.py
 
+      - name: The closing-reference reader refuses a description that closes a ticket no commit names
+        # tools/land.sh merges only a description whose every closing reference names a ticket a
+        # non-merge commit names, and refuses the forms it cannot read against the commits (#566,
+        # #578, #806, #1147); tools/closing_references.py is the code that decides it (#1741). Its
+        # companion runs every row of .claude/workflows/fixtures/closing-references.json through the
+        # reader's stdin form, the locales rows again under C.UTF-8, and one case for each refusal
+        # and each input it cannot judge, with no git and no gh; the land.sh companion below runs
+        # the rows again through the lookup form.
+        run: python3 -I tools/closing_references_tests.py
+
       - name: The ticket-shape check fails each rule's breach and passes the bodies it must pass
         # When tools/ticket_shape.py rejects a ready-for-agent ticket, ticket-shape.yml
         # relabels it needs-triage (#247). tools/overnight_collect.py imports the checker,

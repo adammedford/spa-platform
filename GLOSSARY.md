@@ -403,6 +403,9 @@ _Avoid_: "lock" or "reservation"; "branch" for an issue's claim.
 **Answer comment** — the comment headed `## Answer` that closes out a ticket's work: where each part went, what was declined, and any `Outstanding:` line for what a part-landed ticket still owes. When it is written and what it holds: `docs/agents/tracker-policy.md`.
 _Avoid_: bare "Answer" for this, which is the gateway's response (see **Answer**); "resolution comment".
 
+**Closing reference** — a reference in a pull request's description that GitHub reads as closing a ticket of this repository when the pull request merges into the default branch: a closing keyword before `#n`, or another form GitHub was observed to close on. Which form a description uses: `docs/agents/landing-work.md` → "Land it"; which forms the landing refuses, and why: the closing-reference reader's docstring (`tools/closing_references.py`) and `.claude/workflows/fixtures/closing-references.json`.
+_Avoid_: "Closes line" (one form of it); "linked issue" (GitHub's manual link, which no description carries); a `Ticket: #n` line is not one.
+
 **Standing answer** — a launch-time instruction that a night's lanes and grills take each
 recommendation as decided instead of stopping for the human. Given per run, and recorded in that
 run's `Overnight <date>` issue. Not "approval".
