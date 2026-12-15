@@ -38,7 +38,7 @@ in contracts/README.md: two lead lines, "The unit's:" (Unit of adoption) and "Th
 name, relative to `contracts/`, read as the table reads a span; a bullet that names a schema also
 names its example ("with `….example.json`"), and the example takes the schema's value.
 
-It asserts three clauses over the tree:
+It asserts four clauses over the tree:
 
 1. One value per tracked path: a path that no row matches fails, and so does a path that two rows
    match with neither deeper.
@@ -47,7 +47,11 @@ It asserts three clauses over the tree:
 3. A directory named `poc` holds only the proof cell's own: a tracked path with a segment named
    `poc` above its file name fails unless its value is Proof cell.
 
-Each finding is a line on stderr, `mode-split: the tree: <path>: <what>`. The last line goes to stdout
+4. No unit or reference row may name a path under fixtures/, even before the first file lands.
+
+A-06 also checks the cell module, reference scripts and notes, and unit contracts. Text findings
+name the assertion, path, line and matched name. Fixture ids and script names come from the index.
+Each tree finding is a line on stderr, `mode-split: the tree: <path>: <what>`. The last line goes to stdout
 and is the verdict, `mode-split: pass: <n> paths: <count per value>` or `mode-split: fail: ...`. Any
 finding exits 1. A README.md or contracts/README.md with no marked table or list, a table row or a
 list line the format above cannot read, or a listing that cannot be read or is empty exits 2: a check
@@ -57,6 +61,7 @@ Run its companion: python3 -I tools/mode_split_tests.py
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import subprocess
@@ -197,6 +202,86 @@ def judge(path: str, rows: list[list[Span]], names: list[Span]) -> tuple[str | N
     return None, f"rows match it and neither is deeper: {named}"
 
 
+CELL = "cell module"
+SCRIPTS = "reference scripts"
+NOTES = "reference notes"
+UNIT = "unit contracts"
+TASK = re.compile(r"\btasks?\s+(?:[a-z]+-)?\d+(?:\.\d+)*[a-z]?\b", re.I)
+
+
+def read(root: pathlib.Path, path: str) -> str:
+    try:
+        return (root / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise Unreadable(f"{path} could not be read: {error}") from error
+
+
+def fixture_ids(root: pathlib.Path, tracked: list[str]) -> set[str]:
+    # Exclude only the directory entry. An explicit JSON appId of shell still counts.
+    ids = set()
+    for path in tracked:
+        if match := re.fullmatch(r"fixtures/spa/([^/]+)/.+", path):
+            if match[1] != "shell":
+                ids.add(match[1])
+        elif re.fullmatch(r"fixtures/apps/[^/]+\.json", path):
+            try:
+                app = json.loads(read(root, path))
+            except ValueError as error:
+                raise Unreadable(f"{path}: {error}") from error
+            if not isinstance(app, dict) or not isinstance(app.get("appId"), str) or not app["appId"].strip():
+                raise Unreadable(f"{path}: missing or invalid appId")
+            ids.add(app["appId"])
+    if not ids:
+        raise Unreadable("no fixture app ids")
+    return ids
+
+
+def rules(root: pathlib.Path, tracked: list[str]) -> dict[str, list[re.Pattern]]:
+    ids = fixture_ids(root, tracked)
+    scripts = {p.rsplit("/", 1)[1] for p in tracked if p.startswith("tools/scripts/")}
+    if not scripts:
+        raise Unreadable("no script names")
+    samples = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(ids))) + r")\b")
+    files = re.compile(r"(?<![\w.-])(?:" + "|".join(map(re.escape, sorted(scripts))) + r")(?![\w.-])")
+    cell = re.compile(r"(?<![\w-])(?:fixtures|infra/envs)/")
+    plan = re.compile(r"(?<![\w-])docs/plan/")
+    forbidden = [cell, samples, re.compile("mock-api|cognito", re.I)]
+    return {
+        CELL: [cell, plan, TASK],
+        SCRIPTS: forbidden,
+        NOTES: [*forbidden, plan, TASK, re.compile(r"#\d+")],
+        UNIT: [re.compile(r"(?<![\w-])(?:infra|fixtures)/"), plan, TASK, files,
+               re.compile(r"\bworkstreams?\b", re.I)],
+    }
+
+
+def assertion(path: str, value: str) -> str | None:
+    if value == "Unit of adoption" and path.startswith(CONTRACTS):
+        return None if path.endswith(".example.json") else UNIT
+    if value == "Reference":
+        if path.startswith("infra/"):
+            return CELL
+        if path.startswith("docs/"):
+            return NOTES
+    if value in ("Reference", "Unit of adoption"):
+        if not path.endswith(("_tests.py", "-tests.py")) and path != "tools/scripts/cell_doubles.py":
+            return SCRIPTS
+    return None
+
+
+def check_text(root: pathlib.Path, tracked: list[str], parts: dict[str, list[str]]) -> int:
+    findings = 0
+    for label, patterns in rules(root, tracked).items():
+        if not parts.get(label):
+            raise Unreadable(f"no files for {label}")
+        for path in parts[label]:
+            for number, line in enumerate(read(root, path).splitlines(), 1):
+                for name in sorted({m[0] for rule in patterns for m in rule.finditer(line)}):
+                    print(f"{ME}: {label}: {path}:{number}: {name}", file=sys.stderr)
+                    findings += 1
+    return findings
+
+
 def main() -> int:
     findings = 0
     counts = dict.fromkeys(VALUES, 0)
@@ -212,6 +297,12 @@ def main() -> int:
         print(f"{ME}: {error}", file=sys.stderr)
         print(f"{ME}: fail: nothing was judged")
         return 2
+    parts: dict[str, list[str]] = {}
+    for row in rows:
+        for span in row:
+            if span.value in ("Reference", "Unit of adoption") and span.text.split("/")[0] == "fixtures":
+                print(f"{ME}: the tree: {span.text}: {span.value} under fixtures/", file=sys.stderr)
+                findings += 1
     for path in tracked:
         value, finding = judge(path, rows, names)
         if finding is None and "poc" in path.split("/")[:-1] and value != PROOF_CELL:
@@ -221,8 +312,17 @@ def main() -> int:
             print(f"{ME}: the tree: {path}: {finding}", file=sys.stderr)
             continue
         counts[value] += 1
+        if label := assertion(path, value):
+            parts.setdefault(label, []).append(path)
+    if not findings:
+        try:
+            findings = check_text(root, tracked, parts)
+        except Unreadable as error:
+            print(f"{ME}: {error}", file=sys.stderr)
+            print(f"{ME}: fail: nothing was judged")
+            return 2
     if findings:
-        print(f"{ME}: fail: {findings} of {len(tracked)} paths have no one value of the path table, or break its clauses")
+        print(f"{ME}: fail: {findings} findings over {len(tracked)} paths")
         return 1
     tally = ", ".join(f"{count} {value.lower()}" for value, count in counts.items())
     print(f"{ME}: pass: {len(tracked)} paths: {tally}")

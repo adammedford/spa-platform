@@ -22,6 +22,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "mode_split.py"
 
 ROWS = [
+    "| `fixtures/` | Development |",
+    "| `client/`, `docs/runbooks/` | Reference |",
+    "| `docs/runbooks/poc/` | Proof cell |",
     "| `src/`, `README.md`, `Directory.*.props` | Development |",
     "| The files of `contracts/` its list names as the project's own: `README.md`, `changes/` | Development |",
     "| `infra/envs/poc`, `tools/scripts/poc/`, `tools/aws-project*.env` | Proof cell |",
@@ -32,6 +35,7 @@ ROWS = [
 UNITS = ["- `registry.schema.json`, with `registry.example.json`", "- `http-contract.md`"]
 OWN = ["- `README.md`", "- `changes/`"]
 FILES = [
+    "fixtures/spa/app1/index.html", "docs/runbooks/a.md",
     "src/A/x.cs", "Directory.Build.props",
     "contracts/registry.schema.json", "contracts/registry.example.json", "contracts/http-contract.md",
     "contracts/changes/a.md",
@@ -39,11 +43,11 @@ FILES = [
     "tools/spactl/Program.cs", "infra/envs/poc/main.tf", "infra/modules/cell/main.tf",
     ".github/ci.yml", "AGENTS.md",
 ]
-# By hand from the rows above, with README.md and contracts/README.md: 5 development (README.md,
+# By hand from the rows above, with README.md and contracts/README.md: 6 development (README.md, the fixture,
 # src/A/x.cs, Directory.Build.props, contracts/README.md, contracts/changes/a.md), 3 proof cell, 4 unit
-# of adoption (tools/spactl's file, the schema, its example and the browser contract), 2 reference
+# of adoption (tools/spactl's file, the schema, its example and the browser contract), 3 reference
 # and 3 process.
-BASELINE = "mode-split: pass: 17 paths: 5 development, 3 proof cell, 4 unit of adoption, 2 reference, 3 process"
+BASELINE = "mode-split: pass: 19 paths: 6 development, 3 proof cell, 4 unit of adoption, 3 reference, 3 process"
 
 
 def readme(rows: list[str], begin: str = "<!-- BEGIN path values -->") -> str:
@@ -136,8 +140,8 @@ class OneValuePerPath(Tree):
         self.write("README.md", readme(rows))
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual("mode-split: pass: 17 paths: 4 development, 3 proof cell, 4 unit of adoption, "
-                         "4 reference, 2 process", done.stdout.splitlines()[-1])
+        self.assertEqual("mode-split: pass: 19 paths: 5 development, 3 proof cell, 4 unit of adoption, "
+                         "5 reference, 2 process", done.stdout.splitlines()[-1])
 
     def test_the_table_losing_the_tools_scripts_row_fails_naming_a_path_under_it(self) -> None:
         # The guard reads the table and holds no copy of it.
@@ -185,8 +189,8 @@ class TheContractsList(Tree):
         self.write("contracts/README.md", contracts_readme(UNITS[:1], OWN + ["- `http-contract.md`"]))
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual("mode-split: pass: 17 paths: 6 development, 3 proof cell, 3 unit of adoption, "
-                         "2 reference, 3 process", done.stdout.splitlines()[-1])
+        self.assertEqual("mode-split: pass: 19 paths: 7 development, 3 proof cell, 3 unit of adoption, "
+                         "3 reference, 3 process", done.stdout.splitlines()[-1])
 
 
 class PocDirectories(Tree):
@@ -250,6 +254,83 @@ class NothingRead(Tree):
     def test_an_empty_listing_exits_2(self) -> None:
         self.git("rm", "-q", "--cached", "-r", ".")
         self.assertUnread(self.run_check(), "listed no tracked path")
+
+
+class Adoption(Tree):
+    def test_empty_fixture_rows(self) -> None:
+        for value in ("Reference", "Unit of adoption"):
+            with self.subTest(value=value):
+                self.write("README.md", readme(ROWS + [f"| `fixtures/new/` | {value} |"]))
+                self.assertFails(self.run_check(), f"mode-split: the tree: fixtures/new/: {value} under fixtures/")
+
+    def check_names(self, label: str, path: str, names: list[str]) -> None:
+        for name in names:
+            with self.subTest(path=path, name=name):
+                self.write(path, f"ok\n{name} {name}\n")
+                self.assertFails(self.run_check(), f"mode-split: {label}: {path}:2: {name}")
+        self.write(path, "ok")
+
+    def test_cell(self) -> None:
+        path = "infra/modules/cell/main.tf"
+        self.check_names("cell module", path, ["fixtures/", "infra/envs/", "docs/plan/", "Task I-6",
+                                              "tasks 4.7a", "task 2.1", "task issue-1360", "task 6"])
+        self.write(path, "app1 #12 task role task definition 1.7")
+        self.assertEqual(0, self.run_check().returncode)
+
+    def test_references(self) -> None:
+        forbidden = ["fixtures/", "infra/envs/", "app1", "MOCK-API", "Cognito", "mock-api", "cognito"]
+        for path in ("tools/scripts/deploy.sh", "client/web.ts", "tools/spactl/Program.cs"):
+            self.check_names("reference scripts", path, forbidden)
+        self.check_names("reference notes", "docs/runbooks/a.md", forbidden + ["docs/plan/", "task 2.1", "#14"])
+
+    def test_contracts(self) -> None:
+        self.write("tools/scripts/poc/my.file.py", "x")
+        self.check_names("unit contracts", "contracts/http-contract.md",
+                         ["Workstream", "WORKSTREAMS", "deploy.sh", "up.sh", "my.file.py",
+                          "task 2.1", "infra/", "fixtures/", "docs/plan/"])
+
+    def test_boundaries(self) -> None:
+        self.write("contracts/http-contract.md", "setup.sh up.shx x-up.sh up.sh.old myfixtures/ a-infra/")
+        self.write("tools/spactl/Program.cs", "App1 app10 myapp1 #42 docs/plan/ task 2.1")
+        self.assertEqual(0, self.run_check().returncode)
+        self.write("client/web.ts", "AmazonCognitoIdentityProvider")
+        self.assertFails(self.run_check(), "mode-split: reference scripts: client/web.ts:1: Cognito")
+
+    def test_dynamic_sources(self) -> None:
+        self.write("client/a", "zed")
+        for path in ("fixtures/apps/other.json", "fixtures/spa/zed/index.html"):
+            self.write(path, '{"appId":"zed"}')
+            self.assertFails(self.run_check(), "mode-split: reference scripts: client/a:1: zed")
+            self.git("rm", "-q", "-f", path)
+            self.assertEqual(0, self.run_check().returncode)
+
+    def test_shell_only_excluded_as_a_directory(self) -> None:
+        self.write("fixtures/spa/shell/index.html", "x")
+        self.write("client/a", "shell")
+        self.assertEqual(0, self.run_check().returncode)
+        self.write("fixtures/apps/other.json", '{"appId":"shell"}')
+        self.assertFails(self.run_check(), "mode-split: reference scripts: client/a:1: shell")
+
+    def test_exemptions(self) -> None:
+        for path in ("tools/scripts/a_tests.py", "tools/scripts/a-tests.py", "tools/scripts/cell_doubles.py",
+                     "tools/scripts/poc/up.sh", "docs/runbooks/poc/n.md", "contracts/registry.example.json"):
+            self.write(path, "fixtures/ infra/envs/ app1 mock-api cognito docs/plan/ task 6 #42 workstream up.sh")
+        self.assertEqual(0, self.run_check().returncode)
+
+    def test_unreadable_sources(self) -> None:
+        for data in ("{", "{}", "[]", '{"appId":3}', '{"appId":""}'):
+            self.write("fixtures/apps/id.json", data)
+            self.assertUnread(self.run_check(), "fixtures/apps/id.json")
+        self.git("rm", "-q", "-f", "fixtures/apps/id.json", "fixtures/spa/app1/index.html")
+        self.assertUnread(self.run_check(), "no fixture app ids")
+
+    def test_empty_part(self) -> None:
+        self.git("rm", "-q", "-f", "docs/runbooks/a.md")
+        self.assertUnread(self.run_check(), "no files for reference notes")
+
+    def test_missing_text(self) -> None:
+        (self.dir / "tools/scripts/deploy.sh").unlink()
+        self.assertUnread(self.run_check(), "deploy.sh could not be read")
 
 
 if __name__ == "__main__":

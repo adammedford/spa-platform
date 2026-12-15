@@ -659,7 +659,7 @@ fi
 # read, fails here as a finding does.
 if command -v python3 > /dev/null; then
   python3 -I tools/mode_split.py \
-    || fail "a tracked path has no one value of README.md's path table, or breaks its clauses, or none was judged."
+    || fail "a tracked path has no one value of README.md's path table, a part names what its mode forbids, or none was judged."
   elapsed "the mode split"
 else
   missing python3 "the mode split"
