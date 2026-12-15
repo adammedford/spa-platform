@@ -77,13 +77,15 @@ public sealed class FragmentTelemetryTests
     /// N-16 over a fragment journey: a chain login at N = 2, fragment API calls that refresh both
     /// fragments' sets, and a logout that revokes all three. No fragment's or shell's client secret, no
     /// access, refresh or ID token, no authorization code, state or continuation, and no session key
-    /// appears in any line the gateway logged.
+    /// appears in any line the gateway logged, rendered or as the record's text: the harness's own search
+    /// in its stricter reading (#1696; #1725).
     /// </summary>
     [Fact]
     public async Task N16_no_credential_of_a_fragment_journey_reaches_any_log_line()
     {
-        // Mutation that turns it red: logging the chain step's query string (the continuation) or a
-        // revocation line naming the token it revoked puts a value below in a line.
+        // Mutations that turn it red (#1725): the chain step logging its continuation (BffFragments'
+        // ChainAsync) fails the verdict; the transport recorder skipping a location's c fails the
+        // continuation count, and the session store recorder skipping the key on create the session key's.
         await using GatewayHarness harness = await GatewayHarness.StartAsync(
             GatewayHarnessOptions.Shell(2) with { KeyRing = KeyRingSharing.OneParameterStore }, Ct);
         HarnessApp shell = harness.App("shell");
@@ -92,67 +94,46 @@ public sealed class FragmentTelemetryTests
         BrowserResponse landed = await Fragments.LoginAsync(browser, shell, "/", Ct);
         harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
         Assert.Equal(HttpStatusCode.OK, landed.StatusCode);
-        string key = Assert.Single(harness.SessionStore!.Created);
-        string idToken = Records.ShellToken((await harness.SessionStore.GetAsync(key, Ct))!, "id_token")!;
+        Assert.Single(harness.SessionStore!.Created);
 
         foreach (HarnessFragment fragment in shell.Fragments)
         {
             Assert.Equal(fragment.ClientId, await Fragments.ClientIdAtEchoAsync(harness, browser, shell, fragment.FragmentId, Ct));
         }
 
-        Assert.Equal(2, harness.Idp.RefreshGrants.Count(g => g.Ok));
+        int refreshed = harness.Idp.RefreshGrants.Count(g => g.Ok);
+        Assert.Equal(2, refreshed);
         BrowserResponse logout = await browser.SubmitFormAsync("/bff/logout", options: Steps.Manual, ct: Ct);
         Assert.Equal(HttpStatusCode.Redirect, logout.StatusCode);
         Assert.Equal(3, harness.Idp.Revocations.Count);
 
-        // What the browser carried in its URLs: each code, state and continuation the journey passed.
-        string[] carried = [.. landed.RedirectedFrom
-            .SelectMany(url => QueryHelpers.ParseQuery(url.Query))
-            .Where(pair => pair.Key is "code" or "state" or "c")
-            .Select(pair => pair.Value.ToString())];
-        Assert.Contains(landed.RedirectedFrom, url => QueryHelpers.ParseQuery(url.Query).ContainsKey("c"));
-        Assert.Equal(3, landed.RedirectedFrom.Count(url => QueryHelpers.ParseQuery(url.Query).ContainsKey("code")));
+        // The journey's shape in the browser's URLs: one code per set, and a chain step's continuation.
+        int legs = landed.RedirectedFrom.Count(url => QueryHelpers.ParseQuery(url.Query).ContainsKey("code"));
+        int continuations = landed.RedirectedFrom.Count(url => QueryHelpers.ParseQuery(url.Query).ContainsKey("c"));
+        Assert.Equal(1 + shell.Fragments.Length, legs);
+        Assert.True(continuations >= 1, "the login made no chain step.");
 
-        string[] values =
+        SweepVerdict verdict = harness.Sweep(LogReading.RenderedAndText);
+        Assert.True(verdict.Failures.Count == 0, verdict.ToString());
+
+        // What the search relied on, by kind, each at least what this journey made: it fails when the
+        // harness stops recording a kind (#1696 Q4). Each set is issued once and each refresh issues one
+        // more of each token; a logout's state is beyond the minimum.
+        (string Kind, int Least)[] relied =
         [
-            .. harness.Apps.Values.Select(app => app.ClientSecret),
-            .. harness.Apps.Values.SelectMany(app => app.Fragments).Select(fragment => fragment.ClientSecret),
-            .. harness.Idp.IssuedAccessTokens,
-            .. harness.Idp.IssuedRefreshTokens,
-            idToken,
-            key,
-            .. carried,
+            (CanaryKinds.AppClientSecret, harness.Apps.Count),
+            (CanaryKinds.FragmentClientSecret, shell.Fragments.Length),
+            (CanaryKinds.AccessToken, legs + refreshed),
+            (CanaryKinds.RefreshToken, legs + refreshed),
+            (CanaryKinds.IdToken, 1),
+            (CanaryKinds.SessionKey, 1),
+            (CanaryKinds.AuthorizationCode, legs),
+            (CanaryKinds.State, legs),
+            (CanaryKinds.Continuation, continuations),
         ];
-        Assert.All(values, value => Assert.False(string.IsNullOrEmpty(value)));
-        Assert.True(values.Length >= 2 + 2 + 6 + 6 + 1 + 1 + 3, $"only {values.Length} values to search for.");
-
-        string[] lines = [.. harness.Log.Rendered, .. harness.Log.Lines.Select(line => line.Text)];
-        Assert.NotEmpty(lines);
-        Assert.Empty(Leaks(lines, values));
-
-        // The search can fail: a line made to hold any one of the values, inside other text, is a leak of
-        // that value, by its own position. A miss is named by position only, as the leaks are.
-        string[] missed = [.. values.Select((value, index) => (value, index))
-            .Where(pair => !Leaks(["request " + pair.value + " seen"], values).Exists(leak => leak.StartsWith($"value #{pair.index} at ", StringComparison.Ordinal)))
-            .Select(pair => $"value #{pair.index}")];
-        Assert.Empty(missed);
-    }
-
-    /// <summary>
-    /// Each place a value appears in a line, named by the value's position and the line's length, never by
-    /// the value: a test's output is a log too.
-    /// </summary>
-    private static List<string> Leaks(IReadOnlyList<string> lines, IReadOnlyList<string> values)
-    {
-        List<string> leaks = [];
-        foreach (string line in lines)
-        {
-            leaks.AddRange(values.Select((value, index) => (value, index))
-                .Where(pair => line.Contains(pair.value, StringComparison.Ordinal))
-                .Select(pair => $"value #{pair.index} at {line.IndexOf(pair.value, StringComparison.Ordinal)} of a {line.Length}-character line"));
-        }
-
-        return leaks;
+        Assert.All(relied, kind => Assert.True(
+            verdict.SearchedByKind.GetValueOrDefault(kind.Kind) >= kind.Least,
+            $"{kind.Kind}: {verdict.SearchedByKind.GetValueOrDefault(kind.Kind)} searched, fewer than the journey's {kind.Least}."));
     }
 
     /// <summary>
