@@ -32,22 +32,16 @@ public sealed class ContinuityRunTests : IDisposable
 
     /// <summary>
     /// A runner standing in for git and the AWS CLI: <c>git check-ignore</c> answers <paramref name="ignored"/>,
-    /// and <c>logs filter-log-events</c> answers the request lines <paramref name="lines"/> gives, read when asked.
+    /// and the cell's recorded answers give the gateway's lines <paramref name="lines"/> gives, read when asked.
     /// </summary>
-    private static RecordedRunner Runner(bool ignored, Func<JsonArray> lines) => RecordedRunner.WithExits(command => command switch
+    private static RecordedRunner Runner(bool ignored, Func<IEnumerable<CellLine>> lines) => new CellAnswers { Lines = _ => lines() }.Runner(command => command switch
     {
         { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(ignored ? 0 : 1, ""),
-        { Program: "aws", Arguments: ["logs", "filter-log-events", ..] } => new CommandResult(0, new JsonObject { ["events"] = lines() }.ToJsonString()),
         _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
     });
 
-    private static JsonObject Line(string task, Step step) => new()
-    {
-        ["logStreamName"] = "gateway/gateway/" + task,
-        ["timestamp"] = step.At.ToUnixTimeMilliseconds(),
-        ["ingestionTime"] = step.At.AddSeconds(3).ToUnixTimeMilliseconds(),
-        ["message"] = new JsonObject { ["msg"] = "request", ["trace_id"] = step.TraceId, ["route"] = step.Route ?? "bff", ["session_ref"] = "5e5510a0f00d" }.ToJsonString(),
-    };
+    private static CellLine Line(string task, Step step) =>
+        CellLine.OnTask(task, step.At, new JsonObject { ["msg"] = "request", ["trace_id"] = step.TraceId, ["route"] = step.Route ?? "bff", ["session_ref"] = "5e5510a0f00d" });
 
     private static Step Sent(string name, int? status = 200, string? route = null) =>
         new(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, status) { Expect = 200, Route = route };
@@ -62,10 +56,10 @@ public sealed class ContinuityRunTests : IDisposable
         RowEvidence earlier = new("row3", 7, 300, Verdict.NotProved, "no attempt of 7 placed session-1 and session-2 on two different tasks", [], []);
         await File.WriteAllTextAsync(Path.Combine(directory, "row3.json"), JsonSerializer.Serialize(earlier), Ct);
 
-        JsonArray lines = [];
+        List<CellLine> lines = [];
         Step control = Sent("control", route: "health");
         lines.Add(Line(TaskA, control));
-        RecordedRunner runner = Runner(ignored: true, () => (JsonArray)lines.DeepClone());
+        RecordedRunner runner = Runner(ignored: true, () => [.. lines]);
         int made = 0;
 
         RowResult result = await Run(runner).TwoTaskRowAsync("row3", control, null,
@@ -116,12 +110,12 @@ public sealed class ContinuityRunTests : IDisposable
         RowEvidence earlier = new("row3", 2, ContinuityBounds.MaxWall.TotalSeconds - 0.2, Verdict.NotProved, "earlier", [], []);
         await File.WriteAllTextAsync(Path.Combine(directory, "row3.json"), JsonSerializer.Serialize(earlier), Ct);
 
-        JsonArray lines = [];
+        List<CellLine> lines = [];
         Step control = Sent("control", route: "health");
         lines.Add(Line(TaskA, control));
         int made = 0;
 
-        RowResult result = await Run(Runner(true, () => (JsonArray)lines.DeepClone())).TwoTaskRowAsync("row3", control, null,
+        RowResult result = await Run(Runner(true, () => [.. lines])).TwoTaskRowAsync("row3", control, null,
             async (n, ct) =>
             {
                 made++;
@@ -142,10 +136,10 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task A_fresh_directory_is_a_full_budget_and_a_passing_attempt_ends_the_row()
     {
-        JsonArray lines = [];
+        List<CellLine> lines = [];
         Step control = Sent("control", route: "health");
         lines.Add(Line(TaskA, control));
-        RecordedRunner runner = Runner(true, () => (JsonArray)lines.DeepClone());
+        RecordedRunner runner = Runner(true, () => [.. lines]);
         Assert.Equal(RowBudget.Full, await new ContinuityEvidence(directory, runner).BudgetAsync("row3", Ct));
 
         RowResult result = await Run(runner).TwoTaskRowAsync("row3", control, null,
@@ -298,11 +292,11 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task A_lever_refusal_that_spends_no_attempt_keeps_its_own_message_and_the_evidence_file_says_not_proved()
     {
-        RecordedRunner ecs = Ecs((TaskA, "RUNNING"), (TaskB, "PENDING"));
+        CellAnswers ecs = Ecs((TaskA, "RUNNING"), (TaskB, "PENDING"));
         int made = 0;
 
         RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => Run(Runner(true, () => [])).TwoTaskRowAsync("row4", Sent("control"),
-            async ct => await new ContinuityEcs(Cell, ecs).StopOneAsync(ct),
+            async ct => await new ContinuityEcs(Cell, ecs.Runner()).StopOneAsync(ct),
             (n, _) => { made++; return Task.FromResult(new Attempt(n, [])); },
             (_, _) => RowResult.Passed("", []), Ct));
 
@@ -315,7 +309,7 @@ public sealed class ContinuityRunTests : IDisposable
         // The run starts as not proved ("no attempt was made"), so the verdict alone cannot tell
         // whether the refusal's reason was written: the reason can.
         Assert.Equal($"the driver stopped with {nameof(RowRefusedException)}: {refused.Message}", written.Reason);
-        Assert.DoesNotContain(ecs.Calls, call => call.Arguments is ["ecs", "stop-task", ..]);
+        Assert.Empty(ecs.Stopped);
     }
 
     [Fact]
@@ -389,7 +383,7 @@ public sealed class ContinuityRunTests : IDisposable
         Assert.Equal(cookies.Reveal(), Assert.Single(seen!.Headers.GetValues("Cookie")));
         Assert.Equal($"00-{sent.TraceId}-", Assert.Single(seen.Headers.GetValues(ClientTrace.Header))[..36]);
 
-        JsonArray lines = [Line(TaskA, sent)];
+        List<CellLine> lines = [Line(TaskA, sent)];
         RowResult result = ContinuityObserver.Crossing([new Attempt(1, [sent, broken])],
             await new ContinuityLog(Cell, Runner(true, () => lines)).ReadAsync(sent.At.AddMinutes(-1), sent.At.AddMinutes(5), Ct), [("session-1", "session-2")]);
         await new ContinuityEvidence(directory, Runner(true, () => [])).WriteAsync("row3", result, [new Attempt(1, [sent, broken])], TimeSpan.FromSeconds(1), Ct);
@@ -448,25 +442,12 @@ public sealed class ContinuityRunTests : IDisposable
 
     // ---- row 4's lever (Q145, as #1382 changes it) ----
 
-    private static string Described(params (string Id, string Status)[] tasks) => new JsonObject
-    {
-        ["tasks"] = new JsonArray([.. tasks.Select(task => (JsonNode)new JsonObject
-        {
-            ["taskArn"] = $"arn:aws:ecs:us-east-1:123456789012:task/spa-platform-poc/{task.Id}",
-            ["lastStatus"] = task.Status,
-            ["desiredStatus"] = "RUNNING",
-            ["startedAt"] = "2026-10-28T02:00:00.123000+00:00",
-            ["containers"] = new JsonArray(new JsonObject { ["name"] = "gateway", ["imageDigest"] = "sha256:aaaa" }),
-        })]),
-    }.ToJsonString();
+    private static readonly DateTimeOffset Started = new(2026, 10, 28, 2, 0, 0, 123, TimeSpan.Zero);
 
-    private static RecordedRunner Ecs(params (string Id, string Status)[] tasks) => new(arguments => arguments switch
-    {
-        ["ecs", "list-tasks", ..] => new JsonObject { ["taskArns"] = new JsonArray([.. tasks.Select(task => (JsonNode)$"arn:aws:ecs:us-east-1:123456789012:task/spa-platform-poc/{task.Id}")]) }.ToJsonString(),
-        ["ecs", "describe-tasks", ..] => Described(tasks),
-        ["ecs", "stop-task", ..] => "{}",
-        _ => throw new InvalidOperationException("unexpected call"),
-    });
+    private static CellTask Listed(string id, string status) => new(id, status) { StartedAt = Started, Digest = "sha256:aaaa" };
+
+    /// <summary>The gateway service's tasks as the cell's recorded answers give them, each with its status, a start and the gateway's digest.</summary>
+    private static CellAnswers Ecs(params (string Id, string Status)[] tasks) => new CellAnswers().WithTasks(tasks.Select(task => Listed(task.Id, task.Status)));
 
     /// <summary>
     /// The tunnel's hop is the bastion's task (#1168), never a gateway task, so the lever takes no hop
@@ -478,14 +459,29 @@ public sealed class ContinuityRunTests : IDisposable
     [InlineData(TaskB, TaskA)]
     public async Task Row4s_lever_stops_the_first_running_task_by_id_and_names_the_other_the_survivor(string listedFirst, string listedSecond)
     {
-        RecordedRunner runner = Ecs((listedFirst, "RUNNING"), (listedSecond, "RUNNING"));
+        // Mutation: stopping running[1] in place of running[0] in ContinuityEcs.StopOneAsync fails this test.
+        CellAnswers answers = Ecs((listedFirst, "RUNNING"), (listedSecond, "RUNNING"));
 
-        (string survivor, string stopped) = await new ContinuityEcs(Cell, runner).StopOneAsync(Ct);
+        (string survivor, string stopped) = await new ContinuityEcs(Cell, answers.Runner()).StopOneAsync(Ct);
 
         Assert.Equal(TaskA, stopped);
         Assert.Equal(TaskB, survivor);
-        (_, string[] stop) = Assert.Single(runner.Calls, call => call.Arguments is ["ecs", "stop-task", ..]);
-        Assert.Equal(TaskA, stop[Array.IndexOf(stop, "--task") + 1]);
+        Assert.Equal([(TaskA, "continuity row 4 (#348)")], answers.Stopped);
+    }
+
+    /// <summary>The stop's whole argv, pinned before #1700 moves it (Q12): the task by id, row 4's reason, and the cell's cluster and Region.</summary>
+    [Fact]
+    public async Task Row4s_lever_sends_stop_task_with_this_whole_argv()
+    {
+        // Mutation: dropping "--reason" and its value from ContinuityEcs.StopOneAsync's stop-task, or "--output", "json", fails this test.
+        RecordedRunner runner = Ecs((TaskA, "RUNNING"), (TaskB, "RUNNING")).Runner();
+
+        await new ContinuityEcs(Cell, runner).StopOneAsync(Ct);
+
+        Assert.Equal(
+            ["ecs", "stop-task", "--cluster", "spa-poc", "--task", TaskA, "--reason", "continuity row 4 (#348)", "--output", "json", "--region", "us-east-1"],
+            runner.Calls[^1].Arguments);
+        Assert.Equal("aws", runner.Calls[^1].Program);
     }
 
     [Theory]
@@ -494,18 +490,18 @@ public sealed class ContinuityRunTests : IDisposable
     public async Task Row4s_lever_refuses_unless_exactly_two_tasks_run(string a, string b, string c, string count)
     {
         const string TaskC = "c0ffee00c0ffee00c0ffee00c0ffee00";
-        RecordedRunner runner = Ecs((TaskA, a), (TaskB, b), (TaskC, c));
+        CellAnswers answers = Ecs((TaskA, a), (TaskB, b), (TaskC, c));
 
-        RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => new ContinuityEcs(Cell, runner).StopOneAsync(Ct));
+        RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => new ContinuityEcs(Cell, answers.Runner()).StopOneAsync(Ct));
 
         Assert.Contains($", and {count} (", refused.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(runner.Calls, call => call.Arguments is ["ecs", "stop-task", ..]);
+        Assert.Empty(answers.Stopped);
     }
 
     [Fact]
     public async Task Row6s_tasks_carry_their_timestamps_and_the_gateway_containers_digest()
     {
-        EcsTaskState task = Assert.Single(await new ContinuityEcs(Cell, Ecs((TaskA, "RUNNING"))).ListedAsync(Ct));
+        EcsTaskState task = Assert.Single(await new ContinuityEcs(Cell, Ecs((TaskA, "RUNNING")).Runner()).ListedAsync(Ct));
 
         Assert.Equal(new EcsTask(TaskA, new DateTimeOffset(2026, 10, 28, 2, 0, 0, 123, TimeSpan.Zero), null, "sha256:aaaa"), task.Task);
     }
@@ -515,17 +511,12 @@ public sealed class ContinuityRunTests : IDisposable
     {
         // Two answered RUNNING would otherwise pass for exactly two running.
         const string Third = "feedface00feedface00feedface00fe";
-        RecordedRunner runner = new(arguments => arguments switch
-        {
-            ["ecs", "list-tasks", ..] => new JsonObject { ["taskArns"] = new JsonArray([.. new[] { TaskA, TaskB, Third }.Select(id => (JsonNode)$"arn:aws:ecs:us-east-1:123456789012:task/spa-platform-poc/{id}")]) }.ToJsonString(),
-            ["ecs", "describe-tasks", ..] => Described((TaskA, "RUNNING"), (TaskB, "RUNNING")),
-            _ => "{}",
-        });
+        CellAnswers answers = new CellAnswers().WithTasks(Listed(TaskA, "RUNNING"), Listed(TaskB, "RUNNING"), Listed(Third, "RUNNING") with { Unanswered = true });
 
-        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new ContinuityEcs(Cell, runner).StopOneAsync(Ct));
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new ContinuityEcs(Cell, answers.Runner()).StopOneAsync(Ct));
 
         Assert.Contains(Third, refused.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(runner.Calls, call => call.Arguments is ["ecs", "stop-task", ..]);
+        Assert.Empty(answers.Stopped);
     }
 
     [Fact]
@@ -533,7 +524,7 @@ public sealed class ContinuityRunTests : IDisposable
     {
         // RollingDeployAsync asks by id with no list before it, and its "every old task stopped" is true of a shorter list.
         // Stopped tasks stay describable for at least an hour (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeTasks.html) and row 6's bound is 40 minutes.
-        RecordedRunner runner = Ecs((TaskA, "RUNNING"));
+        RecordedRunner runner = Ecs((TaskA, "RUNNING")).Runner();
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new ContinuityEcs(Cell, runner).DescribeAsync([TaskA, TaskB], Ct));
 

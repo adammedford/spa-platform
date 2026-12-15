@@ -285,8 +285,7 @@ public sealed class HeaderLimitsTests
     {
         // Through the cell's own adapter: the AWS CLI is asked only to stream the registry object to standard output,
         // and every request is a GET. Mutation: an s3 cp whose destination is the registry key fails the first assertion.
-        string registry = """{ "revision": 3, "apps": [ { "appId": "app1", "fragments": [ { "fragmentId": "f1", "release": "r1", "apis": [ { "name": "orders" } ] } ] } ] }""";
-        RecordedRunner aws = new(arguments => registry);
+        RecordedRunner aws = new CellAnswers().WithRegistry(Registry()).Runner();
         List<HttpMethod> methods = [];
         FakeCell answers = new(16_350, PadHop.Alb, cap: 1, fragments: 1);
         Task<HttpResponseMessage> Send(HttpRequestMessage request, CancellationToken ct)
@@ -345,8 +344,7 @@ public sealed class HeaderLimitsTests
             return Task.FromResult(response);
         }
 
-        string registry = """{ "revision": 3, "apps": [ { "appId": "app1", "fragments": [ { "fragmentId": "f1", "release": "r1", "apis": [ { "name": "orders" } ] } ] } ] }""";
-        CellHeaderLimits cell = new(new FragmentsReaders(FragmentsObserverTests.Cell, new RecordedRunner(_ => registry)), "app1", Shell, Send,
+        CellHeaderLimits cell = new(new FragmentsReaders(FragmentsObserverTests.Cell, new CellAnswers().WithRegistry(Registry()).Runner()), "app1", Shell, Send,
             (name, _) => Task.FromResult<(Step, SessionCookies?)>((new Step(name, "t", DateTimeOffset.UnixEpoch, 302), new SessionCookies(Canary))), cap: 1);
 
         (HeaderLimitRecord record, IReadOnlyList<Step> steps, IReadOnlyList<string> agents) = await new HeaderLimitDrive(cell, new FakeEngines(answers), Shell).RunAsync(Ct);
@@ -357,4 +355,20 @@ public sealed class HeaderLimitsTests
         string recorded = JsonSerializer.Serialize(new { record, steps, row.Message, row.Observations });
         Assert.DoesNotContain("canary-7f3a91c2e4", recorded, StringComparison.Ordinal);
     }
+
+    /// <summary>The live registry with app 1 holding one fragment, as the cell's adapter reads it.</summary>
+    private static System.Text.Json.Nodes.JsonObject Registry() => new()
+    {
+        ["revision"] = 3,
+        ["apps"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+        {
+            ["appId"] = "app1",
+            ["fragments"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+            {
+                ["fragmentId"] = "f1",
+                ["release"] = "r1",
+                ["apis"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["name"] = "orders" }),
+            }),
+        }),
+    };
 }
