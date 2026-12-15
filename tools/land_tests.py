@@ -96,12 +96,20 @@ time it runs; the doubles are still each case's own.
 tools/closing_references.py's, which land.sh runs in its lookup form (#1741).
 .claude/workflows/review-queue.js applies the same rule to a description before its review spends
 an agent (#688), a copy in JavaScript, since a workflow script runs nothing. The rows of
-.claude/workflows/fixtures/closing-references.json are what both answer: this companion runs every
-row through land.sh, so through the reader's lookup form, tools/closing_references_tests.py runs
-every row through the reader's stdin form, and review-queue_tests.mjs runs every row against its
-copy, so a change to the rule in one file and not the other fails one of them. A change to the
-table or to the reader earns this companion through the line below, since the lookup form is proved
-only here, and a change to the table earns every workflow companion through its directory.
+.claude/workflows/fixtures/closing-references.json are what both answer:
+tools/closing_references_tests.py runs every row through the reader's stdin form and holds the
+table's shape check, and review-queue_tests.mjs runs every row against its copy, so a change to the
+rule in one file and not the other fails one of them. This companion runs four rows through
+land.sh, so through the reader's lookup form, the one form only a real run reaches (#1701, seam 2):
+row 55, a reference-style link whose target is on a later line, in the C locale, which proves the
+lookup form reads the whole description and words the link sentence as land.sh prints it; and the
+three rows marked `locales` under C.UTF-8, which put bytes outside ASCII through the lookup form's
+reads of gh and git. Its hand-written ClosesTests keep what only a real run shows (a merge's
+message never counts, the head fetched by sha before its commits are read, --unreviewed lifting
+nothing, unreadable commits and an unreadable description refused, the owner/repo form's sentence)
+and the pure-rule cases #745 left in place. A change to the reader earns this companion through the
+line below, since the lookup form is proved only here, and so does a change to the table, since four
+of its rows run here and a workflow companion earns it through its directory.
 
 Checkout inputs: .claude/workflows/fixtures/closing-references.json tools/closing_references.py
 
@@ -126,7 +134,8 @@ from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The closing-reference rows tools/closing_references.py, which land.sh runs, and
-# .claude/workflows/review-queue.js both answer (#745, #1741).
+# .claude/workflows/review-queue.js both answer (#745, #1741); four of them run here, below
+# ClosesTests.
 CLOSING_TABLE = ROOT / ".claude" / "workflows" / "fixtures" / "closing-references.json"
 CLOSING_ROWS = json.loads(CLOSING_TABLE.read_text())["rows"]
 spec = importlib.util.spec_from_file_location("companion_runner", ROOT / "tools" / "companion_runner.py")
@@ -1794,20 +1803,6 @@ class ClosesTests(LandTestCase):
             self.assertEqual([], result.land_lines())
             self.assertEqual([case.base_tip, case.head], case.on_origin("main").parents)
 
-    def test_the_shared_table_is_whole(self):
-        # A row answers one way, a ticket as digits, and carries no merge: land.sh's side builds
-        # its commits as non-merge commits, so a row that meant a merge would test nothing.
-        self.assertGreater(len(CLOSING_ROWS), 0)
-        for row in CLOSING_ROWS:
-            with self.subTest(why=row.get("why")):
-                self.assertEqual({"why", "description", "commits"},
-                                 set(row) - {"unnamed", "otherRepository", "link", "locales"})
-                self.assertEqual(1, len({"unnamed", "otherRepository", "link"} & set(row)))
-                self.assertIs(True, row.get("locales", True))
-                self.assertTrue(row["commits"] and all(isinstance(m, str) for m in row["commits"]))
-                for n in row.get("unnamed", []):
-                    self.assertRegex(n, r"^[0-9]+$")
-
     def test_a_head_whose_commits_cannot_be_read_is_refused(self):
         # The double's head is a sha origin does not hold, so the fetch for it fails.
         case = Case(self, description="Closes #352")
@@ -1828,24 +1823,40 @@ class ClosesTests(LandTestCase):
         self.assertEqual(1, result.stderr.count("HTTP 502"), result.stderr)
 
 
-# One case for each row of the shared table, so the rows run at the same time as any other cases
-# do; the name carries the row's index, which a failure is looked up by in the table.
-for index, row in enumerate(CLOSING_ROWS):
-    def test_row(self, row=row):
+# Four rows of the shared table run here, each a case of its own so they run at the same time as any
+# other cases do; the name carries the row's index, which a failure is looked up by in the table.
+# The rest are the pattern match tools/closing_references_tests.py proves through the reader's stdin
+# form in seconds, and a run of land.sh adds nothing to them (#1701, seam 2).
+#
+# The link-form through-case is found by its why, not its index, so a row inserted above it cannot
+# swap in another row; a why reworded without this line stops the companion before any case runs.
+LINK_ROW_WHY = "a reference-style link, its target on a later line"
+LINK_ROWS = [index for index, row in enumerate(CLOSING_ROWS) if row["why"] == LINK_ROW_WHY]
+if len(LINK_ROWS) != 1:
+    raise SystemExit(f"land_tests: {CLOSING_TABLE.name} holds {len(LINK_ROWS)} rows whose why is "
+                     f"{LINK_ROW_WHY!r}; the link-form through-case needs exactly one.")
+# That row in the C locale: the lookup form reads the whole description, so a link's target on a
+# later line still reaches the rule, and land.sh words the link sentence the reader prints.
+for index in LINK_ROWS:
+    def test_row(self, row=CLOSING_ROWS[index]):
         self.assertRowAnswered(row)
-    test_row.__doc__ = f"Row {index} of {CLOSING_TABLE.name}: {row['why']}."
+    test_row.__doc__ = f"Row {index} of {CLOSING_TABLE.name}: {CLOSING_ROWS[index]['why']}."
     setattr(ClosesTests, f"test_shared_table_row_{index:02d}", test_row)
-    # A row marked locales runs again under C.UTF-8, a locale macOS and glibc both carry, whose
-    # [[:alnum:]] holds é and, on macOS, whose [[:space:]] holds a no-break space: the reader
-    # land.sh runs judges bytes whatever its caller's locale, as the script's ASCII copy reads them,
-    # and its lookup form passes gh's and git's bytes through undecoded (#1741).
-    if row.get("locales"):
-        def test_row_in_utf8(self, row=row):
-            self.assertRowAnswered(row, "C.UTF-8")
-        test_row_in_utf8.__doc__ = f"Row {index} of {CLOSING_TABLE.name} under C.UTF-8: {row['why']}."
-        setattr(ClosesTests, f"test_shared_table_row_{index:02d}_in_c_utf8", test_row_in_utf8)
-        del test_row_in_utf8
-del index, row, test_row
+# A row marked locales runs under C.UTF-8, a locale macOS and glibc both carry, whose [[:alnum:]]
+# holds é and, on macOS, whose [[:space:]] holds a no-break space: the reader land.sh runs judges
+# bytes whatever its caller's locale, and its lookup form passes gh's and git's bytes through
+# undecoded (#1741). Those rows' C-locale cases are the reader's companion's.
+LOCALE_ROWS = [index for index, row in enumerate(CLOSING_ROWS) if row.get("locales")]
+if not LOCALE_ROWS:
+    raise SystemExit(f"land_tests: {CLOSING_TABLE.name} marks no row locales, so no case would put "
+                     "bytes outside ASCII through the lookup form.")
+for index in LOCALE_ROWS:
+    def test_row_in_utf8(self, row=CLOSING_ROWS[index]):
+        self.assertRowAnswered(row, "C.UTF-8")
+    test_row_in_utf8.__doc__ = (f"Row {index} of {CLOSING_TABLE.name} under C.UTF-8: "
+                                f"{CLOSING_ROWS[index]['why']}.")
+    setattr(ClosesTests, f"test_shared_table_row_{index:02d}_in_c_utf8", test_row_in_utf8)
+del index, test_row, test_row_in_utf8
 
 
 class DecisionCitationTests(LandTestCase):
