@@ -128,6 +128,10 @@ a team has no runtime resource and the gateway does not know it exists.
 
 **Reference** — a part an adopter may copy and change, with no promise that it stays as it is: the cell module, the operator scripts, the runbooks and the browser client. A reference names no part of the proof cell. _Avoid_: "configuration reference" for a contract, which is a promise.
 
+**Support statement** — what the gateway promises an adopter it supports, and what it states it does not: browsers, identity providers, apps per cell, upstream shapes, runtime and hosting. A line it does not list carries no promise. Service objectives are separate.
+
+**Not supported** — named in the support statement as outside the gateway's promise: untested and unpromised, whether or not it happens to work. Different from a rejection, which the gateway answers on purpose under a rule id (see **Rejection**).
+
 ## The registry
 
 **Registry** — one JSON document at `registry/registry.json`, holding every app's routing, OAuth and
