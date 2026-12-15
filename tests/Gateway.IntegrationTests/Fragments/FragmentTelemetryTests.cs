@@ -94,7 +94,10 @@ public sealed class FragmentTelemetryTests
         BrowserResponse landed = await Fragments.LoginAsync(browser, shell, "/", Ct);
         harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
         Assert.Equal(HttpStatusCode.OK, landed.StatusCode);
-        Assert.Single(harness.SessionStore!.Created);
+        // Never Assert.Single over the keys: its failure would print every session key the store made, and
+        // a test's output is a log too (N-16; #1725).
+        int sessions = harness.SessionStore!.Created.Count;
+        Assert.True(sessions == 1, $"the login made {sessions} sessions, not one.");
 
         foreach (HarnessFragment fragment in shell.Fragments)
         {
