@@ -1,6 +1,6 @@
 ---
 name: wiz
-description: Walk a sitting in the platform project. Reads preflight, the tracker and the cell, then runs sitting C from a standing or an absent platform root (deploy, the G3 to G5 rows and P-04 to P-06, the runbook walks of #244, rollback, teardown, from nothing) or sitting D from an absent one (the G6 continuity run of #348, a fresh Phase 1 deploy, the cutover apply to the two-task cell, rows 1 to 10 and the teardown), each command on the human's approval, posts each stage's evidence to its ticket from captured and redacted output, and stops where only the human can act. Never writes a Confirm comment, never applies or destroys without a confirm on the plan it showed.
+description: Walk a sitting in the platform project. Reads preflight, the tracker and the cell, then runs sitting C from a standing or an absent platform root (deploy, the G3 to G5 rows and P-04 to P-06, the runbook walks of #244, rollback, teardown, from nothing), sitting E from an absent root (the G9 fragments run of #1011), or sitting D from an absent one (the G6 continuity run of #348, a fresh Phase 1 deploy, the cutover apply to the two-task cell, rows 1 to 10 and the teardown), each command on the human's approval, posts each stage's evidence to its ticket from captured and redacted output, and stops where only the human can act. Never writes a Confirm comment, never applies or destroys without a confirm on the plan it showed.
 ---
 
 # /wiz: a sitting in the platform project
@@ -164,7 +164,8 @@ Q3, Q6, Q7, Q11 and Q14 read here as its "Decided in a session" comment corrects
   and stage were lost, and runs no `--pin`: on a later UTC date a new pin moves `E` off the lost
   sitting's bundle, which holds D2's copy. This route has not been run (#1094), nor is it known what
   a killed `claude` does to the tunnel and the sitting browser, its background calls, so read both
-  before relying on either. **Sitting D offers D10**, which restores D2's copy and posts on #348.
+  before relying on either. **Sitting E offers only ET** (`e.md`, #1011), after checking for live commands.
+  **Sitting D offers D10**, which restores D2's copy and posts on #348.
   **Sitting C never offers D10 (#1138).** C makes no copy for it to restore and #348 is not its
   ticket. The new session runs Stage 0's reads from the renewal on, to see what stands, posts the
   stage that was cut short as failed, with the reason, on that stage's ticket (rule 4; C4 and C5 have
@@ -315,11 +316,36 @@ EOF
 
 D runs alone: a sitting that runs D runs no C stage, and D ends after D10.
 
+**Offering E.** E runs alone. After the Stage 0 reads, require all seven checks. List every
+missing or unverified item, including each open dependency by number and title. A failed read
+never means absent. In dry run list the checks and leave E unverified.
+
+1. `git tag --merged origin/main` includes exactly the name `g6-continuity`.
+2. `gh api --paginate 'repos/{owner}/{repo}/issues/1011/dependencies/blocked_by' --jq '.[] | select(.state != "closed") | [.number,.title]'`
+   succeeds and prints nothing.
+3. After fetching tags, `git tag -l g9-fragments` and
+   `git ls-remote --tags origin refs/tags/g9-fragments` both succeed and are empty.
+4. The platform root is absent. Check D's absence condition with
+   `shown aws ecs describe-services --cluster spa-poc --services gateway` including deployments
+   and failures. Confirm no remaining managed platform resources in the correct backend
+   (`shown terraform -chdir=infra/envs/poc/platform state list` after guarded init, or confirmed
+   missing state at the pinned backend key). Partial teardown is a stop.
+5. Stage 0's `Container engine` row is ok.
+6. Use the built e2e project's Playwright CLI (`playwright.ps1 install --list` via pwsh, or its
+   bundled node and cli.js with `install --list`). For that project's pinned versions and
+   PLAYWRIGHT_BROWSERS_PATH, verify executable files for Chromium including its headless shell,
+   Firefox and WebKit. List each missing engine. Do not install during the check.
+7. In `infra/envs/poc/platform`, read `variables.tf` and the entire `module "cell"` block of
+   `main.tf`. Require an active `variable "fragments_per_shell"` declaration and the assignment
+   `fragments_per_shell = var.fragments_per_shell` inside that block (#1648). Neither a comment
+   nor a matching assignment in another module counts.
+
 ## The sittings
 
 Each sitting is a file beside this one. Once Stage 0 has settled which runs, read its file whole
 before the first stage:
 
+- **Sitting E**, the G9 fragments run (#1011): `e.md`, with C and D as referenced there.
 - **Sitting C**, the deploy and the gate runs: `c.md`. It holds C1 to C5, W, R, T and N.
 - **Sitting D**, the G6 continuity run (#348): `d.md`, then `c.md`, whose N, C1, C2, C3 and T
   D's steps run. It holds D0 to D10.
