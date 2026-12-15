@@ -6,7 +6,9 @@ namespace Platform.Identity.Tests;
 /// Selects a captured identity line by its category and event id name, and reads what it records from its
 /// state, never from its wording (#1697, seam 2: the stage hosts configure no console formatter, so the
 /// captured event id is what these tests can read). A <c>[LoggerMessage]</c> template's line carries an
-/// event id named after its method (#540), so rewording a template moves no selection, and renaming its
+/// event id named after its method, since an unset <c>EventName</c> "will equal the method name"
+/// (https://learn.microsoft.com/dotnet/api/microsoft.extensions.logging.loggermessageattribute.eventname),
+/// and the captured line keeps that id (#540). So rewording a template moves no selection, and renaming its
 /// method fails each selection's presence check. The names repeat across classes (#1697 Q8), so a
 /// selection always names the category too.
 /// </summary>
