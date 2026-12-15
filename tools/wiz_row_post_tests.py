@@ -50,6 +50,7 @@ def evidence(row: str, verdict: str, reason: str, observations: list[str], attem
         "Observations": observations,
         "Steps": [{"Name": "session-1", "TraceId": "00-aa-bb-01", "Status": 200}],
         "Page": None,
+        "Clocks": [],
     }
 
 
