@@ -87,7 +87,11 @@ public static class PlatformRegistryExtensions
     /// backoff of up to 1 s and then 2 s between them, end within about 9 s, so a healthy third attempt
     /// still starts inside <see cref="RegistrySource"/>'s 10 s deadlines; and the key ring's synchronous
     /// calls, which carry no token, end within about 12 s instead of minutes. The settings are constants,
-    /// not configuration: an adopter gets them with none.
+    /// not configuration: an adopter gets them with none. The backoff is the SDK's full-jitter
+    /// exponential one, at most 1 s before the first retry and 2 s before the second
+    /// (https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html, "Backoff formula");
+    /// RetryMode and MaxErrorRetry are ClientConfig's
+    /// (https://docs.aws.amazon.com/sdk-for-net/v4/developer-guide/retries-timeouts.html).
     /// </summary>
     private static T Bounded<T>(T config) where T : Amazon.Runtime.ClientConfig
     {
