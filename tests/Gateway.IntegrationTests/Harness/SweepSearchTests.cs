@@ -214,7 +214,9 @@ public sealed class SweepSearchTests
         string failure = Assert.Single(verdict.Failures);
         Assert.Contains("7 leaks", failure, StringComparison.Ordinal);
         Assert.Contains("1 harnesses, 7 lines, 1 values", failure, StringComparison.Ordinal);
-        Assert.Contains(" in ", failure, StringComparison.Ordinal);
+        // The elapsed time (#1696 Q6), read by its own clause: every leak entry says "appears in the
+        // rendered form", so a bare " in " held nothing.
+        Assert.Matches(@"1 values searched in \d+ ms; 7 leaks", failure);
         Assert.Equal(5, failure.Split(Kind).Length - 1);
         Assert.False(failure.Contains(Secret, StringComparison.Ordinal), "the failure text quotes the value");
     }
