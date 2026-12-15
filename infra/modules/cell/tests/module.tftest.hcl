@@ -3563,3 +3563,197 @@ run "the_bastion_s_four_declarations_each_carry_exactly_the_bastion_switch" {
     error_message = "Each of the bastion's four declarations carries exactly count = var.bastion ? 1 : 0: one instance under the switch and none without it (#1167)."
   }
 }
+
+# --- P-03 under a second cell name (#1788) -----------------------------------------------------
+#
+# P-03 says the task role reads "this cell's" bucket prefixes and client-secret path, and every run
+# above plans the module under one name, poc. Under that one name a grant that typed poc where it
+# should read var.cell passes every literal above: with the client-secret path's cell name and the
+# ring tag's Cell value hard-coded to poc, the whole suite stayed green (#1247, E2), and a second
+# cell built from this module would read the first cell's client secrets. The decision on #1247
+# (https://github.com/adammedford/spa-platform/issues/1247#issuecomment-6930202055, Q1 to Q3) makes
+# these runs P-03, extended, with no new id: "Planned under two cell names, every grant the task role
+# builds from the cell's name names that cell and matches no other; every other grant of the task
+# and execution roles is read from a resource the module declares."
+#
+# The task role's grants are of two kinds. A by-name grant is built from var.cell: the client-secret
+# path, the ring path and its children (from an input whose validation holds it to the cell's own
+# prefix), and the ring tag's Cell value. A by-reference grant is read from a resource the module
+# declares: the bucket (ReadRegistryAndReleases), and the session table and its index
+# (ReadWriteSessions). The by-reference grants are held by the runs above, each equal to its
+# resource's overridden ARN, and are left as they are. The glob property below is not run over them:
+# their ARNs here are the file's fixed mock strings, whatever the cell's name, so it would test the
+# mock and not the module (#1247, E4). So the property's subject is every task-role statement but
+# those two, and a new statement is in it until it is named here as read from a resource. The ring's
+# key (KmsKeyRing) is not planned here: the cell key and its runs are another ticket's (#1247, Q4).
+#
+# The second name is poc-b, the adversarial neighbour of poc: a hyphen-suffixed form of it, so the
+# runs show the gateway's role does not lean on the rule that no cell name is a hyphen-prefix of
+# another (#1247, contradiction 9). The module is planned once per name and no run compares two
+# plans: a run cannot read another run's policy, and both would hold the same mock ARNs (Q3). No run
+# iterates over a list of cells.
+#
+# A by-name ARN of a cell, below, is one the module's own conventions build for that cell's name
+# (contracts/infra-outputs.example.json -> clients[].secretParameter, P2-2 decision 8): an app's
+# client secret, a fragment's, the ring's path and a key on the ring. A grant read as IAM reads it
+# turns * into any run of characters and ? into one; every other character is itself, so the
+# pattern's regular-expression characters are escaped before the two wildcards are rewritten. Each
+# grant is read as a pattern once, against the by-name ARNs of the cell's own name and of each
+# neighbour, and the set of names it matches must be exactly the cell's own: so the one reading of
+# the pattern that shows it matches nothing of a neighbour's also shows it matches the cell's own,
+# and a pattern that matched nothing at all would fail.
+
+# The exact strings under poc-b, with the session table and the ring on.
+#
+# Mutations that turn this run red: in iam.tf the client-secret path's ${var.cell} written as poc
+# (1 assertion fails); key_ring_tags' Cell = var.cell written as "poc" (1 fails); key_ring_path_arn
+# built from "/spa-platform/poc/data-protection" in place of the input (1 fails).
+run "under_a_hyphen_suffixed_second_cell_name_every_grant_built_from_the_name_names_that_cell" {
+  command = plan
+
+  variables {
+    cell                             = "poc-b"
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc-b/data-protection/"
+  }
+
+  # Known at plan, as the runs under dynamodb above have it, so every statement's resources are.
+  override_resource {
+    target          = aws_dynamodb_table.sessions[0]
+    override_during = plan
+    values          = { arn = "arn:aws:dynamodb:us-east-1:111122223333:table/the-arn-aws-returns" }
+  }
+
+  assert {
+    condition = (
+      one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "ReadClientSecrets"]).resources
+      == toset(["arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/poc-b/apps/*"])
+    )
+    error_message = "Under cell poc-b the task role reads poc-b's client-secret path and no other cell's (P-03 under a second cell name)."
+  }
+
+  assert {
+    condition = (
+      one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "ReadWriteKeyRing"]).resources
+      == toset([
+        "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/poc-b/data-protection",
+        "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/poc-b/data-protection/*",
+      ])
+      && one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "TagKeyRingOnCreate"]).resources
+      == toset(["arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/poc-b/data-protection/*"])
+    )
+    error_message = "Under cell poc-b the ring grant names poc-b's ring path and its children, and the tag grant poc-b's ring parameters (P2-2 decisions 8 and 12)."
+  }
+
+  assert {
+    condition = (
+      [
+        for c in one([for s in data.aws_iam_policy_document.task.statement : s if s.sid == "TagKeyRingOnCreate"]).condition :
+        toset(c.values) if c.variable == "aws:RequestTag/Cell"
+      ] == [toset(["poc-b"])]
+    )
+    error_message = "Under cell poc-b the tag grant admits Cell = poc-b and nothing else: a ring parameter tagged as another cell's is refused (#274)."
+  }
+}
+
+# The glob property under poc-b, against names that add a hyphen suffix (poc-b-2), add a character
+# (poc-b2), drop the suffix (poc) or a character (po), and an unrelated name.
+#
+# Mutations that turn this run red: in iam.tf the client-secret path's ${var.cell} written as poc
+# (it matches poc's ARNs and not poc-b's); the path widened to /spa-platform/${var.cell}*/apps/*
+# (poc-b-2 and poc-b2 match); in this run the pattern's * left as * in place of .* (the ring's
+# children match nothing, poc-b's own included); the filter's exclusions dropped (the bucket's
+# and the table's mock ARNs match no cell). Each fails the run's one assertion.
+run "under_the_second_cell_name_no_grant_built_from_the_name_matches_a_neighbouring_cell_s_arn" {
+  command = plan
+
+  variables {
+    cell                             = "poc-b"
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc-b/data-protection/"
+  }
+
+  override_resource {
+    target          = aws_dynamodb_table.sessions[0]
+    override_during = plan
+    values          = { arn = "arn:aws:dynamodb:us-east-1:111122223333:table/the-arn-aws-returns" }
+  }
+
+  assert {
+    condition = (
+      length(flatten([
+        for s in data.aws_iam_policy_document.task.statement : tolist(s.resources)
+        if !contains(["ReadRegistryAndReleases", "ReadWriteSessions"], s.sid)
+      ])) > 0
+      && alltrue([
+        for r in flatten([
+          for s in data.aws_iam_policy_document.task.statement : tolist(s.resources)
+          if !contains(["ReadRegistryAndReleases", "ReadWriteSessions"], s.sid)
+          ]) : toset([
+          for c in flatten([
+            for n in ["poc-b", "poc", "poc-b-2", "poc-b2", "po", "another-cell"] : [
+              for arn in [
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/apps/app1/client-secret",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/apps/app1/fragments/orders-widget/client-secret",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/data-protection",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/data-protection/key-1",
+              ] : { cell = n, arn = arn }
+            ]
+          ]) : c.cell
+          if length(regexall("^${replace(replace(replace(r, "/[.+()\\[\\]{}^$|\\\\]/", "\\$0"), "*", ".*"), "?", ".")}$", c.arn)) > 0
+        ]) == toset(["poc-b"])
+      ])
+    )
+    error_message = "Under cell poc-b every task-role grant built from the cell's name, read as an IAM pattern, matches a by-name ARN of poc-b and none of poc, poc-b-2, poc-b2, po or another-cell (P-03 under a second cell name)."
+  }
+}
+
+# The glob property under poc, against names that add a hyphen suffix (poc-b), add a character
+# (poc2) or drop one (po), and an unrelated name.
+#
+# Mutations that turn this run red: the client-secret path widened to /spa-platform/${var.cell}*/apps/*
+# (poc-b and poc2 match); the ring path's trimsuffix replaced by the prefix and a trailing *
+# (its children's grant then reads .../data-protection/*/*, which matches no ARN of poc's own); in
+# this run the pattern's * left as * in place of .*. Each fails the run's one assertion.
+run "under_the_first_cell_name_no_grant_built_from_the_name_matches_a_neighbouring_cell_s_arn" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc/data-protection/"
+  }
+
+  override_resource {
+    target          = aws_dynamodb_table.sessions[0]
+    override_during = plan
+    values          = { arn = "arn:aws:dynamodb:us-east-1:111122223333:table/the-arn-aws-returns" }
+  }
+
+  assert {
+    condition = (
+      length(flatten([
+        for s in data.aws_iam_policy_document.task.statement : tolist(s.resources)
+        if !contains(["ReadRegistryAndReleases", "ReadWriteSessions"], s.sid)
+      ])) > 0
+      && alltrue([
+        for r in flatten([
+          for s in data.aws_iam_policy_document.task.statement : tolist(s.resources)
+          if !contains(["ReadRegistryAndReleases", "ReadWriteSessions"], s.sid)
+          ]) : toset([
+          for c in flatten([
+            for n in ["poc", "poc-b", "poc2", "po", "another-cell"] : [
+              for arn in [
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/apps/app1/client-secret",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/apps/app1/fragments/orders-widget/client-secret",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/data-protection",
+                "arn:aws:ssm:us-east-1:111122223333:parameter/spa-platform/${n}/data-protection/key-1",
+              ] : { cell = n, arn = arn }
+            ]
+          ]) : c.cell
+          if length(regexall("^${replace(replace(replace(r, "/[.+()\\[\\]{}^$|\\\\]/", "\\$0"), "*", ".*"), "?", ".")}$", c.arn)) > 0
+        ]) == toset(["poc"])
+      ])
+    )
+    error_message = "Under cell poc every task-role grant built from the cell's name, read as an IAM pattern, matches a by-name ARN of poc and none of poc-b, poc2, po or another-cell (P-03 under a second cell name)."
+  }
+}

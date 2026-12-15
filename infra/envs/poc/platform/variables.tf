@@ -58,6 +58,17 @@ variable "additional_teardown_principal_arns" {
     ])
     error_message = "additional_teardown_principal_arns takes IAM user or role ARNs. Not the account root, and not an arn:aws:sts::...:assumed-role/... session ARN."
   }
+
+  # No cell's teardown role, read by the role's name after any path (#1788; the decision on #1247,
+  # Q5). This cell's own arrives by lookup in main.tf, so listing it repeats nothing; another cell's
+  # would let that cell's operator delete this cell's releases.
+  validation {
+    condition = alltrue([
+      for arn in var.additional_teardown_principal_arns :
+      !can(regex(":role/(?:[^/]+/)*spa-platform-.+-teardown$", arn))
+    ])
+    error_message = "additional_teardown_principal_arns names no spa-platform-<cell>-teardown role: this cell's own is looked up by its derived name, and another cell's has no business deleting this cell's releases."
+  }
 }
 
 variable "certificate_domain" {
