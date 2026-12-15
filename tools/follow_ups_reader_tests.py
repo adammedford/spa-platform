@@ -442,7 +442,7 @@ class Failures(Harness):
         self.assertEqual(CP, run.record["since"])
         self.assertEqual(len(run.record["unread"]), run.record["unreadCount"])
         self.assertTrue(run.record["unread"][-1].endswith(f"more went unread, left out to keep the record within {RECORD_BOUND} bytes"), run.record["unread"][-1])
-        self.assertIn("the hand-overs on #3000: ", run.record["unread"][0])
+        self.assertIn(f"the hand-overs on #{issues[1]['number']}: ", run.record["unread"][0])
         self.assertEqual(run.stdout, run.written)
 
     def test_many_failed_comment_reads_with_no_checkpoint_fail_within_the_bound(self):
