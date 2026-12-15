@@ -308,6 +308,15 @@ jobs:
         # case of each.
         run: python3 -I tools/review_record_tests.py
 
+      - name: The follow-ups window reader judges the checkpoint on disk and prints a record that does not grow
+        # The morning's follow-ups pass reads its window through a courier that runs
+        # tools/follow_ups_reader.py's window step (#1714): the lookup, the discovery clock, the
+        # checkpoint Adam's hand-overs recorded and what went unread, judged there and not in the
+        # script. Its companion puts a strict gh and date double alone on PATH, plays each window rule
+        # (#514, #1649, #1651) and each gh failure, and holds the fixture morning_tests.mjs serves as the
+        # courier's return to the keys the reader prints, so the reader and the script cannot drift.
+        run: python3 -I tools/follow_ups_reader_tests.py
+
       - name: The decision reader names the decision a merge body owes a citation to
         # tools/land.sh refuses a merge whose body closes a change request decided `ADR: no` without
         # citing its decision comment (#530), and this is the code that decides which decision that

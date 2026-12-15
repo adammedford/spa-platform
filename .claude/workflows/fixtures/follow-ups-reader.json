@@ -1,0 +1,57 @@
+{
+ "note": "The records tools/follow_ups_reader.py prints, for morning_tests.mjs to serve as the window courier's returns (#1714). Written by running tools/follow_ups_reader_tests.py --write-fixture, which runs that companion's fixture scenarios (a window with a checkpoint, a backfill with none) against its gh and date doubles, with its temporary directory replaced by /tmp/follow-ups-reader-fixture. That companion's FixtureKeys fails when a record the reader prints and the one held here differ in a key, so a record's shape changes in the reader, this file and the script together.",
+ "window": {
+  "step": "window",
+  "date": "2026-10-21",
+  "issue": 0,
+  "listing": [
+   {
+    "number": 226,
+    "title": "Overnight 2026-10-21",
+    "state": "OPEN"
+   }
+  ],
+  "listingCount": 1,
+  "lookupError": "",
+  "refused": "",
+  "startedAt": "2026-10-30T09:00:00Z",
+  "since": "2026-10-29T10:00:00Z",
+  "source": "https://github.com/adammedford/spa-platform/issues/226#issuecomment-1",
+  "issues": {
+   "count": 2,
+   "limit": 2000,
+   "error": ""
+  },
+  "unread": [],
+  "unreadCount": 0,
+  "failed": "",
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+ },
+ "backfill": {
+  "step": "window",
+  "date": "2026-10-21",
+  "issue": 0,
+  "listing": [
+   {
+    "number": 226,
+    "title": "Overnight 2026-10-21",
+    "state": "OPEN"
+   }
+  ],
+  "listingCount": 1,
+  "lookupError": "",
+  "refused": "",
+  "startedAt": "2026-10-30T09:00:00Z",
+  "since": "",
+  "source": "",
+  "issues": {
+   "count": 2,
+   "limit": 2000,
+   "error": ""
+  },
+  "unread": [],
+  "unreadCount": 0,
+  "failed": "",
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+ }
+}

@@ -25,6 +25,9 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const scriptPath = process.argv[2] || path.join(here, 'morning.js')
 const top = path.resolve(here, '..', '..')
 const READER = path.join(top, 'tools', 'review_record.py')
+// The records tools/follow_ups_reader.py prints (#1714), which the window courier is served from;
+// tools/follow_ups_reader_tests.py holds them to the keys the reader prints.
+const FU_FIXTURE = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'follow-ups-reader.json'), 'utf8'))
 // The ticket-shape check the follow-ups filer runs on each body before it files it (#479), and the
 // ownership block its owners come from, both read from this checkout as the morning's agents read them.
 const SHAPE = path.join(top, 'tools', 'ticket_shape.py')
@@ -305,7 +308,7 @@ const servedPrs = (f) => (f.prs || []).map((p) => {
 // morning.js keeps a batch reader's bodies to. On 2026-12-10 the window reader would not return its 31 KB of
 // hand-overs and the follow-ups reader its 217 KB read; each wrote its OUTPUT FILE and returned a pointer.
 const RETURN_BYTES = 24000
-const OVERFLOWING = (label) => label === 'followups-window' || label === 'followups' || label.startsWith('followups-part:')
+const OVERFLOWING = (label) => label === 'followups' || label.startsWith('followups-part:')
 // What a reader's "RETURN: `jq -c '<program>' <file>`" line prints: the program run on the file, by jq.
 const returnLine = (prompt, label) => {
   const m = /^RETURN: `jq -c '([^']+)' (\S+)`$/m.exec(prompt)
@@ -324,7 +327,11 @@ const jsonAfter = (prompt, marker) => {
 //           followUps: { prs: [{number, state, mergedAt, updatedAt, comments, reviews}], filed: [issues already filed] },
 //           followUps.ownership: OWNERSHIP.md's text as the reader returns it (this checkout's by default),
 //           followUps.limit, listingError, commentsError, prErrors, readNoState, stripRecord: the reader's failures (#514),
-//           handovers: [{issue, url, author, createdAt, body}], earlier mornings' hand-overs; startedAt, windowRead (#514),
+//           window: fields of the window record the courier is served (#1714), over the fixture's backfill
+//           record, or windowFixture: the fixture's record to start from; startedAt, its discovery start;
+//           courier: [knob per read], each 'nothing', 'error', 'throw', 'empty', 'other' (another step's
+//           record), 'subject' (another night's), 'short' (a listing short of its count) or 'shortUnread'
+//           (an unread list short of its count), '' a whole read,
 //           filerDrops: [title], filerUnreachable,
 //           replay: {pending, renamed, stoppedAt, reason}, the Replay agent's own fields as it returned them,
 //           rewrite: [issue], after: {...}, refresh: the description writer's return (#300), nothingFrom: [label], the agents that return nothing,
@@ -505,64 +512,56 @@ function stub(env, scriptArgs, served) {
       } else if (label === 'pr-refresh') {
         out = served.refresh || { edited: true, reason: '' }
       } else if (label === 'handover') {
-        // The hand-over is posted as Adam's comment on the Overnight issue, and kept in env, so the next
-        // morning on the same checkout reads its Follow-ups window line back as the window reader would (#514).
-        const text = (/BEGIN HAND-OVER\n([\s\S]*)\nEND HAND-OVER/.exec(prompt) || [])[1] || ''
-        env.handovers = env.handovers || []
-        const n = 990 + env.handovers.length
-        env.handovers.push({ issue: ISSUE, url: `${URL(ISSUE)}#issuecomment-${n}`, author: 'adammedford', createdAt: '2026-10-30T23:00:00Z', body: text })
-        out = { url: `${URL(ISSUE)}#issuecomment-${n}`, posted: true, reason: '' }
+        // The hand-over is posted as Adam's comment on the Overnight issue.
+        env.morningPosts = (env.morningPosts || 0) + 1
+        out = { url: `${URL(ISSUE)}#issuecomment-${989 + env.morningPosts}`, posted: true, reason: '' }
       } else if (label === 'followups-post') {
         // The follow-ups comment (#1082) is posted as Adam's comment on the Overnight issue, open or closed,
-        // and kept in env twice: as a comment the window reader reads its line back from, and as a comment of
-        // the issue, which a later pass's index and reader serve after the served ones (Q10).
+        // and kept in env twice: its advanced checkpoint, which the window courier serves a later pass on the
+        // same checkout, as the reader would read it back (#514, #1714), and the comment, which a later
+        // pass's index and reader serve after the served ones (Q10).
         // served.posterReason: a poster that failed to post, as one GitHub refused would.
         const text = (/BEGIN COMMENT\n([\s\S]*)\nEND COMMENT/.exec(prompt) || [])[1] || ''
-        env.handovers = env.handovers || []
         env.fuPosted = env.fuPosted || []
         const n = 1990 + env.fuPosted.length
         const url = `${URL(ISSUE)}#issuecomment-${n}`
         if (!served.posterReason) {
-          env.handovers.push({ issue: ISSUE, url, author: 'adammedford', createdAt: '2026-10-31T23:00:00Z', body: text })
+          const advanced = /^Follow-ups window: checkpoint advanced to (\S+?);/.exec(text.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop() || '')
+          if (advanced) env.checkpoint = { since: advanced[1], source: url }
           env.fuPosted.push({ author: 'adammedford', createdAt: `2026-10-31T23:${String(env.fuPosted.length).padStart(2, '0')}:00Z`, url, body: text })
         }
         out = served.posterReason ? { url: '', posted: false, reason: served.posterReason } : { url, posted: true, reason: '' }
-      } else if (label === 'followups-window') {
-        // The follow-ups pass's first agent (#1082 Q9): the lookup, as the Replay agent's is played, open or
-        // closed. Then the window reader (#514): the moment discovery starts, by a clock that moves on each
-        // run on one checkout, and every "## Morning" and "## Follow-ups" comment on an Overnight issue with
-        // its "Follow-ups window:" lines, as the prompt's jq cuts them: the fixture's earlier hand-overs, then
-        // those posted on env. The jq is step 4's own, cut from the prompt and run on gh's pages of each
-        // issue's comments, so what the reader reads is what the script asked for (#1649). The whole read goes
-        // to the OUTPUT FILE, and what the reader returns is what its RETURN line's jq prints from that file,
-        // its hand-overs reduced across the issues (#1651). served.startedAt, served.windowRead: the reader's
-        // own fields, as it wrote them; served.windowDrop, the schema failures a field it drops makes.
+      } else if (/^followups-window(:\d+)?$/.test(label)) {
+        // The window courier (#1714): it runs tools/follow_ups_reader.py's window step and returns the record
+        // it printed. Served from the fixture the reader's companion holds to the reader's keys, its subject
+        // the launch's, with the listing, a discovery start by a clock that moves on each run on one checkout,
+        // the checkpoint a pass on this checkout advanced to, and served.window's fields over it. The window
+        // rules are the reader's and its companion's; none is played here. served.courier bends read k's
+        // return by its k-th knob, as a courier session can.
         env.clock = (env.clock || 0) + 1
-        const hs = [...(served.handovers || []), ...(env.handovers || [])]
-        const jqW = /^4\. [^\n]*?\| jq '([^']+)'`/m.exec(prompt)
-        if (!jqW) throw new Error('#1649: the window reader\'s step 4 gives no jq program')
-        const byIssue = new Map()
-        for (const h of hs) byIssue.set(h.issue, [...(byIssue.get(h.issue) || []), { html_url: h.url, user: { login: h.author }, created_at: h.createdAt, body: h.body }])
-        const handovers = []
-        for (const [issue, comments] of byIssue) {
-          const jr = spawnSync('jq', ['-c', jqW[1]], { input: JSON.stringify([comments]), encoding: 'utf8' })
-          if (jr.error || jr.status !== 0) throw new Error(`#1649: jq could not run the window reader's program on #${issue}: ${jr.error ? jr.error.message : jr.stderr}`)
-          handovers.push(...JSON.parse(jr.stdout).map((e) => ({ issue, ...e })))
-        }
-        out = {
+        const k = Number((/:(\d+)$/.exec(label) || [0, 1])[1])
+        const knob = (served.courier || [])[k - 1] || ''
+        if (knob === 'throw') throw new Error('the courier session ended before it returned')
+        if (knob === 'nothing') return null
+        const rec = {
+          ...FU_FIXTURE[served.windowFixture || 'backfill'],
+          date: scriptArgs.date || '', issue: scriptArgs.issue || 0,
           listing: served.listing || LISTING_ONE,
           startedAt: served.startedAt || `2026-10-31T${String(env.clock).padStart(2, '0')}:00:00Z`,
-          issues: { count: 60, limit: 2000, numbers: [...new Set([ISSUE, ...hs.map((h) => h.issue)])], error: '' },
-          handovers,
-          unread: [], error: '',
-          ...(served.windowRead || {}),
+          log: path.join(env.repo, MORNING_REL, 'followups-window.json'),
+          ...(served.window || {}),
+          ...(env.checkpoint || {}),
         }
-        // As JSON carries it: a key served undefined is absent.
-        written = JSON.stringify(out)
-        const file = (/^OUTPUT FILE: (\S+)$/m.exec(prompt) || [])[1]
-        fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, written)
-        out = returnLine(prompt, label)
+        rec.listingCount = rec.listing.length
+        rec.unreadCount = rec.unread.length
+        const exit = rec.lookupError || rec.refused || rec.failed || rec.unread.length ? 1 : 0
+        out = knob === 'error' ? { record: {}, exit: 1, error: 'the Bash tool could not run the command' }
+          : knob === 'empty' ? { record: {}, exit: 0, error: '' }
+            : knob === 'other' ? { record: { ...rec, step: 'discovery' }, exit, error: '' }
+              : knob === 'subject' ? { record: { ...rec, date: '2026-10-22' }, exit, error: '' }
+                : knob === 'short' ? { record: { ...rec, listing: rec.listing.slice(0, -1) }, exit, error: '' }
+                  : knob === 'shortUnread' ? { record: { ...rec, unread: rec.unread.slice(0, -1) }, exit, error: '' }
+                  : { record: rec, exit, error: '' }
       } else if (label === 'followups') {
         // The pull requests into main as gh serves them, played through the prompt's steps: the listing,
         // the issue comments since the window (none on a backfill), the pull requests the prompt says to
@@ -705,18 +704,18 @@ function stub(env, scriptArgs, served) {
       } else throw new Error(`unexpected agent label ${label}`)
       // The harness's return limit (#1649): a follow-ups reader whose return is over RETURN_BYTES, or one
       // served.overflow names, returns as the two on 2026-12-10 did: its whole read in the OUTPUT FILE, and a
-      // return of an error pointing at that file and no data (the window reader kept its listing). That
+      // return of an error pointing at that file and no data. That
       // return is not what the schema asks for, and is exempt from the drift check, as verifyDrop is.
       const overflowed = OVERFLOWING(label) && written !== null && (Buffer.byteLength(JSON.stringify(out)) > RETURN_BYTES || (served.overflow || []).includes(label))
       if (overflowed) {
         env.overflowed = [...(env.overflowed || []), label]
         const file = (/^OUTPUT FILE: (\S+)$/m.exec(prompt) || [])[1] || ''
         const error = `Result too large to return whole: the complete read succeeded and is written as JSON to ${file}, about ${Math.round(Buffer.byteLength(written) / 1000)} KB. Rather than return a truncated result that looks complete, this return is left empty on purpose. Read the file as the result.`
-        out = label === 'followups-window' ? { listing: out.listing, error } : { error }
+        out = { error }
       }
       const dropped = label === 'verify' ? (served.verifyDrop || []).map((f) => `$.${f}: missing`)
         : label === 'followups' && (served.followUps || {}).noSizes ? ['$.sizes: missing']
-        : label === 'followups-window' ? served.windowDrop || [] : []
+        : []
       // served.indexEntry bends the index past its schema on purpose; the script's own guard is what answers it (#1098).
       const bad = overflowed ? [] : validate(opts.schema, out).filter((b) => !dropped.includes(b) && !(label === 'comments' && served.indexEntry && /\.tail: /.test(b)))
       if (bad.length) env.schemaFailures.push(`${label}: ${bad.slice(0, 3).join('; ')}`)
@@ -1098,8 +1097,8 @@ try {
   // 9. Budget. The morning pass takes four agents at most (#1082): Replay, Verify, the comments index
   //    and the hand-over. The follow-ups pass, with follow-ups to file, takes six besides the
   //    followups-part readers of its read (#1649, one per 16 KB) and the followups-batch readers of the
-  //    records (#514, one per 24 KB): the window reader, the reader, the filer, the comments index and
-  //    the poster. At the default maxParallel the after pass groups a
+  //    records (#514, one per 24 KB): the window courier (#1714), the reader, the filer, the comments
+  //    index and the poster. At the default maxParallel the after pass groups a
   //    night of eight tickets of every kind into at most three appliers and drops none of them; its
   //    body readers pack the questions and Confirm comments in order toward BATCH_BYTES, a packing
   //    target and no cap (#661). Each return counts what ran. The one budget these replaced grew as
@@ -1992,7 +1991,8 @@ try {
   //      with none recorded the morning backfills every pull request into main. A failed, truncated or
   //      partial read, a reader's output missing a state or carrying a malformed timestamp, and a filing
   //      that failed each keep the checkpoint where it was, while what was returned is still filed and
-  //      the hand-over names what was not.
+  //      the hand-over names what was not. Which hand-over records the checkpoint is the window step's
+  //      rule, held by tools/follow_ups_reader_tests.py (#1714); here the courier serves the checkpoint.
   checks++
   {
     const PRL = (n) => `https://github.com/adammedford/spa-platform/pull/${n}`
@@ -2005,12 +2005,8 @@ try {
         ? { body, author_association: 'OWNER', html_url: `${PRL(pr)}#pullrequestreview-${id}`, submitted_at: at, state: 'COMMENTED' }
         : { body, author_association: 'OWNER', html_url: `${PRL(pr)}#issuecomment-${id}`, created_at: at }
     }
-    // An earlier morning's hand-over, as the script writes its window line; author and issue as given.
-    const handover = (boundary, { author = 'adammedford', issue = 528, id = 1, kept = false } = {}) => ({
-      issue, url: `${URL(issue)}#issuecomment-${id}`, author, createdAt: '2026-10-29T10:16:02Z',
-      body: `## Morning 2026-10-29\n\nOvernight #${issue}.\n\n### Follow-ups window\n\nFollow-ups window: checkpoint ${kept ? 'kept at' : 'advanced to'} ${boundary}; window since 2026-10-28T09:00:00Z`,
-    })
-    const PRIOR = [handover(CP)]
+    // The window record an earlier morning's hand-over gives, as the window courier serves it (#1714).
+    const PRIOR = { since: CP, source: `${URL(528)}#issuecomment-1` }
     const windowOf = (r) => (r.result.comment.text.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop() || '')
     const sentTitles = (r) => (jsonAfter(r.prompt('followups-file'), 'FOLLOW-UPS') || []).map((f) => f.title)
     const advanced = (r, to) => windowOf(r).startsWith(`Follow-ups window: checkpoint advanced to ${to};`)
@@ -2034,7 +2030,7 @@ try {
       filed: [],
     }
     const env1 = newRepo()
-    const w1 = await execute(env1, FU_ARGS, { followUps: WINDOWED, handovers: PRIOR, startedAt: S1 })
+    const w1 = await execute(env1, FU_ARGS, { followUps: WINDOWED, window: PRIOR, startedAt: S1 })
     if (!new RegExp(`^WINDOW SINCE: ${CP}$`, 'm').test(w1.prompt('followups'))) fail(`#514: the reader was not given the checkpoint ${CP} as its window:\n${(/^WINDOW SINCE: .*$/m.exec(w1.prompt('followups')) || ['none'])[0]}`)
     const t1 = sentTitles(w1)
     if (!t1.includes(F_MERGED)) fail(`#514 box 1: a PR merged at or after the checkpoint did not have its row filed: ${JSON.stringify(t1)}`)
@@ -2059,11 +2055,6 @@ try {
     ]) if (!line1.includes(want)) fail(`#514 box 10: the window line does not carry ${what} (${JSON.stringify(want)}):\n${line1}`)
     if (!(w1.result.followUps.window || {}).advanced) fail(`#514: the return does not say the checkpoint advanced: ${JSON.stringify(w1.result.followUps.window)}`)
 
-    // A checkpoint counts only from Adam's account, the latest boundary wins over an earlier one, and a
-    // "kept at" line records none (CODING_STANDARDS.md -> "An authorisation is read from its author").
-    const picky = await execute(newRepo(), FU_ARGS, { followUps: WINDOWED, startedAt: S1, handovers: [handover('2026-10-20T00:00:00Z', { id: 2 }), handover(CP, { id: 3 }), handover('2026-10-30T08:00:00Z', { id: 4, author: 'someone-else' }), handover('2026-10-30T08:30:00Z', { id: 5, kept: true })] })
-    if (!new RegExp(`^WINDOW SINCE: ${CP}$`, 'm').test(picky.prompt('followups'))) fail(`#514: the checkpoint was not the latest boundary Adam's hand-overs recorded:\n${(/^WINDOW SINCE: .*$/m.exec(picky.prompt('followups')) || ['none'])[0]}`)
-
     // Box 5: a row served in two overlapping windows, and one already filed as its own issue, are not
     // filed again. 706's record is posted after S1, while the first morning's discovery ran, so the second
     // morning, reading from S1, reads it again.
@@ -2077,9 +2068,9 @@ try {
       filed: [{ number: 777, title: F_OWN, body: `**Raised by:** ${cite(707)}\n`, url: URL(777) }],
     }
     const env5 = newRepo()
-    const o1 = await execute(env5, FU_ARGS, { followUps: overlapped, handovers: PRIOR, startedAt: S1 })
+    const o1 = await execute(env5, FU_ARGS, { followUps: overlapped, window: PRIOR, startedAt: S1 })
     if (JSON.stringify(sentTitles(o1)) !== JSON.stringify([F_OVERLAP])) fail(`#514 box 5: the first morning sent ${JSON.stringify(sentTitles(o1))}, expected only the row no issue holds`)
-    const o2 = await execute(env5, FU_ARGS, { followUps: overlapped, handovers: PRIOR, startedAt: S2 })
+    const o2 = await execute(env5, FU_ARGS, { followUps: overlapped, window: PRIOR, startedAt: S2 })
     if (!new RegExp(`^WINDOW SINCE: ${S1}$`, 'm').test(o2.prompt('followups'))) fail('#514 box 5: the second morning did not read from the first morning\'s discovery start')
     if (o2.labels.includes('followups-file')) fail(`#514 box 5: a row served in two overlapping windows was filed again: ${JSON.stringify(sentTitles(o2))}`)
     if (!(o2.result.followUps.already || []).some((a) => a.title === F_OVERLAP)) fail('#514 box 5: the second morning does not list the overlapping row as already filed')
@@ -2090,11 +2081,11 @@ try {
     const F_MISSED = 'A finding the failed morning missed'
     const missed = { prs: [{ number: 711, state: 'MERGED', mergedAt: '2026-10-29T14:00:00Z', comments: [rec(711, 11, '2026-10-29T13:00:00Z', F_MISSED)], reviews: [] }], filed: [] }
     const env6 = newRepo()
-    const m1 = await execute(env6, FU_ARGS, { followUps: missed, handovers: PRIOR, startedAt: S1, filerUnreachable: true })
+    const m1 = await execute(env6, FU_ARGS, { followUps: missed, window: PRIOR, startedAt: S1, filerUnreachable: true })
     if ((env6.filed || []).length) fail('#514 box 6: the unreachable filer filed something')
     if (!keptAt(m1, CP)) fail(`#514 box 6: a morning whose filing failed did not keep the checkpoint at ${CP}:\n${windowOf(m1)}`)
     if (!windowOf(m1).includes(F_MISSED)) fail(`#514 box 6: the window line does not name the unfiled finding:\n${windowOf(m1)}`)
-    const m2 = await execute(env6, FU_ARGS, { followUps: missed, handovers: PRIOR, startedAt: S2 })
+    const m2 = await execute(env6, FU_ARGS, { followUps: missed, window: PRIOR, startedAt: S2 })
     if (!new RegExp(`^WINDOW SINCE: ${CP}$`, 'm').test(m2.prompt('followups'))) fail(`#514 box 6: the next morning did not read from the kept checkpoint ${CP}`)
     if (!(env6.filed || []).some((i) => i.title === F_MISSED)) fail('#514 box 6: the next morning did not file the finding the failed morning missed')
     if (!advanced(m2, S2)) fail(`#514 box 6: the recovering morning did not advance the checkpoint:\n${windowOf(m2)}`)
@@ -2126,11 +2117,12 @@ try {
       // A row tools/ticket_shape.py refuses is neither filed nor found already filed (Q12): the
       // OWNERSHIP.md drift of the #479 case gives #287's first row a one-owner failure.
       ['a filing the shape check refused', { followUps: { prs: [...pair.prs, ...FU287.prs], filed: [...FU287.filed], ownership: OWNERSHIP_MD.replace(/^\/tools\/scripts\/\s+ws1-infra$/m, '/tools/scripts/                       integrator') } }, new RegExp(`tools/ticket_shape\\.py failed them: ${cite(287)} "${FINDING_CI.replace(/[()]/g, '\\$&')}"`)],
-      // The window reader's listing of the issues at its limit may miss an Overnight issue's checkpoint.
-      ['a truncated listing of the issues', { followUps: pair, windowRead: { issues: { count: 2000, limit: 2000, numbers: [528], error: '' } } }, /the listing of the issues returned 2000 at its limit of 2000/],
+      // What the window record names unread (#1714): the reader's listing of the issues at its limit may
+      // miss an Overnight issue's checkpoint.
+      ['a truncated listing of the issues', { followUps: pair, window: { ...PRIOR, unread: ['the listing of the issues returned 2000 at its limit of 2000, so an Overnight issue may be missing from it'] } }, /the listing of the issues returned 2000 at its limit of 2000/],
     ]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, ...served })
+      const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, ...served })
       if (!keptAt(r, CP)) fail(`#514 box 7: ${what} advanced the checkpoint:\n${windowOf(r)}`)
       if (!windowOf(r).includes('coverage incomplete')) fail(`#514 box 7: ${what} reads as complete coverage:\n${windowOf(r)}`)
       if (!names.test(windowOf(r))) fail(`#514 box 7: the window line does not name ${what}:\n${windowOf(r)}`)
@@ -2142,7 +2134,7 @@ try {
     const F_TIE_C = 'A comment record in the same second as a review'
     const F_TIE_R = 'A review record in the same second as a comment'
     const tie = { prs: [{ number: 751, state: 'OPEN', mergedAt: '', comments: [rec(751, 51, '2026-10-29T13:00:00Z', F_TIE_C)], reviews: [rec(751, 52, '2026-10-29T13:00:00Z', F_TIE_R, true)] }], filed: [] }
-    const tied = await execute(newRepo(), FU_ARGS, { followUps: tie, handovers: PRIOR, startedAt: S1 })
+    const tied = await execute(newRepo(), FU_ARGS, { followUps: tie, window: PRIOR, startedAt: S1 })
     if (JSON.stringify(sentTitles(tied)) !== JSON.stringify([F_TIE_R])) fail(`#514: with a comment and a review record in one second, the morning sent ${JSON.stringify(sentTitles(tied))}, expected the review's row only`)
     if (!advanced(tied, S1)) fail(`#514: the same-second records did not read as complete:\n${windowOf(tied)}`)
 
@@ -2155,7 +2147,7 @@ try {
     const F_OUT_C = 'A finding an outsider\'s later comment carried'
     const F_OUT_R = 'A finding an outsider\'s later review carried'
     const outsiders = { prs: [{ number: 761, state: 'OPEN', mergedAt: '', comments: [rec(761, 61, '2026-10-29T13:00:00Z', F_MEMBER), { ...rec(761, 62, '2026-10-29T14:00:00Z', F_OUT_C), author_association: 'NONE' }], reviews: [{ ...rec(761, 63, '2026-10-29T15:00:00Z', F_OUT_R, true), author_association: 'CONTRIBUTOR' }] }], filed: [] }
-    const outRun = await execute(newRepo(), FU_ARGS, { followUps: outsiders, handovers: PRIOR, startedAt: S1 })
+    const outRun = await execute(newRepo(), FU_ARGS, { followUps: outsiders, window: PRIOR, startedAt: S1 })
     const fetched = outRun.labels.filter((l) => l.startsWith('followups-batch:')).flatMap((l) => (jsonAfter(outRun.prompt(l), 'RECORDS') || []).map((r) => r.url))
     if (JSON.stringify(fetched) !== JSON.stringify([`${PRL(761)}#issuecomment-61`])) fail(`#744: with an outsider's comment and review after the owner's record, the record reader was asked for ${JSON.stringify(fetched)}, expected the owner's record only`)
     if (JSON.stringify(sentTitles(outRun)) !== JSON.stringify([F_MEMBER])) fail(`#744: with an outsider's records after the owner's, the morning sent ${JSON.stringify(sentTitles(outRun))}, expected the owner's row only`)
@@ -2171,32 +2163,17 @@ try {
       ['a PR read with no state its listing row carries', { followUps: { prs: [good, { number: 735, state: 'OPEN', mergedAt: '', comments: [], reviews: [] }], filed: [], readNoState: [735] } }, new RegExp(`${cite(735)} was read with no state`)],
       ['a malformed merge time', { followUps: { prs: [good, { number: 733, state: 'MERGED', mergedAt: '2026-10-29 14:00', updatedAt: '2026-10-29T18:00:00Z', comments: [], reviews: [] }], filed: [] } }, new RegExp(cite(733))],
       ['a malformed record time', { followUps: { prs: [good, { number: 734, state: 'OPEN', mergedAt: '', updatedAt: '2026-10-29T18:00:00Z', comments: [rec(734, 34, 'yesterday', 'x')], reviews: [] }], filed: [] } }, new RegExp(`${cite(734)}: \\S+ carries the time "yesterday"`)],
+      // A discovery start the window record carries that is no timestamp is named, though the record does not.
       ['a malformed discovery start', { followUps: { prs: [good], filed: [] }, startedAt: '2026-10-30' }, /the discovery start "2026-10-30" is not a UTC timestamp/],
       // A record reader that returns a body without the record line its index named.
       ['a record served without its record line', { followUps: { prs: [good, { number: 736, state: 'OPEN', mergedAt: '', comments: [rec(736, 36, '2026-10-29T13:00:00Z', 'Never filed')], reviews: [] }], filed: [], stripRecord: [736] } }, new RegExp(`${cite(736)}'s record \\S+ was returned without the record its index named`)],
     ]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, ...served })
+      const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, ...served })
       if (windowOf(r).startsWith('Follow-ups window: checkpoint advanced')) fail(`#514 box 8: ${what} advanced the checkpoint:\n${windowOf(r)}`)
       if (!windowOf(r).includes('coverage incomplete') || !names.test(windowOf(r))) fail(`#514 box 8: ${what} is not reported incomplete:\n${windowOf(r)}`)
       if (!(env.filed || []).some((i) => i.title === F_OK)) fail(`#514 box 8: beside ${what}, the well-formed PR's finding was not filed`)
     }
-    // A discovery start earlier than the checkpoint (a clock read that went backwards, or a boundary
-    // recorded from a clock ahead of this one) would move the checkpoint back if advanced to, so judgeWindow
-    // refuses it: the checkpoint is kept, the line names both times, and what was read is still filed
-    // (#743). A start equal to the checkpoint is no regression, since windows overlap by design, and advances.
-    {
-      const EARLY = '2026-10-29T09:59:59Z'
-      const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: EARLY, followUps: { prs: [good], filed: [] } })
-      if (!keptAt(r, CP)) fail(`#743: a discovery start before the checkpoint did not keep the checkpoint at ${CP}:\n${windowOf(r)}`)
-      if (!windowOf(r).includes('coverage incomplete')) fail(`#743: a discovery start before the checkpoint reads as complete coverage:\n${windowOf(r)}`)
-      if (!windowOf(r).includes(`the discovery start ${EARLY} is before the checkpoint ${CP}`)) fail(`#743: the window line does not name the discovery start that is before the checkpoint:\n${windowOf(r)}`)
-      if (!(env.filed || []).some((i) => i.title === F_OK)) fail('#743: beside a discovery start before the checkpoint, the finding that was read was not filed')
-      const same = await execute(newRepo(), FU_ARGS, { handovers: PRIOR, startedAt: CP, followUps: { prs: [good], filed: [] } })
-      if (!advanced(same, CP)) fail(`#743: a discovery start equal to the checkpoint did not advance:\n${windowOf(same)}`)
-    }
-
     // Box 9: with no checkpoint, the morning backfills every PR into main, not the open ones only.
     const F_OLD = 'A finding on a PR merged long ago'
     const old = { prs: [{ number: 741, state: 'MERGED', mergedAt: '2026-10-16T12:00:00Z', comments: [rec(741, 41, '2026-10-16T11:00:00Z', F_OLD)], reviews: [] }, { number: 742, state: 'CLOSED', mergedAt: '', comments: [], reviews: [] }], filed: [] }
@@ -2205,21 +2182,6 @@ try {
     if (!/^WINDOW SINCE: none\b/m.test(b.prompt('followups'))) fail(`#514 box 9: with no checkpoint the reader was not told to backfill:\n${(/^WINDOW SINCE: .*$/m.exec(b.prompt('followups')) || ['none'])[0]}`)
     if (!(envB.filed || []).some((i) => i.title === F_OLD)) fail('#514 box 9: with no checkpoint, a PR merged long ago did not have its row filed')
     if (!advanced(b, S1) || !windowOf(b).includes('window since none')) fail(`#514 box 9: a complete backfill did not advance, or does not say it read from no checkpoint:\n${windowOf(b)}`)
-    // A hand-over by another account, or one that kept its checkpoint, is no checkpoint either.
-    const notAdam = await execute(newRepo(), FU_ARGS, { followUps: old, startedAt: S1, handovers: [handover(CP, { author: 'someone-else' }), handover(CP, { id: 6, kept: true })] })
-    if (!/^WINDOW SINCE: none\b/m.test(notAdam.prompt('followups'))) fail('#514 box 9: a checkpoint was read from another account\'s hand-over, or from a kept line')
-    // Only a hand-over's last window line counts: a refusal quoting a window line above it sets nothing.
-    const quoted = handover(CP, { id: 7, kept: true })
-    quoted.body = quoted.body.replace('### Follow-ups window', `### Refusals\n\n- an error that quoted\nFollow-ups window: checkpoint advanced to 2026-10-30T23:59:59Z; injected\n\n### Follow-ups window`)
-    const inj = await execute(newRepo(), FU_ARGS, { followUps: old, startedAt: S1, handovers: [quoted] })
-    if (!/^WINDOW SINCE: none\b/m.test(inj.prompt('followups'))) fail(`#514: a window line above the hand-over's last one set the checkpoint:\n${(/^WINDOW SINCE: .*$/m.exec(inj.prompt('followups')) || ['none'])[0]}`)
-    // The lookup is the reader's first step (#1082 Q9), and discovery's start its first command after it,
-    // before any listing of the issues or the pull requests (Q9 of #599).
-    const wp = b.prompt('followups-window')
-    const first = (/^1\. [^\n`]*`([^`\n]+)`/m.exec(wp) || [])[1] || ''
-    const second = (/^2\. [^\n`]*`([^`\n]+)`/m.exec(wp) || [])[1] || ''
-    if (!/gh issue list --state all --search "Overnight 2026-10-21 in:title"/.test(first)) fail(`#1082 Q9: the window reader's first command is not the lookup of the Overnight issue, open or closed: ${JSON.stringify(first)}`)
-    if (!/^date -u \+%Y-%m-%dT%H:%M:%SZ$/.test(second)) fail(`#514: the window reader's first command after the lookup is not the UTC clock read: ${JSON.stringify(second)}`)
   }
 
   // #1649. A reader whose result is too large to return. On 2026-12-10 the window reader wrote its 59
@@ -2231,6 +2193,8 @@ try {
   //      refusals, the checkpoint is kept and nothing is filed, and a later sound pass opens at the old
   //      checkpoint. The backfill (decided at https://github.com/adammedford/spa-platform/issues/1649#issuecomment-7638065428):
   //      a backfill of 2026-12-10's size is read whole, every pull request read and its finding filed.
+  //      Box 1 and the window's own shapes of no usable result moved to tools/follow_ups_reader_tests.py
+  //      with the window rules (#1714); a window courier's faults are #1714's knobs, below.
   checks++
   {
     const PRL = (n) => `https://github.com/adammedford/spa-platform/pull/${n}`
@@ -2242,57 +2206,9 @@ try {
       author_association: 'OWNER', html_url: `${PRL(pr)}#issuecomment-${id}`, created_at: at,
     })
 
-    // The hand-overs of #1637's window, cut from 2026-12-10's followups-window.txt: each one's issue, comment
-    // id and time, and for the 13 that carry a "Follow-ups window:" line, that line's first two fields and
-    // its length, the rest filled to that length as the unread list filled it. All 59 are Adam's.
-    const DEC10 = [
-      [1637,7571812345,"2026-12-10T01:33:36Z"], [1622,7317388461,"2026-12-01T16:18:36Z"], [1603,7241696458,"2026-11-28T15:44:18Z"], [1572,7196950052,"2026-11-26T15:56:06Z"],
-      [1520,7121327982,"2026-11-24T03:41:20Z"], [1467,7082860554,"2026-11-22T17:28:06Z"], [1456,7063613735,"2026-11-21T13:49:53Z"], [1442,7046448532,"2026-11-20T17:41:56Z"],
-      [1442,7047338968,"2026-11-20T18:23:26Z"], [1442,7048008959,"2026-11-20T18:55:50Z","Follow-ups window: checkpoint advanced to 2026-11-20T18:46:21Z; window since 2026-11-19T18:16:24Z",379],
-      [1419,7014564545,"2026-11-19T16:03:38Z"], [1419,7016734650,"2026-11-19T17:27:04Z"],
-      [1419,7018148669,"2026-11-19T18:26:04Z","Follow-ups window: checkpoint advanced to 2026-11-19T18:16:24Z; window since 2026-11-18T20:35:37Z",380], [1361,6979968386,"2026-11-18T13:28:22Z"],
-      [1361,6983577824,"2026-11-18T15:47:09Z"], [1361,6991090416,"2026-11-18T20:44:03Z","Follow-ups window: checkpoint advanced to 2026-11-18T20:35:37Z; window since 2026-11-16T20:30:28Z",380],
-      [1217,6915704118,"2026-11-16T11:55:16Z"], [1217,6921350508,"2026-11-16T15:50:22Z"],
-      [1217,6929768507,"2026-11-16T21:22:33Z","Follow-ups window: checkpoint advanced to 2026-11-16T20:30:28Z; window since none, a backfill of every pull request into main",388],
-      [1173,6806173016,"2026-11-11T20:11:30Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",2367],
-      [1150,6711576385,"2026-11-07T18:50:20Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",1199],
-      [1150,6716895898,"2026-11-08T03:49:18Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",4078],
-      [1071,6662222522,"2026-11-05T15:40:28Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",1133],
-      [1071,6666252034,"2026-11-05T18:43:33Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",883],
-      [1071,6672224106,"2026-11-05T23:29:04Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",5427],
-      [1071,6672648983,"2026-11-05T23:52:10Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",709],
-      [799,6633214950,"2026-11-04T14:27:32Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",2388],
-      [799,6638451955,"2026-11-04T18:17:12Z","Follow-ups window: checkpoint kept at none; window since none, a backfill of every pull request into main",1241],
-      [736,6601019592,"2026-11-03T10:20:27Z"], [736,6609586818,"2026-11-03T16:30:04Z"], [736,6609859496,"2026-11-03T16:41:34Z"], [706,6577879328,"2026-11-02T13:06:00Z"],
-      [706,6582724881,"2026-11-02T16:43:13Z"], [706,6583164808,"2026-11-02T17:02:27Z"], [706,6583745644,"2026-11-02T17:28:23Z"], [706,6584981338,"2026-11-02T18:27:15Z"],
-      [659,6543854407,"2026-10-31T13:16:43Z"], [659,6545142123,"2026-10-31T15:06:33Z"], [659,6545989695,"2026-10-31T16:20:34Z"], [599,6526752827,"2026-10-30T15:38:03Z"],
-      [599,6529812663,"2026-10-30T17:57:54Z"], [599,6535425600,"2026-10-30T23:09:14Z"], [599,6537755660,"2026-10-31T02:24:24Z"], [528,6493969343,"2026-10-29T10:16:02Z"],
-      [476,6468588457,"2026-10-28T12:08:57Z"], [476,6486834428,"2026-10-29T03:11:17Z"], [442,6431041597,"2026-10-27T00:57:57Z"], [442,6433203445,"2026-10-27T03:43:49Z"],
-      [384,6397958018,"2026-10-25T13:00:33Z"], [384,6401563919,"2026-10-25T18:36:37Z"], [349,6383601941,"2026-10-24T11:22:41Z"], [349,6384661585,"2026-10-24T13:15:03Z"],
-      [349,6384863609,"2026-10-24T13:35:28Z"], [349,6385525233,"2026-10-24T14:40:46Z"], [324,6363855461,"2026-10-23T11:29:29Z"], [324,6367662834,"2026-10-23T14:49:06Z"],
-      [286,6339736842,"2026-10-22T11:34:24Z"], [286,6344155202,"2026-10-22T15:11:03Z"], [286,6345248515,"2026-10-22T16:00:48Z"],
-    ]
-    const DEC10_HANDOVERS = DEC10.map(([issue, id, createdAt, head, length]) => ({
-      issue, url: `${URL(issue)}#issuecomment-${id}`, author: 'adammedford', createdAt,
-      body: `## ${createdAt < '2026-11-06' ? 'Morning' : 'Follow-ups'} ${createdAt.slice(0, 10)}\n\nOvernight #${issue}.${head ? `\n\n### Follow-ups window\n\n${`${head}; unread or unprocessed: `.padEnd(length, 'x')}` : ''}`,
-    }))
-    const CP_1442 = '2026-11-20T18:46:21Z'
     const START_1211 = '2026-12-11T20:36:55Z'
     const F_LATE = 'A finding on a pull request merged since #1442\'s checkpoint'
     const LATE = { prs: [{ number: 1646, state: 'MERGED', mergedAt: '2026-12-10T23:46:19Z', comments: [rec(1646, 1, '2026-12-10T22:00:00Z', F_LATE)], reviews: [] }], filed: [] }
-
-    // Box 1. The fixture is the overflow case: as the window reader's jq printed them before #1649, every
-    // hand-over with all its window lines, they are over the return limit.
-    const uncut = DEC10_HANDOVERS.map((h) => ({ issue: h.issue, url: h.url, author: h.author, createdAt: h.createdAt, lines: h.body.split('\n').filter((l) => l.startsWith('Follow-ups window: ')) }))
-    if (DEC10.length !== 59 || DEC10.filter((d) => d[3]).length !== 13) fail(`#1649 box 1: the fixture holds ${DEC10.length} hand-overs, ${DEC10.filter((d) => d[3]).length} with a window line; 2026-12-10's held 59 and 13`)
-    if (Buffer.byteLength(JSON.stringify(uncut)) <= RETURN_BYTES) fail(`#1649 box 1: the fixture's hand-overs, uncut, are ${Buffer.byteLength(JSON.stringify(uncut))} bytes, within the return limit, so they do not reproduce 2026-12-10`)
-    const envW = newRepo()
-    const w = await execute(envW, FU_ARGS, { handovers: DEC10_HANDOVERS, startedAt: START_1211, followUps: LATE })
-    if (sinceOf(w) !== CP_1442) fail(`#1649 box 1: with #1637's hand-overs the window opened at ${sinceOf(w) || 'nothing'}, not at #1442's checkpoint ${CP_1442}:\n${windowOf(w)}`)
-    if ((envW.overflowed || []).length) fail(`#1649 box 1: a reader's return was over the return limit: ${envW.overflowed.join(', ')}`)
-    if (!windowOf(w).includes(`checkpoint source ${URL(1442)}#issuecomment-7048008959`)) fail(`#1649 box 1: the window line does not name #1442's hand-over as the checkpoint's source:\n${windowOf(w)}`)
-    if (!BOUNDARY_LINE.test(windowOf(w)) || BOUNDARY_LINE.exec(windowOf(w))[1] !== START_1211) fail(`#1649 box 1: a sound pass from #1442's checkpoint did not advance it:\n${windowOf(w)}\n${(w.result.refusals || []).join('\n')}`)
-    if (!(envW.filed || []).some((i) => i.title === F_LATE)) fail('#1649 box 1: the finding on a pull request merged since the checkpoint was not filed')
 
     // Box 2. Each reader's two shapes of no usable result: the 2026-12-10 one (an error pointing at the
     // OUTPUT FILE, no data) and an empty one (nothing returned, or the data a schema-enforcing harness fills
@@ -2301,7 +2217,7 @@ try {
     const CP = '2026-10-29T10:00:00Z'
     const S1 = '2026-10-30T09:00:00Z'
     const S2 = '2026-10-31T09:00:00Z'
-    const PRIOR = [{ issue: 528, url: `${URL(528)}#issuecomment-1`, author: 'adammedford', createdAt: '2026-10-29T10:16:02Z', body: `## Follow-ups 2026-10-29\n\nOvernight #528.\n\n### Follow-ups window\n\nFollow-ups window: checkpoint advanced to ${CP}; window since 2026-10-28T09:00:00Z` }]
+    const PRIOR = { since: CP, source: `${URL(528)}#issuecomment-1` }
     // Enough pull requests merged since CP that their read takes several parts, a finding on every fifth.
     const MANY = { prs: Array.from({ length: 60 }, (_, k) => {
       const n = 800 + k
@@ -2311,16 +2227,8 @@ try {
     const MANY_TITLES = MANY.prs.filter((_, k) => !(k % 5)).map((p) => `A finding on #${p.number}, read in its part`)
     const NO_DATA = 'Result too large to return whole: the complete read is written as JSON to the OUTPUT FILE; read the file as the result.'
     for (const [what, served, fixture, names] of [
-      ['the window reader\'s 2026-12-10 shape', { overflow: ['followups-window'] }, LATE, /window reader/],
-      ['the window reader\'s error beside empty data', { windowRead: { handovers: [], unread: [], error: NO_DATA } }, LATE, /window reader/],
-      ['the window reader\'s error beside an empty listing of the issues', { windowRead: { issues: { count: 0, limit: 2000, numbers: [], error: NO_DATA }, handovers: [] } }, LATE, /window reader/],
-      // A window reader that returns its listing but no hand-overs, and no error, is no usable result either:
-      // the harness does not enforce WINDOW_READ's required fields, so judgeWindow refuses it itself.
-      // served.windowDrop exempts the field it drops from the drift check, as verifyDrop does.
-      ['the window reader returning its listing, no hand-overs and no error', { windowRead: { handovers: undefined }, windowDrop: ['$.handovers: missing'] }, LATE, /window reader returned no hand-overs/],
-      ['the window reader returning hand-overs, no numbers in its listing and no error', { windowRead: { issues: { count: 1, limit: 2000, error: '' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /window reader returned no numbers in its listing of the Overnight issues/],
-      // A listing that failed and left its numbers out: the refusal names the listing's own error.
-      ['the window reader returning no numbers beside its listing\'s error', { windowRead: { issues: { count: 0, limit: 2000, error: 'HTTP 502 listing issues' } }, windowDrop: ['$.issues.numbers: missing'] }, LATE, /no numbers in its listing of the Overnight issues: HTTP 502 listing issues/],
+      // A window record that says its read failed (#1649, #1714): it cannot tell no checkpoint from one unread.
+      ['a window record whose read failed', { window: { failed: 'no checkpoint was found, and the read failed: the hand-overs on #528: HTTP 502' } }, LATE, /window reader found the read failed/],
       ['the follow-ups reader\'s 2026-12-10 shape', { overflow: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning nothing', { nothingFrom: ['followups'] }, LATE, /follow-ups (agent|reader)/],
       ['the follow-ups reader returning no sizes and no error', {}, { ...LATE, noSizes: true }, /follow-ups (agent|reader)/],
@@ -2330,7 +2238,7 @@ try {
       ['a part reader\'s error beside empty data', { partMangle: { 2: { empty: true, error: NO_DATA } } }, MANY, /part reader 2\b[^|]*Result too large/],
     ]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: fixture, ...served })
+      const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, followUps: fixture, ...served })
       const refusals = r.result.refusals || []
       if (r.result.halted) { fail(`#1649 box 2: ${what} halted the pass, which then posted nothing: ${r.result.halted}`); continue }
       if (!refusals.some((x) => names.test(x))) fail(`#1649 box 2: ${what} is not named among the refusals:\n${refusals.join('\n')}`)
@@ -2338,7 +2246,7 @@ try {
       if (BOUNDARY_LINE.test(windowOf(r)) || !windowOf(r).startsWith('Follow-ups window: checkpoint kept')) fail(`#1649 box 2: under ${what} the checkpoint was not kept:\n${windowOf(r)}`)
       if (/backfill/.test(windowOf(r)) || (r.labels.includes('followups') && sinceOf(r) !== CP)) fail(`#1649 box 2: ${what} was taken as no checkpoint, and the pass backfilled:\n${windowOf(r)}`)
       if (/window reader/.test(String(names)) && r.labels.some((l) => l.startsWith('followups') && /^followups(-part:\d+)?$/.test(l))) fail(`#1649 box 2: after ${what} the pass still read pull requests: ${r.labels.join(', ')}`)
-      const again = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S2, followUps: fixture })
+      const again = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S2, followUps: fixture })
       if (sinceOf(again) !== CP) fail(`#1649 box 2: after ${what}, the next sound pass opened at ${sinceOf(again) || 'nothing'}, not the old checkpoint ${CP}`)
       const want = fixture === MANY ? MANY_TITLES : [F_LATE]
       if (fixture.noSizes) continue
@@ -2353,40 +2261,31 @@ try {
       ['a part reader that drops a listing row', { 2: { dropRows: [MANY.prs[35].number, MANY.prs[30].number] } }, /held 60 rows, and its parts returned 58/],
     ]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: MANY, partMangle: mangle })
+      const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, followUps: MANY, partMangle: mangle })
       if (BOUNDARY_LINE.test(windowOf(r)) || !windowOf(r).includes('coverage incomplete')) fail(`#1649: ${what} advanced the checkpoint:\n${windowOf(r)}`)
       if (!names.test(windowOf(r))) fail(`#1649: the window line does not name ${what}:\n${windowOf(r)}`)
       const got = (env.filed || []).map((i) => i.title)
       if (!got.length) fail(`#1649: beside ${what}, no finding that was read was filed`)
     }
-    // A hand-over whose checkpoint is no UTC timestamp, and runs past WINDOW_HEAD, is named and passed
-    // over, as a short one is: the window reader's cut keeps the boundary whole up to its ';'.
-    {
-      const LONG = `2026-10-30-at-nine-in-the-morning-written-by-hand-into-the-hand-over-by-mistake-${'x'.repeat(40)}`
-      const bad = { issue: 529, url: `${URL(529)}#issuecomment-2`, author: 'adammedford', createdAt: '2026-10-30T10:16:02Z', body: `## Follow-ups 2026-10-30\n\nOvernight #529.\n\n### Follow-ups window\n\nFollow-ups window: checkpoint advanced to ${LONG}; window since ${CP}` }
-      const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: [...PRIOR, bad], startedAt: S1, followUps: LATE })
-      const said = [windowOf(r), ...(r.result.refusals || [])].join('\n')
-      if (!said.includes(`${URL(529)}#issuecomment-2 records the boundary`) || !said.includes('which is not a UTC timestamp')) fail(`#1649: a long malformed checkpoint was passed over without being named:\n${said}`)
-      if (sinceOf(r) !== CP) fail(`#1649: beside a long malformed checkpoint the window opened at ${sinceOf(r) || 'nothing'}, not ${CP}`)
-    }
-    // The window reader returning nothing ends the pass at its lookup, as every other refused lookup does,
-    // and the refusal names the reader, never a count of issues or an issue not found (#1661): by date and
-    // by issue number. One that returned an error and no listing is refused by name with that error.
-    for (const [what, a, served, said] of [
-      ['a window reader that returned nothing, by date', FU_ARGS, { nothingFrom: ['followups-window'] }, /followups-window/],
-      ['a window reader that returned nothing, by issue', { issue: 98, followups: true }, { nothingFrom: ['followups-window'] }, /followups-window/],
-      ['a window reader that returned an error and no listing', FU_ARGS, { windowRead: { listing: undefined, error: 'HTTP 502 listing issues' }, windowDrop: ['$.listing: missing'] }, /followups-window[^\n]*: HTTP 502 listing issues/],
+    // A window courier that returned nothing on every read ends the pass at its lookup, as every other
+    // refused lookup does, and the refusal names the reader, never a count of issues or an issue not found
+    // (#1661): by date and by issue number, now after its three reads (#1714). A record whose lookup gh
+    // could not answer is refused by the reader's name with that error, after one read.
+    const THREE = 'followups-window,followups-window:2,followups-window:3'
+    for (const [what, a, served, said, reads] of [
+      ['a window courier that returned nothing, by date', FU_ARGS, { courier: ['nothing', 'nothing', 'nothing'] }, /followups-window/, THREE],
+      ['a window courier that returned nothing, by issue', { issue: 98, followups: true }, { courier: ['nothing', 'nothing', 'nothing'] }, /followups-window/, THREE],
+      ['a window record whose lookup gh could not answer', FU_ARGS, { window: { lookupError: 'HTTP 502 listing issues' }, listing: [] }, /followups-window[^\n]*: HTTP 502 listing issues/, 'followups-window'],
     ]) {
       const env = newRepo()
-      const r = await execute(env, a, { handovers: PRIOR, startedAt: S1, followUps: LATE, ...served })
-      if (!r.result.halted || r.labels.join() !== 'followups-window' || (env.filed || []).length) fail(`#1649 box 2, #1661: ${what} did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
+      const r = await execute(env, a, { window: PRIOR, startedAt: S1, followUps: LATE, ...served })
+      if (!r.result.halted || r.labels.join() !== reads || (env.filed || []).length) fail(`#1649 box 2, #1661: ${what} did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
       else if (!said.test(r.result.halted) || /found \d+ issues|not found/.test(r.result.halted)) fail(`#1661: ${what} halted with a refusal that does not name the reader: ${JSON.stringify(r.result.halted)}`)
     }
     // A listing the reader did return, holding no Overnight issue of that date, keeps the lookup's own refusal (#1661).
     for (const [what, listing] of [['an empty listing', []], ['a listing of another title', [{ number: 78, title: 'morning: land an overnight run', state: 'OPEN' }]]]) {
       const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: PRIOR, startedAt: S1, followUps: LATE, listing })
+      const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, followUps: LATE, listing })
       if (!r.result.halted || r.labels.join() !== 'followups-window' || (env.filed || []).length) fail(`#1661: ${what} did not halt the pass before any read: ${JSON.stringify(r.result.halted)}, ${r.labels.join(', ')}`)
       else if (!/found 0 issues, open or closed, titled "Overnight 2026-10-21"/.test(r.result.halted) || /followups-window/.test(r.result.halted)) fail(`#1661: ${what} was not refused by the lookup: ${JSON.stringify(r.result.halted)}`)
     }
@@ -2419,40 +2318,89 @@ try {
     if (unfiled.length) fail(`#1649 backfill: ${unfiled.length} of 271 findings were not filed: ${unfiled.slice(0, 5).join(', ')}\n${(b.result.refusals || []).join('\n').slice(0, 2000)}`)
     if (!(b.result.followUps.window || {}).advanced) fail(`#1649 backfill: the whole read did not advance the checkpoint:\n${windowOf(b)}`)
 
-    // #1651. The window reader's return grew by one hand-over for every pass that advanced a checkpoint,
-    // since its jq runs once per issue and nothing reduced the list across issues; past the return limit
-    // every pass was refused. 200 hand-overs that advanced a checkpoint, one per Overnight issue so no
-    // reduction within an issue bounds them, with the latest checkpoint in the middle of the order, a later
-    // boundary by another account, a later one on an issue the listing does not name as an Overnight issue,
-    // a later one that is not a UTC timestamp and, after the latest, a second hand-over at that same
-    // checkpoint: the return stays within the limit, the window opens at the latest checkpoint by Adam on an
-    // Overnight issue, the first hand-over that records it is its source, as judgeWindow takes a tie, and
-    // the malformed boundary is still named.
-    {
-      const N = 200
-      const MID = 117
-      const LATEST = '2026-12-12T10:00:00Z'
-      const at = (k) => k === MID ? LATEST : `2026-11-${String(1 + (k % 28)).padStart(2, '0')}T${String(k % 24).padStart(2, '0')}:${String(k % 60).padStart(2, '0')}:00Z`
-      const ho = (k, boundary, author = 'adammedford') => ({
-        issue: 2000 + k, url: `${URL(2000 + k)}#issuecomment-${7000000000 + k}`, author, createdAt: boundary.length === 20 ? boundary : '2026-12-12T12:00:00Z',
-        body: `## Follow-ups ${boundary.slice(0, 10)}\n\nOvernight #${2000 + k}.\n\n### Follow-ups window\n\n${`Follow-ups window: checkpoint advanced to ${boundary}; window since 2026-10-01T00:00:00Z; unread or unprocessed: `.padEnd(380, 'x')}`,
-      })
-      const MALFORMED = '2026-12-31-written-into-the-hand-over-by-hand'
-      const many = [...Array.from({ length: N }, (_, k) => ho(k, at(k))), ho(N, '2026-12-13T01:00:00Z', 'someone-else'), ho(N + 1, MALFORMED), ho(N + 2, '2026-12-13T02:00:00Z'), ho(N + 3, LATEST)]
-      // The listing of the Overnight issues names every issue but N + 2's.
-      const overnight = { count: 300, limit: 2000, numbers: [ISSUE, ...many.map((h) => h.issue).filter((i) => i !== 2000 + N + 2)], error: '' }
-      // Each hand-over as the window reader's jq cut it at #1649, its last window line up to the ';' after
-      // its boundary: together they are over the return limit, so the case reproduces the growth.
-      const cut = many.map((h) => ({ issue: h.issue, url: h.url, author: h.author, createdAt: h.createdAt, lines: [h.body.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop().replace(/;.*$/, ';')] }))
-      if (Buffer.byteLength(JSON.stringify(cut)) <= RETURN_BYTES) fail(`#1651: the fixture's ${many.length} hand-overs, as #1649's jq cut them, are ${Buffer.byteLength(JSON.stringify(cut))} bytes, within the return limit, so they do not reproduce the growth`)
-      const env = newRepo()
-      const r = await execute(env, FU_ARGS, { handovers: many, startedAt: '2026-12-13T08:00:00Z', followUps: LATE, windowRead: { issues: overnight } })
-      const said = [windowOf(r), ...(r.result.refusals || [])].join('\n')
-      if ((env.overflowed || []).length) fail(`#1651 box 1: with ${N} hand-overs that advanced a checkpoint, a reader's return was over the return limit: ${env.overflowed.join(', ')}`)
-      if (sinceOf(r) !== LATEST) fail(`#1651 box 1: with ${N} hand-overs the window opened at ${sinceOf(r) || 'nothing'}, not at the latest checkpoint by Adam on an Overnight issue ${LATEST}:\n${said}`)
-      else if (!windowOf(r).includes(`checkpoint source ${URL(2000 + MID)}#issuecomment-${7000000000 + MID}`)) fail(`#1651 box 1: the window line does not name the latest hand-over as the checkpoint's source:\n${windowOf(r)}`)
-      if (!said.includes(`${URL(2000 + N + 1)}#issuecomment-${7000000000 + N + 1} records the boundary ${JSON.stringify(MALFORMED)}`)) fail(`#1651 box 2: among ${N} hand-overs, the one whose boundary is not a UTC timestamp was not named among what was not read:\n${said}`)
+    // #1651's two hundred hand-overs are the window step's case now, in tools/follow_ups_reader_tests.py,
+    // which holds its printed record within its bound (#1714).
+  }
+
+  // #1714. The follow-ups window is read by a courier running tools/follow_ups_reader.py's window step,
+  //      served from the fixture that reader's companion holds to its keys. Box 3: the whole follow-ups pass
+  //      runs over the served window record and judges its checkpoint and window. Each courier knob
+  //      (nothing, an error, a throw, an empty record, another step's record, another night's, a list short
+  //      of its count) is asked again, up to three reads in all: a fault on the first read and a whole second
+  //      read runs the pass from the second; a fault on every read halts the step with a reason naming the
+  //      reader and its command, and nothing is read, filed or posted. Box 5: the script carries no window
+  //      prompt, cut or judge.
+  checks++
+  {
+    const PRL = (n) => `https://github.com/adammedford/spa-platform/pull/${n}`
+    const rec = (pr, id, at, finding) => ({ body: `## Review\n\n## Follow-ups\n\n| Finding | Axis | Where | First carried by |\n| --- | --- | --- | --- |\n| ${finding} | Spec | .claude/workflows/morning.js | this record |\n\nReviewed ${sha('e')} against ${sha('f')}: merge`, author_association: 'OWNER', html_url: `${PRL(pr)}#issuecomment-${id}`, created_at: at })
+    const F_W = 'A finding the window courier\'s checkpoint reaches'
+    const W = FU_FIXTURE.window
+    const FU = { prs: [{ number: 811, state: 'MERGED', mergedAt: '2026-10-29T12:00:00Z', comments: [rec(811, 1, '2026-10-29T11:00:00Z', F_W)], reviews: [] }], filed: [] }
+    const windowOf = (r) => ((r.result.comment || { text: '' }).text.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop() || '')
+    const sinceOf = (r) => ((/^WINDOW SINCE: (\S+)/m.exec(r.prompt('followups')) || [])[1] || '')
+    const COMMAND = new RegExp(`\`cd (\\S+) && python3 -I tools/follow_ups_reader\\.py window --repo \\1 --date ${DATE}\``)
+    // Box 3: the served record's checkpoint is the window the reader is given, and the window line names it.
+    if (!W || W.step !== 'window' || !W.since || !W.source) fail(`#1714 box 3: the fixture holds no window record with a checkpoint: ${JSON.stringify(W)}`)
+    const whole = await execute(newRepo(), FU_ARGS, { windowFixture: 'window', followUps: FU })
+    if (whole.result.halted) fail(`#1714 box 3: the pass over the served window record halted: ${whole.result.halted}`)
+    else {
+      if (sinceOf(whole) !== W.since) fail(`#1714 box 3: the reader was given the window ${sinceOf(whole) || 'none'}, not the served checkpoint ${W.since}`)
+      for (const want of [`window since ${W.since}`, `checkpoint source ${W.source}`, `checkpoint advanced to ${whole.result.followUps.window.startedAt}`, 'coverage complete']) if (!windowOf(whole).includes(want)) fail(`#1714 box 3: the window line does not carry ${JSON.stringify(want)}:\n${windowOf(whole)}`)
+      if (!(whole.result.followUps.filed || []).some((f) => f.title === F_W)) fail('#1714 box 3: the finding the served window reaches was not filed')
+      const asked = whole.prompt('followups-window')
+      if (!COMMAND.test(asked)) fail(`#1714 box 3: the courier is not told to run the window step for ${DATE}:\n${asked}`)
+      if (whole.labels.filter((l) => l.startsWith('followups-window')).length !== 1) fail(`#1714 box 3: a whole first read was asked again: ${whole.labels.join(', ')}`)
     }
+    // By issue number, the record's subject is the issue: the command names it, and another subject is not held.
+    const byIssue = await execute(newRepo(), { issue: ISSUE, followups: true }, { windowFixture: 'window', followUps: FU })
+    if (byIssue.result.halted || !/ --issue 226`/.test(byIssue.prompt('followups-window'))) fail(`#1714: by issue number the window step was not asked for #${ISSUE}: ${byIssue.result.halted || byIssue.prompt('followups-window')}`)
+    // Box 3: each knob on the first read, then a whole read; and on every read.
+    // Each knob's fault, as the halt names the last one.
+    const FAULT = { nothing: /returned nothing/, error: /returned an error: the Bash tool could not run the command/, throw: /threw: the courier session ended/, empty: /returned an empty record/, other: /its step is "discovery", not "window"/, subject: /its date is "2026-10-22", not "2026-10-21"/, short: /its listing holds 1, and its listingCount says 2/ }
+    for (const knob of Object.keys(FAULT)) {
+      const env = newRepo()
+      const again = await execute(env, FU_ARGS, { windowFixture: 'window', followUps: FU, courier: [knob] })
+      const reads = again.labels.filter((l) => l.startsWith('followups-window'))
+      if (again.result.halted || reads.join() !== 'followups-window,followups-window:2') fail(`#1714 box 3, ${knob}: a fault on the first read was not asked again and taken from the second: ${reads.join(', ')}; ${again.result.halted || ''}`)
+      else if (sinceOf(again) !== W.since || !(env.filed || []).some((i) => i.title === F_W)) fail(`#1714 box 3, ${knob}: the second read's window was not the one judged: ${sinceOf(again)}`)
+      const envH = newRepo()
+      const halted = await execute(envH, FU_ARGS, { windowFixture: 'window', followUps: FU, courier: [knob, knob, knob] })
+      const tried = halted.labels.filter((l) => l.startsWith('followups-window'))
+      if (!halted.result.halted || tried.join() !== 'followups-window,followups-window:2,followups-window:3' || halted.labels.length !== 3) fail(`#1714 box 3, ${knob}: a fault on every read did not halt the step after three reads: ${halted.labels.join(', ')}; ${halted.result.halted || 'not halted'}`)
+      else {
+        if (!/follow-ups window reader, tools\/follow_ups_reader\.py,/.test(halted.result.halted) || !halted.result.halted.includes('python3 -I tools/follow_ups_reader.py window --repo ') || !halted.result.halted.includes(` --date ${DATE}\``)) fail(`#1714 box 3, ${knob}: the halt does not name the reader and its command: ${halted.result.halted}`)
+        if ((envH.filed || []).length || (envH.fuPosted || []).length) fail(`#1714 box 3, ${knob}: a halted step filed or posted`)
+        if (!FAULT[knob].test(halted.result.halted)) fail(`#1714 box 3, ${knob}: the halt does not name the courier's fault: ${halted.result.halted}`)
+      }
+    }
+    // The unread list is held to its count too: a courier that drops an unread entry would advance a
+    // checkpoint over a gap, so its record is not this read's.
+    {
+      const envU = newRepo()
+      const gap = await execute(envU, FU_ARGS, { windowFixture: 'window', followUps: FU, window: { unread: ['the hand-overs on #528: HTTP 502'] }, courier: ['shortUnread', 'shortUnread', 'shortUnread'] })
+      if (!gap.result.halted || !/its unread holds 0, and its unreadCount says 1/.test(gap.result.halted) || (envU.fuPosted || []).length) fail(`#1714 box 3: an unread list short of its count was held: ${gap.result.halted || gap.labels.join(', ')}`)
+    }
+    // What a held record says is the reader's verdict, judged here and never asked again: a lookup the reader
+    // refused halts by its name, though the listing would pass; a checkpoint that is no timestamp, or a
+    // record that carries a field of the window as no string, is a failed read, refused, never a backfill.
+    {
+      const refused = await execute(newRepo(), FU_ARGS, { windowFixture: 'window', followUps: FU, window: { refused: 'found 2 issues, open or closed, titled "Overnight 2026-10-21"' } })
+      if (!/the follow-ups window reader refused the lookup: found 2 issues/.test(refused.result.halted || '') || refused.labels.join() !== 'followups-window') fail(`#1714: a lookup the reader refused was not halted on: ${refused.result.halted || refused.labels.join(', ')}`)
+      for (const [what, window, names] of [
+        ['a checkpoint that is no timestamp', { since: '2026-10-29' }, /recorded the checkpoint "2026-10-29", which is not a UTC timestamp/],
+        ['a record with no since', { since: undefined }, /record carries no since/],
+        ['a record with no failed', { failed: undefined }, /record carries no failed/],
+      ]) {
+        const envF = newRepo()
+        const r = await execute(envF, FU_ARGS, { windowFixture: 'window', followUps: FU, window })
+        const refusals = (r.result.refusals || []).join('\n')
+        if (r.result.halted || r.labels.includes('followups') || (envF.filed || []).length || !names.test(refusals) || !windowOf(r).startsWith('Follow-ups window: checkpoint kept')) fail(`#1714: ${what} was not refused as a failed read: ${r.result.halted || ''} ${r.labels.join(', ')}\n${refusals}\n${windowOf(r)}`)
+      }
+    }
+    // Box 5: what left the script.
+    const src = fs.readFileSync(scriptPath, 'utf8')
+    for (const gone of ['windowPrompt', 'JQ_WINDOW', 'WINDOW_HEAD', 'WINDOW_READ', 'judgeWindow']) if (new RegExp(`\\b${gone}\\b`).test(src)) fail(`#1714 box 5: morning.js still carries ${gone}`)
   }
 
   // 18. The follow-ups table has one grammar: morning.js's copy of its header, its "this record" cell,
@@ -4032,33 +3980,11 @@ try {
     }
     const byNumber = await execute(newRepo(), { issue: 98, followups: true }, { listing: [{ number: 98, title: 'Not a run', state: 'OPEN' }] })
     if (!byNumber.result.halted || byNumber.labels.join() !== 'followups-window') fail(`#1082 Q9: an issue number that is no Overnight issue: dispatched ${byNumber.labels.join(', ')}`)
-    const wp = byNumber.prompt('followups-window')
-    if (!(wp.search(/stop here/) > 0 && wp.search(/stop here/) < wp.indexOf('date -u'))) fail('#1082 Q9: the window reader is not told to stop on the lookup before the clock and the listings')
+    // That the window step stops on its lookup before the clock and the listings, and that a "## Morning"
+    // and a "## Follow-ups" comment each record a checkpoint (Q7), are the reader's rules now, held by
+    // tools/follow_ups_reader_tests.py (#1714). The pass judges the listing its record carries.
 
-    // Q7: the window reads a checkpoint from a "## Morning" comment and from a "## Follow-ups" one, the latest
-    // boundary winning, and a pass on the same checkout reads the one the pass before it recorded.
-    const boundary = (heading, at, id) => ({ issue: 528, url: `${URL(528)}#issuecomment-${id}`, author: 'adammedford', createdAt: '2026-10-29T10:16:02Z', body: `${heading}\n\nOvernight #528.\n\n### Follow-ups window\n\nFollow-ups window: checkpoint advanced to ${at}; window since none` })
-    const CP_M = '2026-10-29T10:00:00Z'
-    const CP_F = '2026-10-29T20:00:00Z'
     const since = (r) => ((/^WINDOW SINCE: (\S+)/m.exec(r.prompt('followups')) || [])[1] || '')
-    for (const [label, hs, want] of [
-      ['a Morning comment', [boundary('## Morning 2026-10-29', CP_M, 1)], CP_M],
-      ['a Follow-ups comment', [boundary('## Follow-ups 2026-10-29', CP_F, 2)], CP_F],
-      ['a Follow-ups comment after a Morning one', [boundary('## Morning 2026-10-29', CP_M, 1), boundary('## Follow-ups 2026-10-29', CP_F, 2)], CP_F],
-      ['a Follow-ups delta', [boundary('## Follow-ups 2026-10-29 (delta)', CP_F, 3)], CP_F],
-    ]) {
-      const r = await execute(newRepo(), FU_ARGS, { handovers: hs, followUps: FU801 })
-      if (since(r) !== want) fail(`#1082 Q7, ${label}: the window opened at ${since(r)}, expected ${want}`)
-    }
-    // The window prompt's own jq, run on gh's pages: it keeps a Morning and a Follow-ups comment, and no other.
-    const jqW = /\| jq '(\[\.\[\]\[\] \| select[^']*)'`/.exec(wp)
-    if (!jqW) fail('#1082 Q7: the window reader\'s prompt gives no jq program for the comments')
-    else {
-      const page = [['## Morning 2026-10-29', '## Follow-ups 2026-10-29', '## Follow-ups 2026-10-29 (delta)', '## After 2026-10-29', 'A note'].map((h, i) => ({ html_url: `u${i}`, user: { login: 'adammedford' }, created_at: '2026-10-29T10:00:00Z', body: `${h}\n\nFollow-ups window: checkpoint advanced to ${CP_F}; x` }))]
-      const jr = spawnSync('jq', [jqW[1]], { input: JSON.stringify(page), encoding: 'utf8' })
-      if (jr.error || jr.status !== 0) fail(`#1082 Q7: jq could not run the window program: ${jr.error ? jr.error.message : jr.stderr}`)
-      else if (JSON.parse(jr.stdout).map((e) => e.url).join() !== 'u0,u1,u2') fail(`#1082 Q7: the window program keeps ${jr.stdout.trim()}, expected the Morning and the two Follow-ups comments`)
-    }
 
     // Q10 on one checkout, each pass with a later clock: the first posts whole; a second whose coverage
     // completed advances the checkpoint and posts a delta of the first; a third whose coverage is
