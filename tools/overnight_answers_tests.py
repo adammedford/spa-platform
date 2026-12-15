@@ -502,6 +502,15 @@ class PreAcceptedTests(ReaderTestCase):
                          pre_accepted(row("**Q3.**", "(#495 Q3)", f"Third, at #{PR}?", "yes.")))
         self.assertLines(self.both([comment(body)]), printed(3, f"(#495 Q3) Third, at #{PR}?"))
 
+    def test_a_heading_ending_in_a_carriage_return_opens_no_section(self):
+        # morning.js's PRE_ROWS_HEADING ends `.*$`, and JavaScript's `.` stops at `\r`, so the
+        # morning reads no row under this heading: the table stays the full-form Q1's text, and Q1 is
+        # listed for the number the row names.
+        body = questions(question(1, "Does #495 need a lane?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", f"Second, at #{PR}?", "yes."),
+                                      heading=PRE_HEADING + "\r"))
+        self.assertLines(self.both([comment(body)]), printed(1, "(#495 Q1) Does #495 need a lane?"))
+
     def test_the_answer_line_is_taken_out_wherever_it_stands_in_the_section(self):
         # The answer line names the pull request here only so that keeping it in Q1's block would
         # list Q1; it stands below the table, where it is still found by its words.

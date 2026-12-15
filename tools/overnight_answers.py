@@ -131,7 +131,9 @@ Q_MARK = re.compile(r"^[ \t]*(?:\*\*Q(\d+)\.?\*\*|Q(\d+)\.(?=[ \t]))[ \t]*", re.
 # A pre-accepted section's heading, the heading of any level that ends it, its answer line, a table
 # row, a separator and a row's numbered first cell, as morning.js holds them (PRE_ROWS_HEADING, the
 # section's end, the answer line's date, isRow, isSeparator, ROW_NUMBER), each matched on one line.
-PRE_ROWS_HEADING = re.compile(r"[ \t]*###[ \t]+Pre-accepted\b.*\Z", re.ASCII)
+# The heading's tail is JavaScript's `.`, which stops at a carriage return and at U+2028 and U+2029,
+# so a heading ending `\r` (a comment with CRLF line ends) opens no section here either (#1711 review).
+PRE_ROWS_HEADING = re.compile(r"[ \t]*###[ \t]+Pre-accepted\b[^\r\u2028\u2029]*\Z", re.ASCII)
 ANY_HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
 ANSWER_LINE = re.compile(r"standing answer granted [0-9]{4}-[0-9]{2}-[0-9]{2}")
 TABLE_ROW = re.compile(r"[ \t]*\|")
