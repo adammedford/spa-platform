@@ -2,7 +2,7 @@ using Gateway.IntegrationTests;
 using Gateway.TestHarness;
 
 // N-16's claim is about every line the suite produced (#1696, ticket 4), and the suite starts the gateway
-// test harness at 84 call sites in 40 files, the two-host shell among them. Its one named N-16 test
+// test harness from many of its test files, the two-host shell among them. Its one named N-16 test
 // searches its own fragment journey, so a leak anywhere else reaches a failure only here (Q10). An
 // assembly fixture is the one place that runs after the last test: xUnit creates it before the first
 // test and disposes it after the last, and every harness that started enrolled itself in
