@@ -96,6 +96,31 @@ public sealed class GatewayHarness : IAsyncDisposable
         Secrets = secrets;
         Log = log;
         this.document = document;
+        SweepSource = new HarnessSource(this, options.Apps);
+    }
+
+    /// <summary>
+    /// What the never-logged sweep reads of this harness (N-16; #1696): its lines, the client secrets it
+    /// minted and the tokens its provider issued; a snapshot once it is disposed.
+    /// </summary>
+    internal HarnessSource SweepSource { get; }
+
+    /// <summary>
+    /// The never-logged search over this harness's own log (N-16; #1696): every value the harness
+    /// recorded, with <paramref name="sent"/>, the values the test itself sent, each under a kind of its
+    /// own, against every line in the form <paramref name="reading"/> names. Returns the verdict and
+    /// never asserts; its failure text names a leak's kind, form and offset, never the value or the line.
+    ///
+    /// <para>A search made mid-test reads the log as it stands, so it can miss a line written after it,
+    /// such as the request line <c>UsePlatformTelemetry</c> writes once the response has left (#1696
+    /// Q11). The run-wide rendered sweep of <see cref="RunSweep.Default"/> is the backstop for those.
+    /// <see cref="LogReading.RenderedAndText"/> throws once the harness is disposed: its record text is
+    /// not kept (#1696 Q8).</para>
+    /// </summary>
+    public SweepVerdict Sweep(LogReading reading, params Canary[] sent)
+    {
+        ArgumentNullException.ThrowIfNull(sent);
+        return RunSweep.Search([SweepSource], sent, reading);
     }
 
     /// <summary>Builds the next host's factory over the harness's shared parts; set once in <see cref="StartAsync"/>.</summary>
@@ -156,10 +181,14 @@ public sealed class GatewayHarness : IAsyncDisposable
     /// <summary>
     /// Puts a secret the harness minted where the gateway reads it: <see cref="Secrets"/>, and under
     /// <see cref="GatewayHarnessOptions.SecretsThroughParameterStore"/> also <see cref="SecretParameters"/>
-    /// at the version the reference pins, failing loudly when the store would number it otherwise.
+    /// at the version the reference pins, failing loudly when the store would number it otherwise. Records
+    /// the secret for the never-logged sweep under <paramref name="kind"/>, which its caller passes.
     /// </summary>
-    private void SetSecret(string secretRef, string value)
+    private void SetSecret(string secretRef, string value, string kind)
     {
+        // Recorded here, as it is minted, and never rebuilt from Apps at the end of the run: a rotation
+        // replaces the app there, and the rotated-out secret must stay on the list (#1696 user story 3).
+        SweepSource.Record(kind, value);
         Secrets[secretRef] = value;
         if (SecretParameters is { } store)
         {
@@ -419,6 +448,8 @@ public sealed class GatewayHarness : IAsyncDisposable
             throw;
         }
 
+        // Only a start that succeeded, and every one, so no test opts in to N-16's sweep (#1696 Q8).
+        RunSweep.Default.Enrol(harness);
         return harness;
     }
 
@@ -797,7 +828,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             after.ClientSecret,
             after.Url("/signin-oidc").ToString(),
             [after.Url("/signout-callback-oidc").ToString(), after.Url("/").ToString()]);
-        SetSecret(after.SecretRef, after.ClientSecret);
+        SetSecret(after.SecretRef, after.ClientSecret, CanaryKinds.AppClientSecret);
         apps[appId] = after;
 
         RefreshOutcome outcome = await UpdateRegistryAsync(next =>
@@ -839,7 +870,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             after.ClientSecret,
             app.Url("/signin-oidc/" + fragmentId).ToString(),
             [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-        SetSecret(after.SecretRef, after.ClientSecret);
+        SetSecret(after.SecretRef, after.ClientSecret, CanaryKinds.FragmentClientSecret);
         apps[appId] = app with { Fragments = [.. app.Fragments.Select(f => f.FragmentId == fragmentId ? after : f)] };
 
         RefreshOutcome outcome = await UpdateRegistryAsync(next =>
@@ -953,15 +984,24 @@ public sealed class GatewayHarness : IAsyncDisposable
     {
         // A replace a test froze and never let go would hold its host's shutdown for the whole drain.
         SessionStore?.Resume();
-        foreach (GatewayHost host in hosts)
+        try
         {
-            await host.DisposeAsync();
-        }
+            foreach (GatewayHost host in hosts)
+            {
+                await host.DisposeAsync();
+            }
 
-        await MockApi.DisposeAsync();
-        await echoListener.DisposeAsync();
-        await Idp.DisposeAsync();
-        registryWrites.Dispose();
+            await MockApi.DisposeAsync();
+            await echoListener.DisposeAsync();
+        }
+        finally
+        {
+            // After the hosts, whose shutdown lines are rendered lines too, and before the provider, which
+            // the sweep never reads after disposal (#1696 Q8).
+            SweepSource.Freeze();
+            await Idp.DisposeAsync();
+            registryWrites.Dispose();
+        }
     }
 
     private Dictionary<string, string> upstreamsByApi = new(StringComparer.Ordinal);
@@ -993,7 +1033,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             app.Url("/signin-oidc").ToString(),
             // The standard profile returns to the signout callback; the Cognito profile lands on / (ADR-0011).
             [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-        SetSecret(app.SecretRef, app.ClientSecret);
+        SetSecret(app.SecretRef, app.ClientSecret, CanaryKinds.AppClientSecret);
 
         if (fragmentIds is { Count: > 0 })
         {
@@ -1011,7 +1051,7 @@ public sealed class GatewayHarness : IAsyncDisposable
                     fragment.ClientSecret,
                     app.Url("/signin-oidc/" + fragmentId).ToString(),
                     [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-                SetSecret(fragment.SecretRef, fragment.ClientSecret);
+                SetSecret(fragment.SecretRef, fragment.ClientSecret, CanaryKinds.FragmentClientSecret);
                 fragments.Add(fragment);
             }
 
