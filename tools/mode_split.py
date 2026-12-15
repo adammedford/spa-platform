@@ -46,16 +46,41 @@ It asserts four clauses over the tree:
    name, directly or through a listed directory, fails, as does one it names under both lead lines.
 3. A directory named `poc` holds only the proof cell's own: a tracked path with a segment named
    `poc` above its file name fails unless its value is Proof cell.
+4. Nothing an adopter takes or copies sits under `fixtures/`: no row whose value is Unit of adoption
+   or Reference names a path there, so the clause holds before the first file lands under it.
 
-4. No unit or reference row may name a path under fixtures/, even before the first file lands.
+When the tree clauses find nothing, it asserts A-06's four text assertions (#1360) over every line of
+the files each part takes from its value. A reference or a unit contract has to be copyable without
+this project's proof cell, plan or fixtures (#1335, #1339), so each part may not name them:
 
-A-06 also checks the cell module, reference scripts and notes, and unit contracts. Text findings
-name the assertion, path, line and matched name. Fixture ids and script names come from the index.
-Each tree finding is a line on stderr, `mode-split: the tree: <path>: <what>`. The last line goes to stdout
-and is the verdict, `mode-split: pass: <n> paths: <count per value>` or `mode-split: fail: ...`. Any
-finding exits 1. A README.md or contracts/README.md with no marked table or list, a table row or a
-list line the format above cannot read, or a listing that cannot be read or is empty exits 2: a check
-that read nothing must not pass (CODING_STANDARDS.md, "A check fails closed").
+- **cell module**, the Reference files under `infra/`: a `fixtures/`, `infra/envs/` or `docs/plan/`
+  path, or a task id.
+- **reference scripts**, every Reference file not under `infra/` or `docs/`, and every Unit of
+  adoption file outside `contracts/`: a `fixtures/` or `infra/envs/` path, a fixture app id,
+  `mock-api` or `cognito`. Files named `*_tests.py` or `*-tests.py`, and
+  `tools/scripts/cell_doubles.py`, are exempt from this assertion and no other: they model the proof
+  cell and are the project's own (#1360, "The exemptions").
+- **reference notes**, the Reference files under `docs/`: the reference scripts' forbidden names (a
+  `fixtures/` or `infra/envs/` path, a fixture app id, `mock-api` or `cognito`), a `docs/plan/` path,
+  a task id or a ticket number.
+- **unit contracts**, the Unit of adoption files under `contracts/` but a `*.example.json`: a
+  workstream, a script name, a task id, or an `infra/`, `fixtures/` or `docs/plan/` path.
+
+The fixture app ids and the script names are read from the index at each run: each `appId` of
+`fixtures/apps/*.json`, each directory directly under `fixtures/spa` but `shell`, and the file name
+of each tracked file under `tools/scripts/`.
+
+Each tree finding is a line on stderr, `mode-split: the tree: <path>: <what>`, and each text finding
+`mode-split: <part>: <path>:<line>: <name>`. The last line goes to stdout and is the verdict,
+`mode-split: pass: <n> paths: <count per value>` or `mode-split: fail: ...`. When the exception kept
+`shell` out of the fixture app ids, because the tree holds the directory fixtures/spa/shell and no
+`fixtures/apps/*.json` declares `shell` as its `appId`, a pass ends `; not a fixture app id: the
+directory fixtures/spa/shell`. Any finding exits 1. These exit 2, because a check that read nothing
+must not pass (CODING_STANDARDS.md, "A check fails closed"): a README.md or contracts/README.md with
+no marked table or list; a table row or a list line the format above cannot read; a listing that
+cannot be read or is empty; and, for the text assertions, a part with no file, a
+`fixtures/apps/*.json` that is not JSON with a non-blank string `appId`, no fixture app id, no script
+name, or a file that cannot be read.
 
 Run its companion: python3 -I tools/mode_split_tests.py
 """
@@ -206,6 +231,7 @@ CELL = "cell module"
 SCRIPTS = "reference scripts"
 NOTES = "reference notes"
 UNIT = "unit contracts"
+SHELL = "fixtures/spa/shell"
 TASK = re.compile(r"\btasks?\s+(?:[a-z]+-)?\d+(?:\.\d+)*[a-z]?\b", re.I)
 
 
@@ -216,12 +242,23 @@ def read(root: pathlib.Path, path: str) -> str:
         raise Unreadable(f"{path} could not be read: {error}") from error
 
 
-def fixture_ids(root: pathlib.Path, tracked: list[str]) -> set[str]:
-    # Exclude only the directory entry. An explicit JSON appId of shell still counts.
+def fixture_ids(root: pathlib.Path, tracked: list[str]) -> tuple[set[str], bool]:
+    # fixtures/spa/shell is the fixture of the glossary's Shell, and the references and runbooks use
+    # "shell" as that term and as the command shell, so as a fixture app id it would forbid ordinary
+    # words (#1360's status note). Adam's Confirm on #1622 sets aside only that directory entry, by
+    # name and never from GLOSSARY.md (Q1, Q10 to Q12): an appId of shell in fixtures/apps/*.json
+    # still counts, and no other glossary term is excepted. The second value says whether the
+    # exception kept shell out of the ids, so the pass line reports it then (Q13), and never when a
+    # JSON appId keeps shell in, where the report would be false (Adam's decision on #1360):
+    # https://github.com/adammedford/spa-platform/issues/1622#issuecomment-7318486276
+    # https://github.com/adammedford/spa-platform/issues/1360#issuecomment-7745525557
     ids = set()
+    set_aside = False
     for path in tracked:
         if match := re.fullmatch(r"fixtures/spa/([^/]+)/.+", path):
-            if match[1] != "shell":
+            if f"fixtures/spa/{match[1]}" == SHELL:
+                set_aside = True
+            else:
                 ids.add(match[1])
         elif re.fullmatch(r"fixtures/apps/[^/]+\.json", path):
             try:
@@ -233,11 +270,10 @@ def fixture_ids(root: pathlib.Path, tracked: list[str]) -> set[str]:
             ids.add(app["appId"])
     if not ids:
         raise Unreadable("no fixture app ids")
-    return ids
+    return ids, set_aside and SHELL.rsplit("/", 1)[1] not in ids
 
 
-def rules(root: pathlib.Path, tracked: list[str]) -> dict[str, list[re.Pattern]]:
-    ids = fixture_ids(root, tracked)
+def rules(tracked: list[str], ids: set[str]) -> dict[str, list[re.Pattern]]:
     scripts = {p.rsplit("/", 1)[1] for p in tracked if p.startswith("tools/scripts/")}
     if not scripts:
         raise Unreadable("no script names")
@@ -269,9 +305,10 @@ def assertion(path: str, value: str) -> str | None:
     return None
 
 
-def check_text(root: pathlib.Path, tracked: list[str], parts: dict[str, list[str]]) -> int:
+def check_text(root: pathlib.Path, tracked: list[str], parts: dict[str, list[str]]) -> tuple[int, bool]:
     findings = 0
-    for label, patterns in rules(root, tracked).items():
+    ids, excepted = fixture_ids(root, tracked)
+    for label, patterns in rules(tracked, ids).items():
         if not parts.get(label):
             raise Unreadable(f"no files for {label}")
         for path in parts[label]:
@@ -279,11 +316,12 @@ def check_text(root: pathlib.Path, tracked: list[str], parts: dict[str, list[str
                 for name in sorted({m[0] for rule in patterns for m in rule.finditer(line)}):
                     print(f"{ME}: {label}: {path}:{number}: {name}", file=sys.stderr)
                     findings += 1
-    return findings
+    return findings, excepted
 
 
 def main() -> int:
     findings = 0
+    excepted = False
     counts = dict.fromkeys(VALUES, 0)
     try:
         top = git("rev-parse", "--show-toplevel").strip()
@@ -316,7 +354,7 @@ def main() -> int:
             parts.setdefault(label, []).append(path)
     if not findings:
         try:
-            findings = check_text(root, tracked, parts)
+            findings, excepted = check_text(root, tracked, parts)
         except Unreadable as error:
             print(f"{ME}: {error}", file=sys.stderr)
             print(f"{ME}: fail: nothing was judged")
@@ -325,7 +363,8 @@ def main() -> int:
         print(f"{ME}: fail: {findings} findings over {len(tracked)} paths")
         return 1
     tally = ", ".join(f"{count} {value.lower()}" for value, count in counts.items())
-    print(f"{ME}: pass: {len(tracked)} paths: {tally}")
+    shell = f"; not a fixture app id: the directory {SHELL}" if excepted else ""
+    print(f"{ME}: pass: {len(tracked)} paths: {tally}{shell}")
     return 0
 
 

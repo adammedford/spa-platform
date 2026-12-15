@@ -304,12 +304,47 @@ class Adoption(Tree):
             self.git("rm", "-q", "-f", path)
             self.assertEqual(0, self.run_check().returncode)
 
-    def test_shell_only_excluded_as_a_directory(self) -> None:
+    # Adam's Confirm on #1622 sets aside the directory fixtures/spa/shell, and only it, as a source
+    # of fixture app ids, and asks for three proofs, each with a mutation (Q1, Q10, Q11, Q13, Q15):
+    # https://github.com/adammedford/spa-platform/issues/1622#issuecomment-7318486276
+    # The pass line names the exception only when it kept shell out of the ids (Adam's decision on
+    # #1360): https://github.com/adammedford/spa-platform/issues/1360#issuecomment-7745525557
+    SHELL_SUFFIX = "; not a fixture app id: the directory fixtures/spa/shell"
+
+    def test_the_shell_directory_is_no_fixture_app_id_and_the_pass_line_says_so(self) -> None:
+        # By hand: the baseline's 19 paths and the shell fixture, which the `fixtures/` row makes
+        # development; then client/a, a reference that names shell.
         self.write("fixtures/spa/shell/index.html", "x")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual("mode-split: pass: 20 paths: 7 development, 3 proof cell, 4 unit of adoption, "
+                         "3 reference, 3 process" + self.SHELL_SUFFIX, done.stdout.splitlines()[-1])
         self.write("client/a", "shell")
-        self.assertEqual(0, self.run_check().returncode)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual("", done.stderr)
+        self.assertEqual("mode-split: pass: 21 paths: 7 development, 3 proof cell, 4 unit of adoption, "
+                         "4 reference, 3 process" + self.SHELL_SUFFIX, done.stdout.splitlines()[-1])
+
+    def test_another_glossary_named_fixture_directory_is_still_a_fixture_app_id(self) -> None:
+        # Host is a term of GLOSSARY.md, as Shell is; the exception is the one directory, by name.
+        self.write("fixtures/spa/shell/index.html", "x")
+        self.write("fixtures/spa/host/index.html", "x")
+        self.write("client/a", "host")
+        self.assertFails(self.run_check(), "mode-split: reference scripts: client/a:1: host")
+
+    def test_shell_declared_as_a_json_app_id_is_still_a_fixture_app_id(self) -> None:
+        self.write("fixtures/spa/shell/index.html", "x")
         self.write("fixtures/apps/other.json", '{"appId":"shell"}')
+        self.write("client/a", "shell")
         self.assertFails(self.run_check(), "mode-split: reference scripts: client/a:1: shell")
+        # Here shell is a fixture app id, so a pass must not say it is none. By hand: the baseline's
+        # 19 paths, the shell fixture and other.json (development), and client/a (reference).
+        self.write("client/a", "ok")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual("mode-split: pass: 22 paths: 8 development, 3 proof cell, 4 unit of adoption, "
+                         "4 reference, 3 process", done.stdout.splitlines()[-1])
 
     def test_exemptions(self) -> None:
         for path in ("tools/scripts/a_tests.py", "tools/scripts/a-tests.py", "tools/scripts/cell_doubles.py",
