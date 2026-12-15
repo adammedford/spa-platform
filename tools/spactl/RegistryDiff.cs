@@ -14,12 +14,12 @@ namespace Spactl;
 /// <code>
 /// Next revision: 4
 /// Live revision: 3
-/// changed app1
+/// changed orders
 ///   ~ release: "r1" -> "r2"
-/// added app2
-///   + host: "app2.example.test"
-/// removed app3
-///   - host: "app3.example.test"
+/// added reports
+///   + host: "reports.example.test"
+/// removed billing
+///   - host: "billing.example.test"
 /// </code>
 ///
 /// A property's path joins member names with dots. An array of objects that each carry a distinct
