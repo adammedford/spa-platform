@@ -612,6 +612,28 @@ public sealed class GatewayHarness : IAsyncDisposable
         return landed;
     }
 
+    /// <summary>
+    /// Signs <paramref name="browser"/> in to <paramref name="app"/> one hop at a time, each a typed
+    /// navigation that follows no redirect, from <c>/bff/login</c> (with <paramref name="returnUrl"/> when
+    /// given) up to <paramref name="stop"/>, and returns that hop's URL unrequested. The browser's page is
+    /// the last hop requested. Throws, naming the stop, the hops and where the login ended by path and
+    /// client id only, when a hop before the stop is not a redirect, the stop is not reached, or the stop's
+    /// own check fails (#1702).
+    /// </summary>
+    public Task<Uri> SignInUpToAsync(TestBrowser browser, HarnessApp app, SignInStop stop,
+                              string? returnUrl = null, CancellationToken ct = default) =>
+        SignInDriver.SignInUpToAsync(this, browser, app, stop, returnUrl, ct);
+
+    /// <summary>
+    /// <see cref="SignInAsync(TestBrowser, HarnessApp, CancellationToken)"/> with every access token the
+    /// provider issues meanwhile already expired, so the first call through an upstream route refreshes.
+    /// The provider's access-token lifetime is put back to the value it had on entry, whether or not the
+    /// sign-in lands (#1702).
+    /// </summary>
+    public Task<BrowserResponse> SignInWithExpiredAccessTokenAsync(TestBrowser browser, HarnessApp app,
+                              CancellationToken ct = default) =>
+        SignInDriver.SignInWithExpiredAccessTokenAsync(this, browser, app, ct);
+
     /// <summary>A browser signed in to every app of the first registry revision, in the order <see cref="GatewayHarnessOptions.Apps"/> lists them.</summary>
     public async Task<TestBrowser> CreateSignedInBrowserAsync(CancellationToken ct = default)
     {
