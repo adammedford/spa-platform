@@ -20,7 +20,8 @@ namespace Gateway.SecurityTests.Negative;
 /// The planted key never carries the new identity."</item>
 /// </list>
 ///
-/// <para>A login is stopped at the callback with <see cref="SignedIn.UpToCallbackAsync"/>, so the test
+/// <para>A login is stopped at the callback with the harness's sign-in driver
+/// (<see cref="GatewayHarness.SignInUpToAsync"/> with <see cref="SignInStop.Callback"/>), so the test
 /// holds the code, the state and the login-state cookies a real browser would carry, and then sends the
 /// callback the row describes. "Rejected" is read three ways: the callback's own answer (task 3.5's
 /// remote-failure page, 400), no session cookie in the browser, and <c>/bff/session</c> answering 401.
@@ -35,7 +36,7 @@ public sealed class LoginTests
         await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app1 = harness.App("app1"), app2 = harness.App("app2");
         using TestBrowser browser = harness.CreateBrowser();
-        Uri callback = await SignedIn.UpToCallbackAsync(harness, browser, app1);
+        Uri callback = await harness.SignInUpToAsync(browser, app1, SignInStop.Callback, ct: Suite.Ct);
         string loginCookies = SignedIn.CookieHeader(browser, app1);
         Assert.Contains(Prefix(Contract.PlatformCookie("corr.*")), loginCookies, StringComparison.Ordinal);
 
@@ -62,11 +63,11 @@ public sealed class LoginTests
 
         // The attacker's code, issued to app 1's client and never redeemed.
         using TestBrowser attacker = harness.CreateBrowser();
-        string stolenCode = SignedIn.Query(await SignedIn.UpToCallbackAsync(harness, attacker, app1), "code");
+        string stolenCode = SignedIn.Query(await harness.SignInUpToAsync(attacker, app1, SignInStop.Callback, ct: Suite.Ct), "code");
 
         // The victim's own login to app 2, with its own state and cookies, carrying the attacker's code.
         using TestBrowser victim = harness.CreateBrowser();
-        Uri callback = await SignedIn.UpToCallbackAsync(harness, victim, app2);
+        Uri callback = await harness.SignInUpToAsync(victim, app2, SignInStop.Callback, ct: Suite.Ct);
         BrowserResponse rejected = await victim.ClickAsync(
             SignedIn.WithQuery(callback, "code", stolenCode).ToString(), SignedIn.Manual, Suite.Ct);
 
@@ -90,7 +91,7 @@ public sealed class LoginTests
         await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
-        Uri callback = await SignedIn.UpToCallbackAsync(harness, browser, app);
+        Uri callback = await harness.SignInUpToAsync(browser, app, SignInStop.Callback, ct: Suite.Ct);
 
         string correlation = Prefix(Contract.PlatformCookie("corr.*"));
         string nonce = Prefix(Contract.PlatformCookie("nonce.*"));
@@ -188,7 +189,7 @@ public sealed class LoginTests
         }
         else
         {
-            Uri callback = await SignedIn.UpToCallbackAsync(harness, victim, app);
+            Uri callback = await harness.SignInUpToAsync(victim, app, SignInStop.Callback, ct: Suite.Ct);
             Plant();
             BrowserResponse landed = await victim.ClickAsync(callback.ToString(), ct: Suite.Ct);
             Assert.Equal(HttpStatusCode.OK, landed.StatusCode);
