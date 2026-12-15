@@ -36,9 +36,10 @@ there are (RECORD_BOUND).
    checkpoint was found and something went unread. A failed read is refused by the script, never
    taken as a backfill.
 
-The record is written to `<repo>/.scratch/overnight/log/morning-<date>/followups-window.json`
-(`morning-issue-<n>` when the date is not known) and printed as one JSON object on one line. It names
-its step and the subject it was asked about, the date and issue as given ("" and 0 when not given),
+The record is written to `<repo>/.scratch/overnight/log/morning-<date>/followups-window.txt`
+(`morning-issue-<n>` when the date is not known), JSON named .txt, as the discovery step's progress is,
+because a later morning's Replay reads every .json file in that directory as a phase file (#1716), and printed as one JSON object on one line. It
+names its step and the subject it was asked about, the date and issue as given ("" and 0 when not given),
 and each list beside its count (listing and listingCount, unread and unreadCount), so a courier's
 return of another step, another subject, or a list short of its count is not this read's. It is at
 most RECORD_BOUND bytes: past it, the gaps that do not fit are folded into one unread entry that
@@ -50,7 +51,7 @@ lookup error, a failed read or what went unread. 2: no record, the arguments wer
     python3 -I tools/follow_ups_reader.py discovery --repo <main checkout> --date <YYYY-MM-DD> --page <k>
 
 **The discovery step** (#1694, ticket 3, #1716). It reads the window from the window step's record
-on disk, `morning-<date>/followups-window.json`, never from the script, and echoes it (window), so a
+on disk, `morning-<date>/followups-window.txt`, never from the script, and echoes it (window), so a
 record read against another window is not this read's. A window record that is missing, unreadable or
 names a refusal, a lookup error or a failed read fails the discovery (failed). Then:
 
@@ -76,7 +77,7 @@ names a refusal, a lookup error or a failed read fails the discovery (failed). T
    number, title, URL, state, author and Raised-by line (#481), and OWNERSHIP.md from --repo with its
    byte count (#479).
 
-**Running.** The step keeps its progress in `morning-<date>/followups-discovery.json` and, once
+**Running.** The step keeps its progress in `morning-<date>/followups-discovery.txt` and, once
 DISCOVERY_SECONDS have passed (--seconds), stops after the pull request in hand and prints a record
 whose status is "running"; the next call continues from what it kept, while the window record it kept
 it against is the one on disk. A pull request is the smallest unit: a call reads at least one.
@@ -542,7 +543,7 @@ def pages_of(entries: list[dict]) -> list[tuple[int, list[dict]]]:
 
 def discovery(repo: pathlib.Path, date: str, page: int, seconds: float) -> tuple[dict, int]:
     run_log = run_log_of(repo, date)
-    state_path = run_log / "followups-discovery.json"
+    state_path = run_log / "followups-discovery.txt"
     record = {
         "step": "discovery", "date": date, "page": page, "status": "done",
         "window": {"date": "", "issue": 0, "since": "", "source": "", "startedAt": ""}, "progress": {"read": 0, "of": 0},
@@ -552,7 +553,7 @@ def discovery(repo: pathlib.Path, date: str, page: int, seconds: float) -> tuple
         "fetch": {"page": page, "pages": 0, "total": 0, "first": 0, "entries": []},
         "failed": "", "log": str(state_path),
     }
-    window_path = run_log / "followups-window.json"
+    window_path = run_log / "followups-window.txt"
     try:
         window = json.loads(window_path.read_text(encoding="utf-8"))
         if not isinstance(window, dict):
@@ -692,7 +693,7 @@ def main(argv: list[str]) -> int:
     record = window(repo, args.date, args.issue if args.issue > 0 else 0)
     found = record.pop("found", "") or args.date
     run_log = repo / ".scratch" / "overnight" / "log" / (f"morning-{found}" if found else f"morning-issue-{args.issue}")
-    path = run_log / "followups-window.json"
+    path = run_log / "followups-window.txt"
     record["log"] = str(path)
     line = bounded(record)
     try:

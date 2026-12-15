@@ -399,7 +399,8 @@ const jsonAfter = (prompt, marker) => {
 //           discovery: {page: [knob per read]}, each 'nothing', 'error', 'throw', 'empty', 'overflow' (the
 //           2026-12-10 shape), 'other' (another step's record), 'running', 'echo' (another window's),
 //           'shortUnread', 'overlap', 'short' (a page short of its entries), 'ownership' (bytes apart from
-//           the count) or 'noFetch' (no page of the fetch index), '' the reader's record (#1716),
+//           the count) or 'noFetch' (no page of the fetch index), '' the reader's record (#1716);
+//           discoveryFixture: true serves the fixture's discovery record in place of the reader's,
 //           filerDrops: [title], filerUnreachable,
 //           replay: {pending, renamed, stoppedAt, reason}, the Replay agent's own fields as it returned them,
 //           rewrite: [issue], after: {...}, refresh: the description writer's return (#300), nothingFrom: [label], the agents that return nothing,
@@ -614,7 +615,7 @@ function stub(env, scriptArgs, served) {
           date: scriptArgs.date || '', issue: scriptArgs.issue || 0,
           listing: served.listing || LISTING_ONE,
           startedAt: served.startedAt || `2026-10-31T${String(env.clock).padStart(2, '0')}:00:00Z`,
-          log: path.join(env.repo, MORNING_REL, 'followups-window.json'),
+          log: path.join(env.repo, MORNING_REL, 'followups-window.txt'),
           ...(served.window || {}),
           ...(env.checkpoint || {}),
         }
@@ -637,7 +638,9 @@ function stub(env, scriptArgs, served) {
         const knob = ((served.discovery || {})[page] || [])[Number(ask || 1) - 1] || ''
         if (knob === 'throw') throw new Error('the courier session ended before it returned')
         if (knob === 'nothing') return null
-        const { record: rec, exit } = discoverOn(env, served, prompt)
+        // served.discoveryFixture: the fixture's discovery record, the one tools/follow_ups_reader_tests.py
+        // holds to the keys the reader prints, served in place of the reader's.
+        const { record: rec, exit } = served.discoveryFixture ? { record: { ...FU_FIXTURE.discovery, page: Number(page) }, exit: 0 } : discoverOn(env, served, prompt)
         if (page === '1' && !knob) env.discovered = rec
         const bent = knob === 'other' ? { ...rec, step: 'window' }
           : knob === 'running' ? { ...rec, status: 'running' }
@@ -2360,6 +2363,17 @@ try {
       if (indexed !== LINES.length || (env.filed || []).length !== LINES.length) fail(`#1716 box 9: of ${LINES.length} odd record lines the reader indexed ${indexed} and the pass filed ${(env.filed || []).length}`)
     }
 
+    // The run-log records the readers keep are no phase files: a later morning's Replay reads every .json
+    // file under morning-<date>/ as one (#319), so the window record and the discovery progress, which on a
+    // backfill holds every pull request's index, are written under another extension (#1716).
+    {
+      const env = newRepo()
+      await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, followUps: LATE })
+      const kept = phaseFilesOn(path.join(env.repo, MORNING_REL)).map((f) => f.name).filter((n) => n.startsWith('followups-'))
+      const written = fs.readdirSync(path.join(env.repo, MORNING_REL)).filter((n) => n.startsWith('followups-'))
+      if (kept.length || !written.includes('followups-discovery.txt')) fail(`#1716: the readers' run-log records read as phase files (${kept.join(', ')}), or the discovery kept no progress (${written.join(', ')})`)
+    }
+
     // #1716 box 10: what left the script.
     {
       const src = fs.readFileSync(scriptPath, 'utf8')
@@ -2400,6 +2414,12 @@ try {
       if (!COMMAND.test(asked)) fail(`#1714 box 3: the courier is not told to run the window step for ${DATE}:\n${asked}`)
       if (whole.labels.filter((l) => l.startsWith('followups-window')).length !== 1) fail(`#1714 box 3: a whole first read was asked again: ${whole.labels.join(', ')}`)
     }
+    // #1716 box 6: a whole pass over the fixture's served discovery record, the record the reader's companion
+    // holds to the reader's keys, starts no part reader, files its finding and advances the checkpoint.
+    const FX = FU_FIXTURE.discovery
+    if (!FX || FX.step !== 'discovery' || FX.window.since !== W.since || !FX.fetch.entries.length) fail(`#1716 box 6: the fixture holds no discovery record of the window record's window: ${JSON.stringify(FX).slice(0, 300)}`)
+    const served = await execute(newRepo(), FU_ARGS, { windowFixture: 'window', startedAt: W.startedAt, followUps: FU, discoveryFixture: true })
+    if (served.result.halted || served.labels.some((l) => l === 'followups' || l.startsWith('followups-part')) || !(served.result.followUps.filed || []).some((f) => f.title === F_W) || !served.result.followUps.window.advanced) fail(`#1716 box 6: the pass over the fixture's discovery record did not file its finding and advance with no part reader: ${served.result.halted || ''} ${served.labels.join(', ')}\n${windowOf(served)}`)
     // By issue number, the record's subject is the issue: the command names it, and another subject is not held.
     const byIssue = await execute(newRepo(), { issue: ISSUE, followups: true }, { windowFixture: 'window', followUps: FU })
     if (byIssue.result.halted || !/ --issue 226`/.test(byIssue.prompt('followups-window'))) fail(`#1714: by issue number the window step was not asked for #${ISSUE}: ${byIssue.result.halted || byIssue.prompt('followups-window')}`)

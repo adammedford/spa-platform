@@ -25,7 +25,7 @@
   "unread": [],
   "unreadCount": 0,
   "failed": "",
-  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.txt"
  },
  "backfill": {
   "step": "window",
@@ -52,7 +52,7 @@
   "unread": [],
   "unreadCount": 0,
   "failed": "",
-  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.txt"
  },
  "discovery": {
   "step": "discovery",
@@ -113,6 +113,6 @@
    ]
   },
   "failed": "",
-  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-discovery.json"
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-discovery.txt"
  }
 }

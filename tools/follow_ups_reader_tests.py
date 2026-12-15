@@ -206,7 +206,7 @@ def read(the_world: dict, *arguments: str) -> Run:
         calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         written = None
         files = sorted(str(f.relative_to(repo)) for f in repo.rglob("*") if f.is_file())
-        logs = list((repo / ".scratch" / "overnight" / "log").glob("*/followups-window.json"))
+        logs = list((repo / ".scratch" / "overnight" / "log").glob("*/followups-window.txt"))
         if len(logs) == 1:
             written = logs[0].read_text()
         run = Run(completed, calls, written, str(root))
@@ -267,7 +267,7 @@ class Lookup(Harness):
     def test_an_issue_by_number_names_its_date_and_writes_under_it(self):
         run = read(world(view={str(ISSUE): {**overnight(ISSUE), "url": "u"}}), "--issue", str(ISSUE))
         self.assertWhole(run, "")
-        self.assertTrue(run.record["log"].endswith(f"morning-{DATE}/followups-window.json"), run.record["log"])
+        self.assertTrue(run.record["log"].endswith(f"morning-{DATE}/followups-window.txt"), run.record["log"])
 
     def test_an_issue_whose_date_is_not_the_one_given_is_refused(self):
         run = read(world(view={str(ISSUE): {**overnight(ISSUE, date="2026-10-22"), "url": "u"}}),
@@ -526,9 +526,9 @@ class Record(Harness):
     def test_the_run_log_holds_what_was_printed(self):
         run = read(world(comments=checkpoints((ISSUE, [handover(ISSUE, 1, CP)]))))
         self.assertEqual(run.stdout, run.written)
-        self.assertTrue(run.record["log"].endswith(f"/.scratch/overnight/log/morning-{DATE}/followups-window.json"))
+        self.assertTrue(run.record["log"].endswith(f"/.scratch/overnight/log/morning-{DATE}/followups-window.txt"))
         # It writes nothing else.
-        self.assertEqual([f".scratch/overnight/log/morning-{DATE}/followups-window.json"], run.files)
+        self.assertEqual([f".scratch/overnight/log/morning-{DATE}/followups-window.txt"], run.files)
 
     def test_bad_arguments_print_no_record(self):
         for arguments in (["--date", "2026-10"], ["--issue", "0"], []):
@@ -626,7 +626,7 @@ class Checkout:
         (self.root / "world.json").write_text(json.dumps(the_world))
 
     def set_window(self, record) -> None:
-        (self.log_dir / "followups-window.json").write_text(
+        (self.log_dir / "followups-window.txt").write_text(
             (record if isinstance(record, str) else json.dumps(record)) + "\n")
 
     def discover(self, *arguments: str, page: int = 1) -> Run:
@@ -925,8 +925,16 @@ class DiscoveryPages(DiscoveryHarness):
                                                 rec(n, 100 * n + 1, f"2026-11-{day}T09:00:00Z", f"Backfill finding on #{n}")]
             state = "OPEN" if k % 17 == 3 else "CLOSED" if k % 23 == 5 else "MERGED"
             prs.append(pull(n, state, f"2026-11-{day}T1{k % 10}:00:00Z" if state == "MERGED" else "", comments=comments))
-        with Checkout(discovery_world(prs), window=window_record(since="")) as c:
+        # With this checkout's OWNERSHIP.md and ten open Apply tickets, as a page carries them: each printed
+        # record stays within the 24,000 bytes morning_tests.mjs plays a courier's return under.
+        tickets = [{"number": 900 + k, "title": f"Apply Q{k} of Overnight 2026-12-0{1 + k % 9} to #{300 + k}",
+                    "body": f"**Raised by:** #226, Q{k} of Overnight 2026-12-01, confirmed at {REPO_URL}/226#issuecomment-{k}\n" + "x" * 2000,
+                    "url": f"{REPO_URL}/{900 + k}", "state": "OPEN", "author": {"login": ADAM}} for k in range(10)]
+        with Checkout(discovery_world(prs, open_issues=tickets), window=window_record(since=""),
+                      ownership=(ROOT / "OWNERSHIP.md").read_text(encoding="utf-8")) as c:
             pages = c.pages()
+        for page in pages:
+            self.assertLessEqual(len(json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()), 24000)
         total = pages[0]["fetch"]["total"]
         self.assertEqual(271, total)
         self.assertGreater(len(pages), 1)

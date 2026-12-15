@@ -86,7 +86,8 @@ export const meta = {
 // an exact one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
 // tools/follow_ups_reader.py's window step, whose first step is the lookup (#514, #1714), and its
 // re-asks, at most COURIER_READS - 1 more when a return is not held; 1 discovery courier per page of the
-// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING running answers; one
+// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running answers,
+// set from the 322-pull-request backfill extrapolated from measured gh reads (see the constant); one
 // record reader per batch of the latest records it indexed, at most 1 filer (#292), then 1 comments index,
 // and 1 poster, or none when the follow-ups comment is identical with the discovery clock masked: six,
 // besides the couriers' re-asks, the pages past the first, the record readers and the one reader of the
@@ -331,9 +332,10 @@ const LOOKUP = (then, open = false) => (A.issue
 const COURIER_READS = 3
 // The running answers a read may give before it halts (#1694 Q4), set from the discovery step's case of
 // 2026-12-10's 322-pull-request backfill (#1716): that read is two gh reads a pull request, each 0.39 s
-// to 0.65 s when measured on 2026-12-15, about 330 s in all, so at tools/follow_ups_reader.py's
-// DISCOVERY_SECONDS (300 s a call) it finishes on its second call, after one running answer. A GitHub
-// three times slower takes four calls, three running answers; the bound doubles that.
+// to 0.65 s when ten of them were measured on 2026-12-15, so about 330 s in all, extrapolated from those
+// reads and not timed as a whole backfill. At tools/follow_ups_reader.py's DISCOVERY_SECONDS (300 s a
+// call) it finishes on its second call, after one running answer. A GitHub three times slower takes
+// four calls, three running answers; the bound doubles that.
 const COURIER_RUNNING = 6
 const COURIER_READ = {
   type: 'object',
