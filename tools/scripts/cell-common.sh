@@ -486,10 +486,63 @@ build_and_push() {
   printf '%s@%s' "$repository" "$digest"
 }
 
+# The three build arguments both Dockerfiles turn into the image's org.opencontainers.image labels,
+# each `unset` when it cannot be known (#1767; #1585 Q2 and Q6). The image then names the commit and
+# release it came from, which the gateway reports once it reads them.
+#
+# The checkout's origin URL without any userinfo@, so a token in the URL never reaches a label: from
+# a URL's authority (RFC 3986, section 3.2), and from git's scp-like user@host:path form; unset
+# outside git or with no origin. The configured URL, before any insteadOf rewrite.
+build_source() {
+  local url scheme rest authority head
+  if ! command -v git > /dev/null 2>&1 ||
+    ! url="$(git -C "$REPO_ROOT" config --get remote.origin.url 2> /dev/null)" || [ -z "$url" ]; then
+    printf 'unset'
+    return 0
+  fi
+  case "$url" in
+    *://*)
+      scheme="${url%%://*}"
+      rest="${url#*://}"
+      authority="${rest%%/*}"
+      url="${scheme}://${authority##*@}${rest#"$authority"}"
+      ;;
+    *)
+      # git's scp-like syntax is the one whose first colon comes before any slash.
+      head="${url%%:*}"
+      case "$head" in
+        "$url" | */*) ;;
+        *) url="${head##*@}:${url#*:}" ;;
+      esac
+      ;;
+  esac
+  printf '%s' "$url"
+}
+
+# HEAD's whole commit, with -dirty when a tracked file differs from it, staged or not (an untracked
+# file does not count); unset outside git. A dirty tree never fails the build: the label says so.
+build_revision() {
+  local commit
+  if ! command -v git > /dev/null 2>&1 ||
+    ! commit="$(git -C "$REPO_ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2> /dev/null)"; then
+    printf 'unset'
+    return 0
+  fi
+  # Any answer but "no difference" is taken as one: the label never claims a clean tree it did not see.
+  git -C "$REPO_ROOT" diff --quiet HEAD -- > /dev/null 2>&1 || commit="${commit}-dirty"
+  printf '%s' "$commit"
+}
+
 # Docker's own output, through the redaction: it names the repository, which carries the account.
+# VERSION is the operator's SPA_BUILD_VERSION and never a tag on HEAD: a gate tag such as
+# g6-continuity names a gate, not a release (#1767).
 docker_build() {
-  local status=0
+  local status=0 source revision
+  source="$(build_source)"
+  revision="$(build_revision)"
   docker buildx build --pull --platform linux/arm64 --sbom=true --provenance=mode=max \
+    --build-arg "SOURCE=${source}" --build-arg "REVISION=${revision}" \
+    --build-arg "VERSION=${SPA_BUILD_VERSION:-unset}" \
     --file "${REPO_ROOT}/$1" --tag "$2" --push "$REPO_ROOT" 2>&1 | redact_stream || status=$?
   return "$status"
 }

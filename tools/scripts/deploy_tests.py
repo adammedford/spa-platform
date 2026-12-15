@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import signal
 import socket
 import subprocess
@@ -1028,6 +1029,191 @@ class DeployWaitsThroughTheLiveRegistrysHost(cell.CompanionTestCase):
             case = cell.Case(self, outputs=True, world=world)
             result = case.run(SCRIPT, "--url", f"https://gateway.cells.example.test:{port}")
         self.assertEqual(0, result.status, result.output)
+
+
+GIT = shutil.which("git")
+BUILD_ARGUMENTS = ("SOURCE", "REVISION", "VERSION")
+
+
+def with_git(case, *, repository: bool = True, origin: str | None = None, tag: str | None = None) -> str:
+    """Git on the case's PATH, which the doubles leave it off, and with `repository` the case's
+    checkout made a repository of one commit, with `origin` its remote and `tag` an annotated tag on
+    it. A file NOTES is tracked for a case to modify. Returns HEAD's commit, or "" without one. The
+    setup's git reads no configuration of this machine's user, so no signing or hook of theirs runs."""
+    case.test.assertIsNotNone(GIT, "git is required to run these cases and is not on PATH")
+    (case.bin / "git").symlink_to(cell.TOOL_WRAPPERS.wrapper("git", GIT))
+    if not repository:
+        return ""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(case.home), "LC_ALL": "C",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@example.invalid",
+           "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@example.invalid"}
+
+    def git(*args: str) -> str:
+        return subprocess.run([GIT, "-C", str(case.repo), *args], env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    (case.repo / "NOTES").write_text("tracked\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "case")
+    if origin is not None:
+        git("remote", "add", "origin", origin)
+    if tag is not None:
+        git("tag", "-a", "-m", tag, tag)
+    return git("rev-parse", "HEAD")
+
+
+def build_arguments(test: unittest.TestCase, case) -> dict[str, str]:
+    """The --build-arg values of the run's one build, each named once."""
+    builds = [call for call in case.calls("docker") if call["argv"][:2] == ["buildx", "build"]]
+    test.assertEqual(1, len(builds), builds)
+    argv = builds[0]["argv"]
+    given = [argv[index + 1] for index, word in enumerate(argv) if word == "--build-arg"]
+    names = [value.split("=", 1)[0] for value in given]
+    test.assertEqual(sorted(BUILD_ARGUMENTS), sorted(names), argv)
+    return dict(value.split("=", 1) for value in given)
+
+
+class DeployBuildsTheImageWithItsSourceCommitAndVersion(cell.CompanionTestCase):
+    """#1767; #1585 Q2 and Q6: the three build arguments both Dockerfiles turn into the image's
+    org.opencontainers.image labels, SOURCE, REVISION and VERSION, each `unset` when it cannot be
+    known."""
+
+    def deployed(self, case, env: dict[str, str] | None = None) -> dict[str, str]:
+        result = case.run(SCRIPT, env=env)
+        self.assertEqual(0, result.status, result.output)
+        self.assertNoUnexpectedCall(case)
+        return build_arguments(self, case)
+
+    def test_without_git_or_outside_a_repository_each_is_unset(self):
+        for git, repository in ((False, False), (True, False)):
+            with self.subTest(git=git):
+                case = cell.Case(self, outputs=True, world=seeded_world())
+                if git:
+                    with_git(case, repository=repository)
+                self.assertEqual({name: "unset" for name in BUILD_ARGUMENTS}, self.deployed(case))
+
+    def test_the_source_is_the_origin_without_its_userinfo(self):
+        for origin, source in (("https://user:token@github.com/owner/repo.git", "https://github.com/owner/repo.git"),
+                               ("https://token@github.com/owner/repo.git", "https://github.com/owner/repo.git"),
+                               ("https://github.com/owner/repo.git", "https://github.com/owner/repo.git"),
+                               ("ssh://git@github.com/owner/repo.git", "ssh://github.com/owner/repo.git"),
+                               ("git@github.com:owner/repo.git", "github.com:owner/repo.git")):
+            with self.subTest(origin=origin):
+                case = cell.Case(self, outputs=True, world=seeded_world())
+                with_git(case, origin=origin)
+                self.assertEqual(source, self.deployed(case)["SOURCE"])
+                self.assertNotIn("token", json.dumps(case.calls("docker")))
+
+    def test_a_repository_with_no_origin_builds_with_source_unset(self):
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        head = with_git(case)
+        built = self.deployed(case)
+        self.assertEqual("unset", built["SOURCE"])
+        self.assertEqual(head, built["REVISION"])
+
+    def test_a_clean_tree_builds_with_head_s_whole_commit_and_an_untracked_file_leaves_it_clean(self):
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        head = with_git(case)
+        (case.repo / "untracked.txt").write_text("not in the index\n")
+        revision = self.deployed(case)["REVISION"]
+        self.assertRegex(revision, r"\A[0-9a-f]{40}\Z")
+        self.assertEqual(head, revision)
+
+    def test_a_modified_tracked_file_builds_as_dirty_and_does_not_fail_the_deployment(self):
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        head = with_git(case)
+        (case.repo / "NOTES").write_text("changed\n")
+        # deployed() asserts the run's exit status 0.
+        self.assertEqual(f"{head}-dirty", self.deployed(case)["REVISION"])
+
+    def test_the_version_is_spa_build_version_and_never_a_gate_tag(self):
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        with_git(case, tag="g6-continuity")
+        self.assertEqual("1.4.0", self.deployed(case, env=case.env(SPA_BUILD_VERSION="1.4.0"))["VERSION"])
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        with_git(case, tag="g6-continuity")
+        self.assertEqual("unset", self.deployed(case)["VERSION"])
+
+    def test_the_manual_says_what_step_2_passes(self):
+        manual = (cell.SCRIPTS / SCRIPT).read_text().split("\n# Owner:")[0]
+        text = " ".join(" ".join(line.lstrip("#").split()) for line in manual.splitlines())
+        step2 = text.split(" 2. ", 1)[1].split(" 3. ", 1)[0]
+        for name in (*BUILD_ARGUMENTS, "SPA_BUILD_VERSION", "-dirty", "origin"):
+            self.assertIn(name, step2)
+        self.assertNotIn("of which this script passes none", text)
+
+
+def registry_schema(case) -> pathlib.Path:
+    """The case checkout's copy of the registry contract, which deploy.sh reads."""
+    return case.repo / "contracts" / "registry.schema.json"
+
+
+class DeployRefusesARegistryTheCheckoutCannotRead(cell.CompanionTestCase):
+    """#1767; #1585 Q4 and Q7, #1602 Q4: step 1 refuses a live registry whose schemaVersion the
+    checkout's contracts/registry.schema.json does not accept, before anything is built, pushed or
+    applied."""
+
+    RULE = "first rolls the registry document back to a schemaVersion both builds accept"
+
+    def run_with(self, live, schema: dict | None = None):
+        world = seeded_world()
+        if live is None:
+            del world["registry"]["schemaVersion"]
+        else:
+            world["registry"]["schemaVersion"] = live
+        case = cell.Case(self, outputs=True, world=world)
+        if schema is not None:
+            document = json.loads(registry_schema(case).read_text())
+            document["properties"]["schemaVersion"] = schema
+            registry_schema(case).write_text(json.dumps(document))
+        return case, case.run(SCRIPT)
+
+    def assertRefusedBeforeTheBuild(self, case, result):
+        self.assertEqual(1, result.status, result.output)
+        # Only the preflight's `docker buildx version`: no login, no build, no push. No plan or apply,
+        # so the service is not updated: the apply is what moves it.
+        self.assertEqual([["buildx", "version"]], [c["argv"] for c in case.calls("docker")])
+        self.assertEqual([], [c for c in case.calls("terraform") if c.get("command") in ("plan", "apply")])
+        self.assertNoUnexpectedCall(case)
+
+    def test_each_value_the_checkout_s_enum_accepts_passes(self):
+        accepted = json.loads((cell.ROOT / "contracts" / "registry.schema.json").read_text())["properties"]["schemaVersion"]["enum"]
+        for live in accepted:
+            with self.subTest(live=live):
+                case, result = self.run_with(live)
+                self.assertEqual(0, result.status, result.output)
+                self.assertEqual(1, len([c for c in case.calls("docker") if c["argv"][:2] == ["buildx", "build"]]))
+
+    def test_a_value_the_enum_does_not_accept_is_refused_naming_it_the_accepted_values_and_the_rule(self):
+        for live, shown in ((3, "schemaVersion 3"), (0, "schemaVersion 0"), ("2", 'schemaVersion "2"'),
+                            (True, "schemaVersion true")):
+            with self.subTest(live=live):
+                case, result = self.run_with(live, {"enum": [1, 2]})
+                self.assertRefusedBeforeTheBuild(case, result)
+                self.assertIn(shown, result.stderr)
+                self.assertIn("accepts 1, 2", result.stderr)
+                self.assertIn(self.RULE, result.stderr)
+
+    def test_the_const_form_is_read(self):
+        case, result = self.run_with(2, {"const": 2})
+        self.assertEqual(0, result.status, result.output)
+        case, result = self.run_with(1, {"const": 2})
+        self.assertRefusedBeforeTheBuild(case, result)
+        self.assertIn("schemaVersion 1", result.stderr)
+        self.assertIn("accepts 2", result.stderr)
+        self.assertIn(self.RULE, result.stderr)
+
+    def test_a_document_with_no_schema_version_is_refused(self):
+        case, result = self.run_with(None)
+        self.assertRefusedBeforeTheBuild(case, result)
+        self.assertIn("names no schemaVersion", result.stderr)
+
+    def test_a_schema_that_names_no_accepted_value_is_refused(self):
+        case, result = self.run_with(1, {"type": "integer"})
+        self.assertRefusedBeforeTheBuild(case, result)
+        self.assertIn("names no schemaVersion it accepts", result.stderr)
 
 
 if __name__ == "__main__":
