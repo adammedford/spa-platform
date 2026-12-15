@@ -22,7 +22,7 @@ public sealed class ChainGateTests
     [Fact]
     public async Task G9_a_chain_step_that_is_not_a_navigation_or_not_a_GET_is_refused()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
         Uri step = await FragmentLogins.UpToFirstStepAsync(harness, browser, shell);
@@ -84,7 +84,7 @@ public sealed class ChainGateTests
     public async Task G9_a_bad_continuation_lands_on_root_under_auth_chain_with_the_record_unchanged()
     {
         SteppedClock clock = new();
-        await using GatewayHarness harness = await Suite.StartAsync(
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(
             GatewayHarnessOptions.Shell(1) with { Apps = ["shell", "app1"], Clock = clock }, Suite.Ct);
         HarnessApp shell = harness.App("shell"), app1 = harness.App("app1");
         using CountedMetrics metrics = CountedMetrics.Watch(harness);
@@ -156,7 +156,7 @@ public sealed class ChainGateTests
     [Fact]
     public async Task G9_a_chain_step_with_no_session_gets_the_shell_gate_s_challenge()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser signedIn = harness.CreateBrowser();
         Uri step = await FragmentLogins.UpToFirstStepAsync(harness, signedIn, shell);

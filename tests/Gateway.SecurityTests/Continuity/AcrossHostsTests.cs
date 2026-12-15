@@ -23,7 +23,7 @@ public sealed class AcrossHostsTests
     [Fact]
     public async Task P2_2_F2_a_session_cookie_issued_by_A_is_accepted_by_B_and_by_a_fresh_third_host()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
         HarnessApp app = harness.App("app1");
         GatewayHost target = harness.Hosts[0];
         using TestBrowser browser = harness.CreateBrowser(() => target);
@@ -49,7 +49,7 @@ public sealed class AcrossHostsTests
     [Fact]
     public async Task P2_2_F2_a_login_started_on_A_finishes_on_B_and_on_a_fresh_third_host()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
         HarnessApp app = harness.App("app1");
 
         GatewayHost target = harness.Hosts[0];
@@ -78,7 +78,7 @@ public sealed class AcrossHostsTests
     [Fact]
     public async Task P2_2_F2_an_antiforgery_token_issued_by_A_is_accepted_by_B_and_by_a_fresh_third_host()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.TwoHosts, Suite.Ct);
         GatewayHost target = harness.Hosts[0];
         using TestBrowser browser = harness.CreateBrowser(() => target);
         await harness.SignInAsync(browser, "app1", Suite.Ct);
@@ -104,7 +104,7 @@ public sealed class AcrossHostsTests
     [Fact]
     public async Task P2_2_F2_control_over_two_parameter_store_stubs_B_refuses_all_three()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(
             GatewayHarnessOptions.TwoHosts with { KeyRing = KeyRingSharing.ParameterStorePerHost }, Suite.Ct);
         HarnessApp app = harness.App("app1");
         Assert.NotSame(harness.Hosts[0].ParameterStore, harness.Hosts[1].ParameterStore);

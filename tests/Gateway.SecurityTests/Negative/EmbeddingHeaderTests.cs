@@ -29,7 +29,7 @@ public sealed class EmbeddingHeaderTests(EmbeddingHeaderTests.Cell cell) : IClas
         public GatewayHarness Harness { get; private set; } = null!;
 
         public async ValueTask InitializeAsync() =>
-            Harness = await Suite.StartAsync(ct: TestContext.Current.CancellationToken);
+            Harness = await GatewayHarness.StartAsync(ct: TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await Harness.DisposeAsync();
     }
@@ -115,7 +115,7 @@ public sealed class EmbeddingHeaderTests(EmbeddingHeaderTests.Cell cell) : IClas
         // Its own harness, because arranging the upstream's answer changes state the whole class
         // would otherwise share: a row that needs a different cell takes its own rather than
         // mutating the fixture's.
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         harness.Echo.Respond = _ => new EchoResponse(HttpStatusCode.InternalServerError, "upstream failed");
 
         using TestBrowser browser = harness.CreateBrowser();
@@ -147,7 +147,7 @@ public sealed class EmbeddingHeaderTests(EmbeddingHeaderTests.Cell cell) : IClas
     [Fact]
     public async Task A_signed_in_bff_answer_carries_them()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = harness.CreateBrowser();
         BrowserResponse shell = await harness.SignInAsync(browser, "app1", Suite.Ct);
 

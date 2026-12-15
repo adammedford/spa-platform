@@ -23,7 +23,7 @@ public sealed class FragmentPathTests
     [Fact]
     public async Task G9_fragments_on_a_fragment_less_host_answers_path_reserved()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
 
         // A release of app 1 that holds an object at fragments/x/a.js, made live: the namespace must be
@@ -63,7 +63,7 @@ public sealed class FragmentPathTests
     public async Task G9_an_unknown_fragment_id_answers_not_found()
     {
         ObjectStoreRecorder recorder = new();
-        await using GatewayHarness harness = await Suite.StartAsync(recorder.Options(GatewayHarnessOptions.Shell(1)), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(recorder.Options(GatewayHarnessOptions.Shell(1)), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
         Assert.Equal(HttpStatusCode.OK, (await FragmentLogins.LoginAsync(browser, shell)).StatusCode);

@@ -1,24 +1,31 @@
 using Gateway.SecurityTests.Negative;
+using Gateway.TestHarness;
 
 // N-16's claim is about every line the suite produced, so the last word on it has to be spoken after
 // the last test class has finished. An assembly fixture is the only place that exists: xUnit creates
-// it before the first test and disposes it after the last, so the sweep below reads the whole run's
+// it before the first test and disposes it after the last, so the verdict below reads the whole run's
 // log, including the lines of classes that never look at one.
 //
-// The named tests in CanaryTests cover the mechanism and the kinds of credential; this covers the
-// scope. If it finds a canary, the run fails as a cleanup error with the same message a test would
-// have given, which is enough to say which canary and how many lines were searched.
+// The named tests in CanaryTests cover the kinds searched for; this covers the scope. If the verdict
+// finds a value, the run fails as a cleanup error whose message names each leak by kind and offset,
+// never by value.
 [assembly: AssemblyFixture(typeof(SuiteSweep))]
 
 namespace Gateway.SecurityTests.Negative;
 
 /// <summary>
-/// The final canary sweep of the whole run (N-16). See the comment above the assembly attribute for
-/// why it lives here rather than in a test.
+/// The suite's end of N-16's run-wide sweep (#1696). It plants the suite's canaries in
+/// <see cref="RunSweep.Default"/> before the first test, and asserts that sweep's verdict after the
+/// last. Every harness enrols itself when its start succeeds, so the verdict covers them all; the
+/// search, its list and its guards are the harness's. See the comment above the assembly attribute
+/// for why this lives here rather than in a test.
 /// </summary>
 public sealed class SuiteSweep : IDisposable
 {
     private bool disposed;
+
+    /// <summary>Plants the suite's five canaries, each under its own kind, before the first test runs.</summary>
+    public SuiteSweep() => RunSweep.Default.Plant([.. Canaries.Planted]);
 
     public void Dispose()
     {
@@ -29,12 +36,15 @@ public sealed class SuiteSweep : IDisposable
 
         disposed = true;
 
-        // Nothing to sweep means no harness was started, which happens when a run is filtered down
-        // to tests that need none. That is not a leak and must not be reported as one; the named
-        // tests are what hold the mechanism to working.
-        if (CanarySweep.Harnesses > 0)
+        // A run filtered down to tests that start no harness enrols none, and the verdict passes
+        // saying nothing was searched: noted, so it is not mistaken for a clean sweep (#1696, the
+        // verdict's fault table).
+        SweepVerdict verdict = RunSweep.Default.Verdict();
+        if (verdict.Harnesses == 0)
         {
-            CanarySweep.Assert("at the end of the run");
+            TestContext.Current.SendDiagnosticMessage(verdict.ToString());
         }
+
+        Assert.True(verdict.Failures.Count == 0, $"N-16 at the end of the run: {verdict}");
     }
 }
