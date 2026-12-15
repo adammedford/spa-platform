@@ -199,6 +199,10 @@ class Unexpected(Exception):
     """A call the double does not answer: recorded, and exit 97."""
 
 
+class WaiterFailed(Exception):
+    """A waiter that gave up, as the CLI reports it: exit 255, with no error code."""
+
+
 # The options the scripts pass that take no value, and the one that takes several.
 FLAGS = {"debug", "recursive", "with-decryption", "consistent-read", "no-overwrite", "start-from-head",
          "no-enable-execute-command"}
@@ -304,10 +308,15 @@ def operator_answer(world: dict, case: pathlib.Path, words: list[str], options: 
             raise Unexpected(f"get-role-policy {options}")
         return json.dumps(document, indent=4) + "\n"
     if command == "ecs run-task":
+        if world.get("run_task_error"):
+            raise Refused(world["run_task_error"], "RunTask")
         return run_task(world, case, options, record)
     if command == "ecs wait":
         if words[2:] != ["tasks-stopped"] or options.get("tasks") != TASK_ARN:
             raise Unexpected(f"ecs wait {words} {options}")
+        if world.get("waiter_fails"):
+            # What the CLI prints when a waiter gives up: no error code.
+            raise WaiterFailed()
         return ""
     if command == "ecs describe-tasks":
         if options.get("tasks") != TASK_ARN or query != "tasks[0].[stopCode, containers[0].exitCode]":
@@ -315,6 +324,8 @@ def operator_answer(world: dict, case: pathlib.Path, words: list[str], options: 
         return f"EssentialContainerExited\t{world['stopped']}\n"
     if command == "logs get-log-events":
         drill = world["drill_definition"]
+        if world.get("log_stream_missing"):
+            raise Refused("ResourceNotFoundException", "GetLogEvents")
         if (options.get("log-group-name") != drill["logGroup"] or options.get("start-from-head") is not True
                 or options.get("log-stream-name") != f"{drill['streamPrefix']}/{drill['container']}/{TASK_ID}"):
             raise Refused("ResourceNotFoundException", "GetLogEvents")
@@ -565,6 +576,10 @@ def operator_aws(world: dict, case: pathlib.Path, argv: list[str], record: dict)
         sys.stderr.write(f"\naws: [ERROR]: An error occurred ({refused.code}) when calling the {refused.operation} "
                          f"operation: User: {OPERATOR_ARN} is not authorized\n")
         return 254
+    except WaiterFailed:
+        record["outcome"] = "waiter failed"
+        sys.stderr.write("\nWaiter TasksStopped failed: Max attempts exceeded\n")
+        return 255
     record["outcome"] = "success"
     sys.stdout.write(printed)
     return 0
@@ -721,6 +736,8 @@ class Case:
                                    env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
         result = Result(completed)
         self.search(result, account=True)
+        # Its scratch directory, which holds the overrides and the event history's pages, goes with it.
+        self.test.assertEqual([], [path.name for path in self.dir.glob("drill.*")], "the run left its scratch directory")
         return result
 
     def task(self) -> Result:
@@ -1030,6 +1047,17 @@ class EveryRowRunsWhateverAnEarlierOneFound(RowTestCase):
         self.assertEqual([], case.calls())
 
 
+class TheTaskRefusesAControlModeItDoesNotKnow(DrillTestCase):
+    def test_an_unknown_kms_control_is_void_before_any_attempt(self):
+        case = Case(self)
+        case.world["kms_control"] = "decrypt"
+        case.save()
+        result = case.task()
+        self.assertEqual(2, result.status, result.output)
+        self.assertIn("P-08 verdict void: DRILL_KMS_CONTROL is neither encrypt nor ring-read", result.stdout)
+        self.assertEqual([], case.calls())
+
+
 class WhatTheOutputRecords(RowTestCase):
     def test_it_carries_the_four_not_held_lines_the_pingfederate_line_and_the_line_naming_n_47(self):
         result = self.run_rows(lambda world: None, {}, "pass")
@@ -1188,6 +1216,29 @@ class TheLaunch(DrillTestCase):
         self.assertEqual(1, result.status, result.output)
         self.assertIn("drill: void", result.stderr)
 
+    def test_a_refused_launch_is_void_and_waits_for_nothing(self):
+        def change(case: Case):
+            case.world["run_task_error"] = "AccessDeniedException"
+        case, result = self.launched(change)
+        self.assertEqual(1, result.status, result.output)
+        self.assertIn("drill: RunTask: AccessDeniedException. The drill did not run; void", result.stderr)
+        self.assertEqual([], case.aws("ecs wait"))
+
+    def test_a_waiter_that_gives_up_is_void(self):
+        def change(case: Case):
+            case.world["waiter_fails"] = True
+        case, result = self.launched(change)
+        self.assertEqual(1, result.status, result.output)
+        self.assertIn(f"the drill task {TASK_ID} did not stop in the waiter's time", result.stderr)
+        self.assertEqual([], case.aws("logs get-log-events"))
+
+    def test_an_unreadable_log_stream_is_void(self):
+        def change(case: Case):
+            case.world["log_stream_missing"] = True
+        case, result = self.launched(change)
+        self.assertEqual(1, result.status, result.output)
+        self.assertIn("the drill task's log stream could not be read: ResourceNotFoundException. Void.", result.stderr)
+
     def test_a_launch_that_starts_no_task_says_so_and_keeps_the_response(self):
         def change(case: Case):
             case.world["run_task_failures"] = [{"reason": "RESOURCE:ENI"}]
@@ -1285,6 +1336,45 @@ class ThePreflightRefusesBeforeAnyLaunch(DrillTestCase):
         self.assertRegex(result.stderr, r"the overrides are \d+ characters, past RunTask's 8192")
         self.assertEqual([], case.aws("ecs run-task"))
 
+    def test_a_cell_without_exactly_one_vpc(self):
+        for ranges in ([], ["10.30.0.0/16", "10.31.0.0/16"]):
+            with self.subTest(ranges=ranges):
+                def change(case: Case, ranges=ranges):
+                    case.world["vpcs"][CELL_B] = ranges
+                self.refused(change, "poc2 has not exactly one VPC tagged Cell=poc2")
+
+    def test_an_outputs_document_for_another_region_or_with_no_clients(self):
+        for name, field, value in (("Region", "region", "us-west-2"), ("clients", "clients", {})):
+            with self.subTest(field=field):
+                def change(case: Case, field=field, value=value):
+                    document = json.loads(case.outputs(CELL_B).read_text())
+                    document[field] = value
+                    case.outputs(CELL_B).write_text(json.dumps(document))
+                self.refused(change, "infra/envs/poc2/outputs.json is not poc2's outputs document for us-east-2: "
+                             + ("another Region" if field == "region" else "no clients"))
+
+    def test_a_drill_task_definition_that_names_no_role_container_or_stream_prefix(self):
+        for field in ("taskRoleArn", "executionRoleArn", "container", "logGroup", "streamPrefix"):
+            with self.subTest(field=field):
+                def change(case: Case, field=field):
+                    case.world["drill_definition"][field] = "None"
+                self.refused(change, "the drill task definition spa-platform-poc-drill names no task role")
+
+    def test_a_service_with_no_network_position_to_copy(self):
+        for field, value in (("subnets", []), ("securityGroups", []), ("assignPublicIp", "maybe")):
+            with self.subTest(field=field):
+                def change(case: Case, field=field, value=value):
+                    case.world["services"][CLUSTERS[CELL_A]][field] = value
+                self.refused(change, "names no subnets, security groups or public-address setting to copy")
+
+    def test_a_cell_with_no_ring_parameter(self):
+        for prefix in (f"/spa-platform/{CELL_A}/data-protection", f"/spa-platform/{CELL_B}/data-protection"):
+            with self.subTest(prefix=prefix):
+                def change(case: Case, prefix=prefix):
+                    del case.world["ring_parameters"][prefix]
+                cell = prefix.split("/")[2]
+                self.refused(change, f"{cell} has no key ring parameter with a key id")
+
     def test_an_existing_bundle(self):
         def change(case: Case):
             case.bundle.mkdir()
@@ -1342,15 +1432,15 @@ class TheEvidence(DrillTestCase):
         self.assertEqual(expected, sorted(event["requestID"] for event in extract["events"] if event["eventName"] != "RunTask"))
         self.assertEqual(1, extract["found"]["launch"])
         self.assertNotIn("not-the-drill-0001", json.dumps(extract["events"]))
-        self.assertIn(f"event history holds {extract['found']['ssm.amazonaws.com']} Parameter Store, "
+        self.assertIn(f"event history held {extract['found']['ssm.amazonaws.com']} Parameter Store, "
                       f"{extract['found']['kms.amazonaws.com']} KMS and 1 launch lines", result.stdout)
-        self.assertNotIn("event history holds no Parameter Store or KMS line", result.stdout)
+        self.assertNotIn("event history held no Parameter Store or KMS line", result.stdout)
 
     def test_an_empty_event_history_is_said(self):
         def change(case: Case):
             case.world["history"] = "none"
         case, result = self.run_drill(change)
-        self.assertIn("event history holds no Parameter Store or KMS line for the drill's request ids", result.stdout)
+        self.assertIn("event history held no Parameter Store or KMS line for the drill's request ids when read", result.stdout)
         self.assertEqual([], json.loads((case.bundle / "event-history.json").read_text())["events"])
 
     def test_the_record_says_which_attempts_rest_on_the_drill_alone(self):

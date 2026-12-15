@@ -138,6 +138,7 @@ OUTPUTS_B="$(entry_path "$OUTPUTS_B")"
   refuse "${CELL_A} and ${CELL_B} have the same certificate domain, ${DOMAIN_A}: two cells' domains differ (#1250 Q3)."
 
 need_tool awk "It ships with macOS."
+trap cell_cleanup EXIT
 cell_start
 REDACTIONS=""
 
@@ -424,8 +425,11 @@ ring_parameter() {
   esac
   printf '%s\t%s' "$name" "$key"
 }
-IFS="$(printf '\t')" read -r A_RING_PARAMETER A_KEY_ID <<< "$(ring_parameter "$CELL_A")"
-IFS="$(printf '\t')" read -r B_RING_PARAMETER B_KEY_ID <<< "$(ring_parameter "$CELL_B")"
+# Each read into a variable of its own first, so that a refusal inside the substitution stops the script.
+ring="$(ring_parameter "$CELL_A")"
+IFS="$(printf '\t')" read -r A_RING_PARAMETER A_KEY_ID <<< "$ring"
+ring="$(ring_parameter "$CELL_B")"
+IFS="$(printf '\t')" read -r B_RING_PARAMETER B_KEY_ID <<< "$ring"
 
 # The gateway service's network position, copied (#1246 Q5).
 aws_json ecs describe-services --cluster "$A_CLUSTER" --services "$A_SERVICE"
@@ -537,16 +541,17 @@ for attribute in EventSource=ssm.amazonaws.com EventSource=kms.amazonaws.com Eve
     note "event history for ${attribute} could not be read: ${OUTCOME}"
   fi
 done
-IFS="$(printf '\t')" read -r FOUND_SSM FOUND_KMS FOUND_LAUNCH <<< \
-  "$(drill_py history "${EVIDENCE}/drill-output.txt" "$TASK_ARN" "${EVIDENCE}/event-history.json" ${history_pages[@]+"${history_pages[@]}"})"
+found="$(drill_py history "${EVIDENCE}/drill-output.txt" "$TASK_ARN" "${EVIDENCE}/event-history.json" ${history_pages[@]+"${history_pages[@]}"})" ||
+  fail "the event history extract could not be written."
+IFS="$(printf '\t')" read -r FOUND_SSM FOUND_KMS FOUND_LAUNCH <<< "$found"
 
 # --- the record ------------------------------------------------------------------------------------
 
 redact_stream < "${EVIDENCE}/drill-output.txt"
 note "the drill task ${TASK_ID} stopped (${STOP_CODE}), its container's exit code ${EXIT_CODE}"
-note "event history holds ${FOUND_SSM} Parameter Store, ${FOUND_KMS} KMS and ${FOUND_LAUNCH} launch lines for this run"
+note "event history held ${FOUND_SSM} Parameter Store, ${FOUND_KMS} KMS and ${FOUND_LAUNCH} launch lines for this run when read, as the task stopped"
 if [ "${FOUND_SSM}${FOUND_KMS}" = "00" ]; then
-  note "event history holds no Parameter Store or KMS line for the drill's request ids, so those attempts rest on the drill's output and its controls alone (#1246 Q2)"
+  note "event history held no Parameter Store or KMS line for the drill's request ids when read. Its delivery can lag a call, so read it again before the record says it holds none; until then those attempts rest on the drill's output and its controls alone (#1246 Q2)"
 fi
 note "for S3, DynamoDB and the network the drill's output is the only witness: no trail and no flow log (#1246 Q2)"
 for file in drill-output.txt run-task.json event-history.json task-role-policy.json execution-role-policy.json; do

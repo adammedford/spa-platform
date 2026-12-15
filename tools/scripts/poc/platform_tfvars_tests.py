@@ -618,6 +618,15 @@ class DrillWritesTheDrillsInputs(Tfvars):
                 self.assertIn("drill", result.stderr)
                 self.assertFalse(self.drill_json(case).exists())
 
+    def test_drill_without_the_task_script_is_refused_and_writes_nothing(self):
+        case = self.drill_case()
+        case.script("drill-task.sh").unlink()
+        before = self.tfvars(case)
+        result = case.run(SCRIPT, "--drill")
+        self.assertUnchanged(case, before, result, 2)
+        self.assertIn("there is no tools/scripts/drill-task.sh to write as drill_script", result.stderr)
+        self.assertFalse(self.drill_json(case).exists())
+
     def test_without_drill_neither_file_gains_a_drill_input(self):
         case = self.drill_case()
         result = case.run(SCRIPT)
