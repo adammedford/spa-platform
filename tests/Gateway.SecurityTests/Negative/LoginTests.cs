@@ -76,7 +76,9 @@ public sealed class LoginTests
         TokenGrant exchange = Assert.Single(harness.Idp.Grants, grant => grant.GrantType == "authorization_code");
         Assert.Equal(app2.ClientId, exchange.ClientId);
         Assert.Equal("invalid_grant", exchange.Outcome);
-        Assert.Null(exchange.AccessToken);
+        // Over a boolean: Assert.Null would print the token it found, an issued access token the
+        // run-wide sweep holds, and the runner's output is a log too (#1696 Q3; #1724).
+        Assert.True(exchange.AccessToken is null, "the provider issued an access token for the stolen code");
     }
 
     public static TheoryData<string> Tamperings => new() { "no correlation cookie", "no nonce cookie", "tampered state" };
