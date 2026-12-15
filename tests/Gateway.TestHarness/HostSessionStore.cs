@@ -10,9 +10,29 @@ namespace Gateway.TestHarness;
 /// so a trace's interleaving is fixed rather than raced. Only a harness host in cell mode has one
 /// (<see cref="GatewayHost.SessionStore"/>).
 /// </summary>
-public sealed class HostSessionStore(ISessionStore shared) : ISessionStore
+public sealed class HostSessionStore : ISessionStore
 {
+    private readonly ISessionStore shared;
+
+    // What every call goes through to reach the shared records: the shared store itself, or the harness's
+    // recorder over it (#1696 Q2), which records what this host writes and passes every call on.
+    private readonly ISessionStore records;
+
     private int replaces;
+
+    public HostSessionStore(ISessionStore shared)
+        : this(shared, shared)
+    {
+    }
+
+    /// <summary>A host's view whose calls reach <paramref name="shared"/> through <paramref name="through"/>.</summary>
+    internal HostSessionStore(ISessionStore shared, ISessionStore through)
+    {
+        ArgumentNullException.ThrowIfNull(shared);
+        ArgumentNullException.ThrowIfNull(through);
+        this.shared = shared;
+        records = through;
+    }
 
     /// <summary>The cell's one store, which every host's view reaches.</summary>
     public ISessionStore Shared => shared;
@@ -43,7 +63,7 @@ public sealed class HostSessionStore(ISessionStore shared) : ISessionStore
         return (Exception)Activator.CreateInstance(type, operation, TimeSpan.FromSeconds(5), null)!;
     }
 
-    public Task<string> CreateAsync(SessionRecord record, CancellationToken ct) => shared.CreateAsync(record, ct);
+    public Task<string> CreateAsync(SessionRecord record, CancellationToken ct) => records.CreateAsync(record, ct);
 
     public async Task<SessionRecord?> GetAsync(string key, CancellationToken ct)
     {
@@ -52,7 +72,7 @@ public sealed class HostSessionStore(ISessionStore shared) : ISessionStore
             await hook();
         }
 
-        return await shared.GetAsync(key, ct);
+        return await records.GetAsync(key, ct);
     }
 
     public async Task<bool> ReplaceAsync(string key, SessionRecord record, long expectedVersion, CancellationToken ct)
@@ -63,10 +83,10 @@ public sealed class HostSessionStore(ISessionStore shared) : ISessionStore
             await hook(attempt);
         }
 
-        return await shared.ReplaceAsync(key, record, expectedVersion, ct);
+        return await records.ReplaceAsync(key, record, expectedVersion, ct);
     }
 
-    public Task RemoveAsync(string key, CancellationToken ct) => shared.RemoveAsync(key, ct);
+    public Task RemoveAsync(string key, CancellationToken ct) => records.RemoveAsync(key, ct);
 
-    public Task RemoveAppAsync(string appId, CancellationToken ct) => shared.RemoveAppAsync(appId, ct);
+    public Task RemoveAppAsync(string appId, CancellationToken ct) => records.RemoveAppAsync(appId, ct);
 }

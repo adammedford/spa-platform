@@ -36,6 +36,12 @@ public sealed class ParameterStoreStub()
     private readonly ConcurrentDictionary<string, List<string>> values = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> puts = new();
 
+    /// <summary>
+    /// Runs with each value written, before it is stored. The harness sets it on its client-secret store
+    /// only, never on a key ring's, to record every secret put there, read or not (#1696 Q1).
+    /// </summary>
+    internal Action<string>? Written { get; set; }
+
     /// <summary>The name of every parameter written, in order: one per key the ring minted, or per secret written.</summary>
     public IReadOnlyList<string> Puts => [.. puts];
 
@@ -109,6 +115,8 @@ public sealed class ParameterStoreStub()
     /// </summary>
     public long Put(string name, string value)
     {
+        // Before the value is readable, so no read can come first (#1696 Q1).
+        Written?.Invoke(value);
         List<string> versions = values.GetOrAdd(name, _ => []);
         long version;
         lock (versions)

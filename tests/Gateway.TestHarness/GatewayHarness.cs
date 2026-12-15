@@ -316,6 +316,11 @@ public sealed class GatewayHarness : IAsyncDisposable
         ParameterStoreStub? sharedParameterStore = options.KeyRing == KeyRingSharing.OneParameterStore ? new ParameterStoreStub() : null;
         ParameterStoreStub? secretParameters = options.SecretsThroughParameterStore ? new ParameterStoreStub() : null;
 
+        // The harness's record (#1696), set once the harness exists and before any host starts: every
+        // recorder below writes to it.
+        HarnessSource recorder = null!;
+        ISessionStore? recordedCellStore = null;
+
         (GatewayFactory, string?, ParameterStoreStub?, HostSessionStore?) NewHost(int index)
         {
             string? instance = cell ? options.InstanceIds[index] : null;
@@ -326,7 +331,9 @@ public sealed class GatewayHarness : IAsyncDisposable
                 _ => null,
             };
 
-            HostSessionStore? sessions = instance is null ? null : new HostSessionStore(sessionStore!);
+            // In cell mode the recorder sits over the switchable store the harness already holds, one for
+            // every host, so each host's view still names that store as the shared one (#1696 Q2).
+            HostSessionStore? sessions = instance is null ? null : new HostSessionStore(sessionStore!, recordedCellStore!);
             GatewayFactory hostFactory = new(settings, services => ConfigureHost(services, instance, parameterStore, sessions));
             return (hostFactory, instance, parameterStore, sessions);
         }
@@ -363,7 +370,8 @@ public sealed class GatewayHarness : IAsyncDisposable
             }
             else
             {
-                services.AddSingleton<IClientSecretSource>(secrets);
+                // Every secret the gateway reads is recorded, whichever path put it in the table (#1696 Q1).
+                services.AddSingleton<IClientSecretSource>(new RecordingClientSecretSource(secrets, recorder));
             }
             if (options.Clock is { } clock)
             {
@@ -387,6 +395,11 @@ public sealed class GatewayHarness : IAsyncDisposable
 
             options.ConfigureServices?.Invoke(services);
 
+            if (instance is null)
+            {
+                RecordSessionStore(services, recorder);
+            }
+
             // Beside the console logger, rendering with the formatter the gateway configured for it by
             // name. Last, as a stage host registers its capture, so a test's hook that clears the
             // providers cannot take the capture with them.
@@ -402,6 +415,14 @@ public sealed class GatewayHarness : IAsyncDisposable
         harness.SessionStore = sessionStore;
         harness.RefreshLeases = leases;
         harness.SecretParameters = secretParameters;
+        recorder = harness.SweepSource;
+        if (sessionStore is not null)
+        {
+            recordedCellStore = new RecordingSessionStore(sessionStore, recorder, ownsInner: false);
+        }
+
+        // At each put, not at the gateway's read: a secret put and never read is recorded too (#1696 Q1).
+        secretParameters?.Written = value => recorder.RecordUnlessKnown(CanaryKinds.TestSetClientSecret, value);
 
         try
         {
@@ -506,7 +527,7 @@ public sealed class GatewayHarness : IAsyncDisposable
     public TestBrowser CreateBrowser(Func<GatewayHost> route)
     {
         ArgumentNullException.ThrowIfNull(route);
-        return new(new LoadBalancerTransport(() => route().Address));
+        return new(new LoadBalancerTransport(() => route().Address, DefaultClientAddress, SweepSource));
     }
 
     /// <summary>
@@ -535,9 +556,34 @@ public sealed class GatewayHarness : IAsyncDisposable
         services.Add(new ServiceDescriptor(type, inner[0].ServiceKey, stub));
     }
 
+    /// <summary>
+    /// Wraps the gateway's registered session store, the last registration, in the harness's recorder
+    /// (#1696 Q2), on a start whose store the harness does not hold. The wrap is built from the
+    /// registration as it stands, factory, type or instance, so the store is still the one the
+    /// configuration chose (<c>Session:Store</c>, or a test's own). Fails loudly when there is none, so a
+    /// change to how the gateway registers its store is seen here rather than leaving sessions unrecorded.
+    /// </summary>
+    private static void RecordSessionStore(IServiceCollection services, HarnessSource recorder)
+    {
+        ServiceDescriptor registered = services.LastOrDefault(d => d.ServiceType == typeof(ISessionStore) && !d.IsKeyedService)
+            ?? throw new InvalidOperationException("the gateway registered no session store, so the harness has nothing to record.");
+        services.RemoveAll<ISessionStore>();
+        services.Add(new ServiceDescriptor(typeof(ISessionStore), provider => registered switch
+        {
+            { ImplementationInstance: ISessionStore instance } => new RecordingSessionStore(instance, recorder, ownsInner: false),
+            { ImplementationFactory: { } factory } => new RecordingSessionStore((ISessionStore)factory(provider), recorder, ownsInner: true),
+            _ => new RecordingSessionStore(
+                (ISessionStore)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType!), recorder, ownsInner: true),
+        }, registered.Lifetime));
+    }
+
     /// <summary>The stand-in load balancer on its own, alternating between the hosts in the order they started.</summary>
+    /// <remarks>It records what each response carries for the never-logged sweep (#1696 Q15).</remarks>
     public LoadBalancerTransport CreateLoadBalancer() =>
-        new(() => hosts[(int)((uint)Interlocked.Increment(ref nextTarget) % (uint)hosts.Count)].Address);
+        new(() => hosts[(int)((uint)Interlocked.Increment(ref nextTarget) % (uint)hosts.Count)].Address, DefaultClientAddress, SweepSource);
+
+    /// <summary>The client address the transport's public constructors default to.</summary>
+    private const string DefaultClientAddress = "198.51.100.7";
 
     /// <summary>
     /// Signs <paramref name="browser"/> in to an app the way a user does: a navigation to <c>/bff/login</c>,

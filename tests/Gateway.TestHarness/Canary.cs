@@ -43,6 +43,48 @@ public static class CanaryKinds
 
     /// <summary>A refresh token the test identity provider issued.</summary>
     public const string RefreshToken = "a refresh token";
+
+    /// <summary>
+    /// A client secret the gateway read, or a test put in the parameter-store double, that the harness did
+    /// not mint: one a test put through the harness's public secret tables itself (#1696 Q1).
+    /// </summary>
+    public const string TestSetClientSecret = "a client secret a test set";
+
+    /// <summary>A session key the gateway's session store handed out on create (#1696 Q2).</summary>
+    public const string SessionKey = "a session key";
+
+    /// <summary>An ID token in a ticket the gateway wrote to its session store (#1696 Q2).</summary>
+    public const string IdToken = "an ID token";
+
+    /// <summary>The value of the gateway's session cookie, as a response set it (#1696 Q15).</summary>
+    public const string SessionCookie = "the session cookie";
+
+    /// <summary>The value of the gateway's antiforgery cookie, as a response set it (#1696 Q15).</summary>
+    public const string AntiforgeryCookie = "the antiforgery cookie";
+
+    /// <summary>
+    /// The value of any other cookie a response set. Never named by the cookie: a name can carry an
+    /// identifier, as the correlation and nonce cookies' names do, and the kind is printed in failures.
+    /// </summary>
+    public const string OtherCookie = "another cookie";
+
+    /// <summary>The identifier in a correlation cookie's name, after the gateway's prefix (#1696 Q15).</summary>
+    public const string CorrelationCookieSuffix = "a correlation cookie's name suffix";
+
+    /// <summary>The identifier in a nonce cookie's name, after the gateway's prefix (#1696 Q15).</summary>
+    public const string NonceCookieSuffix = "a nonce cookie's name suffix";
+
+    /// <summary>The <c>code</c> of a redirect's location: an authorization code the provider issued.</summary>
+    public const string AuthorizationCode = "an authorization code";
+
+    /// <summary>The <c>state</c> of a redirect's location, to the provider or back from it.</summary>
+    public const string State = "a state";
+
+    /// <summary>The <c>c</c> of a redirect's location: a fragment chain's continuation (#961).</summary>
+    public const string Continuation = "a continuation";
+
+    /// <summary>The <c>id_token_hint</c> of a logout redirect's location.</summary>
+    public const string IdTokenHint = "an ID token hint";
 }
 
 /// <summary>
