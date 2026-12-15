@@ -996,9 +996,10 @@ class TheReferenceScriptsNameNoCell(unittest.TestCase):
     cell_documents.py any field list, root name or Cognito name."""
 
     def test_the_reference_scripts_are_the_ones_the_spec_names(self):
-        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "logs.sh", "rollback.sh",
-                          "teardown.sh", "tunnel.sh", "verify-release-immutability.sh", "verify-teardown.sh",
-                          "verify-tunnel.sh"], [path.name for path in REFERENCE])
+        # drill.sh and drill-task.sh: the compromise drill, which takes two cells as arguments (#1790).
+        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "drill-task.sh", "drill.sh", "logs.sh",
+                          "rollback.sh", "teardown.sh", "tunnel.sh", "verify-release-immutability.sh",
+                          "verify-teardown.sh", "verify-tunnel.sh"], [path.name for path in REFERENCE])
 
     def test_no_reference_script_names_an_infra_envs_path(self):
         for path in REFERENCE:
