@@ -16,11 +16,12 @@
 # it sets REGION, WORK, OUT and ERR itself.
 #
 # The cell's entry values (#1348). The scripts hold no cell's paths or names: the operator sets
-# these in the environment, with no default, and a script that needs one and finds it unset exits 2
-# naming it, before it asks AWS anything. Each script names the ones it reads in a call to
-# need_entry. A relative path is read from the checkout's root, the directory two above this file,
-# so a script reads the same cell wherever it is started from. The proof cell's are in its entry
-# file, cell.env, sourced beside the operator's session.
+# these in the environment, with no default but the one SPA_DEFINITIONS_DIR's entry below gives, and
+# a script that needs one and finds it unset exits 2 naming it, before it asks AWS anything. Each
+# script names the ones it reads in a call to need_entry. A relative path is read from the
+# checkout's root, the directory two above this file, so a script reads the same cell wherever it is
+# started from. The proof cell's are in its entry file, cell.env, sourced beside the operator's
+# session.
 #   SPA_CELL           the cell's name: its teardown role, task definition families, key ring prefix
 #                      and Cell tag. --cell, where a script takes it, defaults to this.
 #   SPA_PLATFORM_ROOT  the platform root's directory, which applies the images and holds the bucket.
@@ -33,9 +34,14 @@
 #                      verify-tunnel.sh ask when no --host is given (#1351).
 #   SPA_TEARDOWN_JUDGE the cell's teardown judge, which verify-teardown.sh asks about an ARN of a
 #                      type it does not know; unset or empty, there is none (#1351).
-# Neither of the last two is read through need_entry: each script that reads one says what it does
-# when it is unset. The proof cell's entry file sets one more, SPA_CERT_DOMAIN, for its own
-# certificate script; no script here reads it (#1351).
+#   SPA_DEFINITIONS_DIR the app definitions directory the proof cell's seed step,
+#                      tools/scripts/poc/seed.sh, publishes and adds every definition of, each from
+#                      its release directory fixtures/spa/<appId>; unset or empty, it is
+#                      fixtures/apps (#1786). It is the seed's only: the apps root reads its own
+#                      definition_dirs, and the cell's entry file and variables keep the two alike.
+# None of the last three is read through need_entry: each script that reads one says what it does
+# when it is unset, and the last is the one entry value with a default. The proof cell's entry file
+# sets one more, SPA_CERT_DOMAIN, for its own certificate script; no script here reads it (#1351).
 #
 # Written for the bash 3.2 that ships with macOS.
 # Owner: workstream 1, AWS and IaC.

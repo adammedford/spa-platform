@@ -17,11 +17,14 @@
 #   2. It reads the platform configuration the gateway runs with out of its container's environment
 #      in the service's task definition: the issuers and the policy that bound a registry entry at
 #      run time are the ones spactl bounds it with here.
-#   3. For each app definition in fixtures/apps/, the apps the apps root made a client for, it runs
-#      `spactl release publish <appId> fixtures/spa/<appId> <release>` and then
-#      `spactl app add fixtures/apps/<appId>.json --release <release>`. App 3 is onboarding's
-#      (fixtures/onboarding/), never the seed's. A definition there with fragments is refused: a
-#      fragment-bearing definition is seeded only when named, as step 4 says.
+#   3. For each app definition in the definitions directory, <definitions>, the apps the apps root
+#      made a client for, it runs `spactl release publish <appId> fixtures/spa/<appId> <release>` and
+#      then `spactl app add <definitions>/<appId>.json --release <release>`. <definitions> is the
+#      entry value SPA_DEFINITIONS_DIR, and fixtures/apps when SPA_DEFINITIONS_DIR is unset or empty,
+#      as the proof cell's entry file leaves it (#1786; #1244 Q12, #1250 Q8): the second cell's
+#      entry file names its own. App 3 is onboarding's (fixtures/onboarding/), never the seed's. A
+#      definition there with fragments is refused: a fragment-bearing definition is seeded only when
+#      named, as step 4 says.
 #   4. Only for each definition --shell names, a shell with fragments (#999, part of #961), and
 #      only after every fragment's directory and entry are found: for each fragment, in the
 #      definition's order, `spactl fragment publish <appId> <fragmentId>
@@ -47,13 +50,15 @@
 # AWS_REGION set to the cell's Region, and the proof cell's entry file, infra/envs/poc/cell.env,
 # sourced beside it, after the three roots are applied, the platform root on the sample image. It
 # reads the entry values SPA_ROOTS, SPA_FIELD_MAP and SPA_OUTPUTS_FILE, and refuses, exit 2, when one
-# is unset. It needs the AWS CLI, Terraform, python3 and the .NET SDK.
+# is unset. It reads SPA_DEFINITIONS_DIR too, which has the default step 3 gives, and refuses, exit
+# 2, before it asks AWS anything, when <definitions> is not a directory or holds no definition. It
+# needs the AWS CLI, Terraform, python3 and the .NET SDK.
 #
 # It never prints the account id.
 #
 # Exit status: 0 when every app is published and in the registry; 1 when one is not; 2 when it did
-# not start (a usage error, an entry value unset, a missing tool, no Region, no credentials, a root
-# not applied).
+# not start (a usage error, an entry value unset, no definition to seed, a missing tool, no Region,
+# no credentials, a root not applied).
 #
 # Written for the bash 3.2 that ships with macOS, like tools/scripts/poc/certs.sh.
 # Owner: workstream 1, AWS and IaC.
@@ -115,6 +120,27 @@ fi
 
 need_entry SPA_ROOTS SPA_FIELD_MAP SPA_OUTPUTS_FILE
 
+# The definitions directory, step 3's <definitions> (#1786). Every message names it as the operator
+# gave it, its trailing slashes off, so a run reports the directory it read and not the default.
+DEFINITIONS_SHOWN="${SPA_DEFINITIONS_DIR:-fixtures/apps}" # the default when SPA_DEFINITIONS_DIR is unset or empty
+while [ "${#DEFINITIONS_SHOWN}" -gt 1 ] && [ "${DEFINITIONS_SHOWN%/}" != "$DEFINITIONS_SHOWN" ]; do
+  DEFINITIONS_SHOWN="${DEFINITIONS_SHOWN%/}"
+done
+DEFINITIONS="$(entry_path "$DEFINITIONS_SHOWN")"
+# Refused before cell_start, whose get-caller-identity is the first AWS call: nothing to seed is a
+# run that did not start, and the loop in step 3 would otherwise run no time (#192).
+[ -d "$DEFINITIONS" ] ||
+  refuse "the definitions directory ${DEFINITIONS_SHOWN} is not a directory. SPA_DEFINITIONS_DIR names it, from the checkout's root when relative; leave it unset for the default."
+DEFINITION_FOUND=""
+for definition in "$DEFINITIONS"/*.json; do
+  if [ -f "$definition" ]; then
+    DEFINITION_FOUND="$definition"
+    break
+  fi
+done
+[ -n "$DEFINITION_FOUND" ] ||
+  refuse "${DEFINITIONS_SHOWN}/ holds no app definition (a <appId>.json file), so there is nothing to seed."
+
 trap cell_cleanup EXIT
 trap 'exit 130' INT TERM
 
@@ -136,7 +162,6 @@ note "bounding the registry with the configuration of task definition $(revision
 
 # --- 3 ---------------------------------------------------------------------------------------------
 
-DEFINITIONS="${REPO_ROOT}/fixtures/apps"
 FRAGMENTS_DIR="${REPO_ROOT}/fixtures/fragments"
 TAB="$(printf '\t')"
 
@@ -145,19 +170,19 @@ fragments_of() {
   documents fragments "$1" > "$2" || refuse "$(root_name "$1") is not an app definition the seed can read."
 }
 
-# Before anything is published: no default definition has fragments, and every named shell has
-# them, its release directory, and each fragment's directory with its entry at the root.
+# Before anything is published: no definition in <definitions> has fragments, and every named shell
+# has them, its release directory, and each fragment's directory with its entry at the root.
 for definition in "$DEFINITIONS"/*.json; do
   [ -f "$definition" ] || continue
   fragments_of "$definition" "${WORK}/fragments"
   [ ! -s "${WORK}/fragments" ] ||
-    fail "fixtures/apps/$(basename "$definition") has fragments. A fragment-bearing definition is seeded only when --shell names it (#961, \"The deployment prerequisite\")."
+    fail "${DEFINITIONS_SHOWN}/$(basename "$definition") has fragments. A fragment-bearing definition is seeded only when --shell names it (#961, \"The deployment prerequisite\")."
 done
 SHELL_COUNT=0
 for definition in ${SHELLS[@]+"${SHELLS[@]}"}; do
   SHELL_COUNT=$((SHELL_COUNT + 1))
   fragments_of "$definition" "${WORK}/shell-${SHELL_COUNT}"
-  [ -s "${WORK}/shell-${SHELL_COUNT}" ] || refuse "--shell ${definition} has no fragments: its app is seeded from fixtures/apps/ or onboarded."
+  [ -s "${WORK}/shell-${SHELL_COUNT}" ] || refuse "--shell ${definition} has no fragments: its app is seeded from ${DEFINITIONS_SHOWN}/ or onboarded."
   while IFS="$TAB" read -r app fragment entry <&3; do
     [ -d "${REPO_ROOT}/fixtures/spa/${app}" ] || fail "${app} has no release directory at fixtures/spa/${app}."
     [ -f "${FRAGMENTS_DIR}/${app}/${fragment}/${entry}" ] ||
@@ -170,7 +195,7 @@ for definition in "$DEFINITIONS"/*.json; do
   [ -f "$definition" ] || continue
   app="$(basename "$definition" .json)"
   site="${REPO_ROOT}/fixtures/spa/${app}"
-  [ -d "$site" ] || fail "fixtures/apps/${app}.json has no release directory at fixtures/spa/${app}."
+  [ -d "$site" ] || fail "${DEFINITIONS_SHOWN}/${app}.json has no release directory at fixtures/spa/${app}."
   release="$RELEASE"
   [ -n "$release" ] || release="$(documents release "$site")" || fail "could not name a release for fixtures/spa/${app}."
 
@@ -183,7 +208,6 @@ for definition in "$DEFINITIONS"/*.json; do
   SEEDED=$((SEEDED + 1))
 done
 
-[ "$SEEDED" -gt 0 ] || fail "fixtures/apps/ holds no app definition."
 
 # --- 4 ---------------------------------------------------------------------------------------------
 
