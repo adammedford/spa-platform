@@ -39,6 +39,8 @@ public sealed class DeployedRunTests
     [Fact]
     public async Task N26_runs_in_chromium_over_the_tunnels_local_port_with_its_rule_read_from_the_gateways_cloudwatch_lines()
     {
+        // Mutation: CellRuleLog.AssertLoggedAsync returning before its wait for the line leaves the stack no log read and fails
+        // the rule-read assertions.
         await using Cells cells = new();
         Stacks.Instead.Value = cells.StartAsync;
 
@@ -49,8 +51,9 @@ public sealed class DeployedRunTests
         // and the attacker's own, which signed in.
         Assert.Equal(2, run.Tunnel.Exchanges.Count(exchange => exchange.Url.Host == "app1." + run.Stack.ParentDomain && exchange.Url.AbsolutePath == "/signin-oidc"));
         // And the rule came from the CLI's log read, not from the captured log in process.
-        Assert.Contains(run.Runner.Calls, call => call.Program == "aws" && call.Arguments is ["logs", "filter-log-events", ..]);
-        Assert.DoesNotContain(run.Runner.Calls, call => call.Arguments is not ["logs", ..]);
+        Assert.NotEmpty(run.LogReads);
+        Assert.All(run.Runner.Calls, call => Assert.Equal("aws", call.Program));
+        Assert.Equal(run.Runner.Calls.Count, run.LogReads.Count);
     }
 
     [Fact]
@@ -70,7 +73,7 @@ public sealed class DeployedRunTests
 
         await stack.SwitchReleaseAsync(stack.App("app1"), "r2", TestContext.Current.CancellationToken);
 
-        (string program, string[] arguments) = Assert.Single(run.Runner.Calls, call => call.Arguments is not ["logs", ..]);
+        (string program, string[] arguments) = Assert.Single(run.Runner.Calls, call => call.Program != "aws");
         Assert.Equal(SpactlStandIn, program);
         Assert.Equal(["release", "activate", "app1", "r2", "--config", "/sitting/platform.json", "--outputs", ExampleOutputs], arguments);
     }
@@ -79,13 +82,14 @@ public sealed class DeployedRunTests
     public async Task A_release_publish_with_no_spactl_named_sends_dotnet_run_of_tools_spactl_through_the_runner_the_stacks_setup_hands_it()
     {
         // Without SPACTL the command is seed.sh's: dotnet run of tools/spactl, then spactl's own arguments.
+        // Mutation: dropping the "--" from DeployedStack.Spactl's dotnet run fails the argv assertion.
         await using Cells cells = new(environment: new(StringComparer.Ordinal));
         await using IBrowserStack stack = await cells.StartAsync();
         Run run = Assert.Single(cells.Runs);
 
         await stack.PublishReleaseAsync("app1", "r2", new Dictionary<string, byte[]> { ["index.html"] = "<!doctype html>"u8.ToArray() });
 
-        (string program, string[] arguments) = Assert.Single(run.Runner.Calls, call => call.Arguments is not ["logs", ..]);
+        (string program, string[] arguments) = Assert.Single(run.Runner.Calls, call => call.Program != "aws");
         Assert.Equal("dotnet", program);
         Assert.Equal(["run", "--project", Path.Combine(FixtureFiles.RepositoryRoot, "tools", "spactl"), "--", "release", "publish", "app1"], arguments[..7]);
         Assert.StartsWith(Path.Combine(Path.GetTempPath(), "spa-e2e-release-"), arguments[7], StringComparison.Ordinal);
@@ -534,7 +538,7 @@ public sealed class DeployedRunTests
     }
 
     /// <summary>A deployed stack over the hermetic cell: the harness, its stand-in tunnel, the recorded runner, and the stack.</summary>
-    private sealed record Run(GatewayHarness Harness, TlsLoadBalancer Tunnel, RecordedRunner Runner, DeployedStack Stack)
+    private sealed record Run(GatewayHarness Harness, TlsLoadBalancer Tunnel, RecordedRunner Runner, IReadOnlyList<LogQuery> LogReads, DeployedStack Stack)
     {
         public static async Task<Run> StartAsync(Func<JsonElement, bool> shipped, Dictionary<string, string>? environment)
         {
@@ -546,11 +550,11 @@ public sealed class DeployedRunTests
                 tunnel = await TlsLoadBalancer.StartAsync(harness.GatewayAddress, LocalStack.Domain, ct);
                 Cell cell = CellOf(harness);
                 string? spactl = environment?.GetValueOrDefault("SPACTL", "dotnet");
-                RecordedRunner runner = new((program, arguments) => arguments is ["logs", "filter-log-events", ..]
-                    ? CloudWatch(harness, cell, arguments, shipped)
-                    : program == spactl
-                        ? ""
-                        : throw new InvalidOperationException($"no recorded answer for {program} {string.Join(' ', arguments)}"));
+                List<LogQuery> reads = [];
+                CellAnswers answers = new() { Lines = query => { reads.Add(query); return CloudWatch(harness, cell, query, shipped); } };
+                RecordedRunner runner = answers.Runner(command => command.Program == spactl
+                    ? new CommandResult(0, "")
+                    : throw new InvalidOperationException($"no recorded answer for {command.Program} {string.Join(' ', command.Arguments)}"));
                 string spki = tunnel.Spki;
                 DeployedStack stack = await DeployedStack.StartAsync(new DeployedStackSetup(cell, ExampleOutputs, runner,
                     int.Parse(tunnel.Endpoint.Split(':')[1], CultureInfo.InvariantCulture))
@@ -564,7 +568,7 @@ public sealed class DeployedRunTests
                     // The captured log holds a line within milliseconds of its request, as CloudWatch does not.
                     RuleArrival = TimeSpan.FromSeconds(10),
                 });
-                return new Run(harness, tunnel, runner, stack);
+                return new Run(harness, tunnel, runner, reads, stack);
             }
             catch
             {
@@ -596,20 +600,18 @@ public sealed class DeployedRunTests
         }
 
         /// <summary>
-        /// What <c>aws logs filter-log-events</c> answers for the cell's log group and the gateway's
-        /// stream prefix from <c>--start-time</c>: the gateway's lines, stamped with their own <c>ts</c>.
+        /// The lines a log read gets for the cell's log group and the gateway's stream prefix from its start
+        /// time: the gateway's lines, stamped with their own <c>ts</c>.
         /// </summary>
-        private static string CloudWatch(GatewayHarness harness, Cell cell, string[] arguments, Func<JsonElement, bool> shipped)
+        private static IEnumerable<CellLine> CloudWatch(GatewayHarness harness, Cell cell, LogQuery query, Func<JsonElement, bool> shipped)
         {
-            Assert.Equal(cell.LogGroup, arguments[Array.IndexOf(arguments, "--log-group-name") + 1]);
-            Assert.Equal(CellAws.GatewayStreamPrefix, arguments[Array.IndexOf(arguments, "--log-stream-name-prefix") + 1]);
-            long since = long.Parse(arguments[Array.IndexOf(arguments, "--start-time") + 1], CultureInfo.InvariantCulture);
+            Assert.Equal(cell.LogGroup, query.LogGroup);
+            Assert.Equal(CellAws.GatewayStreamPrefix, query.StreamPrefix);
 
-            var events = harness.Log.Json
-                .Select(line => (At: DateTimeOffset.Parse(line.GetProperty("ts").GetString()!, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds(), Line: line))
-                .Where(entry => entry.At >= since && shipped(entry.Line))
-                .Select((entry, i) => new { logStreamName = "gateway/gateway/local", timestamp = entry.At, message = entry.Line.GetRawText(), eventId = i.ToString(CultureInfo.InvariantCulture) });
-            return JsonSerializer.Serialize(new { events });
+            return [.. harness.Log.Json
+                .Select(line => (At: DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.Parse(line.GetProperty("ts").GetString()!, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds()), Line: line))
+                .Where(entry => entry.At >= query.StartTime && shipped(entry.Line))
+                .Select(entry => CellLine.OnTask("local", entry.At, entry.Line))];
         }
     }
 }
