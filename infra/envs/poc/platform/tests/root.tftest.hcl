@@ -814,10 +814,11 @@ run "an_additional_teardown_principal_refuses_an_assumed_role_session_arn" {
 }
 
 # The platform root under a second cell name (#1788; the decision on #1247, Q5 and Q6), for the
-# operator's roles, which carry no policy id (Q1). The runs above plan this root under poc alone, so a teardown lookup or a state bucket that typed poc
-# where it should read var.cell passed every one of them (#1247, E7 and E11). Under a hyphen-suffixed
-# second name, the adversarial neighbour of poc, the root looks up that name's teardown role and
-# reads the apps root's state from that name's bucket, the default infra/bootstrap creates for it.
+# operator's roles, which carry no policy id (Q1). The runs above plan this root under poc alone,
+# so a teardown lookup or a state bucket that typed poc where it should read var.cell passed every
+# one of them (#1247, E7 and E11). Under a hyphen-suffixed second name, the adversarial neighbour of
+# poc, the root looks up that name's teardown role and reads the apps root's state from that name's
+# bucket, the default infra/bootstrap creates for it.
 # The role's ARN is overridden to poc-b's, so the principal list is seen to carry what the lookup
 # returned.
 #
@@ -863,6 +864,21 @@ run "an_additional_teardown_principal_refuses_any_cell_s_teardown_role" {
 
   variables {
     additional_teardown_principal_arns = ["arn:aws:iam::111122223333:role/spa-platform-poc-b-teardown"]
+  }
+
+  expect_failures = [var.additional_teardown_principal_arns]
+}
+
+# The same refusal for a teardown role under a role path: IAM names a role by its name whatever its
+# path, so role/ops/spa-platform-poc-b-teardown is the same kind of grant (#1788, the review).
+#
+# Mutation that turns this run red: the refusal's (?:[^/]+/)* path arm dropped from variables.tf,
+# so it reads :role/spa-platform-.+-teardown$ (the run then plans, and expect_failures fails it).
+run "an_additional_teardown_principal_refuses_a_cell_s_teardown_role_under_a_role_path" {
+  command = plan
+
+  variables {
+    additional_teardown_principal_arns = ["arn:aws:iam::111122223333:role/ops/spa-platform-poc-b-teardown"]
   }
 
   expect_failures = [var.additional_teardown_principal_arns]

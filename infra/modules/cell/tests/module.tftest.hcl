@@ -3757,3 +3757,23 @@ run "under_the_first_cell_name_no_grant_built_from_the_name_matches_a_neighbouri
     error_message = "Under cell poc every task-role grant built from the cell's name, read as an IAM pattern, matches a by-name ARN of poc and none of poc-b, poc2, po or another-cell (P-03 under a second cell name)."
   }
 }
+
+# The ring's grants are built from data_protection_parameter_prefix, which the runs above give as
+# the cell's own; only the input's validation ties it to the name. The refusal of another cell's
+# prefix, earlier in this file, names "other", which a validation reading the prefix as starting with
+# /spa-platform/<cell> also refuses. Under poc, the hyphen-suffixed neighbour's prefix is the one
+# such a validation would admit, and the ring grant would then read poc-b's keys (#1788, the review).
+#
+# Mutation that turns this run red: the validation's equality written as
+# startswith(var.data_protection_parameter_prefix, "/spa-platform/${var.cell}") in variables.tf
+# (the run then plans, and expect_failures fails it).
+run "under_the_first_cell_name_the_hyphen_suffixed_neighbour_s_ring_prefix_is_refused" {
+  command = plan
+
+  variables {
+    session_store                    = "dynamodb"
+    data_protection_parameter_prefix = "/spa-platform/poc-b/data-protection/"
+  }
+
+  expect_failures = [var.data_protection_parameter_prefix]
+}

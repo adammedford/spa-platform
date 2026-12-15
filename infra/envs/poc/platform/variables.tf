@@ -60,8 +60,8 @@ variable "additional_teardown_principal_arns" {
   }
 
   # No cell's teardown role, read by the role's name after any path (#1788; the decision on #1247,
-  # Q5). This cell's own arrives by lookup in main.tf, so listing it repeats nothing; another cell's
-  # would let that cell's operator delete this cell's releases.
+  # Q5). This cell's own arrives by lookup in main.tf, so listing it would only repeat the lookup;
+  # another cell's would let that cell's operator delete this cell's releases.
   validation {
     condition = alltrue([
       for arn in var.additional_teardown_principal_arns :
