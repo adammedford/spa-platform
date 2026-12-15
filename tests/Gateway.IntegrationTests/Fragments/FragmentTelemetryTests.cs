@@ -90,9 +90,7 @@ public sealed class FragmentTelemetryTests
             GatewayHarnessOptions.Shell(2) with { KeyRing = KeyRingSharing.OneParameterStore }, Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        BrowserResponse landed = await Fragments.LoginAsync(browser, shell, "/", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        BrowserResponse landed = await harness.SignInWithExpiredAccessTokenAsync(browser, shell, Ct);
         Assert.Equal(HttpStatusCode.OK, landed.StatusCode);
         // Never Assert.Single over the keys: its failure would print every session key the store made, and
         // a test's output is a log too (N-16; #1725).

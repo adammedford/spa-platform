@@ -32,9 +32,7 @@ public sealed partial class TokenExposureTests
         HarnessApp app = harness.App("app1");
 
         // A refresh during the visit, so the rotated tokens are among those searched for.
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, app, Ct);
         BrowserResponse session = await browser.GetAsync("/bff/session", ct: Ct);
         BrowserResponse whoami = await browser.GetAsync("/api/orders/whoami", ct: Ct);
         BrowserResponse echo = await browser.GetAsync("/api/orders/echo", ct: Ct);
