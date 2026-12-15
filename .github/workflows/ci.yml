@@ -787,6 +787,14 @@ jobs:
         # verdict moves with the date, not with the change.
         run: python3 -I tools/nuget_audit_accepted.py --expiry
 
+      - name: Every project fails on a high package advisory in CI and warns on one elsewhere
+        # #1752: Directory.Build.props's SpaPackageAdvisoriesFail switch, evaluated by MSBuild in every
+        # project of the solution with GITHUB_ACTIONS true, absent, and true under the CodeQL builds'
+        # -p:SpaPackageAdvisoriesFail=false. It needs the SDK, which the Documents job has not, and no
+        # restore, so it runs here, before the build that it says will fail on a high advisory. The
+        # companion is a build input in .github/touches.sh, so a change to it alone still runs this job.
+        run: python3 -I tools/package_advisories_switch_tests.py
+
       - name: Build
         # Warnings are errors, set in Directory.Build.props. A low or moderate package advisory
         # (NU1901, NU1902) warns. A high or critical one (NU1903, NU1904) is an error here, where
