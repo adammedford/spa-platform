@@ -172,12 +172,30 @@ a listed infrastructure lever, announce none. Record each result below alongside
   Record entry.js load and relative assets chunk resolution in Chromium.
 - **E9, row 9** — first `G9_O13_the_chain_completes_and_each_step_s_fetch_metadata_is_recorded`,
   then `G9_O13_a_replayed_foreign_or_expired_step_lands_on_root`.
-  Before either call read the live shell. FragmentsDriver.ContextAsync counts its actual
-  fragments. FragmentsObserver.Chain returns not proved unless N=2. E7 needs five and E8
-  imports without changing that count. If still at five, stop and report the missing approved
-  transition on #1011. Do not change the registry under an unlisted lever.
-  At N=2 record each hop's Sec-Fetch-Site, Mode and Dest and completion per engine. Record
-  replay, foreign continuation and expiry after five minutes landing at / with unchanged record.
+  The [E9 decision](https://github.com/adammedford/spa-platform/issues/1632#issuecomment-7721849305)
+  permits two guide writes around these calls. The class itself pulls no new lever.
+
+  1. After E8 verify the live shell matches E1's five-fragment entry, including order,
+     releases and CSP. Save its revision and entry privately. Check the saved definition's
+     hash, then run `jq '.fragments |= .[:2]' "$E/shell-5.json" > "$E/shell-2.json"`.
+     Verify exactly the first two ids remain and no other field changed. Leave the cap alone.
+  2. Show the seed's normal app and release steps and the shell change. On separate rule 2
+     confirm run `shown tools/scripts/poc/seed.sh --shell "$E/shell-2.json"`. Read back the
+     new live revision and two expected fragments. Repeat E1's spactl wait with that revision
+     and fresh serving ids. Require both tasks, rechecking membership after the wait.
+  3. Only after convergence run E9a and E9b separately in the order above. Verify N=2 before
+     each. Record each hop's Sec-Fetch-Site, Mode and Dest and completion per engine. Record
+     replay, foreign continuation and expiry after five minutes landing at / with unchanged
+     record. Watch E6's clock throughout.
+  4. On every exit after the setup attempt, including a failed test, inspect live state.
+     If the two-fragment write landed, show the restoration and obtain a fresh rule 2 confirm
+     for `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`. Compare the restored
+     entry to the saved five, then repeat E1's wait for the restoration revision on every
+     serving task. On unexpected drift, a declined confirm or uncertain convergence, stop,
+     report the live state and hold E11. Never overwrite an intervening edit.
+  5. Post both commands, exits, definition hashes, counts, revisions, task ids and wait
+     results with row 9, including both test outcomes. Require verified restoration before
+     continuing to E11. Keep the original test verdict even when restoration succeeds.
 - **E11, row 11** — `G9_O10_F_T5_two_racing_publishes_on_the_cell_s_bucket_complete_once`.
   Show activation of the winner. Record both publishes, one completion and the S3 412 or 409 refusal.
 
