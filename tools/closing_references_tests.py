@@ -219,15 +219,16 @@ class UnjudgedTests(ReaderTestCase):
                 self.assertUnjudged(judge(payload), f"no {missing}")
 
     def test_a_description_that_is_not_a_string(self):
-        self.assertUnjudged(judge({"description": ["Closes #352"], "commits": []}), "description")
+        self.assertUnjudged(judge({"description": ["Closes #352"], "commits": []}),
+                            "description is not a string")
 
     def test_commits_that_are_not_a_list(self):
         self.assertUnjudged(judge({"description": "Closes #352", "commits": "the work for #352"}),
-                            "commits")
+                            "the commits are not a list")
 
     def test_a_message_that_is_not_a_string(self):
         self.assertUnjudged(judge({"description": "Closes #352", "commits": ["#352", 352]}),
-                            "commits[1]")
+                            "commits[1] is not a string")
 
     def test_an_unknown_key_is_named(self):
         self.assertUnjudged(judge({"description": "Closes #352", "commits": ["#352"],
@@ -245,18 +246,32 @@ class UnjudgedTests(ReaderTestCase):
 
 
 class ArgumentTests(ReaderTestCase):
-    """The lookup form's arguments are checked before anything is read: no gh or git is on PATH
-    here, so a form that read first would say so instead."""
+    """The lookup form's arguments are checked before anything is read. Each case asserts the
+    sentence of the check it is for, not the usage every argument error carries, so a form that
+    skipped that check would answer with another sentence, or with gh's words once it read.
+
+    Two cases hold values that pass in every position, so only the flags' names stop them: with
+    that check removed, the reader would go on to read #7 with gh (#1741's review)."""
 
     HEAD = "0123456789abcdef0123456789abcdef01234567"
 
     def test_arguments_in_neither_form(self):
-        for arguments in (("--pr", "7"), ("--pr", "seven", "--base", "main", "--head", self.HEAD),
-                          ("--pr", "7", "--base", "main", "--head", "0123abc"),
-                          ("--pr", "7", "--base", "", "--head", self.HEAD),
-                          ("--pr", "7", "--head", self.HEAD, "--base", "main")):
+        for arguments in (("--pr", "7"),
+                          ("--pr", "7", "--head", "main", "--base", self.HEAD),
+                          ("--pr", "7", "--bass", "main", "--head", self.HEAD)):
             with self.subTest(arguments=arguments):
-                self.assertUnjudged(judge(raw=b"", arguments=arguments), "--pr <number>")
+                self.assertUnjudged(judge(raw=b"", arguments=arguments), "is in neither form",
+                                    "--pr <number>")
+
+    def test_each_argument_s_value_is_checked(self):
+        for arguments, fragment in (
+                (("--pr", "seven", "--base", "main", "--head", self.HEAD), "'seven' is not one"),
+                (("--pr", "7", "--base", "main", "--head", "0123abc"), "'0123abc' is not one"),
+                (("--pr", "7", "--base", "", "--head", self.HEAD),
+                 "--base takes the pull request's base branch, and it is empty")):
+            with self.subTest(arguments=arguments):
+                self.assertUnjudged(judge(raw=b"", arguments=arguments), fragment,
+                                    "--pr <number>")
 
 
 if __name__ == "__main__":
