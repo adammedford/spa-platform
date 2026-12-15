@@ -1,3 +1,4 @@
+using System.Buffers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
@@ -18,9 +19,41 @@ namespace Platform.Hosting;
 /// a segment it has not checked (s3-layout.md). The request gate (<c>UsePlatformRequestGate</c>,
 /// task 4.3) refuses the same paths first in the composed gateway; this endpoint does not rely on
 /// it, because the key is its own and N-13 is about what it reads, whichever stage refused.
+///
+/// <para>Both reads of the store are bounded on the request's <see cref="TimeProvider"/>, never on the
+/// store's own timeouts alone, which do not reach a body read after the headers arrived (#1586, Q2, Q5,
+/// Q6; #1598, Q2): <see cref="ObjectHeaderDeadline"/> per <c>GetAsync</c> and
+/// <see cref="AssetChunkReadDeadline"/> per read of the body. A failure before the response has started
+/// answers 503 <c>store_unavailable</c>; after it, the connection is aborted (#1760).</para>
 /// </summary>
-internal sealed partial class Assets(ILogger logger)
+/// <param name="logger">The <c>Platform.Hosting.Assets</c> category.</param>
+/// <param name="chunks">
+/// Where the copy's buffer is rented: <see cref="ArrayPool{T}.Shared"/> in the gateway; a test hands
+/// its own to see the buffer returned on every path.
+/// </param>
+internal sealed partial class Assets(ILogger logger, ArrayPool<byte>? chunks = null)
 {
+    /// <summary>
+    /// How long one <c>GetAsync</c> may take to answer with the object's headers, linked with the
+    /// request's abort token (#1586, Q5): under the ALB's 60 s idle timeout, with room for the release
+    /// walk #1604 composes over this.
+    /// </summary>
+    internal static readonly TimeSpan ObjectHeaderDeadline = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long one read of the stored body may take (#1586, Q5). The write to the client is not
+    /// under it: a slow client is Kestrel's response-rate limit's to judge, not a store failure.
+    /// </summary>
+    internal static readonly TimeSpan AssetChunkReadDeadline = TimeSpan.FromSeconds(5);
+
+    /// <summary>The copy's chunk, 80 KiB, the size <see cref="Stream.CopyToAsync(Stream)"/> uses (#1586, Q5).</summary>
+    internal const int ChunkSize = 81920;
+
+    // The ExceptionType a gateway deadline logs in place of whatever the store threw when it fired.
+    private const string DeadlineExceeded = "deadline_exceeded";
+
+    private readonly ArrayPool<byte> chunks = chunks ?? ArrayPool<byte>.Shared;
+
     private const string IndexHtml = "index.html";
 
     /// <summary>Under this prefix of a release, files are immutable and cached for a year (ADR-0009).</summary>
@@ -158,11 +191,21 @@ internal sealed partial class Assets(ILogger logger)
         bool shell = fragment is null && string.Equals(relative, IndexHtml, StringComparison.Ordinal);
 
         IObjectStore store = context.RequestServices.GetRequiredService<IObjectStore>();
+
+        // The request's clock, so a test host's TestClock drives the deadlines; the system's when the
+        // request's services hold none, as the minimal unit contexts do (#1760).
+        TimeProvider clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+
         StoredObject? stored;
         bool refused = false;
+
+        // Disposed once GetAsync has answered, in the finally below, so the header deadline's timer does
+        // not run on through the copy.
+        CancellationTokenSource headerDeadline = new(ObjectHeaderDeadline, clock);
+        CancellationTokenSource headerRead = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, headerDeadline.Token);
         try
         {
-            stored = await store.GetAsync(key, ifNoneMatch, context.RequestAborted);
+            stored = await store.GetAsync(key, ifNoneMatch, headerRead.Token);
         }
         catch (ObjectReadRefusedException)
         {
@@ -191,8 +234,13 @@ internal sealed partial class Assets(ILogger logger)
             // a rejection, and the live snapshot is unaffected (contracts/http-contract.md -> Errors,
             // #543, #907). Not when the request's abort token is what ended the read: the client went
             // away, nobody is left to read a body, and the failure propagates as it did before.
-            await StoreUnavailableAsync(context, app.AppId, release, shell, failure);
+            await StoreUnavailableAsync(context, app.AppId, release, shell, FailureType(failure, headerDeadline));
             return;
+        }
+        finally
+        {
+            headerRead.Dispose();
+            headerDeadline.Dispose();
         }
 
         if (stored is null)
@@ -235,8 +283,79 @@ internal sealed partial class Assets(ILogger logger)
             return;
         }
 
-        await body.CopyToAsync(response.Body, context.RequestAborted);
+        await CopyAsync(context, body, clock, app.AppId, release, shell);
     }
+
+    /// <summary>
+    /// Copies the stored body to the response one chunk at a time, each read under its own
+    /// <see cref="AssetChunkReadDeadline"/> linked with the request's abort token, each write under the
+    /// abort token alone (#1586, Q5). A read that fails or runs out its deadline while the request
+    /// stands is answered by where the response is: not yet started, as it always is at the first
+    /// read, it is cleared and answered 503 <c>store_unavailable</c>; started, the connection is
+    /// aborted, so the client sees a body shorter than its <c>Content-Length</c> and caches nothing,
+    /// and nothing is rethrown, so the request line keeps the 200 it sent (#1586, Q2; #1760). A read
+    /// the request's abort ended propagates, as before: nobody is left to answer.
+    /// </summary>
+    private async Task CopyAsync(HttpContext context, Stream body, TimeProvider clock, string appId, string release, bool shell)
+    {
+        HttpResponse response = context.Response;
+        byte[] buffer = chunks.Rent(ChunkSize);
+        try
+        {
+            while (true)
+            {
+                int read;
+
+                // A source per read, disposed before the write, so the time a slow client takes to
+                // accept a chunk never counts against the next read.
+                using (CancellationTokenSource chunkDeadline = new(AssetChunkReadDeadline, clock))
+                using (CancellationTokenSource chunkRead = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, chunkDeadline.Token))
+                {
+                    try
+                    {
+                        read = await body.ReadAsync(buffer.AsMemory(0, ChunkSize), chunkRead.Token);
+                    }
+                    catch (Exception failure) when (!context.RequestAborted.IsCancellationRequested)
+                    {
+                        string failureType = FailureType(failure, chunkDeadline);
+                        if (!response.HasStarted)
+                        {
+                            // The 200, its Content-Length, its ETag and its year-long Cache-Control were
+                            // set but not sent: clear them, so the 503 carries none of them.
+                            response.Clear();
+                            await StoreUnavailableAsync(context, appId, release, shell, failureType);
+                            return;
+                        }
+
+                        LogStreamFailed(logger, shell ? RefusedShell : RefusedAsset, appId, release, failureType);
+                        context.Abort();
+                        return;
+                    }
+                }
+
+                if (read == 0)
+                {
+                    return;
+                }
+
+                await response.Body.WriteAsync(buffer.AsMemory(0, read), context.RequestAborted);
+            }
+        }
+        finally
+        {
+            chunks.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// What the Warning names as the failure: <c>deadline_exceeded</c> when this endpoint's own
+    /// deadline fired, whatever the store threw for it, and otherwise the thrown type's full name, a
+    /// store's own <see cref="OperationCanceledException"/> included (#1586, Q6).
+    /// </summary>
+    private static string FailureType(Exception failure, CancellationTokenSource deadline) =>
+        deadline.IsCancellationRequested
+            ? DeadlineExceeded
+            : failure.GetType().FullName ?? failure.GetType().Name;
 
     /// <summary>
     /// 404 <c>not_found</c>, never cached. An answer, not a rejection: no rule id, only the code
@@ -267,9 +386,9 @@ internal sealed partial class Assets(ILogger logger)
     /// One Warning naming the app and the exception's type. Never the exception itself, whose message
     /// names the key, and never the key, which holds the client's path.
     /// </summary>
-    private Task StoreUnavailableAsync(HttpContext context, string appId, string release, bool shell, Exception failure)
+    private Task StoreUnavailableAsync(HttpContext context, string appId, string release, bool shell, string failureType)
     {
-        LogStoreUnavailable(logger, appId, release, shell ? RefusedShell : RefusedAsset, failure.GetType().FullName ?? failure.GetType().Name);
+        LogStoreUnavailable(logger, appId, release, shell ? RefusedShell : RefusedAsset, failureType);
         context.Response.Headers.CacheControl = NoStoreCacheControl;
         return Problems.WriteAsync(context, Problems.StoreUnavailable);
     }
@@ -362,4 +481,9 @@ internal sealed partial class Assets(ILogger logger)
     // as above, and not the exception's message, which the store's exceptions write the key into.
     [LoggerMessage(EventId = 1003, Level = LogLevel.Warning, Message = "The object store could not be read for the {Kind} of app {AppId} release {Release}: {ExceptionType}")]
     private static partial void LogStoreUnavailable(ILogger logger, string appId, string release, string kind, string exceptionType);
+
+    // The same four fields once the response has started and can no longer say so (#1586, Q2; #1760):
+    // never the key, the path or the exception's message, for the reasons above.
+    [LoggerMessage(EventId = 1004, Level = LogLevel.Warning, Message = "The object store stream failed mid-response for the {Kind} of app {AppId} release {Release}: {ExceptionType}; aborting the connection.")]
+    private static partial void LogStreamFailed(ILogger logger, string kind, string appId, string release, string exceptionType);
 }

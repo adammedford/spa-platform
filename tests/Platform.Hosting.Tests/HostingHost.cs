@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,9 @@ namespace Platform.Hosting.Tests;
 /// Given an <see cref="IObjectStore"/>, the terminal is the asset endpoint instead:
 /// <c>UseRouting</c> then <c>MapPlatformAssets</c> over that store (task 2.4).
 /// <c>UsePlatformSecurityHeaders</c> to <c>UsePlatformAntiforgery</c> are other workstreams' and
-/// are left out, so what the endpoint refuses it refuses on its own.
+/// are left out, so what the endpoint refuses it refuses on its own. Each request that reaches it is
+/// recorded in <see cref="Outcomes"/>, as <c>UsePlatformTelemetry</c> reads the status for the request
+/// line once the rest of the pipeline returns.
 /// </summary>
 public sealed class HostingHost : IAsyncDisposable
 {
@@ -34,11 +37,12 @@ public sealed class HostingHost : IAsyncDisposable
     private readonly StageHost stage;
     private readonly Terminal terminal;
 
-    private HostingHost(StageHost stage, InMemoryRegistry registry, Terminal terminal)
+    private HostingHost(StageHost stage, InMemoryRegistry registry, Terminal terminal, Channel<RequestOutcome> outcomes)
     {
         this.stage = stage;
         this.terminal = terminal;
         Registry = registry;
+        Outcomes = outcomes.Reader;
     }
 
     public Uri BaseAddress => stage.BaseAddress;
@@ -80,6 +84,14 @@ public sealed class HostingHost : IAsyncDisposable
     /// </summary>
     public SettableRequestTelemetryFeature? LastTelemetry => stage.LastTelemetry;
 
+    /// <summary>
+    /// For a host given a store, what each request left once the pipeline returned to its outermost
+    /// stage: the status the request line would carry, and what the pipeline threw, if anything. Read
+    /// from here rather than off the socket, because a client sees the connection close before the
+    /// pipeline has finished unwinding.
+    /// </summary>
+    public ChannelReader<RequestOutcome> Outcomes { get; }
+
     /// <param name="telemetry">
     /// <c>true</c> asks <see cref="StageHost"/> for its telemetry stand-in, outermost as
     /// <c>UsePlatformTelemetry</c> is, which this project's pipeline does not have. Left
@@ -95,17 +107,23 @@ public sealed class HostingHost : IAsyncDisposable
     /// drives; null gives them that one. A test that must tell one read of <c>Current</c> from two
     /// wraps it here.
     /// </param>
+    /// <param name="clock">
+    /// The <see cref="TimeProvider"/> the host registers, a <c>TestClock</c> for a test that drives the
+    /// asset endpoint's deadlines; null registers none, and the endpoint runs on the system's (#1760).
+    /// </param>
     public static async Task<HostingHost> StartAsync(
         RegistrySnapshot initial,
         CancellationToken ct,
         IObjectStore? store = null,
         bool telemetry = false,
         GatewayInstance? instance = null,
-        Func<InMemoryRegistry, IRegistry>? registryAs = null)
+        Func<InMemoryRegistry, IRegistry>? registryAs = null,
+        TimeProvider? clock = null)
     {
         InMemoryRegistry registry = new(initial);
         IRegistry seen = registryAs?.Invoke(registry) ?? registry;
         Terminal terminal = new();
+        Channel<RequestOutcome> outcomes = Channel.CreateUnbounded<RequestOutcome>();
 
         StageHost stage = await StageHost.StartAsync(
             new StageHostOptions
@@ -119,6 +137,11 @@ public sealed class HostingHost : IAsyncDisposable
                         builder.Services.AddSingleton(store);
                     }
 
+                    if (clock is not null)
+                    {
+                        builder.Services.AddSingleton(clock);
+                    }
+
                     // Before AddPlatformHosting, as the harness gives one (change request P2-5, decision
                     // 2): the entry point registers its own only when none is there.
                     if (instance is not null)
@@ -130,6 +153,27 @@ public sealed class HostingHost : IAsyncDisposable
                 },
                 Pipeline = web =>
                 {
+                    if (store is not null)
+                    {
+                        web.Use(async (context, next) =>
+                        {
+                            Exception? thrown = null;
+                            try
+                            {
+                                await next(context);
+                            }
+                            catch (Exception failure)
+                            {
+                                thrown = failure;
+                                throw;
+                            }
+                            finally
+                            {
+                                outcomes.Writer.TryWrite(new RequestOutcome(context.Response.StatusCode, thrown));
+                            }
+                        });
+                    }
+
                     web.UsePlatformHealth();
                     web.UsePlatformHostResolution();
 
@@ -148,7 +192,7 @@ public sealed class HostingHost : IAsyncDisposable
             },
             ct);
 
-        return new HostingHost(stage, registry, terminal);
+        return new HostingHost(stage, registry, terminal, outcomes);
     }
 
     /// <summary>
@@ -168,6 +212,9 @@ public sealed class HostingHost : IAsyncDisposable
         stage.RawAsync($"{method} {path} HTTP/1.1\r\nHost: {host}\r\n{extraHeaders}Connection: close\r\n\r\n", ct);
 
     public ValueTask DisposeAsync() => stage.DisposeAsync();
+
+    /// <summary>The status a request ended with and what the pipeline threw, null when it threw nothing.</summary>
+    public sealed record RequestOutcome(int StatusCode, Exception? Thrown);
 
     /// <summary>
     /// The terminal's state. Built before the host, because the <see cref="StageHostOptions.Pipeline"/>
