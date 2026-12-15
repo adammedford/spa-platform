@@ -146,7 +146,7 @@ internal static class SignInDriver
         switch (stop.Kind)
         {
             case SignInStop.StopKind.FragmentAuthorize:
-                return IsAuthorizeFor(next, authorize, clientId) ? null : $"it is not the provider's authorize endpoint for {clientId}";
+                return IsAuthorizationRequestFor(next, authorize, clientId) ? null : $"it is not the provider's authorize endpoint for {clientId}";
 
             case SignInStop.StopKind.FirstChainStep:
                 return FetchMetadata.IsSameOrigin(app.Origin, next) ? null : "it is not on the app's origin";
@@ -157,13 +157,13 @@ internal static class SignInDriver
                     return "it is not on the app's origin";
                 }
 
-                return IsAuthorizeFor(previous, authorize, clientId)
+                return IsAuthorizationRequestFor(previous, authorize, clientId)
                     ? null
                     : $"the hop before it, {Describe(previous)}, was not the provider's authorize endpoint for {clientId}";
         }
     }
 
-    private static bool IsAuthorizeFor(Uri url, Uri authorize, string clientId) =>
+    private static bool IsAuthorizationRequestFor(Uri url, Uri authorize, string clientId) =>
         FetchMetadata.IsSameOrigin(authorize, url) && url.AbsolutePath == authorize.AbsolutePath && ClientOf(url) == clientId;
 
     private static bool IsRedirect(BrowserResponse response, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? next)
