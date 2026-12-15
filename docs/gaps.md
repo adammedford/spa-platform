@@ -251,6 +251,6 @@ deployment" names.
 | GAP-24 | Publishing | One publisher, the deployer, writes every app's releases | P2-7 | Open. P2-7 has not landed. |
 | GAP-25 | Telemetry and audit | One log stream. No trace or metric export, no ALB access logs. | P2-7 | Open. P2-7 has not landed. |
 | GAP-26 | Registry governance | One writer controlled by IAM. No review step. | P2-7 | Open. P2-7 has not landed. |
-| none | Isolation | One cell for every app | P2-8; GAP-14 carries the compromise, GAP-35 the account's residue | Carried by GAP-14 and GAP-35. GAP-14 waits on #1799's sitting record, which runs the compromise drill with both cells. GAP-35 is accepted, with no plan in this project: an account per cell is the adopter's estate. |
+| none | Isolation | One cell for every app | P2-8; GAP-14 carries the compromise, GAP-35 the account's residue | Carried by GAP-14 and GAP-35. GAP-14 waits on the record of the sitting that #1799 runs, the compromise drill with both cells. GAP-35 is accepted, with no plan in this project: an account per cell is the adopter's estate. |
 | none | Performance | Unmeasured. Every asset request reads S3. | P2-10; carried by GAP-5 and GAP-16 | Carried by GAP-5 and GAP-16. P2-10 has not landed. |
 | GAP-27 | Assurance | No penetration test, no formal threat model review | P2-10 | Open. P2-10 has not landed. |
