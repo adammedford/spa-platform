@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Xunit.Sdk;
 
 namespace Gateway.E2ETests.Stack;
 
@@ -22,8 +23,10 @@ public sealed record Driven<T>(FragmentsContext Context, IReadOnlyList<Step> Ste
 /// <summary>
 /// One fragments row's run (#1005), in #358's form: the row's bound read back from its earlier evidence,
 /// nothing driven once it is spent, each attempt followed by the log-delivery wait and a read of the
-/// gateway's lines cut at it, the control checked on every read, and the evidence written whatever the
-/// verdict. The verdict's message passes <see cref="FragmentsEvidence.Unsafe"/> before anything prints it.
+/// gateway's lines cut at it, the control checked on every read and the row stopped at once when it is on
+/// no stream, and the evidence written whatever the verdict. The verdict's message passes
+/// <see cref="FragmentsEvidence.Unsafe"/> before anything prints it. A row whose driver stops is reported
+/// as the continuity runner reports one (#1194, ported by #1719): not proved, with the stop's reason.
 /// </summary>
 public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
 {
@@ -66,7 +69,13 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
 
                 GatewayCapture capture = await WaitAndReadAsync(control, driven.Steps, driven.Until, ct);
                 attempts.Add(Recorded(attempts.Count + 1, driven, control, capture));
-                result = ContinuityObserver.Control(control, capture) ?? Printable(judge(driven, capture));
+                if (ContinuityObserver.Control(control, capture) is { } uncontrolled)
+                {
+                    result = uncontrolled;
+                    break;
+                }
+
+                result = Printable(judge(driven, capture));
                 if (result.Verdict != Verdict.NotProved)
                 {
                     break;
@@ -77,11 +86,18 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
         {
             if (stopped is not OperationCanceledException)
             {
-                result = RowResult.NotProved($"the driver stopped with {stopped.GetType().Name}", result.Observations);
+                result = RowResult.NotProved(StoppedWith(stopped), result.Observations);
             }
 
-            await WriteBesideAsync(stopped, () => WriteAsync(row, result, attempts, wall.Elapsed));
-            throw;
+            if (stopped is OperationCanceledException or RowRefusedException)
+            {
+                await WriteBesideAsync(stopped, () => WriteAsync(row, result, attempts, wall.Elapsed));
+                throw;
+            }
+
+            FailException failed = Failure(result);
+            await WriteBesideAsync(failed, () => WriteAsync(row, result, attempts, wall.Elapsed));
+            throw failed;
         }
 
         await WriteAsync(row, result, attempts, wall.Elapsed);
@@ -128,13 +144,54 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
         return new FragmentsAttempt(number, context, driven.Steps, FragmentsObserver.Recorded(driven.Record));
     }
 
+    /// <summary>
+    /// A stopped row's reason (#1194's form): the failure's kind and its message through <see cref="Redacted.Text"/>,
+    /// the continuity runner's redactor, which takes out every absolute URL's query and every JWT. The redacted message
+    /// then passes <see cref="FragmentsEvidence.Unsafe"/> alone, which catches what the redactor does not look for
+    /// (a data-protection payload, a <c>__Host-</c> cookie outside a URL, a code or state in a relative URL); when it
+    /// holds one, the reason keeps the type and names the kind. The check is the message's alone, so the failure and
+    /// the file carry the same line and the write-time scan never refuses a file over the stop's own reason.
+    /// </summary>
+    private static string StoppedWith(Exception stopped)
+    {
+        string message = Redacted.Text(stopped.Message, []);
+        return FragmentsEvidence.Unsafe(message) is { } kind
+            ? $"the driver stopped with {stopped.GetType().Name}; its message held {kind}, so it is not printed"
+            : $"the driver stopped with {stopped.GetType().Name}: {message}";
+    }
+
+    /// <summary>
+    /// A stopped row's failure, raised by the verdict's own <see cref="RowResult.Assert"/>, so the test's message is
+    /// the verdict line the file holds (<c>not proved: the driver stopped with …</c>) and carries no inner exception,
+    /// whose message xUnit would print as it came.
+    /// </summary>
+    private static FailException Failure(RowResult result)
+    {
+        try
+        {
+            result.Assert();
+        }
+        catch (FailException failed)
+        {
+            return failed;
+        }
+
+        throw new UnreachableException($"a stopped row's verdict is not proved, and this one is {result.Verdict}.");
+    }
+
+    /// <summary>
+    /// The evidence write after the row has already failed, by #1695's fault table: a write the scan refuses lets the
+    /// scan's own exception out alone, its file rewritten bare (<see cref="WriteAsync"/>); a write that fails
+    /// otherwise is reported beside the row's own failure, <paramref name="failure"/> first, which is the verdict's
+    /// failure, or a refusal or a cancellation as it came, and never the driver's exception as it came.
+    /// </summary>
     private static async Task WriteBesideAsync(Exception failure, Func<Task> write)
     {
         try
         {
             await write();
         }
-        catch (Exception failed)
+        catch (Exception failed) when (failed is not UnsafeEvidenceException)
         {
             throw new AggregateException(failure, failed);
         }

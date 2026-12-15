@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Gateway.E2ETests.Stack;
+using Xunit.Sdk;
 
 namespace Gateway.E2ETests.Deployed;
 
@@ -277,6 +278,239 @@ public sealed class FragmentsRunTests : IDisposable
         // taking the dot out of HostCookie's name class passes the correlation cookie's case.
         Assert.StartsWith(kind, FragmentsEvidence.Unsafe("{\"path\":\"" + text + "\"}"), StringComparison.Ordinal);
         Assert.Null(FragmentsEvidence.Unsafe(JsonSerializer.Serialize(FragmentsObserverTests.GoodRedirects())));
+    }
+
+    // ---- a stopped driver and its evidence (#1719, #1194's port from ContinuityRunTests) ----
+
+    private sealed class DriverBroke(string message) : Exception(message);
+
+    /// <summary>
+    /// A runner whose <c>git check-ignore</c> answers ignored for the first <paramref name="ignoredReads"/>
+    /// reads and not ignored after, so the evidence write's own read is refused.
+    /// </summary>
+    private static RecordedRunner RefusedAfter(int ignoredReads)
+    {
+        int reads = 0;
+        return RecordedRunner.WithExits(command => command switch
+        {
+            { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(reads++ < ignoredReads ? 0 : 1, ""),
+            _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
+        });
+    }
+
+    /// <summary>git check-ignore answers ignored; filter-log-events answers no line at all, the control's among them.</summary>
+    private static RecordedRunner Uncontrolled() => RecordedRunner.WithExits(command => command switch
+    {
+        { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(0, ""),
+        { Program: "aws", Arguments: ["logs", "filter-log-events", ..] } => new CommandResult(0, new JsonObject { ["events"] = new JsonArray() }.ToJsonString()),
+        _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
+    });
+
+    /// <summary>
+    /// A row whose driver stops fails with the verdict line its evidence file holds (#1194's form): the message starts
+    /// <c>not proved:</c>, names the exception's type and carries its message, and is <see cref="RowResult.Assert"/>'s
+    /// failure, with no inner exception for xUnit to print.
+    /// </summary>
+    [Fact]
+    public async Task A_row_whose_driver_stops_fails_not_proved_with_the_exception_and_its_message_as_its_evidence_file_does()
+    {
+        // Mutation: rethrowing the driver's exception (`throw;`) in place of `throw failed;` in FragmentsRun.RowAsync's catch fails this test.
+        Step control = Control();
+        (string Row, Exception Stop, string Reason)[] stops =
+        [
+            (FragmentsBounds.O2, new DriverBroke("the driver broke"), "the driver stopped with DriverBroke: the driver broke"),
+            (FragmentsBounds.O9, new TimeoutException("the shell did not answer within 00:00:30"), "the driver stopped with TimeoutException: the shell did not answer within 00:00:30"),
+        ];
+
+        foreach ((string row, Exception stop, string reason) in stops)
+        {
+            FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control)).RowAsync<int>(row, control,
+                (_, _) => throw stop, (_, _) => RowResult.Passed("", []), Ct));
+
+            Assert.Equal("not proved: " + reason, failed.Message);
+            Assert.Null(failed.InnerException);
+            FragmentsRowEvidence written = Written(row);
+            Assert.Equal(Verdict.NotProved, written.Verdict);
+            Assert.Equal(reason, written.Reason);
+        }
+    }
+
+    /// <summary>
+    /// The stopped row's message goes through the redactor before the output or the file holds it. The exact line is
+    /// asserted: without the redactor the printable guard would withhold the whole message, and the canaries' absence
+    /// alone would not tell the two apart.
+    /// </summary>
+    [Fact]
+    public async Task A_stopped_rows_message_carries_no_code_or_state_from_a_urls_query_into_the_output_or_the_evidence_file()
+    {
+        // Mutation: dropping Redacted.Text from FragmentsRun.StoppedWith withholds the message (the guard sees `?code=`) and fails the line's assert.
+        const string Code = "canary-code-0123456789";
+        const string State = "canary-state-0123456789";
+        Step control = Control();
+        HttpRequestException leaky = new($"GET https://app1.spa-poc.test:8443/signin-oidc?code={Code}&state={State} failed: connection reset");
+
+        FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control)).RowAsync<int>(FragmentsBounds.O1, control,
+            (_, _) => throw leaky, (_, _) => RowResult.Passed("", []), Ct));
+
+        string file = await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), Ct);
+        Assert.Equal("not proved: the driver stopped with HttpRequestException: GET https://app1.spa-poc.test:8443/signin-oidc failed: connection reset", failed.Message);
+        foreach (string printed in new[] { failed.ToString(), file })
+        {
+            Assert.DoesNotContain(Code, printed, StringComparison.Ordinal);
+            Assert.DoesNotContain(State, printed, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// A data-protection payload outside a URL, which the redactor does not look for, is caught by the printable guard
+    /// on the message alone: the failure and the file name the type and the kind, and the file keeps its attempts.
+    /// </summary>
+    [Fact]
+    public async Task A_stopped_rows_message_holding_a_data_protection_payload_is_withheld_and_its_file_keeps_its_attempts()
+    {
+        // Mutation: dropping the FragmentsEvidence.Unsafe check from FragmentsRun.StoppedWith writes the payload into the reason,
+        // the write-time scan refuses the file and the row throws UnsafeEvidenceException.
+        Step control = Control();
+        const string Reason = "the driver stopped with InvalidOperationException; its message held a data-protection payload (a cookie, ticket or continuation), so it is not printed";
+        int made = 0;
+
+        FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => ++made == 1
+                ? Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects()))
+                : throw new InvalidOperationException($"the shell's page held the continuation {Canary} in its text"),
+            (_, _) => RowResult.NotProved("the redirects were not yet seen", []),
+            Ct));
+
+        string file = await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), Ct);
+        Assert.Equal("not proved: " + Reason, failed.Message);
+        Assert.DoesNotContain(Canary, failed.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, file, StringComparison.Ordinal);
+        FragmentsRowEvidence written = Written(FragmentsBounds.O1);
+        Assert.Equal(Verdict.NotProved, written.Verdict);
+        Assert.Equal(Reason, written.Reason);
+        Assert.Equal(1, written.Attempts);
+        Assert.Single(written.Runs);
+    }
+
+    /// <summary>O3's desired-count refusal spends no attempt and keeps its own line, while its file records not proved.</summary>
+    [Fact]
+    public async Task O3s_precondition_refusal_keeps_its_own_message_spends_no_attempt_and_the_evidence_file_says_not_proved()
+    {
+        // Mutation: dropping RowRefusedException from the passed-on stops in FragmentsRun.RowAsync fails the row through
+        // the verdict's assert and fails this test.
+        Step control = Control();
+        RowRefusedException refusal = new("O3 races the logout and a refresh on two gateway tasks, and the service's desired count is 1: set it to two or more before the row.");
+
+        RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => Run(Runner(true, control)).RowAsync<SuccessorRecord>(FragmentsBounds.O3, control,
+            (_, _) => throw refusal, (_, _) => RowResult.Passed("", []), Ct));
+
+        Assert.Same(refusal, refused);
+        FragmentsRowEvidence written = Written(FragmentsBounds.O3);
+        Assert.Equal(0, written.Attempts);
+        Assert.Empty(written.Runs);
+        Assert.Equal(Verdict.NotProved, written.Verdict);
+        Assert.Equal($"the driver stopped with {nameof(RowRefusedException)}: {refusal.Message}", written.Reason);
+    }
+
+    [Fact]
+    public async Task A_cancelled_row_writes_the_reason_it_had_reached_and_passes_the_cancellation_on_as_it_came()
+    {
+        // Mutation: dropping the `is not OperationCanceledException` check from FragmentsRun.RowAsync's catch writes a
+        // stopped-driver reason and fails this test.
+        Step control = Control();
+        OperationCanceledException cancelled = new();
+        int made = 0;
+
+        OperationCanceledException thrown = await Assert.ThrowsAsync<OperationCanceledException>(() => Run(Runner(true, control)).RowAsync(FragmentsBounds.O3, control,
+            (_, _) => ++made == 1 ? Task.FromResult(new Driven<SuccessorRecord>(Context(), [], new SuccessorRecord("", ""))) : throw cancelled,
+            (_, _) => RowResult.NotProved("the race was not observed", []),
+            Ct));
+
+        Assert.Same(cancelled, thrown);
+        FragmentsRowEvidence written = Written(FragmentsBounds.O3);
+        Assert.Equal(Verdict.NotProved, written.Verdict);
+        Assert.Equal("the race was not observed", written.Reason);
+        Assert.Equal(1, written.Attempts);
+    }
+
+    /// <summary>
+    /// The second row of #1695's fault table: an earlier attempt held a credential's shape, so the write-time scan
+    /// refuses the file, the runner rewrites it bare, and the scan's own exception is what the row receives, alone.
+    /// </summary>
+    [Fact]
+    public async Task A_stopped_row_whose_earlier_attempt_held_a_credentials_shape_leaves_the_bare_file_and_fails_with_the_scans_exception()
+    {
+        // Mutation: dropping the `when (failed is not UnsafeEvidenceException)` filter from FragmentsRun.WriteBesideAsync
+        // aggregates the scan's exception beside the verdict's failure and fails this test.
+        Step control = Control();
+        RedirectRecord leaky = new([.. FragmentsObserverTests.GoodRedirects().Engines.Select(engine => engine.Engine != "chromium" ? engine : engine with
+        {
+            Runs = [.. engine.Runs.Select(run => run.N != 0 ? run : run with { Uninterrupted = [[new Redirect(302, $"/signin-oidc?code={Canary}")]] })],
+        })]);
+        int made = 0;
+
+        UnsafeEvidenceException refused = await Assert.ThrowsAsync<UnsafeEvidenceException>(() => Run(Runner(true, control)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => ++made == 1 ? Task.FromResult(Drive(leaky)) : throw new DriverBroke($"the session cookie {Canary} was refused"),
+            (_, _) => RowResult.NotProved("the redirects were not yet seen", []),
+            Ct));
+
+        string file = await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), Ct);
+        Assert.DoesNotContain(Canary, refused.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, file, StringComparison.Ordinal);
+        FragmentsRowEvidence written = Written(FragmentsBounds.O1);
+        Assert.Empty(written.Runs);
+        Assert.Equal(1, written.Attempts);
+        Assert.StartsWith("the row's attempts held", written.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The third row of #1695's fault table: a write that fails otherwise is reported beside the row's own failure, the
+    /// verdict's failure first, and never beside the driver's exception as it came.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_evidence_write_is_reported_beside_the_verdicts_failure_and_never_beside_the_drivers_exception()
+    {
+        // Mutation: passing the driver's exception (`stopped`) to FragmentsRun.WriteBesideAsync in place of the verdict's
+        // failure aggregates it as it came, canary and all, and fails this test.
+        HttpRequestException leaky = new($"GET https://app1.spa-poc.test:8443/signin-oidc?code={Canary}&state={Canary} failed: connection reset");
+        Step control = Control();
+
+        // The budget's read is answered ignored; the write's read is refused.
+        AggregateException both = await Assert.ThrowsAsync<AggregateException>(() => Run(RefusedAfter(1)).RowAsync<int>(FragmentsBounds.O5, control,
+            (_, _) => throw leaky, (_, _) => RowResult.Passed("", []), Ct));
+
+        Assert.Collection(both.InnerExceptions,
+            first => Assert.Equal("not proved: the driver stopped with HttpRequestException: GET https://app1.spa-poc.test:8443/signin-oidc failed: connection reset", Assert.IsType<FailException>(first).Message),
+            second => Assert.Contains("not ignored by git", Assert.IsType<InvalidOperationException>(second).Message, StringComparison.Ordinal));
+        Assert.DoesNotContain(both.InnerExceptions, inner => inner is HttpRequestException);
+        Assert.DoesNotContain(Canary, both.ToString(), StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(directory, FragmentsBounds.O5 + ".json")));
+    }
+
+    [Fact]
+    public async Task A_control_found_on_no_stream_stops_the_row_at_once_and_its_file_names_the_control()
+    {
+        // Mutation: dropping the `break` after the control's not-proved verdict in FragmentsRun.RowAsync's loop judges and
+        // attempts again, 10 attempts here, and fails this test.
+        Step control = Control();
+        int made = 0;
+
+        RowResult result = await Run(Uncontrolled()).RowAsync(FragmentsBounds.O3, control,
+            (_, _) =>
+            {
+                made++;
+                return Task.FromResult(new Driven<SuccessorRecord>(Context(), [], new SuccessorRecord("", "")));
+            },
+            (_, _) => RowResult.NotProved("the race was not observed", []),
+            Ct);
+
+        Assert.Equal(1, made);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith($"the control request {control.TraceId} was", result.Reason, StringComparison.Ordinal);
+        FragmentsRowEvidence written = Written(FragmentsBounds.O3);
+        Assert.Equal(1, written.Attempts);
+        Assert.Equal(Verdict.NotProved, written.Verdict);
+        Assert.Equal(result.Reason, written.Reason);
     }
 
     // ---- the class: its skip on the local stack, and its names ----
