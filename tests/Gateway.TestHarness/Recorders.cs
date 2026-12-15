@@ -130,13 +130,14 @@ internal sealed class RecordingSessionStore(ISessionStore inner, HarnessSource s
 /// </summary>
 internal sealed class TransportRecorder(HarnessSource source)
 {
-    // The gateway's cookie names: Platform.Identity's CookieOptionsSetup.CookieName and OidcOptionsSetup's
-    // correlation and nonce prefixes, and Platform.Security's PlatformAntiforgery.CookieName. The session
-    // cookie's name is a prefix too, for the framework's chunks of a large cookie.
-    private const string SessionCookie = "__Host-spa-session";
-    private const string AntiforgeryCookie = "__Host-spa-csrf";
-    private const string CorrelationPrefix = "__Host-spa-corr.";
-    private const string NoncePrefix = "__Host-spa-nonce.";
+    // The gateway's cookie names, read from contracts/http-contract.md -> Cookies rather than copied, so a
+    // renamed cookie changes what is recorded with the contract (CODING_STANDARDS.md, "A guard reads the
+    // thing it guards"). The session cookie's name is a prefix too, for the framework's chunks of a large
+    // cookie; the login-state cookies' names end in a star where the framework puts its identifier.
+    private static readonly string SessionCookie = Contract.PlatformCookie("-session");
+    private static readonly string AntiforgeryCookie = Contract.PlatformCookie("-csrf");
+    private static readonly string CorrelationPrefix = Contract.PlatformCookie("corr.*").TrimEnd('*');
+    private static readonly string NoncePrefix = Contract.PlatformCookie("nonce.*").TrimEnd('*');
 
     private readonly Lock gate = new();
     private readonly List<string> sent = [];

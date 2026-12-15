@@ -179,15 +179,21 @@ public sealed class HarnessRecorderTests
         Assert.True(Names(FoundIn(harness, query["state"].ToString()), CanaryKinds.State), "the state is searched for under its kind");
 
         System.Net.CookieCollection jar = browser.Cookies.GetCookies(app.Origin);
-        Assert.True(Names(FoundIn(harness, jar["__Host-spa-session"]!.Value), CanaryKinds.SessionCookie), "the session cookie is searched for under its kind");
-        Assert.True(Names(FoundIn(harness, jar["__Host-spa-csrf"]!.Value), CanaryKinds.AntiforgeryCookie), "the antiforgery cookie is searched for under its kind");
+        Assert.True(Names(FoundIn(harness, jar[Contract.PlatformCookie("-session")]!.Value), CanaryKinds.SessionCookie), "the session cookie is searched for under its kind");
+        Assert.True(Names(FoundIn(harness, jar[Contract.PlatformCookie("-csrf")]!.Value), CanaryKinds.AntiforgeryCookie), "the antiforgery cookie is searched for under its kind");
 
-        // The correlation cookie's identifier is in its name, as the login's response set it.
-        string correlation = browser.Exchanges.SelectMany(exchange => exchange.SetCookies)
+        // The correlation and nonce cookies' identifiers are in their names, as the login's response set them.
+        string[] setNames = [.. browser.Exchanges.SelectMany(exchange => exchange.SetCookies)
             .Select(line => line.Split('=', 2)[0])
-            .Distinct(StringComparer.Ordinal)
-            .Single(name => name.StartsWith("__Host-spa-corr.", StringComparison.Ordinal))["__Host-spa-corr.".Length..];
-        Assert.True(Names(FoundIn(harness, correlation), CanaryKinds.CorrelationCookieSuffix), "the correlation cookie's name suffix is searched for under its kind");
+            .Distinct(StringComparer.Ordinal)];
+        string Suffix(string contractName)
+        {
+            string prefix = Contract.PlatformCookie(contractName).TrimEnd('*');
+            return setNames.Single(name => name.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+        }
+
+        Assert.True(Names(FoundIn(harness, Suffix("corr.*")), CanaryKinds.CorrelationCookieSuffix), "the correlation cookie's name suffix is searched for under its kind");
+        Assert.True(Names(FoundIn(harness, Suffix("nonce.*")), CanaryKinds.NonceCookieSuffix), "the nonce cookie's name suffix is searched for under its kind");
     }
 
     [Fact]
