@@ -42,6 +42,7 @@ internal static class ContractFiles
         "s3-layout.md",
         "telemetry.md",
         "runtime-contract.md",
+        "support-statement.md",
         "resource-tags.md",
         "test-ids.md",
         "gates.md",

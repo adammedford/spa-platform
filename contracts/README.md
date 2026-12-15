@@ -31,6 +31,7 @@ decision made or revised after the 11 October 2026 export belongs in `docs/adr/`
 | Resource tags | [`resource-tags.md`](resource-tags.md) | G1a | Workstream 1, `teardown.sh`, workstream 6 |
 | Telemetry | [`telemetry.md`](telemetry.md) | G1a | Everyone |
 | Runtime contract | [`runtime-contract.md`](runtime-contract.md) | On landing, after G6's tag | Whoever runs the gateway image: the team that writes its role, its network and what sits in front of it; and `spactl` |
+| Support statement | [`support-statement.md`](support-statement.md) | On landing, after G6's tag | An adopter deciding whether the gateway fits its estate, and whoever answers an adopter's question about what it supports |
 | Records and interfaces | `src/Platform.Abstractions` (task I-3) | G1a, except the identity interfaces at G1b | Workstreams 2, 3, 4, 6 |
 | Test id register | [`test-ids.md`](test-ids.md) | Never; a row is added by a decided change request (#322) | Everyone, `.claude/workflows/gate-evidence.js`, workstream 6 |
 | Gate register | [`gates.md`](gates.md) | Never; a gate's row is added by a decided change request (#364) | `.claude/workflows/gate-evidence.js`, and the session that tags a gate |
@@ -76,6 +77,7 @@ The unit's:
 - `s3-layout.md`
 - `telemetry.md`
 - `runtime-contract.md`
+- `support-statement.md`
 
 The project's own:
 
