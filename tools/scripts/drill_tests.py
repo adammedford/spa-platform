@@ -374,8 +374,11 @@ def lookup_events(world: dict, case: pathlib.Path, options: dict) -> str:
     match = re.fullmatch(r"AttributeKey=(EventSource|EventName),AttributeValue=([A-Za-z.]+)", options.get("lookup-attributes", ""))
     if not match or not options.get("start-time") or not options.get("end-time"):
         raise Unexpected(f"lookup-events {options}")
+    # "kms-refused": the KMS lookup alone is refused, and the other two answer as found.
+    if world["history"] == "kms-refused" and match[2] == "kms.amazonaws.com":
+        raise Refused("AccessDeniedException", "LookupEvents")
     events = []
-    if world["history"] == "found":
+    if world["history"] in ("found", "kms-refused"):
         calls = [json.loads(line) for line in (case / "calls.jsonl").read_text().splitlines()]
         for call in calls:
             if call.get("tool") == "task-aws" and call.get("request"):
@@ -1442,6 +1445,22 @@ class TheEvidence(DrillTestCase):
         case, result = self.run_drill(change)
         self.assertIn("event history held no Parameter Store or KMS line for the drill's request ids when read", result.stdout)
         self.assertEqual([], json.loads((case.bundle / "event-history.json").read_text())["events"])
+        self.assertEqual([], json.loads((case.bundle / "event-history.json").read_text())["unread"])
+
+    def test_an_unread_lookup_is_recorded_as_unread_never_as_empty(self):
+        # A refused lookup leaves its lines out of the extract; the extract and the output say it was
+        # not read, so neither reads as event history holding none (#1246 Q2). The verdict does not
+        # rest on it.
+        def change(case: Case):
+            case.world["history"] = "kms-refused"
+        case, result = self.run_drill(change)
+        self.assertEqual(0, result.status, result.output)
+        extract = json.loads((case.bundle / "event-history.json").read_text())
+        self.assertEqual(["EventSource=kms.amazonaws.com"], extract["unread"])
+        self.assertEqual(0, extract["found"]["kms.amazonaws.com"])
+        self.assertIn("event history could not be read for EventSource=kms.amazonaws.com, so the extract lacks "
+                      "those lines rather than showing there are none", result.stdout)
+        self.assertNotIn("event history held no Parameter Store or KMS line", result.stdout)
 
     def test_the_record_says_which_attempts_rest_on_the_drill_alone(self):
         case, result = self.run_drill()

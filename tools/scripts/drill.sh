@@ -254,8 +254,10 @@ def events(path, output):
     return 0
 
 
-def history(output, task, out, *pages):
-    """The event-history extract: the events whose request id the drill printed, and the launch."""
+def history(output, task, out, unread, *pages):
+    """The event-history extract: the events whose request id the drill printed, and the launch. unread
+    names, space-separated, each lookup that could not be read, which the extract records, so that an
+    extract with a lookup missing never reads as one that found nothing."""
     ids = set(re.findall(r"request=([A-Za-z0-9+/=_-]+)", open(output).read())) - {"none"}
     found, kept = {"ssm.amazonaws.com": 0, "kms.amazonaws.com": 0, "launch": 0}, []
     for page in pages:
@@ -271,7 +273,8 @@ def history(output, task, out, *pages):
             elif source in ("ssm.amazonaws.com", "kms.amazonaws.com") and record.get("requestID") in ids:
                 found[source] += 1
                 kept.append(record)
-    json.dump({"requestIds": sorted(ids), "found": found, "events": kept}, open(out, "w"), indent=1)
+    json.dump({"requestIds": sorted(ids), "unread": unread.split(), "found": found, "events": kept}, open(out, "w"),
+              indent=1)
     print(f"{found['ssm.amazonaws.com']}\t{found['kms.amazonaws.com']}\t{found['launch']}")
     return 0
 
@@ -530,6 +533,7 @@ done
 # CloudTrail's event history: the Parameter Store and KMS lines and the launch (#1246 Q2).
 history_pages=()
 index=0
+UNREAD=""
 for attribute in EventSource=ssm.amazonaws.com EventSource=kms.amazonaws.com EventName=RunTask; do
   index=$((index + 1))
   aws_json cloudtrail lookup-events --start-time "$STARTED" --end-time "$ENDED" \
@@ -539,9 +543,10 @@ for attribute in EventSource=ssm.amazonaws.com EventSource=kms.amazonaws.com Eve
     history_pages+=("${WORK}/history-${index}.json")
   else
     note "event history for ${attribute} could not be read: ${OUTCOME}"
+    UNREAD="${UNREAD:+${UNREAD} }${attribute}"
   fi
 done
-found="$(drill_py history "${EVIDENCE}/drill-output.txt" "$TASK_ARN" "${EVIDENCE}/event-history.json" ${history_pages[@]+"${history_pages[@]}"})" ||
+found="$(drill_py history "${EVIDENCE}/drill-output.txt" "$TASK_ARN" "${EVIDENCE}/event-history.json" "$UNREAD" ${history_pages[@]+"${history_pages[@]}"})" ||
   fail "the event history extract could not be written."
 IFS="$(printf '\t')" read -r FOUND_SSM FOUND_KMS FOUND_LAUNCH <<< "$found"
 
@@ -550,7 +555,10 @@ IFS="$(printf '\t')" read -r FOUND_SSM FOUND_KMS FOUND_LAUNCH <<< "$found"
 redact_stream < "${EVIDENCE}/drill-output.txt"
 note "the drill task ${TASK_ID} stopped (${STOP_CODE}), its container's exit code ${EXIT_CODE}"
 note "event history held ${FOUND_SSM} Parameter Store, ${FOUND_KMS} KMS and ${FOUND_LAUNCH} launch lines for this run when read, as the task stopped"
-if [ "${FOUND_SSM}${FOUND_KMS}" = "00" ]; then
+if [ -n "$UNREAD" ]; then
+  # An unread lookup is not an empty one: the extract records which it lacks (#1246 Q2).
+  note "event history could not be read for ${UNREAD}, so the extract lacks those lines rather than showing there are none: read it again before the record cites it"
+elif [ "${FOUND_SSM}${FOUND_KMS}" = "00" ]; then
   note "event history held no Parameter Store or KMS line for the drill's request ids when read. Its delivery can lag a call, so read it again before the record says it holds none; until then those attempts rest on the drill's output and its controls alone (#1246 Q2)"
 fi
 note "for S3, DynamoDB and the network the drill's output is the only witness: no trail and no flow log (#1246 Q2)"

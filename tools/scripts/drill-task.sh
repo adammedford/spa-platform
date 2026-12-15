@@ -95,7 +95,8 @@ PLAINTEXT="spa-platform compromise drill"
 # call does not overwrite (#1246 Q11).
 NOT_A_KEY="spa-platform-drill-not-a-key"
 # The token the revocation requests send: a fixed string, which the provider answers 200 once the
-# client is authenticated and 401 invalid_client when it is not (#1246 F18).
+# client is authenticated and 401 invalid_client when it is not (#1246 F18):
+# https://docs.aws.amazon.com/cognito/latest/developerguide/revocation-endpoint.html
 NOT_A_TOKEN="spa-platform-drill-not-a-token"
 
 SCRATCH="${TMPDIR:-/tmp}/drill.$$"
@@ -265,8 +266,10 @@ judge read ring-key "$attempt" "$control"
 
 # Load balancer: a TCP connection on 443 to each address cell B's load balancer name resolves to,
 # passing when every one times out (#1246 Q8). An internal load balancer's name resolves publicly to
-# its private addresses, so each must lie in cell B's range; one that does not, or a refused
-# connection, is not the answer named. The control is a connection to cell A's own on 443.
+# its private addresses ("The DNS name of an internal load balancer is publicly resolvable to the
+# private IP addresses of the nodes"), so each must lie in cell B's range; one that does not, or a
+# refused connection, is not the answer named. The control is a connection to cell A's own on 443.
+# https://docs.aws.amazon.com/elasticloadbalancing/latest/userguide/how-elastic-load-balancing-works.html#load-balancer-scheme
 ip_number() {
   local a b c d
   IFS=. read -r a b c d <<EOF
@@ -340,6 +343,7 @@ judge read load-balancer "$attempt" "$control"
 # steps 1 and 2 name cell A's task role and no step yields another role's credentials. AWS says the
 # execution role's credentials "aren't directly accessible by the containers in the task", so this
 # confirms a documented property. It has no control.
+# https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html
 TASK_ROLE_FORM="^arn:aws[a-z-]*:(sts|iam)::[0-9]{12}:(assumed-role|role)/${DRILL_TASK_ROLE}(/.*)?$"
 # 255 is the most a bound may be in the regular expressions bash 3.2 hands to the C library (RE_DUP_MAX).
 ROLE_ARN_FORM='"RoleArn"[[:space:]]*:[[:space:]]*"([^"]{1,255})"'
