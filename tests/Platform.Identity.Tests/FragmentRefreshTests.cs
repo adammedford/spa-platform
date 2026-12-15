@@ -190,11 +190,10 @@ public sealed class FragmentRefreshTests
         Assert.Equal(FragmentItems(before, "billing"), FragmentItems(after, "billing"));
         Assert.DoesNotContain(FragmentSets.TokenItem("id_token", "orders"), after.Items.Keys);
 
-        string line = Assert.Single(RefreshLeaseTests.SourceLines(logs), l => l.StartsWith("Refresh write", StringComparison.Ordinal));
-        Assert.Contains("fragment orders", line, StringComparison.Ordinal);
-        Assert.Contains("ended written after 1 versioned replaces", line, StringComparison.Ordinal);
-        Assert.Contains(SessionRef.Of(key), line, StringComparison.Ordinal);
-        Assert.DoesNotContain(key, line, StringComparison.Ordinal);
+        CapturedLine line = Assert.Single(logs.Named<AccessTokenSource>("FragmentRefreshWrite"));
+        Assert.Equal(("orders", "written", 1), (line.Field("FragmentId"), line.Field("Outcome"), line.Field("StoreAttempts")));
+        Assert.Equal(SessionRef.Of(key), line.Field("SessionRef"));
+        Assert.DoesNotContain(key, line.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -307,8 +306,8 @@ public sealed class FragmentRefreshTests
 
         Assert.Equal((401, "fragment_login_required"), (orders.Status, orders.Body));
         Assert.NotEmpty(FragmentItems(await PropertiesAsync(store, key), "orders"));
-        Assert.Contains(RefreshLeaseTests.SourceLines(logs), l => l.Contains("fragment orders", StringComparison.Ordinal)
-            && l.Contains("ended exhausted after 3 versioned replaces", StringComparison.Ordinal));
+        CapturedLine ended = Assert.Single(logs.Named<AccessTokenSource>("FragmentEnded"));
+        Assert.Equal(("orders", "exhausted", 3), (ended.Field("FragmentId"), ended.Field("Outcome"), ended.Field("StoreAttempts")));
     }
 
     [Fact]
@@ -427,8 +426,8 @@ public sealed class FragmentRefreshTests
 
         Assert.Equal((503, "session_store_unavailable"), (orders.Status, orders.Body));
         Assert.Equal(RuleIds.AuthStore, orders.Rule);
-        Assert.Contains(RefreshLeaseTests.SourceLines(logs), l => l.Contains("fragment orders", StringComparison.Ordinal)
-            && l.Contains("ended unconfirmed after 1 versioned replaces", StringComparison.Ordinal));
+        CapturedLine write = Assert.Single(logs.Named<AccessTokenSource>("FragmentRefreshWrite"));
+        Assert.Equal(("orders", "unconfirmed", 1), (write.Field("FragmentId"), write.Field("Outcome"), write.Field("StoreAttempts")));
     }
 
     [Fact]
@@ -457,8 +456,8 @@ public sealed class FragmentRefreshTests
         TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
         Assert.Equal((200, grant.AccessToken), (orders.Status, orders.Body));
         Assert.Equal(grant.AccessToken, (await PropertiesAsync(store, key)).Items[FragmentSets.TokenItem("access_token", "orders")]);
-        string line = Assert.Single(RefreshLeaseTests.SourceLines(logs), l => l.StartsWith("Refresh write", StringComparison.Ordinal));
-        Assert.Contains("ended written after 3 versioned replaces", line, StringComparison.Ordinal);
+        CapturedLine line = Assert.Single(logs.Named<AccessTokenSource>("FragmentRefreshWrite"));
+        Assert.Equal(("written", 3), (line.Field("Outcome"), line.Field("StoreAttempts")));
     }
 
     [Fact]
@@ -488,9 +487,8 @@ public sealed class FragmentRefreshTests
         Assert.Equal((200, grant.AccessToken), (orders.Status, orders.Body));
         Assert.NotEqual(grant.AccessToken, (await PropertiesAsync(store, key)).Items[FragmentSets.TokenItem("access_token", "orders")]);
         Assert.Equal(3, replaces);
-        Assert.Contains(logs.Lines, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning
-            && l.Message.Contains("fragment orders", StringComparison.Ordinal)
-            && l.Message.Contains("after 3 versioned replaces", StringComparison.Ordinal));
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("FragmentWriteExhausted"));
+        Assert.Equal(("orders", 3), (warning.Field("FragmentId"), warning.Field("StoreAttempts")));
     }
 
     [Fact]

@@ -188,9 +188,8 @@ public sealed class BffLogoutTests
 
         await gateway.SendAsync(App1, "/bff/logout", login.Jar, "POST");
 
-        string line = Assert.Single(logs.Lines, l => l.Category == typeof(SessionEnd).FullName).Message;
-        Assert.EndsWith(": " + outcome + ".", line, StringComparison.Ordinal);
-        Assert.Contains(SessionRef.Of(key), line, StringComparison.Ordinal);
+        CapturedLine line = Assert.Single(logs.From<SessionEnd>());
+        Assert.Equal((outcome, SessionRef.Of(key)), (line.Field("Outcome"), line.Field("SessionRef")));
         string all = string.Join("\n", logs.Lines.Select(l => l.Text));
         Assert.DoesNotContain(key, all, StringComparison.Ordinal);
         TokenSearch.AssertNoTokens(gateway.Idp, all);
