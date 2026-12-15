@@ -94,10 +94,11 @@ public sealed class RegistryPoller : BackgroundService
         }
         catch (Exception ex)
         {
-            // The binder throws on a value it cannot convert, such as a PollSeconds that is not a number.
+            // The binder throws on a value it cannot convert, such as a PollSeconds that is not a number,
+            // and its inner FormatException's message carries that value: only the token is logged (#1759).
             logger.LogError(
-                "Registry:* could not be read ({Error}: {Message}). The registry is not polled, nothing goes live, and /readyz stays not ready.",
-                ex.GetType().Name, ex.Message);
+                "Registry:* could not be read ({Failure}). The registry is not polled, nothing goes live, and /readyz stays not ready.",
+                RegistryFailure.Describe(ex));
             return;
         }
 
@@ -116,10 +117,11 @@ public sealed class RegistryPoller : BackgroundService
             catch (Exception ex)
             {
                 // RefreshAsync reports its own failures; what reaches here is building the source, such as
-                // an AWS client with no region. The SDK's messages here name configuration, not values.
+                // an AWS client with no region. Its message can name an endpoint, so only the bounded
+                // token is logged (#1759).
                 logger.LogError(
-                    "The registry could not be polled ({Error}: {Message}). Revision {Revision} stays live; the next poll is within {Interval}.",
-                    ex.GetType().Name, ex.Message, services.GetRequiredService<LiveRegistry>().Current.Revision, interval);
+                    "The registry could not be polled ({Failure}). Revision {Revision} stays live; the next poll is within {Interval}.",
+                    RegistryFailure.Describe(ex, stoppingToken), services.GetRequiredService<LiveRegistry>().Current.Revision, interval);
             }
 
             try
