@@ -39,6 +39,8 @@ public sealed class DeployedRunTests
     [Fact]
     public async Task N26_runs_in_chromium_over_the_tunnels_local_port_with_its_rule_read_from_the_gateways_cloudwatch_lines()
     {
+        // Mutation: CellRuleLog.AssertLoggedAsync returning before its wait for the line leaves the stack no log read and fails
+        // the rule-read assertions.
         await using Cells cells = new();
         Stacks.Instead.Value = cells.StartAsync;
 
@@ -80,6 +82,7 @@ public sealed class DeployedRunTests
     public async Task A_release_publish_with_no_spactl_named_sends_dotnet_run_of_tools_spactl_through_the_runner_the_stacks_setup_hands_it()
     {
         // Without SPACTL the command is seed.sh's: dotnet run of tools/spactl, then spactl's own arguments.
+        // Mutation: dropping the "--" from DeployedStack.Spactl's dotnet run fails the argv assertion.
         await using Cells cells = new(environment: new(StringComparer.Ordinal));
         await using IBrowserStack stack = await cells.StartAsync();
         Run run = Assert.Single(cells.Runs);
