@@ -8,12 +8,13 @@ namespace Gateway.SecurityTests.Negative;
 /// state, then search every log line -> No canary appears." (docs/plan/04-tests.md.)
 ///
 /// <para><b>Why this row is a suite property and not a test.</b> Its subject is "every log line", so
-/// the only honest reading covers lines this class never produced. Two things carry it:
-/// <see cref="Suite.StartAsync"/> enrols every harness in the project with
-/// <see cref="CanarySweep"/>, and <see cref="SuiteSweep"/> — an assembly fixture, disposed after the
-/// last test class — sweeps the whole run's log. The tests below are the part that can be named:
-/// they send the five kinds of credential the row lists, and sweep what has been collected by the
-/// time they run.</para>
+/// the only honest reading covers lines this class never produced. Two things carry it: every
+/// <see cref="GatewayHarness"/> enrols itself in <see cref="RunSweep.Default"/> when its start
+/// succeeds, and <see cref="SuiteSweep"/>, an assembly fixture disposed after the last test class,
+/// asserts that sweep's verdict over the whole run's log. The tests below are the part that can be
+/// named: they send the five kinds of credential the suite plants, and assert, by asking the harness
+/// and the run-wide sweep by kind and by count, that what the row names is searched for (#1696 Q4).
+/// None quotes a value: a <see cref="Canary"/> prints its kind, and every check is a count.</para>
 ///
 /// <para><b>Why the request line is the hazard.</b> <c>contracts/telemetry.md</c> -> Why query
 /// strings are dropped: the callback carries the authorization code and state in the query string,
@@ -28,7 +29,7 @@ namespace Gateway.SecurityTests.Negative;
 /// </summary>
 public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTests.Cell>
 {
-    /// <summary>One harness for this class, and one session on it. Its client secrets are canaries by the harness's own design.</summary>
+    /// <summary>One harness for this class, and one session on it.</summary>
     public sealed class Cell : IAsyncLifetime
     {
         public GatewayHarness Harness { get; private set; } = null!;
@@ -44,7 +45,7 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
         public async ValueTask InitializeAsync()
         {
             CancellationToken ct = TestContext.Current.CancellationToken;
-            Harness = await Suite.StartAsync(ct: ct);
+            Harness = await GatewayHarness.StartAsync(ct: ct);
 
             using TestBrowser browser = Harness.CreateBrowser();
             await Harness.SignInAsync(browser, "app1", ct);
@@ -57,16 +58,27 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
     private GatewayHarness Harness => cell.Harness;
 
     [Fact]
-    public async Task No_canary_this_suite_has_sent_appears_in_any_line_it_has_produced()
+    public async Task Each_planted_kind_is_held_by_the_run_wide_sweep_and_none_appears_in_any_line_produced()
     {
-        // Every kind the row names, each on the request shape where it would do real damage.
+        // Every kind the suite plants, each on the request shape where it would do real damage.
         await SendCredentialsAsync();
 
-        // Lines are written after the pipeline returns, so wait for the last of them before
-        // sweeping: a sweep that ran first would report an absence it was too early to see.
+        // Lines are written after the pipeline returns, so wait for the last of them before asking:
+        // a verdict taken first would report an absence it was too early to see.
         await Observed.SettledCountAsync(Harness, Suite.Ct);
 
-        CanarySweep.Assert("after this class sent every kind of credential");
+        // Held: each of the five, once, under its own kind (#1696 Q4). Searched by count, so a kind
+        // dropped from the planting fails here and not only as a quieter end-of-run verdict.
+        SweepVerdict verdict = RunSweep.Default.Verdict();
+        foreach (string kind in Canaries.Kinds.All)
+        {
+            Assert.True(
+                verdict.SearchedByKind.TryGetValue(kind, out int held) && held == 1,
+                $"the run-wide sweep searches for {kind} {held} times, not once");
+        }
+
+        // And found in no line any harness has rendered so far, this class's requests included.
+        Assert.True(verdict.Failures.Count == 0, $"after this class sent every planted kind: {verdict}");
     }
 
     [Fact]
@@ -79,10 +91,9 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
             () => Observed.RequestLines(Harness).Count > before, "the request lines of this class", Suite.Ct);
         await Observed.SettledCountAsync(Harness, Suite.Ct);
 
-        // The sweep above would also pass if the gateway logged nothing at all, so this names what
-        // the lines must contain as well as what they must not: the requests were logged, with a
-        // status and a route, and the credentials are not in them
-        // (CODING_STANDARDS.md -> "An assertion must be able to fail").
+        // A search would also pass if the gateway logged nothing at all, so this names what the lines
+        // must contain as well as what they must not: the requests were logged, with a status and a
+        // route (CODING_STANDARDS.md -> "An assertion must be able to fail").
         IReadOnlyList<System.Text.Json.JsonElement> produced = [.. Observed.RequestLines(Harness).Skip(before)];
         Assert.NotEmpty(produced);
         foreach (System.Text.Json.JsonElement line in produced)
@@ -91,70 +102,50 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
             Assert.NotNull(Observed.Number(line, "status"));
         }
 
-        Assert.Empty(CanarySweep.Leaks(
-            produced.Select(line => line.GetRawText()), CanarySweep.Values));
+        // And the credentials are not in them: this harness's own search, with the planted five sent.
+        SweepVerdict verdict = Harness.Sweep(LogReading.Rendered, [.. Canaries.Planted]);
+        Assert.True(verdict.Failures.Count == 0, $"after this class's requests: {verdict}");
     }
 
     [Fact]
-    public void A_canary_in_a_line_is_found_by_the_sweep()
+    public void Every_apps_client_secret_is_held_by_its_harnesss_search()
     {
-        // The guard on the guard. Every other assertion in this class is an absence, so the search
-        // itself has to be shown to find something — otherwise a sweep that silently matched nothing
-        // would report the same clean result forever
-        // (CODING_STANDARDS.md -> "A check that is vacuous today").
-        string planted = $"{{\"msg\":\"request\",\"authorization\":\"Bearer {Canaries.Token}\"}}";
-
-        IReadOnlyList<string> leaks = CanarySweep.Leaks([planted, "{\"msg\":\"request\"}"], CanarySweep.Values);
-
-        string leak = Assert.Single(leaks);
-        Assert.Contains("a bearer token", leak, StringComparison.Ordinal);
-
-        // And the description does not repeat the credential, because this message is itself logged
-        // by whatever is running the suite.
-        Assert.DoesNotContain(Canaries.Token, leak, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Every_apps_client_secret_is_among_the_values_swept()
-    {
-        // The secrets are the one canary kind this suite does not type: the harness mints one per app
-        // per run, "so a secret seen in a log line is this run's and no other's (N-16)", and the
-        // gateway reads them when it exchanges a code. Collected from the harness rather than
-        // restated, so an app added later is swept for without this file changing.
-        foreach (HarnessApp app in Harness.Apps.Values)
-        {
-            Assert.Contains(app.ClientSecret, CanarySweep.Values);
-        }
+        // The secrets are a kind this suite does not type: the harness mints one per app per run and
+        // records it as it mints it. Asked of the harness rather than restated, so an app added later
+        // is searched for without this file changing.
+        SweepVerdict verdict = Harness.Sweep(LogReading.Rendered);
 
         Assert.NotEmpty(Harness.Apps);
+        Assert.Equal(Harness.Apps.Count, verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.AppClientSecret));
+        Assert.True(verdict.Failures.Count == 0, verdict.ToString());
     }
 
     [Fact]
-    public async Task Every_token_a_signed_in_visit_was_issued_is_among_the_values_swept()
+    public async Task Every_token_a_signed_in_visit_was_issued_is_held_by_its_harnesss_search()
     {
         // The real credentials of the session rows: a login and an API call through the real token
-        // source, then the provider's own record of what it issued. Swept by value at the end of the
-        // run with every other canary, and searched for here over this visit's own lines.
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        // source, then the harness's search, which reads the provider's own record of what it issued.
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);
         Assert.Equal(System.Net.HttpStatusCode.OK, (await browser.GetAsync("/api/orders/whoami", ct: Suite.Ct)).StatusCode);
+        await Observed.SettledCountAsync(harness, Suite.Ct);
 
-        string[] issued = [.. harness.Idp.IssuedAccessTokens, .. harness.Idp.IssuedRefreshTokens];
+        SweepVerdict verdict = harness.Sweep(LogReading.Rendered);
+
         Assert.NotEmpty(harness.Idp.IssuedAccessTokens);
         Assert.NotEmpty(harness.Idp.IssuedRefreshTokens);
-        Assert.All(issued, token => Assert.True(CanarySweep.Values.Contains(token), "an issued token is not swept for"));
-
-        // Rendered is empty when no console formatter is configured, and an empty search finds no leak.
-        Assert.NotEmpty(harness.Log.Rendered);
-        Assert.Empty(CanarySweep.Leaks(harness.Log.Rendered, issued));
+        Assert.Equal(harness.Idp.IssuedAccessTokens.Distinct(StringComparer.Ordinal).Count(), verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.AccessToken));
+        Assert.Equal(harness.Idp.IssuedRefreshTokens.Distinct(StringComparer.Ordinal).Count(), verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.RefreshToken));
+        Assert.Equal(harness.Apps.Count, verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.AppClientSecret));
+        Assert.True(verdict.Failures.Count == 0, $"after a signed-in visit: {verdict}");
     }
 
     /// <summary>
-    /// One request per kind of credential the row names, each sent where it would matter: the
+    /// One request per kind of credential the suite plants, each sent where it would matter: the
     /// session cookie's value, a bearer token, the antiforgery header, and a code and state in a
     /// query string on the callback path and on an asset path. Some are refused and two are not, so
-    /// both the refusal lines and the ordinary request lines are swept. The two that are not carry the
+    /// both the refusal lines and the ordinary request lines are searched. The two that are not carry the
     /// class's session (<see cref="Cell.Session"/>), because an asset is served and an API call
     /// forwarded only in one (ADR-0008), and every answer is asserted, so the stages each comment names
     /// are the ones the credential went through.
@@ -171,7 +162,7 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
             ("/index.html", [("Cookie", $"{SignedIn.SessionCookieName}={Canaries.Cookie}")], Contract.Error("unauthenticated").Status),
 
             // A bearer token and the antiforgery header on an API call that is refused, so the
-            // refusal's own Warning line is swept as well as the request line.
+            // refusal's own Warning line is searched as well as the request line.
             ("/api/echo/thing",
             [
                 ("Sec-Fetch-Site", FetchMetadata.CrossSite),
@@ -205,7 +196,7 @@ public sealed class CanaryTests(CanaryTests.Cell cell) : IClassFixture<CanaryTes
             Assert.Equal(status, response.StatusCode);
         }
 
-        // The last one again on an unknown host, so a line with no app_id is swept too.
+        // The last one again on an unknown host, so a line with no app_id is searched too.
         RawResponse unknown = await RawHttp.SendAsync(
             Harness.GatewayAddress, "GET", $"/?code={Canaries.Code}&state={Canaries.State}",
             "nobody.spa-poc.test:8443", ct: Suite.Ct);

@@ -28,7 +28,7 @@ public sealed class SignedInApiTests
     [Fact]
     public async Task N11_the_upstream_sees_the_sessions_token_and_the_gateways_forwarding_headers_and_nothing_the_caller_planted()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);
@@ -47,7 +47,7 @@ public sealed class SignedInApiTests
 
         // The browser really sent what the upstream must not see, so the absences below can fail.
         Assert.Contains(SignedIn.SessionCookieName + "=", response.Sent("Cookie"), StringComparison.Ordinal);
-        Assert.Equal("Bearer " + Canaries.Token, response.Sent("Authorization"));
+        Assert.True(response.Sent("Authorization") == "Bearer " + Canaries.Token, "the browser did not send the planted bearer token");
 
         EchoedRequest seen = harness.Echo.Requests[^1];
         Assert.Equal("/thing", seen.Path);
@@ -67,18 +67,25 @@ public sealed class SignedInApiTests
         Assert.Empty(seen.Headers.Keys.Where(name => name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase))
             .Except(["X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-For"], StringComparer.OrdinalIgnoreCase));
 
-        // Nothing the caller planted, under any header name.
+        // Nothing the caller planted, under any header name. Named by what it is on failure, never
+        // quoted: a planted credential in the runner's output is a log line too (#1696 Q3).
         string all = string.Join("\n", seen.Headers.SelectMany(header => header.Value.Select(value => header.Key + ": " + value)));
-        foreach (string planted in (string[])[Canaries.Token, Canaries.Csrf, "evil.test", SignedIn.SessionCookie(browser, app)])
+        foreach ((string what, string planted) in ((string, string)[])
+            [
+                (Canaries.Kinds.Token, Canaries.Token),
+                (Canaries.Kinds.Csrf, Canaries.Csrf),
+                ("the planted forwarded host", "evil.test"),
+                ("the session cookie", SignedIn.SessionCookie(browser, app)),
+            ])
         {
-            Assert.DoesNotContain(planted, all, StringComparison.Ordinal);
+            Assert.False(all.Contains(planted, StringComparison.Ordinal), $"the upstream saw {what}");
         }
     }
 
     [Fact]
     public async Task N17_each_apps_token_is_refused_by_the_api_it_was_not_issued_for()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = harness.CreateBrowser();
 
         // Through the second upstream each app lists, read from the fixture rather than named here.
@@ -115,7 +122,7 @@ public sealed class SignedInApiTests
     [Fact]
     public async Task N19_an_unauthenticated_api_call_and_session_read_are_401_problems_and_never_redirects()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
         await SignedIn.OnPageOfAsync(browser, app);
