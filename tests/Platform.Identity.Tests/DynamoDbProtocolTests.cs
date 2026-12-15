@@ -1,7 +1,11 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Platform.Abstractions;
@@ -13,7 +17,8 @@ namespace Platform.Identity.Tests;
 /// What the DynamoDB store and lease send, read off <see cref="FakeDynamoDbServer"/> as the SDK sent it:
 /// each operation's target, keys, attributes and condition (change request P2-1, items 5 and 6, Decision
 /// 7), a consistent read on every read, the 400 mapping, the SDK's treatment of a response CRC at the pin,
-/// the read rules for an expired item and an unknown format, and what the table never holds.
+/// the read rules for an expired item, an unknown format and a ticket under another key ring, and what
+/// the table never holds.
 /// </summary>
 public sealed class DynamoDbProtocolTests : IAsyncLifetime
 {
@@ -326,6 +331,77 @@ public sealed class DynamoDbProtocolTests : IAsyncLifetime
         fake.Plant(item);
 
         Assert.Null(await store.GetAsync(key, Ct));
+    }
+
+    [Fact]
+    public async Task A_ticket_under_another_key_ring_reads_as_absent_and_warns_once_naming_nothing()
+    {
+        // What a ticket written under another cell's ring, or under a replaced one, meets (#1794; #1277 Q7):
+        // a sign-in, not a 500 on every request, and one line that carries no key and no ticket. Reaching it
+        // across cells needs a write to the other cell's table, so this is a component test with no
+        // registered id, not part of "reads nothing" (#1277 Q7).
+        // Two real rings, each with keys of its own, so the writer's key has an id and material the line
+        // could carry; an ephemeral provider's key id is all zeros, which no assertion could find.
+        // Mutation: drop the once-guard, and the two reads write two lines (Single fails).
+        // Mutation: let the CryptographicException escape the read, and GetAsync throws.
+        // Mutation: hand the exception to LogWarning, and the line carries it.
+        // Mutation: append the exception's message to the line's text, and it names the writer's key id.
+        // Mutation: add {Pk} to the line, and its state carries a placeholder beside the template.
+        // Mutation: append the stored ticket's bytes (base64 or hex), or the item's pk, to the line's text,
+        // and the text holds them.
+        const string canary = "canary-access-token-0c83d1";
+        byte[] ticket = Encoding.UTF8.GetBytes("ticket{" + canary + "}");
+        ListXmlRepository writerRing = new();
+        using ServiceProvider writerKeys = Ring(writerRing);
+        using ServiceProvider readerKeys = Ring(new ListXmlRepository());
+        DynamoDbSessionStore writer = new(DynamoDbTables.Over(
+            fake, TestClock.New(), protection: writerKeys.GetRequiredService<IDataProtectionProvider>()));
+        string key = await writer.CreateAsync(Record with { Ticket = ticket }, Ct);
+        CapturedLog log = new();
+        DynamoDbSessionStore reader = new(DynamoDbTables.Over(
+            fake, TestClock.New(), log.CreateLogger<DynamoDbSessionStore>(), protection: readerKeys.GetRequiredService<IDataProtectionProvider>()));
+
+        Assert.Null(await reader.GetAsync(key, Ct));
+        Assert.Null(await reader.GetAsync(key, Ct));
+
+        CapturedLine line = Assert.Single(log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Equal("SessionTicketUnreadable", line.EventId.Name);
+        Assert.Equal(typeof(DynamoDbSessionStore).FullName, line.Category);
+
+        // The writer's key: its id, which the protected payload carries in the 16 bytes after its 4-byte
+        // magic header (https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/authenticated-encryption-details)
+        // and the unprotect failure's message names, and its master key, from the ring's one key element
+        // (<key id=...> holding <masterKey><value>; https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/key-storage-format).
+        // The store never holds the key material, the session key or the plaintext ticket, so no mutation of
+        // it can put them in the line; they are searched for as a line that carried them would fail.
+        XElement writerKey = Assert.Single(writerRing.GetAllElements());
+        Guid keyId = Guid.Parse(writerKey.Attribute("id")!.Value);
+        string material = writerKey.Descendants("masterKey").Single().Element("value")!.Value;
+        string pk = DynamoDbSessionTable.HashOf(key);
+        byte[] stored = Convert.FromBase64String(fake.Items[pk]["ticket"]!["B"]!.GetValue<string>());
+        Assert.Equal(keyId, new Guid(stored.AsSpan(4, 16)));
+        Assert.NotEqual(Guid.Empty, keyId);
+
+        Assert.Null(line.Exception);
+        Assert.Equal(["{OriginalFormat}"], line.State.Select(pair => pair.Key));
+        foreach (string secret in new[]
+        {
+            keyId.ToString(), keyId.ToString("N"), material, key, pk, canary,
+            Convert.ToBase64String(stored), Convert.ToBase64String(ticket), Convert.ToHexString(stored),
+        })
+        {
+            Assert.DoesNotContain(secret, line.Text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>A key ring of its own over <paramref name="repository"/>, as a cell's gateway holds one.</summary>
+    private static ServiceProvider Ring(ListXmlRepository repository)
+    {
+        ServiceCollection services = new();
+        services.AddDataProtection();
+        services.Configure<KeyManagementOptions>(o => o.XmlRepository = repository);
+        return services.BuildServiceProvider();
     }
 
     [Fact]
