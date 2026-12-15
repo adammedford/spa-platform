@@ -77,7 +77,7 @@ public sealed class ConvergenceTests
         // The control (D3's reading): B still at 1 does not know app 3's host.
         GatewayHost target = a;
         using TestBrowser early = harness.CreateBrowser(() => target);
-        Uri earlyCallback = await UpToCallbackAsync(harness, early, app3);
+        Uri earlyCallback = await harness.SignInUpToAsync(early, app3, SignInStop.Callback, ct: Ct);
         target = b;
         BrowserResponse lagging = await early.NavigateAsync(earlyCallback, Manual, Ct);
 
@@ -90,7 +90,7 @@ public sealed class ConvergenceTests
         Assert.Equal(RefreshOutcome.Swapped, await b.RefreshRegistryAsync(Ct));
         GatewayHost route = a;
         using TestBrowser browser = harness.CreateBrowser(() => route);
-        Uri callback = await UpToCallbackAsync(harness, browser, app3);
+        Uri callback = await harness.SignInUpToAsync(browser, app3, SignInStop.Callback, ct: Ct);
         route = b;
         BrowserResponse landed = await browser.NavigateAsync(callback, ct: Ct);
 
