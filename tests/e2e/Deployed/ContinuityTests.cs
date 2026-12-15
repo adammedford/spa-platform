@@ -4,7 +4,8 @@ using Gateway.TestHarness;
 namespace Gateway.E2ETests.Deployed;
 
 /// <summary>
-/// The deployed continuity class (#358): #348's rows 3 to 9 on the two-task cell, one test per row,
+/// The deployed continuity class (#358): #348's rows 3 to 9, and row 10, the rollback #1678's decision
+/// owes (#1689), on the two-task cell, one test per row,
 /// each the driver (<see cref="ContinuityDriver"/>) and the observer (<see cref="ContinuityObserver"/>)
 /// with the row's evidence in <c>SPA_E2E_EVIDENCE</c>. With <c>SPA_E2E_STACK</c> unset or
 /// <c>local</c> every row reports skipped, naming the switch (Q139); the observer's rules are proved
@@ -106,6 +107,30 @@ public sealed class ContinuityTests
             ct => driver.RollingDeployAsync(TimeSpan.FromMinutes(40), ct),
             deploy => [.. deploy.Sessions.SelectMany(calls => calls), .. new[] { deploy.LoginStart, deploy.LoginCallback }.OfType<Step>()],
             ContinuityObserver.Rolling,
+            Ct);
+        result.Assert();
+    }
+
+    /// <summary>
+    /// The rollback with live durable sessions (#1678's decision, #1689), run in E0 of wiz's sitting E
+    /// on a durable two-task cell that ran the pre-CR1 image (<c>6d0856cc</c>) and then the fragments
+    /// build. It refuses before anything is signed in unless the live registry declares
+    /// <c>schemaVersion</c> 1 with no <c>fragments</c>, which the pre-CR1 build can read, and unless two
+    /// gateway tasks run. Then it signs sessions in on the fragments build, writes the line starting
+    /// <see cref="RollbackLoop.LaunchLine"/> for the operator to run <c>rollback.sh</c>, and watches:
+    /// no call may get a 401 or a 5xx, no task may log SessionFormatUnknown, and each session answers
+    /// 200 on a pre-CR1 task once the old tasks have stopped. Both image digests are in its evidence,
+    /// as row 6's (F-22) are.
+    /// </summary>
+    [Fact]
+    public async Task Row10_a_rollback_to_the_pre_fragments_build_signs_no_one_out_with_durable_sessions()
+    {
+        await using ContinuityDriver driver = await ContinuityDriver.StartAsync();
+        Step control = await driver.ControlAsync(Ct);
+        RowResult result = await driver.Run.OnceAsync("row10", control,
+            ct => driver.RollbackAsync(TimeSpan.FromMinutes(40), ct),
+            rollback => rollback.Steps,
+            RollbackObserver.Judge,
             Ct);
         result.Assert();
     }

@@ -424,7 +424,7 @@ public sealed class ContinuityRunTests : IDisposable
             runner);
 
         MethodInfo[] rows = [.. typeof(ContinuityTests).GetMethods().Where(method => method.GetCustomAttribute<FactAttribute>() is not null)];
-        Assert.Equal(["Row3", "Row4", "Row5", "Row6", "Row7", "Row8", "Row9"], rows.Select(row => row.Name[..4]).Order(StringComparer.Ordinal));
+        Assert.Equal(["Row10", "Row3", "Row4", "Row5", "Row6", "Row7", "Row8", "Row9"], rows.Select(row => row.Name[..row.Name.IndexOf('_', StringComparison.Ordinal)]).Order(StringComparer.Ordinal));
 
         foreach (MethodInfo row in rows)
         {

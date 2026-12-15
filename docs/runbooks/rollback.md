@@ -5,7 +5,9 @@ definition. The deployment circuit breaker also rolls back on failed health chec
 
 **It signs out whom a deployment signs out**, since it is one: on one task with sessions in memory,
 every user of every app; on two tasks with the durable session store, no one ([deploy.md](deploy.md)
-says why).
+says why). No deployed cell has yet rolled back with live durable sessions to prove that second half. A
+rollback across a change to the session's stored format is undefined until a release ships one
+(`docs/gaps.md`, GAP-11).
 
 Start with the operator session in [README.md](README.md).
 

@@ -267,6 +267,37 @@ public sealed class CellAwsTests
         Assert.Equal(["app2", "app1"], registry.AppIds);
     }
 
+    /// <summary>
+    /// The rollback row's precondition (#1689, #1678's decision): the build it rolls back to predates
+    /// fragments and refuses a <c>schemaVersion</c> 2 document (contracts/registry.schema.json), so the
+    /// row would prove that refusal rather than the sessions' continuity. Each answer is the CLI's
+    /// <c>s3 cp</c> output as recorded, read through the one registry read <see cref="CellAws"/> has.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"schemaVersion":2,"revision":9,"apps":[{"appId":"app1","release":"r-1"}]}""", 2, false, "schemaVersion 2")]
+    [InlineData("""{"schemaVersion":1,"revision":9,"apps":[{"appId":"shell","release":"r-1","fragments":[]}]}""", 1, true, "carries fragments")]
+    [InlineData("""{"revision":9,"apps":[{"appId":"app1","release":"r-1"}]}""", null, false, "declares no schemaVersion")]
+    public async Task The_rollback_row_refuses_a_live_registry_a_pre_fragments_build_cannot_read(string answer, int? version, bool fragments, string reason)
+    {
+        CellAws aws = new(Cell, new RecordedRunner(arguments => arguments is ["s3", "cp", ..] ? answer : throw new InvalidOperationException("only the registry is read")));
+
+        LiveRegistry registry = await aws.LiveRegistryAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(version, registry.SchemaVersion);
+        Assert.Equal(fragments, registry.CarriesFragments);
+        Assert.Contains(reason, registry.UnreadableBeforeFragments(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_rollback_row_proceeds_on_a_version_1_registry_with_no_fragments()
+    {
+        CellAws aws = new(Cell, new RecordedRunner(_ => """{"schemaVersion":1,"revision":9,"apps":[{"appId":"app1","release":"r-1"}]}"""));
+
+        LiveRegistry registry = await aws.LiveRegistryAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(registry.UnreadableBeforeFragments());
+    }
+
     [Fact]
     public async Task A_cancelled_run_gives_its_program_the_grace_to_stop_by_itself()
     {

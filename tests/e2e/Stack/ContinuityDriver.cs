@@ -20,11 +20,13 @@ public sealed class ContinuityDriver : IAsyncDisposable
 {
     private readonly DeployedStack stack;
     private readonly TracedClient raw;
+    private readonly CellAws aws;
 
     private ContinuityDriver(DeployedStack stack, ICommandRunner runner)
     {
         this.stack = stack;
         Ecs = new ContinuityEcs(stack.Cell, runner);
+        aws = new CellAws(stack.Cell, runner);
         raw = RawOf(stack);
         string directory = Environment.GetEnvironmentVariable(ContinuityEvidence.Variable) is { Length: > 0 } named
             ? named
@@ -249,6 +251,38 @@ public sealed class ContinuityDriver : IAsyncDisposable
                 await held.WaitSignedInAsync(driver.App1);
             });
         }
+
+        public Task PauseAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
+    }
+
+    /// <summary>
+    /// The rollback row (#1689): the operator runs <c>rollback.sh</c> once the line starting
+    /// <see cref="RollbackLoop.LaunchLine"/> is written, while this drives. The loop's precondition and
+    /// turns are <see cref="RollbackLoop"/>'s, proved against a double in <c>RollbackLoopTests</c>; only
+    /// the levers here are the cell's.
+    /// </summary>
+    public Task<ContinuityRollback> RollbackAsync(TimeSpan bound, CancellationToken ct) =>
+        new RollbackLoop(new RollbackLevers(this), TimeProvider.System, Console.Out).RunAsync(bound, ct);
+
+    /// <summary>The rollback row's levers on the cell: the registry and ECS through the AWS CLI, Chromium, and the raw client.</summary>
+    private sealed class RollbackLevers(ContinuityDriver driver) : IRollbackCell
+    {
+        public Task<LiveRegistry> RegistryAsync(CancellationToken ct) => driver.aws.LiveRegistryAsync(ct);
+
+        public Task<IReadOnlyList<EcsTaskState>> ListedAsync(CancellationToken ct) => driver.Ecs.ListedAsync(ct);
+
+        public Task<IReadOnlyList<EcsTaskState>> DescribeAsync(IReadOnlyList<string> ids, CancellationToken ct) => driver.Ecs.DescribeAsync(ids, ct);
+
+        public async Task<SessionCookies> SignInAsync(CancellationToken ct)
+        {
+            // The cookies are all the row keeps of a session: its profile closes once they are read.
+            (Profile profile, SessionCookies cookies) = await driver.SignInAsync(driver.App1);
+            await profile.DisposeAsync();
+            return cookies;
+        }
+
+        public Task<Step> CallAsync(string name, SessionCookies cookies, CancellationToken ct) =>
+            driver.SendAsync(name, HttpMethod.Get, SessionPath, cookies, 200, ct);
 
         public Task PauseAsync(TimeSpan delay, CancellationToken ct) => Task.Delay(delay, ct);
     }
