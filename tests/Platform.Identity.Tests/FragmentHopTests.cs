@@ -40,7 +40,7 @@ public sealed class FragmentHopTests
     private static (string Writer, string Outcome, int Attempts, string Fragment)[] Writes(CapturedLog log) =>
     [
         .. log.Lines
-            .Where(l => l.Category == typeof(FragmentEvents).FullName && l.Level == LogLevel.Information)
+            .Where(l => l.Category == typeof(FragmentEvents).FullName && l.EventId.Name == "FragmentWrite")
             .Select(l => (
                 (string)l.State.Single(s => s.Key == "Writer").Value!,
                 (string)l.State.Single(s => s.Key == "Outcome").Value!,
@@ -89,6 +89,11 @@ public sealed class FragmentHopTests
         Assert.Equal(0, store.Replaces);
         Assert.Empty(Writes(log));
         Assert.Equal(2, gateway.Idp.Authorizations.Count(a => a.Outcome == TestIdp.Authorization.LoginRequired));
+
+        // The presence check beside that absence (#1697 user story 11): orders' fallback login, which
+        // prompts, merges a set, and the same selector finds its write. A renamed template fails here.
+        Assert.Equal("/back", (await browser.NavigateAsync("/bff/login?fragment=orders&returnUrl=%2Fback")).Location);
+        Assert.Equal([("fallback", "written", 1, "orders")], Writes(log));
     }
 
     [Fact]

@@ -133,7 +133,7 @@ public sealed class RefreshLeaseTests
         Assert.Equal(leases.Acquired[0], leases.Released[0]);
         TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
         Assert.Equal((200, grant.AccessToken), (answer.Status, answer.Body));
-        Assert.Contains(SourceLines(logs), line => line.Contains("Too little of the refresh lease", StringComparison.Ordinal));
+        Assert.NotEmpty(logs.Named<AccessTokenSource>("TooLittleLease"));
     }
 
     [Theory]
@@ -230,9 +230,9 @@ public sealed class RefreshLeaseTests
         TimeSpan elapsed = clock.Offset - started;
         Assert.True(elapsed > options.LeaseTimeToLive * 2, $"the call gave up after {elapsed}");
         Assert.True(elapsed <= (options.LeaseTimeToLive * 2) + slow + slow, $"the call went on past one pass over the threshold, to {elapsed}");
-        Assert.Equal(leases.Acquired.Count, SourceLines(logs).Count(line => line.Contains("Too little of the refresh lease", StringComparison.Ordinal)));
-        string warning = Assert.Single(SourceLines(logs), line => line.Contains("within two times to live", StringComparison.Ordinal));
-        Assert.Contains(SessionRef.Of(key), warning, StringComparison.Ordinal);
+        Assert.Equal(leases.Acquired.Count, logs.Named<AccessTokenSource>("TooLittleLease").Length);
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("NoLease"));
+        Assert.Equal(SessionRef.Of(key), warning.Field("SessionRef"));
         string[] tokens = [await StoredTokenAsync(gateway.Sessions, key, "refresh_token"), await StoredTokenAsync(gateway.Sessions, key, "access_token")];
         Assert.All(logs.Lines, line =>
         {
@@ -272,7 +272,7 @@ public sealed class RefreshLeaseTests
         Assert.All([holder, second], answer =>
             Assert.Equal((503, "session_store_unavailable", "auth.store"), (answer.Status, answer.Body, answer.Rule)));
         Assert.Empty(gateway.Idp.RefreshGrants);
-        Assert.Single(SourceLines(logs), line => line.Contains("within two times to live", StringComparison.Ordinal));
+        Assert.Single(logs.Named<AccessTokenSource>("NoLease"));
     }
 
     [Theory]
@@ -319,9 +319,8 @@ public sealed class RefreshLeaseTests
 
         Assert.Equal(200, answer.Status);
         string token = Assert.Single(leases.Acquired).Token;
-        string warning = Assert.Single(SourceLines(logs), line => line.Contains("was not given back", StringComparison.Ordinal));
-        Assert.Contains("(refreshed)", warning, StringComparison.Ordinal);
-        Assert.Contains(SessionRef.Of(key), warning, StringComparison.Ordinal);
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("ReleaseFailed"));
+        Assert.Equal(("refreshed", SessionRef.Of(key)), (warning.Field("Outcome"), warning.Field("SessionRef")));
         Assert.All(logs.Lines, line =>
         {
             Assert.DoesNotContain(token, line.Text, StringComparison.Ordinal);
@@ -398,7 +397,7 @@ public sealed class RefreshLeaseTests
         else
         {
             Assert.Equal(("invalid_grant", "session_ended"), (gateway.Idp.RefreshGrants[1].Outcome, next.Body));
-            Assert.Single(SourceLines(logs), line => line.Contains("has ended", StringComparison.Ordinal));
+            Assert.Single(logs.Named<AccessTokenSource>("Ended"));
             Assert.Null(await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
         }
     }
@@ -446,8 +445,4 @@ public sealed class RefreshLeaseTests
         AuthenticationTicket ticket = Assert.IsType<AuthenticationTicket>(TicketSerializer.Default.Deserialize(record.Ticket.ToArray()));
         return Assert.IsType<string>(ticket.Properties.GetTokenValue(name));
     }
-
-    /// <summary>The lines the token source itself wrote, oldest first.</summary>
-    internal static string[] SourceLines(CapturedLog logs) =>
-        [.. logs.Lines.Where(line => line.Category == typeof(AccessTokenSource).FullName).Select(line => line.Text)];
 }

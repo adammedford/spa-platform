@@ -57,8 +57,9 @@ public sealed class FragmentGuardTests
         // The canaries are there to find: the shell's three tokens and billing's two, and a continuation per step.
         Assert.True(tokens.Length >= 5, $"{tokens.Length} tokens held");
         Assert.True(continuations.Length >= 2, $"{continuations.Length} continuations");
+        // The search covers the merge's write lines only if they were written: found by event id first.
+        Assert.NotEmpty(log.Named(typeof(FragmentEvents), "FragmentWrite"));
         string[] lines = [.. log.Lines.Select(l => l.Text)];
-        Assert.Contains(lines, l => l.Contains("versioned replaces", StringComparison.Ordinal));
         foreach (string canary in (string[])[key, .. tokens, .. continuations])
         {
             Assert.DoesNotContain(lines, l => l.Contains(canary, StringComparison.Ordinal));
@@ -159,7 +160,7 @@ public sealed class FragmentGuardTests
     private static (string Writer, string Outcome, int Attempts, string Fragment)[] Writes(CapturedLog log) =>
     [
         .. log.Lines
-            .Where(l => l.Category == typeof(FragmentEvents).FullName && l.Level == LogLevel.Information)
+            .Where(l => l.Category == typeof(FragmentEvents).FullName && l.EventId.Name == "FragmentWrite")
             .Select(l => (
                 (string)l.State.Single(s => s.Key == "Writer").Value!,
                 (string)l.State.Single(s => s.Key == "Outcome").Value!,
