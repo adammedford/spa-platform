@@ -17,7 +17,12 @@
 #      with spactl first: spactl release publish, then spactl app add. Nothing is built before this.
 #      It keeps the registry's revision for step 5 and, without --url, its first app's host without
 #      the port the registry carries, which step 5's wait reads through; a first app that names no
-#      host fails here (#1351).
+#      host fails here (#1351). It refuses, too, a live registry at a schemaVersion this checkout's
+#      contracts/registry.schema.json does not accept (an enum or a const under
+#      /properties/schemaVersion), naming the live value and the accepted ones: the gateway it would
+#      build cannot read that document (ADR-0019 decision 1; #1767). Rolling back across a
+#      schemaVersion boundary first rolls the registry document back to a schemaVersion both builds
+#      accept.
 #   2. It builds the gateway's image for ARM64 and pushes it under a tag of this run's own, since the
 #      repositories' tags are immutable, then takes its digest from ECR. It builds nothing else: an
 #      image a cell runs beside the gateway is that cell's to build, and this apply leaves it at what
@@ -37,12 +42,19 @@
 #      attaches BuildKit's SBOM attestation, an SPDX document of the image's packages
 #      (https://docs.docker.com/build/metadata/attestations/sbom/). --provenance=mode=max attaches
 #      its SLSA provenance attestation in the fuller of its two modes, which the vendor recommends
-#      and which adds the Dockerfile and the build arguments' values, of which this script passes
-#      none (https://docs.docker.com/build/metadata/attestations/slsa-provenance/). With either, the
+#      and which adds the Dockerfile and the build arguments' values
+#      (https://docs.docker.com/build/metadata/attestations/slsa-provenance/). With either, the
 #      run's tag names an image index holding the linux/arm64 image and an attestation manifest for
 #      it (https://docs.docker.com/build/metadata/attestations/attestation-storage/), so the digest
 #      ECR gives for the tag is the index's. Nothing signs a digest: #779's answer 4 defers signing
 #      until a verifier other than the signer exists.
+#      It passes three build arguments, which the Dockerfile writes into the image's
+#      org.opencontainers.image source, revision and version labels, each `unset` when it cannot be
+#      known (cell-common.sh's docker_build; #1767): SOURCE, the checkout's origin URL with any
+#      userinfo@ removed, so a token in the URL never reaches a label; REVISION, HEAD's whole commit,
+#      with -dirty appended when a tracked file differs from it, so a dirty tree deploys and says so;
+#      VERSION, the release version the operator sets in SPA_BUILD_VERSION, and never a tag on HEAD:
+#      a gate tag such as g6-continuity names a gate, not a release.
 #   3. It plans and applies the platform root, $SPA_PLATFORM_ROOT, with the gateway's image by
 #      digest and the health check on /readyz, and records the two in images.auto.tfvars there, so
 #      every later apply of the root passes the same digest back and never moves the image. It
@@ -83,7 +95,9 @@
 # AWS_REGION set to the cell's Region, after `terraform init -backend-config=backend.hcl` in each
 # root. It reads the entry values SPA_PLATFORM_ROOT, SPA_ROOTS, SPA_FIELD_MAP and SPA_OUTPUTS_FILE,
 # which have no default (cell-common.sh's header), and refuses, exit 2, when one is unset, before
-# anything is built. It needs the AWS CLI,
+# anything is built. SPA_BUILD_VERSION, the release version step 2 passes, is optional: without it
+# the image's version is unset. Git is optional too: without it, or outside a repository, the
+# image's source and revision are unset. It needs the AWS CLI,
 # Terraform, python3, Docker with buildx (decision D-2 in docs/dependencies.md), the .NET SDK for
 # spactl, or SPACTL naming a spactl to run instead (cell-common.sh), and the Session Manager plugin
 # for the wait's tunnel unless --url is given. Docker's own builder, the docker driver, builds the
@@ -201,6 +215,24 @@ case "$OUTCOME" in
   NoSuchKey) fail "there is no live registry at ${REGISTRY_KEY}: a gateway started against it never becomes ready. $(publish_first)" ;;
   *) fail "could not read the live registry at ${REGISTRY_KEY}: ${OUTCOME}" ;;
 esac
+# Before the document is read further: a gateway built from this checkout reads only the
+# schemaVersion values its copy of contracts/registry.schema.json accepts (ADR-0019 decision 1), and
+# one deployed beside a live registry it cannot read never becomes ready (#1767).
+LIVE_VERSION="$(documents schema-version "${WORK}/registry.json")" ||
+  fail "the live registry at ${REGISTRY_KEY} names no schemaVersion, so it is not a registry document this checkout's gateway reads."
+ACCEPTED_VERSIONS="$(documents schema-versions)" ||
+  fail "this checkout's contracts/registry.schema.json names no schemaVersion it accepts."
+READABLE=""
+ACCEPTED_SHOWN=""
+while IFS= read -r accepted; do
+  [ "$accepted" = "$LIVE_VERSION" ] && READABLE=yes
+  ACCEPTED_SHOWN="${ACCEPTED_SHOWN:+${ACCEPTED_SHOWN}, }${accepted}"
+done <<EOF
+${ACCEPTED_VERSIONS}
+EOF
+[ -n "$READABLE" ] ||
+  fail "the live registry at ${REGISTRY_KEY} is at schemaVersion ${LIVE_VERSION}, and this checkout's contracts/registry.schema.json accepts ${ACCEPTED_SHOWN}: the gateway it builds cannot read that document, so nothing is built. Rolling back across a schemaVersion boundary first rolls the registry document back to a schemaVersion both builds accept."
+note "the live registry is at schemaVersion ${LIVE_VERSION}, which this checkout reads"
 APPS="$(documents apps "${WORK}/registry.json")" || fail "the live registry at ${REGISTRY_KEY} is not a registry document."
 # contracts/README.md: "An empty apps array is a valid document. Deployment refuses to start a
 # gateway against an empty registry (task 1.7); that is a deployment rule, not a document rule."

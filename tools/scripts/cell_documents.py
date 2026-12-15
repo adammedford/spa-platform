@@ -38,6 +38,11 @@ one file back.
         through it (#1351). Refused when that app names no host the schema admits.
     cell_documents.py revision <registry.json>
         A registry document's revision, the number /readyz reports once it is live.
+    cell_documents.py schema-version <registry.json>
+        A registry document's schemaVersion, as JSON. Refused when it names none.
+    cell_documents.py schema-versions
+        The schemaVersion values contracts/registry.schema.json accepts, one a line as JSON: its
+        enum, or its const. deploy.sh refuses a live registry at any other before it builds (#1767).
     cell_documents.py digests <manifest> <digest> <os/architecture>
         The digests a running container of the image <digest> can report, one a line, from the
         manifest ECR's BatchGetImage answered for it: <digest> alone for an image manifest, and for an
@@ -380,6 +385,36 @@ def revision(path: str) -> int:
     return 0
 
 
+def schema_version(path: str) -> int:
+    """A registry document's schemaVersion, as JSON on one line, so that deploy.sh compares it with
+    schema-versions' lines as they are written: 2 and "2" are two values, as true and 1 are."""
+    try:
+        document = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        raise Refused("the live registry is not JSON")
+    if not isinstance(document, dict) or "schemaVersion" not in document:
+        raise Refused("the live registry names no schemaVersion")
+    print(json.dumps(document["schemaVersion"]))
+    return 0
+
+
+def schema_versions() -> int:
+    """The schemaVersion values the checkout's contracts/registry.schema.json accepts, one a line as
+    JSON: its /properties/schemaVersion's enum, or its const when it has no enum. A build reads the
+    documents its copy of the schema accepts (ADR-0019 decision 1), so these are the versions a
+    gateway built from this checkout reads (#1767)."""
+    rule = json.loads(REGISTRY_SCHEMA.read_text()).get("properties", {}).get("schemaVersion", {})
+    if isinstance(rule.get("enum"), list) and rule["enum"]:
+        accepted = rule["enum"]
+    elif "const" in rule:
+        accepted = [rule["const"]]
+    else:
+        raise Refused("contracts/registry.schema.json names no schemaVersion it accepts, as an enum or a const")
+    for value in accepted:
+        print(json.dumps(value))
+    return 0
+
+
 # --- digests --------------------------------------------------------------------------------------
 
 # The two forms of each kind, OCI's and Docker's: an index lists images, an image manifest is one.
@@ -526,7 +561,7 @@ def requests() -> int:
     return 0
 
 
-COMMANDS = {"outputs": (outputs, -3), "repositories": (repositories, 3), "field": (field, 3), "clients": (clients, 2), "config": (config, 2), "apps": (apps, 1), "host": (host, 1), "revision": (revision, 1), "digests": (digests, 3), "release": (release, 1), "requests": (requests, 0),
+COMMANDS = {"outputs": (outputs, -3), "repositories": (repositories, 3), "field": (field, 3), "clients": (clients, 2), "config": (config, 2), "apps": (apps, 1), "host": (host, 1), "revision": (revision, 1), "schema-version": (schema_version, 1), "schema-versions": (schema_versions, 0), "digests": (digests, 3), "release": (release, 1), "requests": (requests, 0),
             "fragments": (fragments, 1), "fragment-release": (fragment_release, 2)}
 
 
