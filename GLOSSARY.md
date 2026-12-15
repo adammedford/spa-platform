@@ -597,6 +597,13 @@ copy of its parts. _Avoid_: harness, suite, for these.
 harness under `spikes/g0/`, which probes one mechanism and records its evidence ids. Say which when
 the sentence does not. _Avoid_: harness, for a test companion or for the startup benchmark.
 
+**Sign-in driver** — the gateway test harness's two sign-ins beside its followed sign-in, which runs
+a test browser's login to the app's shell. A stopped sign-in is a login left short of one of four
+named stops: the app's callback, the shell's first chain step, a fragment's authorization request at
+the provider, or a fragment's callback; that hop is not yet sent. An expired sign-in is a followed
+sign-in whose access tokens the test provider issues already expired, the deployed tier's expired
+sign-in in the hermetic tier. _Avoid_: "login helper", "stepper", for these.
+
 **Test host** — a workstream's own cut-down gateway in its test project: the real stages it owns, in
 the contract's order, between stand-ins for the rest and a terminal, started on a stage host.
 _Avoid_: harness, component host, fixture.
