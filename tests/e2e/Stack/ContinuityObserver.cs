@@ -198,6 +198,26 @@ public sealed record Placement(PlacementKind Kind, string? TaskId)
 }
 
 /// <summary>
+/// One read's measure of the workstation's clock against the cell's (#1708): the control's client trace
+/// id; <see cref="Sent"/>, the workstation's time stamped just before the request left
+/// (<see cref="TracedClient.SendAsync"/>); and <see cref="Logged"/>, the CloudWatch timestamp of its
+/// request line, the time a read's <c>--start-time</c> is compared with. <see cref="SkewMilliseconds"/>
+/// is the signed difference, logged less sent: the request's own time in the gateway plus however far the
+/// cell's clock is ahead. A read starts its clock margin before <see cref="Sent"/>, so its line is in the
+/// read only while the skew is above minus that margin, and the margin needs headroom over the most
+/// negative skew a sitting records. A skew below minus the margin is censored: the read holds no line, and
+/// <see cref="Logged"/> and the skew are null, never a number. They are null too when the line arrived
+/// after the read's delivery cut or the trace id is on several streams, so a null is not by itself a
+/// skew below minus the margin. A row reads the same control once per attempt, so one control may
+/// appear in several clocks. Every field is safe to write and print
+/// (contracts/telemetry.md makes a trace id safe to log).
+/// </summary>
+public sealed record ControlClock(string TraceId, DateTimeOffset Sent, DateTimeOffset? Logged)
+{
+    public double? SkewMilliseconds => Logged is { } logged ? (logged - Sent).TotalMilliseconds : null;
+}
+
+/// <summary>
 /// The gateway's lines as one read of CloudWatch found them, cut at a delivery deadline: a line
 /// ingested after it never arrived as far as the row is concerned (Q144, Q147).
 /// </summary>
@@ -210,6 +230,13 @@ public sealed class GatewayCapture(IReadOnlyList<GatewayEvent> events)
     /// <c>trace_id</c> is the step's client trace id (Q137). No other field places a request: not the
     /// session, not the time, not the request before it.
     /// </summary>
+    /// <summary>
+    /// The clocks as this read met the control (#1708): its earliest request line's CloudWatch timestamp
+    /// when <see cref="Locate"/> placed it on one task, and none otherwise.
+    /// </summary>
+    public ControlClock Clock(Step control) =>
+        new(control.TraceId, control.At, Locate(control).Kind == PlacementKind.OnTask ? RequestLines(control).Min(line => line.Timestamp) : null);
+
     public Placement Locate(Step step)
     {
         if (step.Readiness)

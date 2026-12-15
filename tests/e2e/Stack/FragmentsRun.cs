@@ -131,7 +131,10 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
             ? new RowResult(result.Verdict, $"the observations held {kind}, so none is printed", [])
             : result;
 
-    /// <summary>The attempt with the task ids its steps and the control were found on added to the driver's.</summary>
+    /// <summary>
+    /// The attempt with the task ids its steps and the control were found on added to the driver's, and the
+    /// read's clocks as it met the control (#1708).
+    /// </summary>
     private static FragmentsAttempt Recorded<T>(int number, Driven<T> driven, Step control, GatewayCapture? capture)
     {
         string[] located = capture is null
@@ -141,7 +144,7 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
         {
             TaskIds = [.. driven.Context.TaskIds.Concat(located).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
         };
-        return new FragmentsAttempt(number, context, driven.Steps, FragmentsObserver.Recorded(driven.Record));
+        return new FragmentsAttempt(number, context, driven.Steps, FragmentsObserver.Recorded(driven.Record), capture?.Clock(control));
     }
 
     /// <summary>
