@@ -51,11 +51,6 @@ public sealed class AssetReadDeadlineTests
     // --timeout cannot end, since an endpoint stalled on a read never sees the run's token.
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
-    // Real time as well: how long the answer may take once the test clock has passed the deadline.
-    // Well under the 5 s chunk deadline, so an endpoint that ran its deadlines on the system's clock
-    // rather than the request's cannot pass by waiting them out.
-    private static readonly TimeSpan Prompt = TimeSpan.FromSeconds(2);
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
@@ -68,7 +63,7 @@ public sealed class AssetReadDeadlineTests
     /// 20 s deadline (3); log the thrown type in place of <c>deadline_exceeded</c>, and these three
     /// rows fail with the stall rows of the next two tests (5); register no clock in
     /// <see cref="HostingHost"/>, so the endpoint runs on the system's, and the same five fail, since
-    /// no answer comes within <see cref="Prompt"/> of the test clock passing the deadline (5).</para>
+    /// the read's token is still live once the test clock has passed the deadline (5).</para>
     /// </summary>
     [Theory]
     [InlineData("/assets/app-3f2a.js", "assets/app-3f2a.js", "asset")]
@@ -85,7 +80,8 @@ public sealed class AssetReadDeadlineTests
         clock.Advance(TimeSpan.FromSeconds(10) - Tick);
         Assert.False(read.IsCancellationRequested, "the header read was cut off before 10 s");
         clock.Advance(Tick);
-        RawResponse response = await sent.WaitAsync(Prompt, Ct);
+        Assert.True(read.IsCancellationRequested, "the header read was not cut off at 10 s on the host's clock");
+        RawResponse response = await sent.WaitAsync(Patience, Ct);
 
         AssertStoreUnavailable(response, gateway);
         Assert.Equal([Prefix + key], store.KeysRead);
@@ -122,9 +118,10 @@ public sealed class AssetReadDeadlineTests
             clock.Advance(TimeSpan.FromSeconds(5) - Tick);
             Assert.False(read.IsCancellationRequested, "the chunk read was cut off before 5 s");
             clock.Advance(Tick);
+            Assert.True(read.IsCancellationRequested, "the chunk read was not cut off at 5 s on the host's clock");
         }
 
-        RawResponse response = await sent.WaitAsync(Prompt, Ct);
+        RawResponse response = await sent.WaitAsync(Patience, Ct);
 
         AssertStoreUnavailable(response, gateway);
         Assert.DoesNotContain("immutable", response.Header("cache-control") ?? "", StringComparison.Ordinal);
@@ -179,9 +176,10 @@ public sealed class AssetReadDeadlineTests
             clock.Advance(TimeSpan.FromSeconds(5) - Tick);
             Assert.False(read.IsCancellationRequested, "the chunk read was cut off before 5 s");
             clock.Advance(Tick);
+            Assert.True(read.IsCancellationRequested, "the chunk read was not cut off at 5 s on the host's clock");
         }
 
-        PartialResponse response = await sent.WaitAsync(Prompt, Ct);
+        PartialResponse response = await sent.WaitAsync(Patience, Ct);
 
         Assert.Equal(200, response.StatusCode);
         Assert.Equal(3 * Chunk, response.ContentLength);
@@ -313,14 +311,18 @@ public sealed class AssetReadDeadlineTests
         if (path.EndsWith("stall", StringComparison.Ordinal))
         {
             int stalled = path.StartsWith("first", StringComparison.Ordinal) ? 0 : 1;
-            while ((await body.Entered.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct)).Index != stalled)
+            (int Index, CancellationToken Token) entered;
+            do
             {
+                entered = await body.Entered.ReadAsync(Ct).AsTask().WaitAsync(Patience, Ct);
             }
+            while (entered.Index != stalled);
 
             context.Clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.True(entered.Token.IsCancellationRequested, "the chunk read was not cut off at 5 s on the context's clock");
         }
 
-        await invoked.WaitAsync(Prompt, Ct);
+        await invoked.WaitAsync(Patience, Ct);
 
         Assert.Equal(status, context.Http.Response.StatusCode);
         Assert.Equal(aborted, context.Aborted);
