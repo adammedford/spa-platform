@@ -28,8 +28,9 @@ case "${1:-}" in
   # client under client/ is to be tested by fixtures/Fixtures.Tests, which the half runs (#1338). The
   # directory is not on the tree until #1353 moves it there, so until then the entry matches nothing.
   # tools/analyzer_configs_build_tests.py builds against those configs, so only the build job, which
-  # has the SDK and the package cache, can run it (#1369).
-  build) pattern='^(src|tests|fixtures|client|contracts|tools/spactl)/|\.(cs|csproj|props|targets|slnx|globalconfig)$|^(global\.json|nuget\.config|\.dockerignore|\.editorconfig)$|^BannedSymbols\.[^/]*\.txt$|^tools/analyzer_configs_build_tests\.py$' ;;
+  # has the SDK and the package cache, can run it (#1369). tools/package_advisories_switch_tests.py
+  # evaluates every project with the SDK, so it is the build job's for the same reason (#1752).
+  build) pattern='^(src|tests|fixtures|client|contracts|tools/spactl)/|\.(cs|csproj|props|targets|slnx|globalconfig)$|^(global\.json|nuget\.config|\.dockerignore|\.editorconfig)$|^BannedSymbols\.[^/]*\.txt$|^tools/(analyzer_configs_build|package_advisories_switch)_tests\.py$' ;;
   # Every Terraform root and module is under infra/. The floor's file and the helper that reads it
   # decide which Terraform checks them, so raising the floor runs them too (#69). The roots and their
   # suites read contract files with file(), so a change to one alone changes what terraform test
