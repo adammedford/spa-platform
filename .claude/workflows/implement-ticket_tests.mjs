@@ -8,7 +8,7 @@
 // with overnight.js's implement result, the two pre-review axes (standards:<round>, spec:<round>) with
 // findings, each skeptic (skeptic:<round>:<i>) with a verdict, each repair (repair:<round>) with a head,
 // each courier (start, check:<n> or check:r<round>:<n>, prove:<round> or prove:<round>:<n>, release)
-// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings courier
+// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings writer
 // with what it wrote. The fixture's handover record is read against the handover command a finished
 // run's next names. tools/implement_ticket_tests.py holds the fixture to the tool's records' keys, so
 // a record's shape cannot change in one layer alone. Every
@@ -442,7 +442,7 @@ try {
 
   // 10. A finished run's next holds the tool's handover command on the findings file, the command the
   //     fixture's handover record steps through with --push added; the outstanding findings, an
-  //     empty list included, are handed to a courier to write there; one that does not confirm is
+  //     empty list included, are handed to a writer agent to write there; one that does not confirm is
   //     named in next.
   checks++
   {
@@ -458,17 +458,17 @@ try {
     ]) {
       const x = await execute(second(), served)
       if (x.result.done !== true || !commands(x.result.next).includes(handover)) fail(`${label}: done's next does not hold the handover command: ${x.result.next}`)
-      if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings courier is not the run's last agent: ${x.labels.join(', ')}`)
+      if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings writer is not the run's last agent: ${x.labels.join(', ')}`)
       const pr = x.prompt('findings')
-      if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings courier is not handed the outstanding findings for ${FILE}: ${pr}`)
+      if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings writer is not handed the outstanding findings for ${FILE}: ${pr}`)
       if (!same((dataLine(pr, 'FINDINGS') || {}).outstanding, x.result.findings.outstanding) || x.result.findingsFile !== FILE || x.result.findingsWritten !== true) fail(`${label}: the return's findings file: ${JSON.stringify(x.result).slice(0, 300)}`)
     }
     const lost = await execute(second(), { findings: null })
-    if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings courier that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
+    if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings writer that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
     const elsewhere = await execute(second(), { findings: { written: true, path: '/tmp/other.json' } })
-    if (elsewhere.result.findingsWritten !== false) fail('a findings courier that wrote another path is taken as written')
+    if (elsewhere.result.findingsWritten !== false) fail('a findings writer that wrote another path is taken as written')
     const stopped = await execute(second(), { checks: ['checkFail'], repair: { 1: repairReturn(RUN.checkFail.head) } })
-    if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings courier: ${stopped.labels.join(', ')}`)
+    if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings writer: ${stopped.labels.join(', ')}`)
   }
 
   // 11. No prompt and no return holds a review record's line.
