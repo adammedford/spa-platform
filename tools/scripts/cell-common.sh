@@ -508,7 +508,9 @@ build_source() {
       url="${scheme}://${authority##*@}${rest#"$authority"}"
       ;;
     *)
-      # git's scp-like syntax is the one whose first colon comes before any slash.
+      # git's scp-like syntax is the one whose first colon comes before any slash: "This syntax is
+      # only recognized if there are no slashes before the first colon"
+      # (https://git-scm.com/docs/git-clone#_git_urls). Any other string is a local path.
       head="${url%%:*}"
       case "$head" in
         "$url" | */*) ;;
@@ -528,7 +530,9 @@ build_revision() {
     printf 'unset'
     return 0
   fi
-  # Any answer but "no difference" is taken as one: the label never claims a clean tree it did not see.
+  # --quiet implies --exit-code, so the exit status is 0 only for no difference
+  # (https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---exit-code). Any answer but "no
+  # difference" is taken as one: the label never claims a clean tree it did not see.
   git -C "$REPO_ROOT" diff --quiet HEAD -- > /dev/null 2>&1 || commit="${commit}-dirty"
   printf '%s' "$commit"
 }
