@@ -54,9 +54,9 @@ unredacted local log.
 **Sitting browser** — the headless browser a wizard drives for a sitting's browser steps in place
 of the human's signed-in tab: the process and its browser together, holding one or more profiles.
 What it yields is observation lines; it never yields a screenshot, a cookie, a session's name or a
-password. _Avoid_: "driver" (the row runner in the deployed suite, and the browser automation's own
-process), "headless browser" unqualified, "the agent's tab", and "browser binding", the wiz skill's
-phrase for the human's tab, which this instrument replaces.
+password. _Avoid_: "driver" (a deployed row's driver, which drives the row's attempts on the cell,
+and the browser automation's own process), "headless browser" unqualified, "the agent's tab", and
+"browser binding", the wiz skill's phrase for the human's tab, which this instrument replaces.
 
 **Profile** — one browser identity of a sitting browser: its own cookie jar and one page, named by
 the agent that drives it. Several live at once when a step needs more than one session. _Avoid_:
@@ -633,6 +633,11 @@ task's limits, against stand-ins for the AWS services and the provider, on a wor
 runner. It proves the method and the local budget, and never the platform's pull, placement or
 health checks. _Avoid_: local check, hermetic, for an L run; analysis tier, which is a set of
 source files the analyzers hold to one profile.
+
+**Not proved** — a deployed row's verdict when its attempts showed neither a pass nor a failure:
+its bounds ran out, its control could not be placed, its driver stopped, or a part of it cannot yet
+be driven. A not-proved row is a red test. _Avoid_: "inconclusive", "skipped" (a row skipped off
+the cell never ran), and "flaky".
 
 **Startup clock** — one named interval of a gateway cold start, from a stated zero to the first
 observation of a stated event, such as the first `/readyz` 200. Some clocks are budgeted and some
