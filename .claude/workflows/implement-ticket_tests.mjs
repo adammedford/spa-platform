@@ -149,7 +149,9 @@ const dataLine = (prompt, marker) => {
 }
 // The commands a prompt asks an agent to run: its backtick spans.
 const commands = (prompt) => [...prompt.replace(/^[A-Z]+: .*$/gm, '').matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
-const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete)|label|api\b[^`]*\s(-X|--method)\b|pr\s+(create|edit|comment|merge|close))|\bgit\b.*\b(commit|push|add|checkout|switch|worktree add)\b/
+// -X and --method are flags only after a space: a temporary directory's random name can hold "-X".
+// The short flag can take its value attached (-XPATCH), so only --method ends at a word boundary.
+const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))|\bgit\b.*\b(commit|push|add|checkout|switch|worktree add)\b/
 const second = (seams = CONFIRMED) => ({ ...FIRST, seams })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -487,6 +489,23 @@ try {
     for (const { args: a, result } of returns) {
       if (!result || typeof result.next !== 'string' || !result.next.trim()) fail(`a return with no next, for ${JSON.stringify(a).slice(0, 120)}: ${JSON.stringify(result).slice(0, 200)}`)
     }
+  }
+
+  // 13. GH_WRITE reads -X and --method as flags only after whitespace, as truth-audit_tests.mjs's
+  //     does (#1751, from #1670's review). A temp name or a path segment can contain -X; the short
+  //     flag can take its value attached (-XPATCH), while --methods.json is a redirect target.
+  checks++
+  {
+    const log = '/var/folders/x1/T/implement-ticket-tests-Xk3f9q/.scratch/implement-ticket/log'
+    for (const [cmd, write] of [
+      [`gh api repos/adammedford/spa-platform/issues --paginate > ${log}/issues.json`, false],
+      ['gh api repos/adammedford/spa-platform/contents/a-X/b.md --jq .content', false],
+      ['gh api repos/adammedford/spa-platform/issues > --methods.json', false],
+      ['gh api -XPATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api -X PATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api --method=POST repos/adammedford/spa-platform/issues/1/comments', true],
+      ['gh api repos/adammedford/spa-platform/issues/1/comments --method POST -f body=x', true],
+    ]) if (GH_WRITE.test(cmd) !== write) fail(`GH_WRITE reads \`${cmd}\` as ${write ? 'no write' : 'a write'}`)
   }
 } catch (e) {
   console.error(`implement-ticket tests: the script did not run: ${e && e.stack ? e.stack : e}`)
