@@ -171,10 +171,13 @@ def read(the_world: dict, *arguments: str) -> Run:
         log = root / "calls.log"
         calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         written = None
+        files = sorted(str(f.relative_to(repo)) for f in repo.rglob("*") if f.is_file())
         logs = list((repo / ".scratch" / "overnight" / "log").glob("*/followups-window.json"))
         if len(logs) == 1:
             written = logs[0].read_text()
-        return Run(completed, calls, written, str(root))
+        run = Run(completed, calls, written, str(root))
+        run.files = files
+        return run
 
 
 def checkpoints(*boundaries_by_issue: tuple[int, list]) -> dict:
@@ -237,6 +240,18 @@ class Lookup(Harness):
                    "--issue", str(ISSUE), "--date", DATE)
         self.assertNamed(run, 'not "Overnight 2026-10-21"')
         self.assertEqual(["gh issue view"], run.tools())
+
+    def test_a_lookup_of_the_wrong_shape_is_named_never_read_as_no_issue(self):
+        # #1661: an answer that is no listing is the reader's failure, not "found 0 issues".
+        for args, the_world, said in (
+                ((), world(lookup={f"Overnight {DATE} in:title": {"total": 1}}), "the lookup printed no JSON list"),
+                (("--issue", "98"), world(view={"98": [overnight(98)]}), "the lookup printed no JSON object")):
+            with self.subTest(said=said):
+                run = read(the_world, *args)
+                self.assertNamed(run, said)
+                self.assertEqual(said, run.record["lookupError"])
+                self.assertEqual("", run.record["refused"])
+                self.assertEqual(1, len(run.calls))
 
     def test_a_lookup_gh_could_not_answer_is_named_never_read_as_no_issue(self):
         # #1661: a lookup with no listing is the reader's failure, not "found 0 issues".
@@ -406,6 +421,54 @@ class Failures(Harness):
         self.assertEqual("", run.record["failed"])
         self.assertEqual(CP, run.record["since"])
 
+    def test_a_listing_that_is_no_json_list_fails_the_read(self):
+        # A check fails closed: an object iterates as its keys, matches no title and would read as a
+        # backfill with nothing named.
+        run = read(world(issues={"total": 3}))
+        self.assertNamed(run, "the listing of the Overnight issues failed, so no checkpoint was read: gh printed no JSON list")
+        self.assertEqual("", run.record["since"])
+
+    def test_many_failed_comment_reads_beside_a_checkpoint_print_within_the_bound(self):
+        # #1649: one unread entry per issue whose comments gh could not read; a night when GitHub fails
+        # them all must still print a record a courier can return, naming that something went unread.
+        n = 150
+        issues = [overnight(ISSUE)] + [overnight(3000 + k, "2026-10-20") for k in range(n)]
+        comments = {str(ISSUE): [[handover(ISSUE, 1, CP)]],
+                    **{str(3000 + k): {"error": f"HTTP 502 reading comments {k} " + "x" * 150} for k in range(n)}}
+        run = read(world(issues=issues, comments=comments))
+        self.assertIsNotNone(run.record, run.stdout + run.stderr)
+        self.assertEqual(1, run.status)
+        self.assertLessEqual(len(run.stdout.encode("utf-8")), RECORD_BOUND)
+        self.assertEqual(CP, run.record["since"])
+        self.assertEqual(len(run.record["unread"]), run.record["unreadCount"])
+        self.assertTrue(run.record["unread"][-1].endswith(f"more went unread, left out to keep the record within {RECORD_BOUND} bytes"), run.record["unread"][-1])
+        self.assertIn("the hand-overs on #3000: ", run.record["unread"][0])
+        self.assertEqual(run.stdout, run.written)
+
+    def test_many_failed_comment_reads_with_no_checkpoint_fail_within_the_bound(self):
+        n = 150
+        issues = [overnight(3000 + k, "2026-10-20") for k in range(n)]
+        comments = {str(3000 + k): {"error": f"HTTP 502 reading comments {k} " + "x" * 150} for k in range(n)}
+        run = read(world(issues=issues, comments=comments))
+        self.assertIsNotNone(run.record, run.stdout + run.stderr)
+        self.assertLessEqual(len(run.stdout.encode("utf-8")), RECORD_BOUND)
+        self.assertTrue(run.record["failed"].startswith("no checkpoint was found, and the read failed: "), run.stdout[:300])
+        self.assertTrue(run.record["failed"].endswith(f"cut to keep the record within {RECORD_BOUND} bytes"))
+
+    def test_one_gh_failure_of_many_comment_reads_names_each_issue_in_one_entry(self):
+        # An outage fails every read with one message: each issue is named, in one entry, and nothing
+        # is folded.
+        n = 150
+        issues = [overnight(ISSUE)] + [overnight(3000 + k, "2026-10-20") for k in range(n)]
+        comments = {str(ISSUE): [[handover(ISSUE, 1, CP)]],
+                    **{str(3000 + k): {"error": "HTTP 502 reading comments"} for k in range(n)}}
+        run = read(world(issues=issues, comments=comments))
+        self.assertIsNotNone(run.record, run.stdout + run.stderr)
+        self.assertEqual(1, run.record["unreadCount"], run.record["unread"])
+        entry = run.record["unread"][0]
+        self.assertTrue(entry.endswith(": HTTP 502 reading comments"), entry)
+        self.assertTrue(all(f"#{3000 + k}," in entry or f"#{3000 + k}:" in entry for k in range(n)), entry)
+
     def test_a_listing_at_its_limit_is_named(self):
         issues = [overnight(ISSUE)] + [{"number": 10000 + k, "title": "x"} for k in range(1999)]
         run = read(world(issues=issues, comments=checkpoints((ISSUE, [handover(ISSUE, 1, CP)]))))
@@ -430,6 +493,8 @@ class Record(Harness):
         run = read(world(comments=checkpoints((ISSUE, [handover(ISSUE, 1, CP)]))))
         self.assertEqual(run.stdout, run.written)
         self.assertTrue(run.record["log"].endswith(f"/.scratch/overnight/log/morning-{DATE}/followups-window.json"))
+        # It writes nothing else.
+        self.assertEqual([f".scratch/overnight/log/morning-{DATE}/followups-window.json"], run.files)
 
     def test_bad_arguments_print_no_record(self):
         for arguments in (["--date", "2026-10"], ["--issue", "0"], []):

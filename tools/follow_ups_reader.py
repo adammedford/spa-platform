@@ -40,8 +40,9 @@ The record is written to `<repo>/.scratch/overnight/log/morning-<date>/followups
 (`morning-issue-<n>` when the date is not known) and printed as one JSON object on one line. It names
 its step and the subject it was asked about, the date and issue as given ("" and 0 when not given),
 and each list beside its count (listing and listingCount, unread and unreadCount), so a courier's
-return of another step, another subject, or a list short of its count is not this read's. It writes
-nothing else.
+return of another step, another subject, or a list short of its count is not this read's. It is at
+most RECORD_BOUND bytes: past it, the gaps that do not fit are folded into one unread entry that
+counts them (bounded). It writes nothing else.
 
 Exit 0: the record printed, with the window read whole. 1: the record printed, naming a refusal, a
 lookup error, a failed read or what went unread. 2: no record, the arguments were wrong.
@@ -79,6 +80,8 @@ LOOKUP_LIMIT = 100
 # hand-over, so it does not grow with the hand-overs (#1651); the companion holds it to this bound
 # with two hundred of them.
 RECORD_BOUND = 16000
+# How much of failed a record past RECORD_BOUND keeps (bounded).
+FAILED_HEAD = 4000
 
 
 def is_utc(value: object) -> bool:
@@ -111,7 +114,13 @@ def lookup(repo: pathlib.Path, date: str, issue: int) -> tuple[list, str, str]:
         got = json.loads(out)
     except ValueError:
         return [], "the lookup printed no JSON", ""
-    rows = [got] if issue and isinstance(got, dict) else got if isinstance(got, list) else []
+    # An answer of the wrong shape is the lookup's failure, named in lookupError, never an empty
+    # listing that blames a missing Overnight issue for the reader (#1661).
+    if issue and not isinstance(got, dict):
+        return [], "the lookup printed no JSON object", ""
+    if not issue and not isinstance(got, list):
+        return [], "the lookup printed no JSON list", ""
+    rows = [got] if issue else got
     listing = [{"number": r.get("number"), "title": r.get("title"), "state": r.get("state")}
                for r in rows if isinstance(r, dict)]
     if issue:
@@ -151,6 +160,10 @@ def read_window(repo: pathlib.Path, numbers: list[int], issues_error: str, count
         missed.append(f"the listing of the issues returned {count} at its limit of {ISSUES_LIMIT}, "
                       "so an Overnight issue may be missing from it")
     best: tuple[str, str] | None = None
+    # Each issue whose comments gh could not read, grouped by what gh said, so an outage that fails
+    # every read names each issue once in one entry rather than one entry each, and the record stays
+    # within RECORD_BOUND (#1649) while every gh failure is still named.
+    failures: dict[str, list[int]] = {}
     for number in numbers:
         out, error = call(repo, "gh", "api", "--paginate", "--slurp",
                           f"repos/{{owner}}/{{repo}}/issues/{number}/comments")
@@ -161,7 +174,7 @@ def read_window(repo: pathlib.Path, numbers: list[int], issues_error: str, count
             except ValueError:
                 error = "gh printed no JSON"
         if error or not isinstance(pages, list):
-            missed.append(f"the hand-overs on #{number}: {error or 'gh printed no pages'}")
+            failures.setdefault(error or "gh printed no pages", []).append(number)
             continue
         for page in pages:
             for comment in page if isinstance(page, list) else []:
@@ -184,6 +197,8 @@ def read_window(repo: pathlib.Path, numbers: list[int], issues_error: str, count
                     continue
                 if best is None or boundary > best[0]:
                     best = (boundary, url)
+    for why, issues in failures.items():
+        missed.append(f"the hand-overs on {', '.join(f'#{n}' for n in issues)}: {why}")
     unread.extend(missed)
     if best and is_utc(started_at) and started_at < best[0]:
         unread.append(f"the discovery start {started_at} is before the checkpoint {best[0]}")
@@ -225,6 +240,11 @@ def window(repo: pathlib.Path, date: str, issue: int) -> dict:
     if not issues_error:
         try:
             rows = json.loads(out)
+            # A listing that is no JSON list judged nothing, so it is a failed listing, never an empty
+            # one read whole (CODING_STANDARDS.md -> "A check fails closed"): a dict would otherwise
+            # iterate as its keys, match no title and read as a backfill.
+            if not isinstance(rows, list):
+                raise TypeError("not a list")
             count = len(rows)
             numbers = [r["number"] for r in rows
                        if isinstance(r, dict) and isinstance(r.get("title"), str)
@@ -236,6 +256,43 @@ def window(repo: pathlib.Path, date: str, issue: int) -> dict:
     record.update(judged)
     record["unreadCount"] = len(record["unread"])
     return record
+
+
+def bounded(record: dict) -> str:
+    """The record as one JSON line of at most RECORD_BOUND bytes. The checkpoint never grows it, but
+    each gap is named: one unread entry per distinct gh failure of the comment reads (each naming its
+    issues) and one per boundary that is no timestamp, and failed joins the gaps of a read with no
+    checkpoint. Many distinct failures, or many malformed boundaries, would otherwise print a record
+    past the bound a courier's return is kept to (#1649). Past the bound, failed is cut to its head and
+    the unread entries that do not fit are folded into one that counts them, so the record still says
+    something went unread and the checkpoint is kept; unreadCount stays the length of unread, which the
+    courier read holds. The run log holds the same bounded record."""
+    def line() -> str:
+        return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+
+    def fits() -> bool:
+        return len(line().encode("utf-8")) <= RECORD_BOUND
+
+    if fits():
+        return line()
+    failed = record["failed"].encode("utf-8")
+    if len(failed) > FAILED_HEAD:
+        record["failed"] = (failed[:FAILED_HEAD].decode("utf-8", errors="ignore")
+                            + f" ... cut to keep the record within {RECORD_BOUND} bytes")
+    unread = list(record["unread"])
+    for keep in range(len(unread), -1, -1):
+        folded = len(unread) - keep
+        record["unread"] = unread[:keep] + (
+            [f"{folded} more went unread, left out to keep the record within {RECORD_BOUND} bytes"]
+            if folded else [])
+        record["unreadCount"] = len(record["unread"])
+        if fits():
+            return line()
+    # The last resort: the lookup's rows that are no Overnight issue, which judgeLookup never counts.
+    record["listing"] = [r for r in record["listing"]
+                         if isinstance(r.get("title"), str) and TITLE.match(r["title"])]
+    record["listingCount"] = len(record["listing"])
+    return line()
 
 
 def main(argv: list[str]) -> int:
@@ -264,14 +321,14 @@ def main(argv: list[str]) -> int:
     run_log = repo / ".scratch" / "overnight" / "log" / (f"morning-{found}" if found else f"morning-issue-{args.issue}")
     path = run_log / "followups-window.json"
     record["log"] = str(path)
-    line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+    line = bounded(record)
     try:
         run_log.mkdir(parents=True, exist_ok=True)
         path.write_text(line + "\n", encoding="utf-8")
     except OSError as error:
         record["unread"].append(f"the run log {path}: {error}")
         record["unreadCount"] = len(record["unread"])
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        line = bounded(record)
     print(line)
     whole = not (record["lookupError"] or record["refused"] or record["failed"] or record["unread"])
     return 0 if whole else 1
