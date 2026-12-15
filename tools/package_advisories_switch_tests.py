@@ -19,8 +19,10 @@ CI runs this companion in its Build and test job, which has the SDK, before that
 
 **What a code does** is read from the evaluated properties by NuGet's rule, `verdict()` below:
 NoWarn silences a code; otherwise it is an error when WarningsAsErrors names it, or when
-TreatWarningsAsErrors is true and WarningsNotAsErrors does not name it; otherwise it warns. #1752
-measured that rule with a real restore of a package with a high advisory (Newtonsoft.Json 12.0.1,
+TreatWarningsAsErrors is true and WarningsNotAsErrors does not name it; otherwise it warns. NuGet
+documents the four properties it honours (https://learn.microsoft.com/en-us/nuget/reference/errors-and-warnings,
+the configuration properties table) but not which wins when WarningsAsErrors and WarningsNotAsErrors
+both name a code, so #1752 measured that rule with a real restore of a package with a high advisory (Newtonsoft.Json 12.0.1,
 GHSA-5crp-9r3c-p9vr) under a copy of the props, and TheRuleIsWhatARestoreDid holds the rule to
 those measurements. One of them answers the ticket's first premise: with the condition dropped
 from the `!= 'true'` group, CI's restore still failed, because WarningsAsErrors wins over
