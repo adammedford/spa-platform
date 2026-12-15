@@ -1,5 +1,5 @@
 {
- "note": "The records tools/follow_ups_reader.py prints, for morning_tests.mjs to serve as the window courier's returns (#1714). Written by running tools/follow_ups_reader_tests.py --write-fixture, which runs that companion's fixture scenarios (a window with a checkpoint, a backfill with none) against its gh and date doubles, with its temporary directory replaced by /tmp/follow-ups-reader-fixture. That companion's FixtureKeys fails when a record the reader prints and the one held here differ in a key, so a record's shape changes in the reader, this file and the script together.",
+ "note": "The records tools/follow_ups_reader.py prints, for morning_tests.mjs to serve as the window and discovery couriers' returns (#1714, #1716). Written by running tools/follow_ups_reader_tests.py --write-fixture, which runs that companion's fixture scenarios (a window with a checkpoint, a backfill with none, and a discovery read of one pull request) against its gh and date doubles, with its temporary directory replaced by /tmp/follow-ups-reader-fixture. That companion's FixtureKeys fails when a record the reader prints and the one held here differ in a key, so a record's shape changes in the reader, this file and the script together.",
  "window": {
   "step": "window",
   "date": "2026-10-21",
@@ -25,7 +25,7 @@
   "unread": [],
   "unreadCount": 0,
   "failed": "",
-  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.txt"
  },
  "backfill": {
   "step": "window",
@@ -52,6 +52,67 @@
   "unread": [],
   "unreadCount": 0,
   "failed": "",
-  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.json"
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-window.txt"
+ },
+ "discovery": {
+  "step": "discovery",
+  "date": "2026-10-21",
+  "page": 1,
+  "status": "done",
+  "window": {
+   "date": "2026-10-21",
+   "issue": 0,
+   "since": "2026-10-29T10:00:00Z",
+   "source": "https://github.com/adammedford/spa-platform/issues/226#issuecomment-1",
+   "startedAt": "2026-10-30T09:00:00Z"
+  },
+  "progress": {
+   "read": 1,
+   "of": 1
+  },
+  "counts": {
+   "open": 0,
+   "merged": 1,
+   "comments": 1,
+   "reviews": 0
+  },
+  "unread": [],
+  "unreadCount": 0,
+  "applyTickets": [
+   {
+    "number": 900,
+    "title": "Apply Q3 of Overnight 2026-10-21 to #301",
+    "url": "https://github.com/adammedford/spa-platform/issues/900",
+    "state": "OPEN",
+    "author": {
+     "login": "adammedford"
+    },
+    "raisedBy": "**Raised by:** #226, Q3, confirmed at https://example.invalid/c"
+   }
+  ],
+  "applyTicketsCount": 1,
+  "applyTicketsError": "",
+  "ownership": "```\n* integrator\n```\n",
+  "ownershipBytes": 21,
+  "fetch": {
+   "page": 1,
+   "pages": 1,
+   "total": 1,
+   "first": 0,
+   "entries": [
+    {
+     "pr": 811,
+     "url": "https://github.com/adammedford/spa-platform/pull/811#issuecomment-1",
+     "kind": "comment",
+     "at": "2026-10-29T11:00:00Z",
+     "bytes": 270,
+     "tail": 0,
+     "association": "OWNER",
+     "state": ""
+    }
+   ]
+  },
+  "failed": "",
+  "log": "/tmp/follow-ups-reader-fixture/repo/.scratch/overnight/log/morning-2026-10-21/followups-discovery.txt"
  }
 }
