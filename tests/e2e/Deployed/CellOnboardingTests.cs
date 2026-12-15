@@ -473,6 +473,7 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_primary_rollout_that_has_not_completed_is_refused_before_any_plan(string? rollout)
     {
         // services-stable returned while rolloutState was still IN_PROGRESS (#467), so the count alone does not show it.
+        // Mutation: dropping the rollout clause from ServiceRollout.Unsteady (PrimaryRollout == "never") fails each case.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
@@ -485,6 +486,7 @@ public sealed class CellOnboardingTests : IDisposable
     [Fact]
     public async Task Two_deployments_are_refused_before_any_plan()
     {
+        // Mutation: dropping the deployment-count clause from ServiceRollout.Unsteady (Deployments == 99) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
@@ -498,6 +500,7 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_service_ecs_does_not_find_is_refused_before_any_plan()
     {
         // The answer holds failures beside services (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeServices.html); no service to read must not pass for a steady one.
+        // Mutation: dropping the deployment-count clause from ServiceRollout.Unsteady (Deployments == 99) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
@@ -510,6 +513,7 @@ public sealed class CellOnboardingTests : IDisposable
     [Fact]
     public async Task One_deployment_that_is_not_the_primary_is_refused_before_any_plan()
     {
+        // Mutation: dropping the rollout clause from ServiceRollout.Unsteady (PrimaryRollout == "never") reaches the list's clause and fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
@@ -523,6 +527,7 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_primary_running_below_its_desired_count_is_refused_before_any_plan()
     {
         // Two tasks are listed, so only the deployment's own count shows this one.
+        // Mutation: refusing only a primary running above its desired count (PrimaryRunning > PrimaryDesired in ServiceRollout.Unsteady) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
@@ -538,6 +543,7 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task Listed_tasks_that_do_not_number_the_desired_count_are_refused_before_any_plan(int listed)
     {
         // The deployment's own counts are right, so only the list shows this one.
+        // Mutation: refusing only more listed tasks than desired (listedRunning > PrimaryDesired in ServiceRollout.Unsteady) fails the one-task case.
         RunningTask[] tasks = [Gateway, Other, new("c0ffee00c0ff", Gateway.Revision, Gateway.StartedAt)];
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
@@ -552,6 +558,7 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_service_steady_at_no_tasks_is_refused_before_any_plan()
     {
         // Every count agrees at zero, and spactl wait refuses an empty --instances after the apply.
+        // Mutation: dropping the no-running-task clause from ServiceRollout.Unsteady (listedRunning < 0) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[]],

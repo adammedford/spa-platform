@@ -53,6 +53,7 @@ public sealed class ContinuityRunTests : IDisposable
     public async Task A_rerun_reads_the_earlier_evidence_and_spends_only_the_attempts_left()
     {
         // The recorded earlier file: seven attempts spent, all on one task.
+        // Mutation: looping to ContinuityBounds.MaxAttempts in place of the budget's attempts (ContinuityRun.TwoTaskRowAsync) makes ten and fails this test.
         RowEvidence earlier = new("row3", 7, 300, Verdict.NotProved, "no attempt of 7 placed session-1 and session-2 on two different tasks", [], []);
         await File.WriteAllTextAsync(Path.Combine(directory, "row3.json"), JsonSerializer.Serialize(earlier), Ct);
 
@@ -106,7 +107,8 @@ public sealed class ContinuityRunTests : IDisposable
     public async Task A_rerun_stops_attempting_once_the_wall_time_left_is_spent()
     {
         // The earlier file leaves 8 attempts and 0.2 s: one attempt of 0.3 s spends the wall time, so the
-        // loop stops there rather than at the attempts (Q144, Q148).
+        // loop stops there rather than at the attempts (Q144, Q148). Mutation: dropping the wall-time bound from
+        // ContinuityRun.TwoTaskRowAsync's loop spends every attempt left and fails this test.
         RowEvidence earlier = new("row3", 2, ContinuityBounds.MaxWall.TotalSeconds - 0.2, Verdict.NotProved, "earlier", [], []);
         await File.WriteAllTextAsync(Path.Combine(directory, "row3.json"), JsonSerializer.Serialize(earlier), Ct);
 
@@ -136,6 +138,7 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task A_fresh_directory_is_a_full_budget_and_a_passing_attempt_ends_the_row()
     {
+        // Mutation: ending the loop only on a failure (Verdict.Failed in ContinuityRun.TwoTaskRowAsync) goes on past the pass and fails this test.
         List<CellLine> lines = [];
         Step control = Sent("control", route: "health");
         lines.Add(Line(TaskA, control));
@@ -367,6 +370,7 @@ public sealed class ContinuityRunTests : IDisposable
     public async Task No_cookie_or_ticket_reaches_a_step_a_verdict_or_an_evidence_file()
     {
         // The session's cookies, and a response that echoes them back in a Set-Cookie and in its body.
+        // Mutation: SessionCookies.ToString returning Reveal() prints the canary and fails this test.
         SessionCookies cookies = new($"__Host-spa-session={Canary}; __Host-spa-csrf={Canary}");
         HttpRequestMessage? seen = null;
         TracedClient client = new((request, _) =>
@@ -504,6 +508,7 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task Row6s_tasks_carry_their_timestamps_and_the_gateway_containers_digest()
     {
+        // Mutation: ContinuityEcs.GatewayContainer as "gw" reads no digest and fails this test.
         EcsTaskState task = Assert.Single(await new ContinuityEcs(Cell, Ecs((TaskA, "RUNNING")).Runner()).ListedAsync(Ct));
 
         Assert.Equal(new EcsTask(TaskA, new DateTimeOffset(2026, 10, 28, 2, 0, 0, 123, TimeSpan.Zero), null, "sha256:aaaa"), task.Task);
@@ -528,6 +533,7 @@ public sealed class ContinuityRunTests : IDisposable
     {
         // RollingDeployAsync asks by id with no list before it, and its "every old task stopped" is true of a shorter list.
         // Stopped tasks stay describable for at least an hour (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeTasks.html) and row 6's bound is 40 minutes.
+        // Mutation: dropping #1142's refusal from ContinuityEcs.DescribeAsync answers for TaskA alone and fails this test.
         RecordedRunner runner = Ecs((TaskA, "RUNNING")).Runner();
 
         InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => new ContinuityEcs(Cell, runner).DescribeAsync([TaskA, TaskB], Ct));

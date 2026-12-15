@@ -36,6 +36,7 @@ public sealed class CellRuleLogTests
     [Fact]
     public async Task Only_a_request_line_with_the_rule_for_the_named_app_counts()
     {
+        // Mutation: dropping the app check from CellRuleLog.AssertLoggedAsync takes app2's line for app1 and fails this test.
         string trace = Trace();
         CellRuleLog log = Log(new CellAnswers().WithLines(Lines(
             """{"msg":"Refused under gate.origin","rule":"gate.origin","app_id":"app1","trace_id":"t","span_id":"s"}""",
@@ -54,6 +55,7 @@ public sealed class CellRuleLogTests
     public async Task A_second_assertion_of_the_same_rule_needs_a_line_of_its_own()
     {
         // N-06 refuses four times with one rule, N-07 three: each assertion must see its own refusal.
+        // Mutation: granting every claim in CellRuleLog.TryClaim lets the third assertion take a line already claimed and fails this test.
         string trace = Trace();
         CellRuleLog log = Log(new CellAnswers().WithLines(Lines(
             Request(trace, "01", "host.unknown", null),
@@ -71,6 +73,7 @@ public sealed class CellRuleLogTests
     public async Task A_claim_holds_across_readers_in_the_process_as_the_cells_one_log_does()
     {
         // Every stack in a sitting reads the one log group, so a later stack must not reuse an earlier one's line.
+        // Mutation: granting every claim in CellRuleLog.TryClaim lets the second reader take the first one's line and fails this test.
         string trace = Trace();
         RecordedRunner runner = new CellAnswers().WithLines(Lines(Request(trace, "01", "path.reserved", "app1"))).Runner();
 
