@@ -63,9 +63,53 @@ internal sealed class HarnessSource : ISweepSource
     {
         lock (gate)
         {
-            recorded.Add(new Canary(kind, value));
+            Add(kind, value);
         }
     }
+
+    /// <summary>
+    /// Records a value the gateway read, stored or sent, under <paramref name="kind"/>, once per kind: a
+    /// recorder sees the same token at every ticket write and the same cookie on many responses (#1696
+    /// ticket 1b). A value already recorded under another kind is recorded under this one too, so an ID
+    /// token hint is on the list beside the ID token the session store recorded.
+    /// </summary>
+    public void RecordOnce(string kind, string value)
+    {
+        lock (gate)
+        {
+            if (!pairs.Contains((kind, value)))
+            {
+                Add(kind, value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records a value under <paramref name="kind"/> only when it is not on the list under any kind: a
+    /// secret the harness minted keeps the kind its secret step gave it when the gateway reads it back
+    /// (#1696 Q1).
+    /// </summary>
+    public void RecordUnlessKnown(string kind, string value)
+    {
+        lock (gate)
+        {
+            if (!known.Contains(value))
+            {
+                Add(kind, value);
+            }
+        }
+    }
+
+    // Under the gate.
+    private void Add(string kind, string value)
+    {
+        recorded.Add(new Canary(kind, value));
+        pairs.Add((kind, value));
+        known.Add(value);
+    }
+
+    private readonly HashSet<(string Kind, string Value)> pairs = [];
+    private readonly HashSet<string> known = new(StringComparer.Ordinal);
 
     public IReadOnlyList<string> Rendered => Read(live => live.Log.Rendered, frozen => frozen.Rendered);
 
