@@ -208,7 +208,6 @@ for definition in "$DEFINITIONS"/*.json; do
   SEEDED=$((SEEDED + 1))
 done
 
-
 # --- 4 ---------------------------------------------------------------------------------------------
 
 SHELL_COUNT=0
