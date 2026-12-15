@@ -611,6 +611,15 @@ real stage.
 a console formatter is configured, as the rendered lines stdout would carry. _Avoid_: log double,
 recording logger, logger provider.
 
+**Canary** — a value that may never appear in a log line, held with its kind: one a suite plants and
+sends, or a credential the gateway test harness minted, saw issued or saw set. _Avoid_: secret list,
+token list, for the set of them.
+
+**Never-logged search** — N-16's search of the lines a gateway test harness logged for every canary:
+in the rendered form stdout would carry, and in the records' text as well only when a caller asks for
+that stricter reading. Its run-wide form, the sweep, searches every harness a suite's run started,
+once, after the last test. _Avoid_: leak scan, canary check.
+
 **Terminal** — the last middleware of a test host, standing for every stage after the ones under
 test and answering in a way a rejection cannot imitate. _Avoid_: endpoint, handler, sink.
 
