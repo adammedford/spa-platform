@@ -94,13 +94,18 @@ public sealed class SignInDriverTests
     {
         // Mutation that turns it red: a driver that recognises the step one hop late (requests /bff/chain
         // and stops at the hop it redirects to) puts the step among the exchanges, and returns orders'
-        // authorization request rather than /bff/chain.
+        // authorization request rather than /bff/chain. And a driver that drops the return path starts
+        // at a bare /bff/login.
         await using GatewayHarness harness = await GatewayHarness.StartAsync(
             GatewayHarnessOptions.Shell(2) with { KeyRing = KeyRingSharing.OneParameterStore }, Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
 
         Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, ReturnUrl, Ct);
+
+        Uri login = browser.Exchanges[0].Url;
+        Assert.Equal(shell.Url("/bff/login").ToString(), login.GetLeftPart(UriPartial.Path));
+        Assert.Equal(ReturnUrl, Query(login).GetValueOrDefault("returnUrl"));
 
         Assert.Equal(shell.Url("/bff/chain").ToString(), step.GetLeftPart(UriPartial.Path));
         Assert.False(string.IsNullOrEmpty(Query(step).GetValueOrDefault("c")));
@@ -232,7 +237,8 @@ public sealed class SignInDriverTests
     public async Task The_first_chain_step_on_an_app_with_no_fragments_throws_naming_the_stop_and_the_shell_and_no_secret()
     {
         // Mutation that turns it red: a failure message that names each hop by its whole URL carries the
-        // callback's code and state.
+        // callback's code and state. And a failure message that leaves out the hops requested names
+        // where the login ended but not how it got there.
         await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
@@ -242,6 +248,7 @@ public sealed class SignInDriverTests
 
         Assert.Contains("FirstChainStep", thrown.Message, StringComparison.Ordinal);
         Assert.Contains($"GET {app.Url("/")} -> 200", thrown.Message, StringComparison.Ordinal);
+        Assert.Contains($"Hops requested: GET {app.Url("/bff/login")} -> ", thrown.Message, StringComparison.Ordinal);
 
         Dictionary<string, string> callback = Query(Assert.Single(browser.Exchanges, e => e.Url.AbsolutePath == "/signin-oidc").Url);
         string[] secrets = [callback["code"], callback["state"], .. browser.AllCookies.Select(cookie => cookie.Value).Where(v => v.Length >= 16)];
