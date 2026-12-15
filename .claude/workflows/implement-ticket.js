@@ -10,7 +10,7 @@ export const meta = {
     { title: 'Prove', detail: 'after a passing check, a courier runs the tool\'s prove, again while its record says running: each saved mutation patch re-run in a throwaway worktree at the checked head' },
     { title: 'Review', detail: 'a Standards and a Spec agent pre-review the diff by sha in fresh contexts; each suspected finding goes to a skeptic told to refute it; a box prove did not prove is a finding of the script\'s own; findings already seen are dropped' },
     { title: 'Repair', detail: 'one agent fixes the surviving findings or a red check and saves again each patch its change stops applying; its new head goes back to Check; two rounds at most, and a red last check runs release' },
-    { title: 'Hand over', detail: 'a run that ends done hands its outstanding findings to a courier, which writes them where the tool\'s handover --findings reads them; the handover itself, and any push, is the session\'s' },
+    { title: 'Hand over', detail: 'a run that ends done hands its outstanding findings to a writer agent, which writes them where the tool\'s handover --findings reads them; the handover itself, and any push, is the session\'s' },
   ],
 }
 
@@ -18,8 +18,9 @@ export const meta = {
 // The workflow half of the foreground implement harness (#1563, built under #1565, #1566 and #1567),
 // as far as a built, checked, proved and pre-reviewed branch whose findings the hand-over reads.
 // tools/implement_ticket.py decides what code can decide and
-// writes each step's record; this script starts the agents that judge (the planner, the builder) and
-// the couriers that run one tool command each, and routes on the records they return. A Workflow
+// writes each step's record; this script starts the agents that judge (the planner, the builder),
+// the couriers that run one tool command each and the writer agent that saves the findings for the
+// hand-over, and routes on the records the couriers return. A Workflow
 // script has no filesystem and no network, so every read of git, the issue or a log is the tool's.
 // A courier that garbles a record cannot cause a bad hand-over: each later tool step reads the records
 // and git from disk, not from what this script was told.
@@ -47,7 +48,7 @@ export const meta = {
 // that changes nothing, the run ends, done with what is left as findings.outstanding when the last
 // check passed, and failed with release run when it was red. So the head a run ends done on always has
 // both a passing check and a prove record, which the hand-over reads (#1567): a done run hands
-// findings.outstanding to a courier, which writes it to FINDINGS_FILE, and its next is the tool's
+// findings.outstanding to a writer agent, which writes it to FINDINGS_FILE, and its next is the tool's
 // `handover --findings` on that file, then the review-queue launch and `land`. The
 // pre-review is not a review record (docs/agents/review.md -> "Landing or holding"): nothing here
 // writes one, and the record still comes from a fresh top-level session Adam starts.
@@ -546,19 +547,19 @@ for (;;) {
   whose = `repair:${round} returned`
 }
 
-// The run ends on a check that passed, with prove and the pre-review run on its head. A courier writes
+// The run ends on a check that passed, with prove and the pre-review run on its head. A writer agent writes
 // the outstanding findings, an empty list included, so the file handover reads is never an earlier
 // run's.
 phase('Hand over')
 const WROTE = { type: 'object', properties: { written: { type: 'boolean' }, path: { type: 'string' } }, required: ['written', 'path'] }
-const findingsPrompt = `You are a courier. Write the JSON on the FINDINGS line below, unchanged, as the whole content of ${FINDINGS_FILE}, replacing any file there, with the Write tool. Write nothing else, edit no other file and run no command.
+const findingsPrompt = `You are a writer agent. Write the JSON on the FINDINGS line below, unchanged, as the whole content of ${FINDINGS_FILE}, replacing any file there, with the Write tool. Write nothing else, edit no other file and run no command.
 FINDINGS: ${JSON.stringify({ outstanding: findings.outstanding })}
 Return written true and path ${FINDINGS_FILE} once it is written; written false when it could not be.`
 const wrote = await agent(findingsPrompt, { label: 'findings', phase: 'Hand over', schema: WROTE, effort: 'low' })
 const findingsWritten = !!(wrote && wrote.written === true && wrote.path === FINDINGS_FILE)
 const passedOn = lastPass.head
 const handover = `${TOOL} handover ${ISSUE} --findings ${FINDINGS_FILE}`
-const unwritten = findingsWritten ? '' : ` The findings courier did not confirm writing ${FINDINGS_FILE}: first write it yourself as {"outstanding": <this return's findings.outstanding>}, so handover does not read an earlier run's.`
+const unwritten = findingsWritten ? '' : ` The findings writer did not confirm writing ${FINDINGS_FILE}: first write it yourself as {"outstanding": <this return's findings.outstanding>}, so handover does not read an earlier run's.`
 return ends({
   done: true, branch: begun.branch, worktree: WT, head: passedOn, fork: lastPass.fork, seams: SEAMS, build, check: lastPass,
   findingsFile: FINDINGS_FILE, findingsWritten,
