@@ -106,10 +106,11 @@ lookup form reads the whole description and words the link sentence as land.sh p
 three rows marked `locales` under C.UTF-8, which put bytes outside ASCII through the lookup form's
 reads of gh and git. Its hand-written ClosesTests keep what only a real run shows (a merge's
 message never counts, the head fetched by sha before its commits are read, --unreviewed lifting
-nothing, unreadable commits and an unreadable description refused, the owner/repo form's sentence)
-and the pure-rule cases #745 left in place. A change to the reader earns this companion through the
-line below, since the lookup form is proved only here, and so does a change to the table, since four
-of its rows run here and a workflow companion earns it through its directory.
+nothing, unreadable commits and an unreadable description refused, the unnamed tickets' and the
+owner/repo form's sentences in the lookup form's wording) and the pure-rule cases #745 left in
+place. A change to the reader earns this companion through the line below, since the lookup form is
+proved only here, and so does a change to the table, since four of its rows run here; a change to
+the table also earns every workflow companion through its directory.
 
 Checkout inputs: .claude/workflows/fixtures/closing-references.json tools/closing_references.py
 
