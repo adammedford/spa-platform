@@ -41,12 +41,18 @@ public static class PlatformRegistryExtensions
         // The SDK clients take their region and credentials from the environment: the ECS task role and
         // AWS_REGION in the cell, a profile on a workstation (the SDK's default chains,
         // https://docs.aws.amazon.com/sdk-for-net/v4/developer-guide/creds-assign.html). Each is built on
-        // first use, not here, because its constructor throws when no region is configured.
-        services.TryAddSingleton<IAmazonSimpleSystemsManagement>(_ => new AmazonSimpleSystemsManagementClient());
-        services.TryAddSingleton<IAmazonS3>(_ => new AmazonS3Client());
+        // first use, not here, because its constructor throws when no region is configured. Each one's
+        // attempts are bounded (Bounded, below).
+        services.TryAddSingleton<IAmazonSimpleSystemsManagement>(_ => new AmazonSimpleSystemsManagementClient(
+            Bounded(new AmazonSimpleSystemsManagementConfig())));
+        services.TryAddSingleton<IAmazonS3>(_ => new AmazonS3Client(Bounded(new AmazonS3Config())));
 
-        // One instance for the process: the cache is the point (plan row 2.5).
-        services.TryAddSingleton<IClientSecretSource, ParameterStoreClientSecretSource>();
+        // One instance for the process: the cache is the point (plan row 2.5). The clock is the
+        // container's, so its retired versions age on the same clock as everything else (#1759).
+        services.TryAddSingleton<IClientSecretSource>(provider => new ParameterStoreClientSecretSource(
+            provider.GetRequiredService<IAmazonSimpleSystemsManagement>(),
+            provider.GetRequiredService<ILogger<ParameterStoreClientSecretSource>>(),
+            provider.GetRequiredService<TimeProvider>()));
 
         // Registry:Bucket. Phase 1 has one bucket for the registry and every release
         // (platform-config.schema.json, Assets:Bucket), so this store also reaches the assets task 2.4
@@ -67,10 +73,29 @@ public static class PlatformRegistryExtensions
             provider.GetRequiredService<PlatformPolicy>(),
             provider.GetRequiredService<LiveRegistry>(),
             provider.GetRequiredService<IOptions<RegistrySourceOptions>>().Value.Key!,
-            provider.GetRequiredService<ILogger<RegistrySource>>()));
+            provider.GetRequiredService<ILogger<RegistrySource>>(),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddHostedService<RegistryPoller>();
 
         return builder;
+    }
+
+    /// <summary>
+    /// A default client stops waiting on a dead endpoint (#1759, decided on #1586 Q1). Without this, the
+    /// S3 client's connect never times out and its attempt runs for days, and Parameter Store's attempt
+    /// runs 100 s (#1581). A 2 s connect and a 3 s attempt, with the Standard mode's two retries and its
+    /// backoff of up to 1 s and then 2 s between them, end within about 9 s, so a healthy third attempt
+    /// still starts inside <see cref="RegistrySource"/>'s 10 s deadlines; and the key ring's synchronous
+    /// calls, which carry no token, end within about 12 s instead of minutes. The settings are constants,
+    /// not configuration: an adopter gets them with none.
+    /// </summary>
+    private static T Bounded<T>(T config) where T : Amazon.Runtime.ClientConfig
+    {
+        config.ConnectTimeout = TimeSpan.FromSeconds(2);
+        config.Timeout = TimeSpan.FromSeconds(3);
+        config.RetryMode = Amazon.Runtime.RequestRetryMode.Standard;
+        config.MaxErrorRetry = 2;
+        return config;
     }
 
     /// <summary>

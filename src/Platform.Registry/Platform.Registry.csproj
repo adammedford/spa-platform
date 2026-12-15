@@ -6,6 +6,12 @@
     <ProjectReference Include="../Platform.Abstractions/Platform.Abstractions.csproj" />
   </ItemGroup>
 
+  <!-- #1759: the tests read the deadlines, the failure token and a reference's tier, which stay
+       internal so neither IClientSecretSource nor the public surface changes. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Platform.Registry.Tests" />
+  </ItemGroup>
+
   <!-- Plan row 2.1: "schema check" in the one library the gateway and spactl share. The 8.0.5 pin is
        the MIT release line (docs/dependencies.md -> "Decided", D-1, which records the revisit trigger).
        Only RegistrySchemas touches it, so a different engine is a change to one file. -->
