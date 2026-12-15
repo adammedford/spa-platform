@@ -111,9 +111,7 @@ public sealed class RefreshAcrossHostsTests
         using TestBrowser browser = harness.CreateBrowser(() => target);
 
         harness.Idp.Faults.RefreshRotationGrace = CellGrace;
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, app, Ct);
         string? superseded = Assert.Single(harness.Idp.Grants, grant => grant.GrantType == "authorization_code").RefreshTokenIssued;
 
         // A's refresh: the provider rotates, then holds the answer two seconds, and A dies in that gap.
@@ -209,9 +207,7 @@ public sealed class RefreshAcrossHostsTests
         });
 
         harness.Idp.Faults.RefreshRotationGrace = grace;
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Ct);
         harness.Idp.Faults.TokenDelay = TimeSpan.FromMilliseconds(200);
         harness.Idp.Faults.RefreshAnswerDelay = TimeSpan.FromMilliseconds(200);
 

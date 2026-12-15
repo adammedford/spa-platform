@@ -571,9 +571,7 @@ internal sealed class TwoHostShell : IAsyncDisposable
         {
             TestBrowser onA = harness.CreateBrowser(() => harness.Hosts[0]);
             TestBrowser onB = harness.CreateBrowser(() => harness.Hosts[1]);
-            harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-            BrowserResponse landed = await Fragments.LoginAsync(onA, harness.App("shell"), "/", ct);
-            harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+            BrowserResponse landed = await harness.SignInWithExpiredAccessTokenAsync(onA, harness.App("shell"), ct);
             if (landed.StatusCode != HttpStatusCode.OK)
             {
                 throw new InvalidOperationException($"the sign-in on A ended at {landed}.");
