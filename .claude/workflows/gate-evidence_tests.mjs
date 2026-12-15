@@ -715,7 +715,7 @@ try {
     const named = (r, re) => r.result.reasons.some((x) => re.test(x)) && re.test(r.result.report.text)
     // Box 1: the committed register's row (P-07, Tier H) tiers P-07 H; the same row saying D tiers it
     // D, so the tier is the row's and not a default; with the row omitted, P-07 is unknown and has no
-    // evidence row; and an invented row, P-08 Tier D, tiers P-08 D, so the ids are read from the
+    // evidence row; and an invented row, P-99 Tier D, tiers P-99 D, so the ids are read from the
     // register's lines and never derived from the ids the gate requires (Q42 of #349).
     const p07 = { gates: { G3: { exitTest: 'P-07.', ids: ids(['P-07'], []), rows: [] } } }
     const h = await execute(newRepo(), { gate: 'G3' }, p07)
@@ -726,11 +726,11 @@ try {
     const none = await execute(newRepo(), { gate: 'G3' }, { ...p07, idTables: tables(EXPORT_LINES, without(REGISTER_LINES, 'P-07')) })
     if (!named(none, unknown('P-07')) || tableRow(none.result.report.text, 'P-07') || none.n('locate')) fail(`P-07 with its register row omitted: reasons ${JSON.stringify(none.result.reasons)}, located ${none.n('locate')}`)
     if (!named(none, /no test id the exit test of G3 names could be tiered/) || named(none, /names no test id/)) fail(`with P-07 its one id and unknown, the verdict says the exit test names no id: ${JSON.stringify(none.result.reasons)}`)
-    const p08 = { gates: { G3: { exitTest: 'P-08.', ids: ids(['P-08'], []), rows: [] } } }
-    const invented = await execute(newRepo(), { gate: 'G3' }, { ...p08, idTables: tables(EXPORT_LINES, after(REGISTER_LINES, 'P-07', '| P-08 | Invented check | Holds | D | none |')) })
-    if (required(invented, 'P-08') !== 'D' || named(invented, unknown('P-08'))) fail(`an invented register row tiering P-08 D: required ${required(invented, 'P-08')}, reasons ${JSON.stringify(invented.result.reasons)}`)
-    const notInvented = await execute(newRepo(), { gate: 'G3' }, p08)
-    if (!named(notInvented, unknown('P-08'))) fail(`P-08, in neither committed document, is not reported as unknown: ${JSON.stringify(notInvented.result.reasons)}`)
+    const p99 = { gates: { G3: { exitTest: 'P-99.', ids: ids(['P-99'], []), rows: [] } } }
+    const invented = await execute(newRepo(), { gate: 'G3' }, { ...p99, idTables: tables(EXPORT_LINES, after(REGISTER_LINES, 'P-07', '| P-99 | Invented check | Holds | D | none |')) })
+    if (required(invented, 'P-99') !== 'D' || named(invented, unknown('P-99'))) fail(`an invented register row tiering P-99 D: required ${required(invented, 'P-99')}, reasons ${JSON.stringify(invented.result.reasons)}`)
+    const notInvented = await execute(newRepo(), { gate: 'G3' }, p99)
+    if (!named(notInvented, unknown('P-99'))) fail(`P-99, in neither committed document, is not reported as unknown: ${JSON.stringify(notInvented.result.reasons)}`)
     // Box 2: G3's "P-01 to P-06." gives no tier, so the committed register's table of the export's
     // untiered rows does: P-01 to P-03 H, P-04 to P-06 D, and none of them is a duplicate of its export
     // row, since that table defines no check (Q40 of #349). Swapped in that table, the tiers swap, so
@@ -799,7 +799,7 @@ try {
     // The negatives, each refused before any Locate agent, naming the gate, the id and why.
     for (const [label, served, a, why] of [
       ['a missing definition', { gateRegister: { exists: true, lines: registerOf('G7', [['N-01', 'H']]) } }, { gate: 'G6' }, /G6 has no exit test: neither the gates table nor the gate register defines one/],
-      ['an unknown id', { gateRegister: g6([['N-01', 'H'], ['P-08', 'H']], []) }, { gate: 'G6' }, /the gate register's definition of G6 names P-08: P-08 is in neither docs\/plan\/04-tests\.md nor contracts\/test-ids\.md/],
+      ['an unknown id', { gateRegister: g6([['N-01', 'H'], ['P-99', 'H']], []) }, { gate: 'G6' }, /the gate register's definition of G6 names P-99: P-99 is in neither docs\/plan\/04-tests\.md nor contracts\/test-ids\.md/],
       ['a retired id', { gateRegister: g6([['N-01', 'H'], ['P-07', 'H']], []), idTables: tables(EXPORT_LINES, rewrite(REGISTER_LINES, 'P-07', '| H |', '| retired |')) }, { gate: 'G6' }, /the gate register's definition of G6 names P-07: P-07 is retired in contracts\/test-ids\.md, so it was not judged \(recorded by ADR-0016 decision 7/],
       ['G7 with only G6 defined', { gateRegister: g6() }, { gate: 'G7' }, /G7 has no exit test: neither the gates table nor the gate register defines one/],
       ['a gate both define', { gateRegister: { exists: true, lines: registerOf('G3', [['N-01', 'H']]) } }, { gate: 'G3' }, /G3 is defined twice: by the gates table of docs\/plan\/01-plan\.md and by the gate register contracts\/gates\.md/],
@@ -839,8 +839,8 @@ try {
     if (exportUnknown.result.refused || !exportUnknown.n('locate')) fail(`an unknown id in the export's exit test refused the run: ${JSON.stringify(exportUnknown.result.reasons)}`)
     // The committed register parses (a guard reads the thing it guards): every gate it defines is
     // admitted with no register problem named. G6 is defined there since #364, so the file must exist,
-    // G6 must be admitted from it, located and tiered by its Id | Tiers required table, and G7 and G8,
-    // which it does not define, must still be refused as having no exit test.
+    // G6 must be admitted from it, located and tiered by its Id | Tiers required table, and G7, which
+    // it does not define, must still be refused as having no exit test. G8 is defined since #1779.
     if (!GATE_REGISTER.exists) fail(`${GATES_DOC} is not committed, so G6 has no exit test (#364)`)
     else {
       const defined = [...new Set(GATE_REGISTER.lines.map((l) => cells(l)[0]).filter((c) => /^G\d+[a-z]?$/.test(c || '')))]
@@ -887,7 +887,7 @@ try {
       const have = g6rows.map(([id, t]) => `${id} ${t}`).sort().join(', ')
       if (want !== have) fail(`G6's committed ids table lists ${have}, where #364 Q2 and the register's #538 and #539 rows give ${want}`)
       if (!/Acceptance criteria/.test(committed.result.report.text)) fail('G6\'s criteria from the committed register are not in the report')
-      for (const gname of ['G7', 'G8']) {
+      for (const gname of ['G7']) {
         const r = await execute(newRepo(), { gate: gname }, {})
         if (!refusedFor(r, new RegExp(`${gname} has no exit test: neither the gates table nor the gate register defines one`))) fail(`${gname} with the committed ${GATES_DOC} was not refused as undefined: dispatched ${r.labels.join(', ')}; reasons ${JSON.stringify(r.result.reasons)}`)
       }
