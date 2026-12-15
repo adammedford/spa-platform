@@ -159,7 +159,7 @@ another team adopt this".
 | GAP-8 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on | Open. The log and metric schema, with error-to-log correlation, is specced in #1607, from the closed map #1580. |
 | GAP-9 | MR-7 | Package advisories only warn, and no cadence moves the pins | Open on #1679, the change request that fails CI on a high or critical advisory, decided on #1673. The image half and its pin cadence are ADR-0036 (#779, #1164); pins are swept by #82. |
 | GAP-10 | MR-8 | Platform configuration is not validated at start-up | Closed under the register's rule: #1400 merged in [6e15f39](https://github.com/adammedford/spa-platform/commit/6e15f39363342a9497cbaf40716360077ede1f7d). |
-| GAP-11 | MR-9 | A rollback across a session-record change is undefined | Open on #1678, which decides whether a deployed rollback with live durable sessions is owed; #1675 found that none has run. |
+| GAP-11 | MR-9 | A rollback across a session-record change is undefined | Open on #1678's decision. The same-format rollback is a deployed row of G9's sitting. The across-format half was deferred on 2026-12-13. It reopens with the first commit that changes `DynamoDbSessionStore.Format` or the session item's shape, which carries the reader of the previous format and a deployed rollback across the change. An unknown format reads as absent with one line (`DynamoDbProtocolTests`). |
 | GAP-12 | MR-10 | No support statement and no service objectives | Open. The support statement is the change request #1683; the service objectives are #1262. |
 
 ## Threats accepted rather than refused (GAP-13 to GAP-16)
