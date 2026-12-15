@@ -1044,14 +1044,9 @@ def with_git(case, *, repository: bool = True, origin: str | None = None, tag: s
     (case.bin / "git").symlink_to(cell.TOOL_WRAPPERS.wrapper("git", GIT))
     if not repository:
         return ""
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(case.home), "LC_ALL": "C",
-           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@example.invalid",
-           "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@example.invalid"}
 
     def git(*args: str) -> str:
-        return subprocess.run([GIT, "-C", str(case.repo), *args], env=env, check=True,
-                              capture_output=True, text=True).stdout.strip()
+        return git_in(case, *args)
 
     (case.repo / "NOTES").write_text("tracked\n")
     git("init", "-q")
@@ -1062,6 +1057,17 @@ def with_git(case, *, repository: bool = True, origin: str | None = None, tag: s
     if tag is not None:
         git("tag", "-a", "-m", tag, tag)
     return git("rev-parse", "HEAD")
+
+
+def git_in(case, *args: str) -> str:
+    """Git in the case's checkout, for a case's setup, reading no configuration of this machine's
+    user."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(case.home), "LC_ALL": "C",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_AUTHOR_NAME": "case", "GIT_AUTHOR_EMAIL": "case@example.invalid",
+           "GIT_COMMITTER_NAME": "case", "GIT_COMMITTER_EMAIL": "case@example.invalid"}
+    return subprocess.run([GIT, "-C", str(case.repo), *args], env=env, check=True,
+                          capture_output=True, text=True).stdout.strip()
 
 
 def build_arguments(test: unittest.TestCase, case) -> dict[str, str]:
@@ -1092,14 +1098,21 @@ class DeployBuildsTheImageWithItsSourceCommitAndVersion(cell.CompanionTestCase):
                 case = cell.Case(self, outputs=True, world=seeded_world())
                 if git:
                     with_git(case, repository=repository)
-                self.assertEqual({name: "unset" for name in BUILD_ARGUMENTS}, self.deployed(case))
+                # Git stops its search for a repository at the case's directory, so a temporary
+                # directory inside some repository of this machine's cannot make this one inside.
+                env = case.env(GIT_CEILING_DIRECTORIES=str(case.dir))
+                self.assertEqual({name: "unset" for name in BUILD_ARGUMENTS}, self.deployed(case, env=env))
 
     def test_the_source_is_the_origin_without_its_userinfo(self):
         for origin, source in (("https://user:token@github.com/owner/repo.git", "https://github.com/owner/repo.git"),
                                ("https://token@github.com/owner/repo.git", "https://github.com/owner/repo.git"),
                                ("https://github.com/owner/repo.git", "https://github.com/owner/repo.git"),
                                ("ssh://git@github.com/owner/repo.git", "ssh://github.com/owner/repo.git"),
-                               ("git@github.com:owner/repo.git", "github.com:owner/repo.git")):
+                               ("git@github.com:owner/repo.git", "github.com:owner/repo.git"),
+                               # A local path is not git's scp-like form: a slash before its first
+                               # colon, or no colon at all, and it is passed as it is.
+                               ("/srv/git/a@b:c.git", "/srv/git/a@b:c.git"),
+                               ("mirror@local", "mirror@local")):
             with self.subTest(origin=origin):
                 case = cell.Case(self, outputs=True, world=seeded_world())
                 with_git(case, origin=origin)
@@ -1126,6 +1139,13 @@ class DeployBuildsTheImageWithItsSourceCommitAndVersion(cell.CompanionTestCase):
         head = with_git(case)
         (case.repo / "NOTES").write_text("changed\n")
         # deployed() asserts the run's exit status 0.
+        self.assertEqual(f"{head}-dirty", self.deployed(case)["REVISION"])
+
+    def test_a_staged_change_alone_builds_as_dirty(self):
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        head = with_git(case)
+        (case.repo / "NOTES").write_text("changed\n")
+        git_in(case, "add", "NOTES")
         self.assertEqual(f"{head}-dirty", self.deployed(case)["REVISION"])
 
     def test_the_version_is_spa_build_version_and_never_a_gate_tag(self):
@@ -1178,8 +1198,9 @@ class DeployRefusesARegistryTheCheckoutCannotRead(cell.CompanionTestCase):
         self.assertEqual([], [c for c in case.calls("terraform") if c.get("command") in ("plan", "apply")])
         self.assertNoUnexpectedCall(case)
 
-    def test_each_value_the_checkout_s_enum_accepts_passes(self):
-        accepted = json.loads((cell.ROOT / "contracts" / "registry.schema.json").read_text())["properties"]["schemaVersion"]["enum"]
+    def test_each_value_the_checkout_s_schema_accepts_passes(self):
+        rule = json.loads((cell.ROOT / "contracts" / "registry.schema.json").read_text())["properties"]["schemaVersion"]
+        accepted = rule["enum"] if "enum" in rule else [rule["const"]]
         for live in accepted:
             with self.subTest(live=live):
                 case, result = self.run_with(live)

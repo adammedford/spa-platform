@@ -492,11 +492,11 @@ build_and_push() {
 #
 # The checkout's origin URL without any userinfo@, so a token in the URL never reaches a label: from
 # a URL's authority (RFC 3986, section 3.2), and from git's scp-like user@host:path form; unset
-# outside git or with no origin. The configured URL, before any insteadOf rewrite.
+# outside git or with no origin, git absent among them: a command not found fails as git outside a
+# repository does. The configured URL, before any insteadOf rewrite.
 build_source() {
   local url scheme rest authority head
-  if ! command -v git > /dev/null 2>&1 ||
-    ! url="$(git -C "$REPO_ROOT" config --get remote.origin.url 2> /dev/null)" || [ -z "$url" ]; then
+  if ! url="$(git -C "$REPO_ROOT" config --get remote.origin.url 2> /dev/null)" || [ -z "$url" ]; then
     printf 'unset'
     return 0
   fi
@@ -520,11 +520,11 @@ build_source() {
 }
 
 # HEAD's whole commit, with -dirty when a tracked file differs from it, staged or not (an untracked
-# file does not count); unset outside git. A dirty tree never fails the build: the label says so.
+# file does not count); unset outside git, or without it. A dirty tree never fails the build: the
+# label says so.
 build_revision() {
   local commit
-  if ! command -v git > /dev/null 2>&1 ||
-    ! commit="$(git -C "$REPO_ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2> /dev/null)"; then
+  if ! commit="$(git -C "$REPO_ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2> /dev/null)"; then
     printf 'unset'
     return 0
   fi
