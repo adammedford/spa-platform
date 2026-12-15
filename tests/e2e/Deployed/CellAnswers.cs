@@ -30,6 +30,9 @@ internal sealed class CellAnswers
     /// </summary>
     private const int UnscriptedExit = 255;
 
+    /// <summary>The registry object's key, contracts/platform-config.schema.json -> Registry.Key, written here and not taken from the reader.</summary>
+    private const string RegistryObject = "/registry/registry.json";
+
     private readonly List<(string TaskId, string Reason)> stopped = [];
     private readonly List<int> scaledTo = [];
 
@@ -118,7 +121,7 @@ internal sealed class CellAnswers
             ("ecs", "describe-services") => Service is { } service ? DescribeServices(service()) : null,
             ("ecs", "update-service") => Service is not null ? UpdateService(call) : null,
             ("ecs", "wait") when call.Positionals is ["services-stable"] && Service is not null => StableWait(),
-            ("s3", "cp") when call.Positionals is [string source, "-"] && source.EndsWith("/" + CellAws.RegistryKey, StringComparison.Ordinal) && Registry is { } registry => registry().ToJsonString(),
+            ("s3", "cp") when call.Positionals is [string source, "-"] && source.EndsWith(RegistryObject, StringComparison.Ordinal) && Registry is { } registry => registry().ToJsonString(),
             ("dynamodb", "scan") => SessionItems is { } items ? Scan(call, items) : null,
             ("cloudwatch", "get-metric-statistics") => WriteCapacity is { } periods ? Datapoints(periods()) : null,
             _ => null,
@@ -203,7 +206,8 @@ internal sealed class CellAnswers
 
         if (task.Digest is { } digest)
         {
-            described["containers"] = new JsonArray(new JsonObject { ["name"] = ContinuityEcs.GatewayContainer, ["imageDigest"] = digest });
+            // The gateway's container as infra/modules/cell/ecs.tf names it, written here and not taken from the reader, so a reader that looks for another name is seen.
+            described["containers"] = new JsonArray(new JsonObject { ["name"] = "gateway", ["imageDigest"] = digest });
         }
 
         return described;
@@ -403,11 +407,15 @@ internal sealed record CellLine(string Stream, DateTimeOffset At, string Message
 
     public DateTimeOffset IngestedAt => Ingested ?? At + Delivery;
 
-    /// <summary>A line the gateway container of <paramref name="task"/> wrote, on its stream (<c>gateway/gateway/&lt;task-id&gt;</c>).</summary>
-    public static CellLine OnTask(string task, DateTimeOffset at, JsonObject message) => new(CellAws.GatewayStreamPrefix + "gateway/" + task, at, message.ToJsonString());
+    /// <summary>
+    /// A line the gateway container of <paramref name="task"/> wrote, on its stream: the awslogs driver's
+    /// <c>prefix/container/task-id</c> with infra/modules/cell/ecs.tf's prefix and container, written here
+    /// and not taken from the reader.
+    /// </summary>
+    public static CellLine OnTask(string task, DateTimeOffset at, JsonObject message) => new("gateway/gateway/" + task, at, message.ToJsonString());
 
     /// <summary>A line the gateway wrote, as its JSON element.</summary>
-    public static CellLine OnTask(string task, DateTimeOffset at, JsonElement message) => new(CellAws.GatewayStreamPrefix + "gateway/" + task, at, message.GetRawText());
+    public static CellLine OnTask(string task, DateTimeOffset at, JsonElement message) => new("gateway/gateway/" + task, at, message.GetRawText());
 }
 
 /// <summary>

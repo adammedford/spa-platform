@@ -292,6 +292,8 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task A_lever_refusal_that_spends_no_attempt_keeps_its_own_message_and_the_evidence_file_says_not_proved()
     {
+        // Mutation: refusing only above two running tasks (running.Length > 2 in ContinuityEcs.StopOneAsync) lets one task through
+        // to the stop and fails this test.
         CellAnswers ecs = Ecs((TaskA, "RUNNING"), (TaskB, "PENDING"));
         int made = 0;
 
@@ -489,6 +491,7 @@ public sealed class ContinuityRunTests : IDisposable
     [InlineData("RUNNING", "RUNNING", "RUNNING", "3 run")]
     public async Task Row4s_lever_refuses_unless_exactly_two_tasks_run(string a, string b, string c, string count)
     {
+        // Mutation: refusing only above two running tasks (running.Length > 2 in ContinuityEcs.StopOneAsync) fails the one-task case.
         const string TaskC = "c0ffee00c0ffee00c0ffee00c0ffee00";
         CellAnswers answers = Ecs((TaskA, a), (TaskB, b), (TaskC, c));
 
@@ -509,6 +512,7 @@ public sealed class ContinuityRunTests : IDisposable
     [Fact]
     public async Task Row4s_lever_stops_nothing_when_a_third_listed_task_goes_unanswered()
     {
+        // Mutation: dropping #1142's refusal from ContinuityEcs.DescribeAsync (answering whatever was answered) stops a task and fails this test.
         // Two answered RUNNING would otherwise pass for exactly two running.
         const string Third = "feedface00feedface00feedface00fe";
         CellAnswers answers = new CellAnswers().WithTasks(Listed(TaskA, "RUNNING"), Listed(TaskB, "RUNNING"), Listed(Third, "RUNNING") with { Unanswered = true });

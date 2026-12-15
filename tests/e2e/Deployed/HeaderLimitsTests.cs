@@ -284,7 +284,9 @@ public sealed class HeaderLimitsTests
     public async Task No_drive_step_writes_to_the_live_registry()
     {
         // Through the cell's own adapter: the AWS CLI is asked only to stream the registry object to standard output,
-        // and every request is a GET. Mutation: an s3 cp whose destination is the registry key fails the first assertion.
+        // and every request is a GET. Mutation: an s3 cp whose destination is the registry key (source and destination swapped
+        // in FragmentsReaders.EntryAsync) is no read the cell's answers script, so the drive fails as unscripted; were it
+        // answered, the first assertion would fail it.
         RecordedRunner aws = new CellAnswers().WithRegistry(Registry()).Runner();
         List<HttpMethod> methods = [];
         FakeCell answers = new(16_350, PadHop.Alb, cap: 1, fragments: 1);
