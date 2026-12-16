@@ -140,7 +140,7 @@ public sealed class UpstreamResponseTests
             },
         };
 
-        GatewayHarness harness = await Suite.StartAsync(options, Suite.Ct);
+        GatewayHarness harness = await GatewayHarness.StartAsync(options, Suite.Ct);
         try
         {
             RefreshOutcome outcome = await harness.UpdateRegistryAsync(

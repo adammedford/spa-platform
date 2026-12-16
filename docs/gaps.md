@@ -142,6 +142,17 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
 - **Closes with.** Deferred, open: a per-fragment rotation in the runbook and its tooling, which no
   ticket carries yet.
 
+### GAP-35. One account holds every cell
+
+- **Missing.** An account per cell, and a service control policy the project cannot write.
+- **Risk.** The claim is bounded ("What cells share", #1243 Q2): a compromised gateway process in
+  one cell reads nothing of another's, and there is no claim about the operator, anyone who can
+  change IAM, shared quotas, `iam:PassRole` or the `aws/ssm` key. The single-grant paths hold by one
+  statement each, with plan policy (P-03) their guard. The compromise drill runs in one direction.
+- **Found.** The P2-8 spec, #1523, and "What cells share", #1243.
+- **Closes with.** Accepted, with no plan in this project: an account per cell is the adopter's
+  estate.
+
 ## What a mature release still needs (GAP-3 to GAP-12)
 
 Each is argued in `docs/roadmap.md` → "What a mature release still needs", under its MR number. The
@@ -159,7 +170,7 @@ another team adopt this".
 | GAP-8 | MR-6 | The log and metric schema is not yet a contract a supporter can rely on | Open. The log and metric schema, with error-to-log correlation, is specced in #1607, from the closed map #1580. |
 | GAP-9 | MR-7 | Package advisories only warn, and no cadence moves the pins | Open on #1679, the change request that fails CI on a high or critical advisory, decided on #1673. The image half and its pin cadence are ADR-0036 (#779, #1164); pins are swept by #82. |
 | GAP-10 | MR-8 | Platform configuration is not validated at start-up | Closed under the register's rule: #1400 merged in [6e15f39](https://github.com/adammedford/spa-platform/commit/6e15f39363342a9497cbaf40716360077ede1f7d). |
-| GAP-11 | MR-9 | A rollback across a session-record change is undefined | Open on #1678, which decides whether a deployed rollback with live durable sessions is owed; #1675 found that none has run. |
+| GAP-11 | MR-9 | A rollback across a session-record change is undefined | Open on #1678's decision. The same-format rollback is a deployed row of G9's sitting. The across-format half was deferred on 2026-12-13. It reopens with the first commit that changes `DynamoDbSessionStore.Format` or the session item's shape, which carries the reader of the previous format and a deployed rollback across the change. An unknown format reads as absent with one line (`DynamoDbProtocolTests`). |
 | GAP-12 | MR-10 | No support statement and no service objectives | Open. The support statement is the change request #1683; the service objectives are #1262. |
 
 ## Threats accepted rather than refused (GAP-13 to GAP-16)
@@ -183,7 +194,11 @@ refusal a test proves.
 - **Risk.** Very high impact, low likelihood (`docs/plan/06-phase-2-and-risks.md`, risk 1).
   Least-privilege IAM is the only Phase 1 bound.
 - **Found.** `docs/plan/01-plan.md` → "Threats", T14, which has no test.
-- **Closes with.** P2-8 (security cells). Accepted for Phase 1.
+- **Closes with.** P2-8 (security cells), on its deployed proof, not on its merge: the ticket that
+  runs the compromise drill in a sitting with both cells, #1799, posts the sitting record there,
+  and this entry's closing line cites that record's URL with the drill's deployed id and the two
+  hermetic ids of G8's P2-8 clause, by the numbers #1779 gives them. GAP-35 carries what the cells
+  leave shared, one account. Accepted for Phase 1.
 
 ### GAP-15. Operators reach a shell in the gateway through ECS Exec (T15)
 
@@ -236,6 +251,6 @@ deployment" names.
 | GAP-24 | Publishing | One publisher, the deployer, writes every app's releases | P2-7 | Open. P2-7 has not landed. |
 | GAP-25 | Telemetry and audit | One log stream. No trace or metric export, no ALB access logs. | P2-7 | Open. P2-7 has not landed. |
 | GAP-26 | Registry governance | One writer controlled by IAM. No review step. | P2-7 | Open. P2-7 has not landed. |
-| none | Isolation | One cell for every app | P2-8; carried by GAP-14 | Carried by GAP-14. P2-8 has not landed. |
+| none | Isolation | One cell for every app | P2-8; GAP-14 carries the compromise, GAP-35 the account's residue | Carried by GAP-14 and GAP-35. GAP-14 waits on the record of the sitting that #1799 runs, the compromise drill with both cells. GAP-35 is accepted, with no plan in this project: an account per cell is the adopter's estate. |
 | none | Performance | Unmeasured. Every asset request reads S3. | P2-10; carried by GAP-5 and GAP-16 | Carried by GAP-5 and GAP-16. P2-10 has not landed. |
 | GAP-27 | Assurance | No penetration test, no formal threat model review | P2-10 | Open. P2-10 has not landed. |

@@ -128,11 +128,9 @@ public sealed class ChainTests
         HarnessFragment orders = shell.Fragment("orders");
         using TestBrowser browser = harness.CreateBrowser();
 
-        // Step to orders' hop at the provider, and send it there without the provider session cookie the
+        // Stop the login at orders' hop to the provider, and send it there without the provider session cookie the
         // shell's interactive sign-in set, as a browser whose provider session ended in between would.
-        BrowserResponse start = await Steps.ToAsync(browser, shell.Url("/bff/login?returnUrl=" + Uri.EscapeDataString(ReturnUrl)), Ct);
-        BrowserResponse before = await Steps.UntilAsync(browser, start, url => Steps.IsAuthorizeFor(url, orders.ClientId), Ct);
-        Uri authorize = Steps.Next(before)!;
+        Uri authorize = await harness.SignInUpToAsync(browser, shell, SignInStop.FragmentAuthorize("orders"), ReturnUrl, Ct);
         System.Net.Cookie session = Assert.Single(
             browser.AllCookies, cookie => cookie.Name == TestIdp.TestIdentityProvider.SessionCookieName);
         session.Expired = true;
@@ -168,12 +166,11 @@ public sealed class ChainTests
         HarnessFragment orders = shell.Fragment("orders");
         using TestBrowser browser = harness.CreateBrowser();
 
-        BrowserResponse start = await Steps.ToAsync(browser, shell.Url("/bff/login?returnUrl=" + Uri.EscapeDataString(ReturnUrl)), Ct);
-        BrowserResponse before = await Steps.UntilAsync(browser, start, url => url.AbsolutePath == "/signin-oidc/orders", Ct);
+        Uri ordersCallback = await harness.SignInUpToAsync(browser, shell, SignInStop.FragmentCallback("orders"), ReturnUrl, Ct);
 
         // Only orders' code exchange is answered with the unpublished key.
         harness.Idp.Faults.SignWithUnpublishedKey = true;
-        BrowserResponse callback = await Steps.ToAsync(browser, Steps.Next(before)!, Ct);
+        BrowserResponse callback = await Steps.ToAsync(browser, ordersCallback, Ct);
         harness.Idp.Faults.SignWithUnpublishedKey = false;
         BrowserResponse landed = await browser.NavigateAsync(Steps.Next(callback) ?? throw new InvalidOperationException($"orders' callback answered {callback}"), ct: Ct);
 

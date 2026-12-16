@@ -473,10 +473,11 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_primary_rollout_that_has_not_completed_is_refused_before_any_plan(string? rollout)
     {
         // services-stable returned while rolloutState was still IN_PROGRESS (#467), so the count alone does not show it.
+        // Mutation: dropping the rollout clause from ServiceRollout.Unsteady (PrimaryRollout == "never") fails each case.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
-            Service = Service(Deployment("PRIMARY", rollout, 2, 2)),
+            Service = CellService.With(new CellDeployment("PRIMARY", rollout, 2, 2)),
         });
 
         Assert.Contains("not COMPLETED", refused.Message, StringComparison.Ordinal);
@@ -485,10 +486,11 @@ public sealed class CellOnboardingTests : IDisposable
     [Fact]
     public async Task Two_deployments_are_refused_before_any_plan()
     {
+        // Mutation: dropping the deployment-count clause from ServiceRollout.Unsteady (Deployments == 99) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
-            Service = Service(Deployment("PRIMARY", "COMPLETED", 2, 2), Deployment("ACTIVE", "COMPLETED", 0, 0)),
+            Service = CellService.With(new CellDeployment("PRIMARY", "COMPLETED", 2, 2), new CellDeployment("ACTIVE", "COMPLETED", 0, 0)),
         });
 
         Assert.Contains("2 deployments", refused.Message, StringComparison.Ordinal);
@@ -498,10 +500,11 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_service_ecs_does_not_find_is_refused_before_any_plan()
     {
         // The answer holds failures beside services (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeServices.html); no service to read must not pass for a steady one.
+        // Mutation: dropping the deployment-count clause from ServiceRollout.Unsteady (Deployments == 99) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
-            Service = """{"services":[],"failures":[{"reason":"MISSING"}]}""",
+            Service = CellService.Missing,
         });
 
         Assert.Contains("0 deployments", refused.Message, StringComparison.Ordinal);
@@ -510,10 +513,11 @@ public sealed class CellOnboardingTests : IDisposable
     [Fact]
     public async Task One_deployment_that_is_not_the_primary_is_refused_before_any_plan()
     {
+        // Mutation: dropping the rollout clause from ServiceRollout.Unsteady (PrimaryRollout == "never") reaches the list's clause and fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
-            Service = Service(Deployment("ACTIVE", "COMPLETED", 2, 2)),
+            Service = CellService.With(new CellDeployment("ACTIVE", "COMPLETED", 2, 2)),
         });
 
         Assert.Contains("not COMPLETED", refused.Message, StringComparison.Ordinal);
@@ -523,10 +527,11 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_primary_running_below_its_desired_count_is_refused_before_any_plan()
     {
         // Two tasks are listed, so only the deployment's own count shows this one.
+        // Mutation: refusing only a primary running above its desired count (PrimaryRunning > PrimaryDesired in ServiceRollout.Unsteady) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[Gateway, Other]],
-            Service = Service(Deployment("PRIMARY", "COMPLETED", 1, 2)),
+            Service = CellService.With(new CellDeployment("PRIMARY", "COMPLETED", 1, 2)),
         });
 
         Assert.Contains("1 of 2", refused.Message, StringComparison.Ordinal);
@@ -538,11 +543,12 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task Listed_tasks_that_do_not_number_the_desired_count_are_refused_before_any_plan(int listed)
     {
         // The deployment's own counts are right, so only the list shows this one.
+        // Mutation: refusing only more listed tasks than desired (listedRunning > PrimaryDesired in ServiceRollout.Unsteady) fails the one-task case.
         RunningTask[] tasks = [Gateway, Other, new("c0ffee00c0ff", Gateway.Revision, Gateway.StartedAt)];
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [tasks[..listed]],
-            Service = Service(Deployment("PRIMARY", "COMPLETED", 2, 2)),
+            Service = CellService.With(new CellDeployment("PRIMARY", "COMPLETED", 2, 2)),
         });
 
         Assert.Contains($"{listed} RUNNING", refused.Message, StringComparison.Ordinal);
@@ -552,10 +558,11 @@ public sealed class CellOnboardingTests : IDisposable
     public async Task A_service_steady_at_no_tasks_is_refused_before_any_plan()
     {
         // Every count agrees at zero, and spactl wait refuses an empty --instances after the apply.
+        // Mutation: dropping the no-running-task clause from ServiceRollout.Unsteady (listedRunning < 0) fails this test.
         InvalidOperationException refused = await RefusedBeforeAnyPlanAsync(new CellState
         {
             Tasks = [[]],
-            Service = Service(Deployment("PRIMARY", "COMPLETED", 0, 0)),
+            Service = CellService.With(new CellDeployment("PRIMARY", "COMPLETED", 0, 0)),
         });
 
         Assert.Contains("no running task", refused.Message, StringComparison.Ordinal);
@@ -653,25 +660,6 @@ public sealed class CellOnboardingTests : IDisposable
         return refused;
     }
 
-    /// <summary><c>ecs describe-services</c>'s answer for the service with these deployments.</summary>
-    private static string Service(params JsonObject[] deployments) => new JsonObject
-    {
-        ["services"] = new JsonArray(new JsonObject { ["serviceName"] = "gateway", ["deployments"] = new JsonArray(deployments) }),
-        ["failures"] = new JsonArray(),
-    }.ToJsonString();
-
-    /// <summary>A deployment as <c>describe-services</c> gives it (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Deployment.html); a null rollout state is one ECS left out.</summary>
-    private static JsonObject Deployment(string status, string? rollout, int running, int desired)
-    {
-        JsonObject deployment = new() { ["status"] = status, ["runningCount"] = running, ["desiredCount"] = desired };
-        if (rollout is not null)
-        {
-            deployment["rolloutState"] = rollout;
-        }
-
-        return deployment;
-    }
-
     private CellOnboarding Onboarding(RecordedRunner runner, Tunnel tunnel)
     {
         Cell cell = Cell.Parse(Example);
@@ -725,19 +713,20 @@ public sealed class CellOnboardingTests : IDisposable
 
     /// <summary>
     /// The cell as the runner answers for it: the live registry, which spactl's add and remove change,
-    /// the gateway service's deployments and running tasks, the apps root's plan with its detailed exit,
-    /// and its client outputs.
+    /// the gateway service's deployments and running tasks, through the cell's recorded answers
+    /// (<see cref="CellAnswers"/>); the apps root's plan with its detailed exit, and its client outputs.
     /// </summary>
     private sealed class CellState
     {
         private readonly List<string> apps = ["app1", "app2"];
         private long revision = 7;
+        private CellAnswers? answers;
 
         /// <summary>The running set each read answers, in turn; the last one answers every later read.</summary>
         public IReadOnlyList<RunningTask[]> Tasks { get; init; } = [[Gateway]];
 
-        /// <summary><c>describe-services</c>'s answer, when it is not the steady one the first set gives.</summary>
-        public string? Service { get; init; }
+        /// <summary>The service <c>describe-services</c> answers, when it is not the steady one the first set gives.</summary>
+        public CellService? Service { get; init; }
 
         /// <summary>The plan's exit when it is not the changes' own: 1 is Terraform's error.</summary>
         public int? PlanExit { get; init; }
@@ -745,7 +734,20 @@ public sealed class CellOnboardingTests : IDisposable
         /// <summary>The listed tasks <c>describe-tasks</c> answers under <c>failures</c> rather than <c>tasks</c>.</summary>
         public IReadOnlySet<string> AnsweredUnderFailures { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
-        public int TasksDescribed { get; private set; }
+        public int TasksDescribed => Aws.TasksDescribed;
+
+        /// <summary>The cell's AWS state, made on the first call from the state this one was given.</summary>
+        private CellAnswers Aws => answers ??= new CellAnswers
+        {
+            Registry = () => new JsonObject
+            {
+                ["schemaVersion"] = 1,
+                ["revision"] = revision,
+                ["apps"] = new JsonArray([.. apps.Select(app => (JsonNode)new JsonObject { ["appId"] = app, ["release"] = "r" })]),
+            },
+            Service = () => Service ?? CellService.Steady(Tasks[0].Length),
+            TaskSets = [.. Tasks.Select(set => (IReadOnlyList<CellTask>)[.. set.Select(task => CellTask.Running(task) with { Failure = AnsweredUnderFailures.Contains(task.TaskId) ? "MISSING" : null })])],
+        };
 
         public void Add(string appId)
         {
@@ -765,18 +767,7 @@ public sealed class CellOnboardingTests : IDisposable
             string[] arguments = [.. command.Arguments];
             return (command.Program, arguments[0]) switch
             {
-                ("aws", "s3") => Ok(new JsonObject
-                {
-                    ["schemaVersion"] = 1,
-                    ["revision"] = revision,
-                    ["apps"] = new JsonArray([.. apps.Select(app => (JsonNode)new JsonObject { ["appId"] = app, ["release"] = "r" })]),
-                }.ToJsonString()),
-                ("aws", "ecs") when arguments[1] == "describe-services" => Ok(Service ?? CellOnboardingTests.Service(Deployment("PRIMARY", "COMPLETED", Tasks[0].Length, Tasks[0].Length))),
-                ("aws", "ecs") when arguments[1] == "list-tasks" => Ok(new JsonObject
-                {
-                    ["taskArns"] = new JsonArray([.. Current.Select(task => (JsonNode)$"arn:aws:ecs:us-east-1:111122223333:task/spa-poc/{task.TaskId}")]),
-                }.ToJsonString()),
-                ("aws", "ecs") => Ok(Describe()),
+                ("aws", _) => Aws.Answer(command),
                 // https://developer.hashicorp.com/terraform/cli/commands/plan#detailed-exitcode: 0 no changes, 1 error, 2 changes present.
                 ("terraform", _) when arguments[1] == "plan" => new CommandResult(PlanExit ?? (changes.Length > 0 ? 2 : 0), ""),
                 ("terraform", _) when arguments[1] == "show" => Ok(Plan(changes)),
@@ -786,30 +777,6 @@ public sealed class CellOnboardingTests : IDisposable
                     """),
                 _ => Ok(""),
             };
-        }
-
-        private RunningTask[] Current => Tasks[Math.Min(TasksDescribed, Tasks.Count - 1)];
-
-        private string Describe()
-        {
-            RunningTask[] tasks = Current;
-            TasksDescribed++;
-            return new JsonObject
-            {
-                ["tasks"] = new JsonArray([.. tasks.Where(task => !AnsweredUnderFailures.Contains(task.TaskId)).Select(task => (JsonNode)new JsonObject
-                {
-                    ["taskArn"] = $"arn:aws:ecs:us-east-1:111122223333:task/spa-poc/{task.TaskId}",
-                    ["taskDefinitionArn"] = $"arn:aws:ecs:us-east-1:111122223333:task-definition/{task.Revision}",
-                    ["startedAt"] = task.StartedAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-                    ["lastStatus"] = "RUNNING",
-                    ["desiredStatus"] = "RUNNING",
-                })]),
-                ["failures"] = new JsonArray([.. tasks.Where(task => AnsweredUnderFailures.Contains(task.TaskId)).Select(task => (JsonNode)new JsonObject
-                {
-                    ["arn"] = $"arn:aws:ecs:us-east-1:111122223333:task/spa-poc/{task.TaskId}",
-                    ["reason"] = "MISSING",
-                })]),
-            }.ToJsonString();
         }
 
         private static CommandResult Ok(string output) => new(0, output);

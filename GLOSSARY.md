@@ -54,9 +54,9 @@ unredacted local log.
 **Sitting browser** — the headless browser a wizard drives for a sitting's browser steps in place
 of the human's signed-in tab: the process and its browser together, holding one or more profiles.
 What it yields is observation lines; it never yields a screenshot, a cookie, a session's name or a
-password. _Avoid_: "driver" (the row runner in the deployed suite, and the browser automation's own
-process), "headless browser" unqualified, "the agent's tab", and "browser binding", the wiz skill's
-phrase for the human's tab, which this instrument replaces.
+password. _Avoid_: "driver" (a deployed row's driver, which drives the row's attempts on the cell,
+and the browser automation's own process), "headless browser" unqualified, "the agent's tab", and
+"browser binding", the wiz skill's phrase for the human's tab, which this instrument replaces.
 
 **Profile** — one browser identity of a sitting browser: its own cookie jar and one page, named by
 the agent that drives it. Several live at once when a step needs more than one session. _Avoid_:
@@ -127,6 +127,10 @@ a team has no runtime resource and the gateway does not know it exists.
 **Unit of adoption** — the artefacts an adopter takes as they stand, built from one ref: the gateway image, its contracts and `spactl`. See ADR-0039.
 
 **Reference** — a part an adopter may copy and change, with no promise that it stays as it is: the cell module, the operator scripts, the runbooks and the browser client. A reference names no part of the proof cell. _Avoid_: "configuration reference" for a contract, which is a promise.
+
+**Support statement** — what the gateway promises an adopter it supports, and what it states it does not: browsers, identity providers, apps per cell, upstream shapes, runtime and hosting. A line it does not list carries no promise. Service objectives are separate.
+
+**Not supported** — named in the support statement as outside the gateway's promise: untested and unpromised, whether or not it happens to work. Different from a rejection, which the gateway answers on purpose under a rule id (see **Rejection**).
 
 ## The registry
 
@@ -399,6 +403,9 @@ _Avoid_: "lock" or "reservation"; "branch" for an issue's claim.
 **Answer comment** — the comment headed `## Answer` that closes out a ticket's work: where each part went, what was declined, and any `Outstanding:` line for what a part-landed ticket still owes. When it is written and what it holds: `docs/agents/tracker-policy.md`.
 _Avoid_: bare "Answer" for this, which is the gateway's response (see **Answer**); "resolution comment".
 
+**Closing reference** — a reference in a pull request's description that GitHub reads as closing a ticket of this repository when the pull request merges into the default branch: a closing keyword before `#n`, or another form GitHub was observed to close on. Which form a description uses: `docs/agents/landing-work.md` → "Land it"; which forms the landing refuses, and why: the closing-reference reader's docstring (`tools/closing_references.py`) and `.claude/workflows/fixtures/closing-references.json`.
+_Avoid_: "Closes line" (one form of it); "linked issue" (GitHub's manual link, which no description carries); a `Ticket: #n` line is not one.
+
 **Standing answer** — a launch-time instruction that a night's lanes and grills take each
 recommendation as decided instead of stopping for the human. Given per run, and recorded in that
 run's `Overnight <date>` issue. Not "approval".
@@ -590,6 +597,13 @@ copy of its parts. _Avoid_: harness, suite, for these.
 harness under `spikes/g0/`, which probes one mechanism and records its evidence ids. Say which when
 the sentence does not. _Avoid_: harness, for a test companion or for the startup benchmark.
 
+**Sign-in driver** — the gateway test harness's two sign-ins beside its followed sign-in, which runs
+a test browser's login to the app's shell. A stopped sign-in is a login left short of one of four
+named stops: the app's callback, the shell's first chain step, a fragment's authorization request at
+the provider, or a fragment's callback; that hop is not yet sent. An expired sign-in is a followed
+sign-in whose access tokens the test provider issues already expired, the deployed tier's expired
+sign-in in the hermetic tier. _Avoid_: "login helper", "stepper", for these.
+
 **Test host** — a workstream's own cut-down gateway in its test project: the real stages it owns, in
 the contract's order, between stand-ins for the rest and a terminal, started on a stage host.
 _Avoid_: harness, component host, fixture.
@@ -606,6 +620,15 @@ real stage.
 **Captured log** — every line a test host or the gateway test harness logged, held as records and, when
 a console formatter is configured, as the rendered lines stdout would carry. _Avoid_: log double,
 recording logger, logger provider.
+
+**Canary** — a value that may never appear in a log line, held with its kind: one a suite plants and
+sends, or a credential the gateway test harness minted, saw issued or saw set. _Avoid_: secret list,
+token list, for the set of them.
+
+**Never-logged search** — N-16's search of the lines a gateway test harness logged for every canary:
+in the rendered form stdout would carry, and in the records' text as well only when a caller asks for
+that stricter reading. Its run-wide form, the sweep, searches every harness a suite's run started,
+once, after the last test. _Avoid_: leak scan, canary check.
 
 **Terminal** — the last middleware of a test host, standing for every stage after the ones under
 test and answering in a way a rejection cannot imitate. _Avoid_: endpoint, handler, sink.
@@ -629,6 +652,11 @@ task's limits, against stand-ins for the AWS services and the provider, on a wor
 runner. It proves the method and the local budget, and never the platform's pull, placement or
 health checks. _Avoid_: local check, hermetic, for an L run; analysis tier, which is a set of
 source files the analyzers hold to one profile.
+
+**Not proved** — a deployed row's verdict when its attempts showed neither a pass nor a failure:
+its bounds ran out, its control could not be placed, its driver stopped, or a part of it cannot yet
+be driven. A not-proved row is a red test. _Avoid_: "inconclusive", "skipped" (a row skipped off
+the cell never ran), and "flaky".
 
 **Startup clock** — one named interval of a gateway cold start, from a stated zero to the first
 observation of a stated event, such as the first `/readyz` 200. Some clocks are budgeted and some

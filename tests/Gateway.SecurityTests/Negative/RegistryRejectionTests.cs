@@ -67,7 +67,7 @@ public sealed class RegistryRejectionTests
     [Fact]
     public async Task A_document_that_is_not_json_at_all_rejects_and_leaves_the_snapshot_serving()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = await harness.CreateSignedInBrowserAsync(Suite.Ct);
         Before before = await ReadAsync(harness, browser);
 
@@ -84,7 +84,7 @@ public sealed class RegistryRejectionTests
         // never swap a registry would also satisfy, and so would a test whose edits never reached
         // the bucket (CODING_STANDARDS.md -> "An assertion must be able to fail"). This is the same
         // benign change those documents carried, published on its own.
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = await harness.CreateSignedInBrowserAsync(Suite.Ct);
         Before before = await ReadAsync(harness, browser);
 
@@ -101,7 +101,7 @@ public sealed class RegistryRejectionTests
     /// </summary>
     private static async Task AssertRejectedWholeAsync(Action<JsonObject, GatewayHarness> spoil)
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = await harness.CreateSignedInBrowserAsync(Suite.Ct);
         Before before = await ReadAsync(harness, browser);
 

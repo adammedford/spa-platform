@@ -115,12 +115,22 @@ public sealed partial class CellAws(Cell cell, ICommandRunner runner)
         (await RegistryDocumentAsync(ct))["apps"]!.AsArray().SingleOrDefault(entry => entry?["appId"]?.GetValue<string>() == appId)?["release"]?.GetValue<string>()
             ?? throw new InvalidOperationException($"the live registry names no release for {appId}.");
 
-    /// <summary>The live registry's revision and the apps in it, in its order.</summary>
+    /// <summary>
+    /// The live registry's revision and the apps in it, in its order, with the <c>schemaVersion</c> it
+    /// declares (null when it declares none, or no whole number) and whether any entry carries
+    /// <c>fragments</c>: the key's presence, as contracts/registry.schema.json's <c>if</c> tests it.
+    /// </summary>
     public async Task<LiveRegistry> LiveRegistryAsync(CancellationToken ct)
     {
         JsonNode document = await RegistryDocumentAsync(ct);
         long revision = document["revision"]?.GetValue<long>() ?? throw new InvalidOperationException($"s3://{cell.Bucket}/{RegistryKey} has no revision.");
-        return new LiveRegistry(revision, [.. document["apps"]!.AsArray().Select(entry => entry?["appId"]?.GetValue<string>() ?? "")]);
+        JsonArray apps = document["apps"]!.AsArray();
+        int? version = document["schemaVersion"] is JsonValue declared && declared.TryGetValue(out int number) ? number : null;
+        return new LiveRegistry(revision, [.. apps.Select(entry => entry?["appId"]?.GetValue<string>() ?? "")])
+        {
+            SchemaVersion = version,
+            CarriesFragments = apps.Any(entry => entry is JsonObject app && app.ContainsKey("fragments")),
+        };
     }
 
     private async Task<JsonNode> RegistryDocumentAsync(CancellationToken ct)
@@ -218,8 +228,41 @@ public sealed record ServiceRollout(int Deployments, string? PrimaryRollout, int
     }
 }
 
-/// <summary>The live registry's revision and the ids of the apps in it.</summary>
-public sealed record LiveRegistry(long Revision, IReadOnlyList<string> AppIds);
+/// <summary>The live registry's revision and the ids of the apps in it, its declared <c>schemaVersion</c>, and whether an entry carries <c>fragments</c>.</summary>
+public sealed record LiveRegistry(long Revision, IReadOnlyList<string> AppIds)
+{
+    /// <summary>The <c>schemaVersion</c> the document declares; null when it declares none.</summary>
+    public int? SchemaVersion { get; init; }
+
+    /// <summary>Whether any entry of the document carries a <c>fragments</c> key.</summary>
+    public bool CarriesFragments { get; init; }
+
+    /// <summary>
+    /// Why a gateway build that predates fragments cannot read this document, or null when it can: the
+    /// rollback row's precondition (#1689, #1678's decision). Such a build accepts only the
+    /// <c>schemaVersion</c> its copy of contracts/registry.schema.json names, 1, and refuses a version 2
+    /// document by its version, so a row rolled back over one proves that refusal and not the sessions'
+    /// continuity (docs/runbooks/rollback.md, "Past the fragments build"). A document with fragments
+    /// must declare 2; one that declares 1 and carries them is refused as well, and so is one that
+    /// declares nothing, since the row cannot tell what it would be read as.
+    /// </summary>
+    public string? UnreadableBeforeFragments()
+    {
+        if (SchemaVersion is not { } version)
+        {
+            return "the live registry declares no schemaVersion, and a pre-fragments build reads only schemaVersion 1";
+        }
+
+        if (version != 1)
+        {
+            return $"the live registry declares schemaVersion {version}, which a pre-fragments build refuses by its version";
+        }
+
+        return CarriesFragments
+            ? "the live registry declares schemaVersion 1 and an entry carries fragments, which a pre-fragments build does not read"
+            : null;
+    }
+}
 
 /// <summary>
 /// A secret value on its way to a form field. It prints, formats and serializes as nothing, so an

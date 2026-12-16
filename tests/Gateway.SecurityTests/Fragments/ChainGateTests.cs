@@ -22,10 +22,10 @@ public sealed class ChainGateTests
     [Fact]
     public async Task G9_a_chain_step_that_is_not_a_navigation_or_not_a_GET_is_refused()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
-        Uri step = await FragmentLogins.UpToFirstStepAsync(harness, browser, shell);
+        Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, ct: Suite.Ct);
         long version = (await FragmentLogins.RecordAsync(harness, browser, shell)).Version;
         int authorizations = harness.Idp.Authorizations.Count;
 
@@ -84,18 +84,18 @@ public sealed class ChainGateTests
     public async Task G9_a_bad_continuation_lands_on_root_under_auth_chain_with_the_record_unchanged()
     {
         SteppedClock clock = new();
-        await using GatewayHarness harness = await Suite.StartAsync(
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(
             GatewayHarnessOptions.Shell(1) with { Apps = ["shell", "app1"], Clock = clock }, Suite.Ct);
         HarnessApp shell = harness.App("shell"), app1 = harness.App("app1");
         using CountedMetrics metrics = CountedMetrics.Watch(harness);
 
         using TestBrowser browser = harness.CreateBrowser();
-        Uri step = await FragmentLogins.UpToFirstStepAsync(harness, browser, shell);
+        Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, ct: Suite.Ct);
         string continuation = SignedIn.Query(step, "c");
 
         // Another session's continuation: a second browser's own first step.
         using TestBrowser other = harness.CreateBrowser();
-        string othersContinuation = SignedIn.Query(await FragmentLogins.UpToFirstStepAsync(harness, other, shell), "c");
+        string othersContinuation = SignedIn.Query(await harness.SignInUpToAsync(other, shell, SignInStop.FirstChainStep, ct: Suite.Ct), "c");
 
         // The same browser signed in to app 1 too, so an other-app step meets a session on its host.
         await harness.SignInAsync(browser, "app1", Suite.Ct);
@@ -156,10 +156,10 @@ public sealed class ChainGateTests
     [Fact]
     public async Task G9_a_chain_step_with_no_session_gets_the_shell_gate_s_challenge()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser signedIn = harness.CreateBrowser();
-        Uri step = await FragmentLogins.UpToFirstStepAsync(harness, signedIn, shell);
+        Uri step = await harness.SignInUpToAsync(signedIn, shell, SignInStop.FirstChainStep, ct: Suite.Ct);
 
         // A browser with no session at all, sending a real continuation.
         using TestBrowser fresh = harness.CreateBrowser();

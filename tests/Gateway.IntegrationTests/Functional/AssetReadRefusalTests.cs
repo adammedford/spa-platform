@@ -23,8 +23,14 @@ public sealed class AssetReadRefusalTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // What the never-logged search looks for: the missing asset's name, without the folder and extension a
+    // line could rewrite. At 16 characters it is the shortest canary a converted check passes, and it bounds
+    // RunSweep.Floor from below (#1696 Q5). The path is built from it, so the canary is what was sent.
+    private const string PathKind = "the missing asset's path";
+    private const string MissingAssetName = "missing.0badf00d";
+
     // The path the deployed probe asked for (#63). It names a script no release holds.
-    private const string MissingAsset = "/assets/missing.0badf00d.js";
+    private const string MissingAsset = "/assets/" + MissingAssetName + ".js";
 
     /// <summary>
     /// Asks a signed-in browser for the missing asset, asserts the answer is the browser contract's 404
@@ -90,11 +96,15 @@ public sealed class AssetReadRefusalTests
         Assert.Matches("^[0-9a-f]{12}$", line.GetProperty("session_ref").GetString());
         Assert.Equal(JsonValueKind.Null, line.GetProperty("rule").ValueKind);
 
-        // N-16 over the refused read: the key holds the client's path, and no line of the gateway's
-        // carries it, the request line included. Mutation that turns this search red: the telemetry stage
-        // logging the request path on a line of its own for a refused read, read_refused still "asset".
-        // Logging the path as read_refused fails the value assertion above first.
-        Assert.DoesNotContain(harness.Log.Rendered, rendered => rendered.Contains("missing.0badf00d", StringComparison.Ordinal));
+        // N-16 over the refused read: the key holds the client's path, and no rendered line of the gateway's
+        // carries it, the request line included, which MissingAssetsLineAsync waited for. The harness's own
+        // search, with the path as a canary of its own kind (#1696; #1725). Mutation that turns this search
+        // red: the asset route's refusal arm logging the request path on a line of its own, read_refused still
+        // "asset"; passing no canary fails the count below. Logging the path as read_refused fails the value
+        // assertion above first.
+        SweepVerdict verdict = harness.Sweep(LogReading.Rendered, new Canary(PathKind, MissingAssetName));
+        Assert.True(verdict.Failures.Count == 0, verdict.ToString());
+        Assert.Equal(1, verdict.SearchedByKind.GetValueOrDefault(PathKind));
     }
 
     [Fact]

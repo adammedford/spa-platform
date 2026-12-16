@@ -89,7 +89,7 @@ public sealed class RotationTests
 
         GatewayHost target = a;
         using TestBrowser browser = harness.CreateBrowser(() => target);
-        Uri callback = await UpToCallbackAsync(harness, browser, before);
+        Uri callback = await harness.SignInUpToAsync(browser, before, SignInStop.Callback, ct: Ct);
 
         (_, HarnessApp after, _) = await harness.RotateClientAsync("app1", Ct);
         Assert.Equal(RefreshOutcome.Swapped, await b.RefreshRegistryAsync(Ct));

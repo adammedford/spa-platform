@@ -49,9 +49,7 @@ public sealed class RegistryChangeTests
         HarnessApp app = harness.App("app1");
 
         // A session from before the rotation whose token is already due, so its next call refreshes.
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(signedIn, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(signedIn, app, Ct);
 
         // The rotation as an operator runs it: the provider takes the new secret (and stops taking the
         // old one), the new secret is stored under a new reference, and a registry revision names it.

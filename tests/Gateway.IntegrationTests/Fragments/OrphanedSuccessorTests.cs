@@ -36,6 +36,8 @@ public sealed class OrphanedSuccessorTests
         // Mutation that turns it red: a gateway that drops the orphaned successor unrevoked (AccessTokenSource.GetAsync
         // without its RevokeOrphanAsync call) leaves F1 redeemable and writes no orphan line, so both missing rows fail.
         // Mutation: revoking on every write that does not land fails the superseded and exhausted rows.
+        // Mutation (#1725): the orphan line naming the successor it revoked fails both missing rows at the
+        // search; the harness recording no session key, or no refresh token, fails every row at its count.
         await using TwoHostShell cell = await TwoHostShell.StartAsync(Ct, profile: profile);
         if (write == "missing")
         {
@@ -46,9 +48,35 @@ public sealed class OrphanedSuccessorTests
             await LeftInTheRecordAsync(cell, write);
         }
 
-        string all = string.Join("\n", cell.Harness.Log.Lines.Select(line => line.Text));
-        Assert.DoesNotContain(cell.Key, all, StringComparison.Ordinal);
-        Assert.All(cell.Harness.Idp.RefreshGrants, grant => Assert.DoesNotContain(grant.RefreshTokenIssued!, all, StringComparison.Ordinal));
+        // The search runs before any assertion reads a line, so a line a later assertion prints has passed it.
+        NoKeyOrRefreshTokenIsLogged(cell);
+        if (write == "missing")
+        {
+            MissingLines(cell);
+        }
+        else
+        {
+            LeftInTheRecordLines(cell, write);
+        }
+    }
+
+    /// <summary>
+    /// Neither the session key nor any refresh token the provider issued, each refresh grant's successor
+    /// among them, is in a line, rendered or as the record's text: the harness's own search, whose failure
+    /// names a kind and an offset and never the value (#1696 user story 15; #1725). It asserts the kinds and
+    /// counts it relied on, so it fails when the harness stops recording one (#1696 Q4).
+    /// </summary>
+    private static void NoKeyOrRefreshTokenIsLogged(TwoHostShell cell)
+    {
+        SweepVerdict verdict = cell.Harness.Sweep(LogReading.RenderedAndText);
+        Assert.True(verdict.Failures.Count == 0, verdict.ToString());
+
+        // The session key, and the sign-in's refresh token with each refresh grant's successor.
+        int sessionKeys = verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.SessionKey);
+        int refreshTokens = verdict.SearchedByKind.GetValueOrDefault(CanaryKinds.RefreshToken);
+        Assert.True(sessionKeys >= 1, $"{sessionKeys} session keys searched.");
+        int least = cell.Harness.Idp.RefreshGrants.Count + 1;
+        Assert.True(refreshTokens >= least, $"{refreshTokens} refresh tokens searched, fewer than {least}.");
     }
 
     private static async Task MissingAsync(TwoHostShell cell, ClientAuth style)
@@ -66,7 +94,8 @@ public sealed class OrphanedSuccessorTests
 
         Assert.Equal(HttpStatusCode.Redirect, logout?.StatusCode);
         Assert.Equal((HttpStatusCode.Unauthorized, "unauthenticated"), (late.StatusCode, TwoHostShell.Code(late)));
-        Assert.Null(sent);
+        // Never Assert.Null: its failure would print the token the API was sent (#1725).
+        Assert.True(sent is null, "the call sent the API a token after the session was gone.");
         Assert.Null(await cell.RecordAsync(Ct));
 
         TokenGrant successor = Assert.Single(cell.Harness.Idp.RefreshGrants);
@@ -75,7 +104,10 @@ public sealed class OrphanedSuccessorTests
         Assert.Equal((cell.Orders.ClientId, style), (revoked.ClientId, revoked.Auth));
         Assert.True(revoked is { Known: true, Revoked: > 0 }, revoked.ToString());
         Assert.False(cell.Harness.Idp.IsRedeemable(successor.RefreshTokenIssued));
+    }
 
+    private static void MissingLines(TwoHostShell cell)
+    {
         string line = Assert.Single(OrphanLines(cell));
         Assert.Equal(
             $"The refresh for app shell, fragment orders, session {SessionRef.Of(cell.Key)}{OrphanMarker}revoked.",
@@ -107,12 +139,16 @@ public sealed class OrphanedSuccessorTests
         (BrowserResponse answer, _) = await cell.CallAsync(write == "superseded" ? cell.A : cell.B, "orders", Ct);
 
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
-        Assert.Contains(cell.Harness.Log.Lines, l => l.Text.Contains($"fragment orders, session {SessionRef.Of(cell.Key)}: ended {write} after", StringComparison.Ordinal));
         TokenGrant refreshed = Assert.Single(cell.Harness.Idp.RefreshGrants, g => g.ClientId == cell.Orders.ClientId);
         Assert.Empty(cell.Harness.Idp.Revocations);
         Assert.True(cell.Harness.Idp.IsRedeemable(refreshed.RefreshTokenIssued));
-        Assert.Empty(OrphanLines(cell));
         Assert.NotNull(await cell.RecordAsync(Ct));
+    }
+
+    private static void LeftInTheRecordLines(TwoHostShell cell, string write)
+    {
+        Assert.Contains(cell.Harness.Log.Lines, l => l.Text.Contains($"fragment orders, session {SessionRef.Of(cell.Key)}: ended {write} after", StringComparison.Ordinal));
+        Assert.Empty(OrphanLines(cell));
     }
 
     private static string[] OrphanLines(TwoHostShell cell) =>

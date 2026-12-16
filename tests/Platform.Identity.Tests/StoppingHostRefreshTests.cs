@@ -55,8 +55,7 @@ public sealed class StoppingHostRefreshTests
         Assert.Equal(Assert.Single(leases.Acquired), Assert.Single(leases.Released));
         Assert.Equal(atLogin, await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
         Assert.Empty(answer.Cookies);
-        string line = Assert.Single(RefreshLeaseTests.SourceLines(logs), l => l.Contains("stopping", StringComparison.Ordinal));
-        Assert.Contains(SessionRef.Of(key), line, StringComparison.Ordinal);
+        Assert.Equal(SessionRef.Of(key), Assert.Single(logs.Named<AccessTokenSource>("RefusedAtStop")).Field("SessionRef"));
         AssertNoSecretOnAnyLine(logs, key, await StoredTokensAsync(gateway, key), leases);
     }
 
@@ -113,8 +112,7 @@ public sealed class StoppingHostRefreshTests
         Assert.Empty(gateway.Idp.RefreshGrants);
         Assert.Equal(atLogin, await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
         Assert.Empty(answer.Cookies);
-        string line = Assert.Single(RefreshLeaseTests.SourceLines(logs), l => l.Contains("stopping", StringComparison.Ordinal));
-        Assert.Contains(SessionRef.Of(key), line, StringComparison.Ordinal);
+        Assert.Equal(SessionRef.Of(key), Assert.Single(logs.Named<AccessTokenSource>("RefusedAtStop")).Field("SessionRef"));
         AssertNoSecretOnAnyLine(logs, key, await StoredTokensAsync(gateway, key));
     }
 

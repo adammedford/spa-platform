@@ -75,7 +75,7 @@ public sealed class ForwardedHeaderTests
     [Fact]
     public async Task A_trusted_sender_has_its_forwarded_proto_believed()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
 
         // 127.0.0.1/32 is the harness default, and a raw socket does come from there.
         Assert.Contains(SocketAddress + "/32", harness.Options.TrustedNetworks);
@@ -96,7 +96,7 @@ public sealed class ForwardedHeaderTests
     [Fact]
     public async Task An_untrusted_senders_forwarded_proto_is_ignored()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(
             new GatewayHarnessOptions { TrustedNetworks = SomewhereElse }, Suite.Ct);
 
         // The identical request the trusted cell admitted. Refused here, because the scheme stayed
@@ -119,7 +119,7 @@ public sealed class ForwardedHeaderTests
     [Fact]
     public async Task A_trusted_sender_has_its_forwarded_for_believed_and_passed_on()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);
 
@@ -132,7 +132,7 @@ public sealed class ForwardedHeaderTests
     [Fact]
     public async Task An_untrusted_senders_forwarded_for_is_ignored_and_the_socket_address_is_passed_on()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(
             new GatewayHarnessOptions { TrustedNetworks = SomewhereElse }, Suite.Ct);
         string session = await SessionCarriedFromATrustingCellAsync(harness);
 
@@ -286,7 +286,7 @@ public sealed class ForwardedHeaderTests
         Assert.Equal("unregistered_redirect_uri", refused.Outcome);
         Assert.StartsWith(Uri.UriSchemeHttp + "://", refused.RedirectUri, StringComparison.Ordinal);
 
-        await using GatewayHarness trusting = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness trusting = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = trusting.App("app1");
         using TestBrowser browser = trusting.CreateBrowser();
         await trusting.SignInAsync(browser, app.AppId, Suite.Ct);

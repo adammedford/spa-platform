@@ -96,11 +96,35 @@ mapping shows, so a reader signing them off does not have to work it out:
   P-01 is the platform plan's allowlist, its DynamoDB tripwire conditional on the session store
   (#338); and P-05 is the teardown that ends the sitting.
 
-## G7 and G8
+## G7
 
-Not defined yet. Each takes a section here, in the shape above, when the decision on its exit test
-lands: G7's owed ids are in the test id register's "Owed" table. Until then the gate-evidence route
-refuses each as having no exit test (#364 Q3).
+Not defined yet. It takes a section here, in the shape above, when the decision on its exit test
+lands: its owed ids are in the test id register's "Owed" table. Until then the gate-evidence route
+refuses it as having no exit test (#364 Q3).
+
+## G8 Enterprise readiness
+
+The gate of roadmap stage S10, closed by the tag `g8-enterprise-ready`.
+
+| Gate | Proves | Exit test | Unblocks | Recorded by |
+| --- | --- | --- | --- | --- |
+| G8 | Enterprise readiness: the gateway integrated with corporate controls, isolated in cells per risk class, hardened and assured (P2-7 to P2-10) | P2-7: owed, "G8's P2-7 rows: what "evidence recorded per control" is, and the contracts/gates.md change request". P2-8: P-08, deployed, every one of its eight attempts refused or held as its row names, each counted one beside its control (#1246 Q9's execution-role row has none), cited by its sitting record; N-47, N-48 and P-03 under two cell names, hermetic; P-05, deployed, after both cells are down; P2-8's acceptance sentence signed off against the ids mapped to it. P2-9: owed, "P2-9 hardening: the image, its supply chain and the task's runtime". P2-10: owed, "G8's P2-10 rows: what "findings closed or accepted in writing" is, and the contracts/gates.md change request". | Nothing on the ladder: S10 is its last stage | #1249 Q1 to Q12; #1250 Q1, Q13 |
+
+| Id | Tiers required |
+| --- | --- |
+| P-08 | D |
+| N-47 | H |
+| N-48 | H |
+| P-03 | H |
+| P-05 | D |
+
+| Criterion | Ids |
+| --- | --- |
+| P2-8 A compromise drill in one cell reads nothing from another. | P-08, N-47, P-03 |
+
+- **Two ids prove a P2-8 behaviour no sentence states.** N-48 is the cell refusing an app
+  whose data classification it does not accept, the "Ships" cell's "apps assigned by data
+  classification"; P-05 is the teardown that ends the sitting, with both cells down.
 
 ## G9 Fragments
 

@@ -18,7 +18,11 @@ finds. **It only reports** (#531): nothing it finds, and nothing it fails to rea
 merge, which is a deliberate departure from CODING_STANDARDS.md -> "A check fails closed" for a
 reader whose answer is advice to the human, not a gate.
 
-**What is read, in the morning's shapes.** An Overnight issue is an open issue whose title,
+**What is read, in the morning's shapes.** The statement of what this reader reads is the
+questions case table, .claude/workflows/fixtures/overnight-questions.json (#1699): each row is a
+set of comments and the lines this reader prints from them, and the same rows say what the
+morning's parser yields, so the two readers of the grammar are proved on one input. The paragraphs
+below describe the rules; the rows decide them. An Overnight issue is an open issue whose title,
 with leading and trailing whitespace stripped, is exactly `Overnight <yyyy-mm-dd>`; the stripped
 title is the one printed. A questions comment on it is one whose first line is
 `## Questions: #<ticket>, <task id>, <title>`, with a `(part k of m)` suffix when the night split
@@ -35,6 +39,24 @@ naming #<n> whose text and tag name no given number is not. That includes the qu
 posts untagged, with the night-wide number alone: a status note's question and a partial's choice
 question (.claude/workflows/overnight.js step 1b, #632) are listed only when their own text names
 a given number.
+
+**The pre-accepted rows are questions too** (#965, read here since #1711). A night granted the
+standing answer posts each question it covers as one row of a table under a `### Pre-accepted`
+heading, and this reader reads that section as morning.js's preAcceptedOf does, rule for rule. The
+section opens only at a level-3 `### Pre-accepted` heading, which may be indented by spaces or tabs,
+and a second such heading opens it again; it ends at the next heading of any level. Inside it, the
+heading, the answer line (found by its words, `standing answer granted <date>`, wherever it stands
+in the section), each header row (any row followed by a separator line), each separator and the
+rows are taken out before the full form is read, and every other line of the section stays where it
+stood: so prose after a table runs on into the last full-form question above it, as in the morning.
+Cells split on unescaped pipes only; one unescaped trailing pipe is dropped, and `\\|` becomes `|`.
+Each row is a question numbered from its first cell, in one of the forms `**Q<n>.**`, `**Q<n>**` or
+`Q<n>.`; it names a number when any cell after the first does, its recommendation included, as a
+full-form question names one anywhere in its block (#531). A row the reader cannot number, its
+first cell in none of those forms (a bare `Q5` among them) or fewer than three cells, is taken out
+and silently not listed, where the morning refuses the comment; the comment's other questions still
+are, since this reader only reports. A table outside a `### Pre-accepted` section, a full-form
+question's options say, stays that question's text.
 
 **Only the human's account is read** (#1078; CODING_STANDARDS.md -> "An authorisation is read
 from its author"). The run posts its questions comments as that account, the same login a Confirm
@@ -54,13 +76,18 @@ docs/agents/tracker-policy.md names on its "The human's account is `@<login>`." 
 the checkout this file sits in through tools/decision_citation.py's reader of that line, so the
 two readers beside land.sh judge by one guide; --guide names another file, for the test companion.
 
-**Output.** One line per matching question on standard output, in the order the issues and their
-questions are listed:
+**Output.** One line per matching question on standard output, in the order the issues are
+listed and, within an issue, the order its questions stand in its comments, rows and full-form
+questions alike:
 
     #<issue> Overnight <date> Q<n> names #<number>, a Confirm covers it: <the question's first line>
     #<issue> Overnight <date> Q<n> names #<number>, no Confirm covers it: <the question's first line>
 
-The first line is the text after the mark, up to the question's first line break. A question naming
+A full-form question's first line is the first non-blank line after its mark, so a question whose
+text starts on the line after its mark prints that line. A mark followed directly by its
+`Recommended:` line is a writer defect: the morning reads an empty question there, and this reader
+prints the `Recommended:` line. A row's first line is the morning's text of the row: its cells
+between the first and the last, empty cells dropped, joined by single spaces. A question naming
 several of the given numbers has one line, with the first of them in the order given; land.sh gives
 the pull request's number first, so that is the number reported whenever the question names it.
 After an issue's questions, one line for each questions comment another account wrote whose text
@@ -105,6 +132,17 @@ OVERNIGHT_TITLE = re.compile(r"Overnight [0-9]{4}-[0-9]{2}-[0-9]{2}")
 HEADING = re.compile(r"^## Questions: #(\d+), ([^,]+), (.*)$")
 PART = re.compile(r"\s*\(part (\d+) of (\d+)\)\s*$")
 Q_MARK = re.compile(r"^[ \t]*(?:\*\*Q(\d+)\.?\*\*|Q(\d+)\.(?=[ \t]))[ \t]*", re.MULTILINE)
+# A pre-accepted section's heading, the heading of any level that ends it, its answer line, a table
+# row, a separator and a row's numbered first cell, as morning.js holds them (PRE_ROWS_HEADING, the
+# section's end, the answer line's date, isRow, isSeparator, ROW_NUMBER), each matched on one line.
+# The heading's tail is JavaScript's `.`, which stops at a carriage return and at U+2028 and U+2029,
+# so a heading ending `\r` (a comment with CRLF line ends) opens no section here either (#1711 review).
+PRE_ROWS_HEADING = re.compile(r"[ \t]*###[ \t]+Pre-accepted\b[^\r\u2028\u2029]*\Z", re.ASCII)
+ANY_HEADING = re.compile(r"[ \t]*#{1,6}[ \t]")
+ANSWER_LINE = re.compile(r"standing answer granted [0-9]{4}-[0-9]{2}-[0-9]{2}")
+TABLE_ROW = re.compile(r"[ \t]*\|")
+SEPARATOR = re.compile(r"[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*\Z")
+ROW_NUMBER = re.compile(r"\*\*Q([0-9]+)\.?\*\*|Q([0-9]+)\.")
 # A Confirm comment's ranges (morning.js's RANGE) and override lines.
 RANGE = re.compile(r"Q(\d+)\s*(?:to|through|–|—|-)\s*Q?(\d+)")
 SINGLE = re.compile(r"Q(\d+)")
@@ -197,10 +235,57 @@ def author_of(entry: dict) -> str | None:
 
 
 class Question:
-    def __init__(self, number: int, text: str):
+    """A question's night-wide number, the text a given number is matched in, and the line printed."""
+
+    def __init__(self, number: int, text: str, first_line: str):
         self.number = number
         self.text = text
-        self.first_line = text.split("\n", 1)[0].strip()
+        self.first_line = first_line
+
+
+def first_line_of(block: str) -> str:
+    """A full-form question's first line: the first non-blank line after its mark."""
+    return next((line.strip() for line in block.split("\n") if line.strip()), "")
+
+
+def cells_of(line: str) -> list[str]:
+    """A table row's cells, split on unescaped pipes, one unescaped trailing pipe dropped and `\\|`
+    made `|` (morning.js's rowCellsOf)."""
+    inner = re.sub(r"(?<!\\)\|\Z", "", re.sub(r"\A\|", "", line.strip()))
+    return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", inner)]
+
+
+def pre_accepted(text: str) -> tuple[str, list[tuple[int, Question]]]:
+    """The text with each `### Pre-accepted` section's heading, answer line, header rows, separators
+    and rows taken out, every other line kept in place, and the numbered rows as questions, each with
+    the index of the kept line it stood before (morning.js's preAcceptedOf). A row the reader cannot
+    number is taken out and not listed."""
+    lines = text.split("\n")
+    keep: list[str] = []
+    rows: list[tuple[int, Question]] = []
+    in_section = False
+    for index, line in enumerate(lines):
+        if PRE_ROWS_HEADING.match(line):
+            in_section = True
+            continue
+        if in_section and ANY_HEADING.match(line):
+            in_section = False
+        if not in_section:
+            keep.append(line)
+            continue
+        if not TABLE_ROW.match(line):
+            if not ANSWER_LINE.search(line):
+                keep.append(line)
+            continue
+        if SEPARATOR.match(line) or (index + 1 < len(lines) and SEPARATOR.match(lines[index + 1])):
+            continue
+        cells = cells_of(line)
+        number = ROW_NUMBER.fullmatch(cells[0])
+        if not number or len(cells) < 3:
+            continue
+        rows.append((len(keep), Question(int(number.group(1) or number.group(2)), "\n".join(cells[1:]),
+                                         " ".join(cell for cell in cells[1:-1] if cell))))
+    return "\n".join(keep), rows
 
 
 def heading_of(entry: dict):
@@ -225,11 +310,18 @@ def read_questions(comments: list[dict], login: str) -> list[Question]:
         group["parts"].append((int(part.group(1)) if part else 1, rest))
     found = []
     for group in groups.values():
-        text = "\n".join(part for _, part in sorted(group["parts"], key=lambda item: item[0]))
+        text, rows = pre_accepted("\n".join(part for _, part in
+                                            sorted(group["parts"], key=lambda item: item[0])))
+        # Each question keyed by where it stood: a row before the kept line it preceded, a mark at
+        # its own line, so the comment's order holds across the two forms.
+        placed = [((line, 0), row) for line, row in rows]
         marks = list(Q_MARK.finditer(text))
         for index, mark in enumerate(marks):
             end = marks[index + 1].start() if index + 1 < len(marks) else len(text)
-            found.append(Question(int(mark.group(1) or mark.group(2)), text[mark.end():end]))
+            block = text[mark.end():end]
+            placed.append(((text.count("\n", 0, mark.start()), 1),
+                           Question(int(mark.group(1) or mark.group(2)), block, first_line_of(block))))
+        found.extend(question for _, question in sorted(placed, key=lambda item: item[0]))
     return found
 
 

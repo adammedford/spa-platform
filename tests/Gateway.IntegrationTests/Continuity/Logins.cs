@@ -5,31 +5,15 @@ using Spactl;
 
 namespace Gateway.IntegrationTests.Continuity;
 
-/// <summary>What the continuity rows share: a login stopped at its callback, the shell it lands on, and <c>spactl wait</c> in process.</summary>
+/// <summary>
+/// What the continuity rows share: the shell a login lands on, and <c>spactl wait</c> in process. A row
+/// stops a login at its callback with the harness's sign-in driver (<see cref="GatewayHarness.SignInUpToAsync"/>).
+/// </summary>
 internal static class Logins
 {
     public static readonly RequestOptions Manual = new() { Redirect = RedirectMode.Manual };
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    /// <summary>
-    /// Starts a login to the app and stops at the callback: <c>/bff/login</c>, then the provider's
-    /// authorize endpoint, which redirects to <c>/signin-oidc</c> with the code and state. The browser holds
-    /// the login-state cookies; the callback has not been requested.
-    /// </summary>
-    public static async Task<Uri> UpToCallbackAsync(GatewayHarness harness, TestBrowser browser, HarnessApp app)
-    {
-        BrowserResponse login = await browser.NavigateAsync(app.Url("/bff/login"), Manual, Ct);
-        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
-        Uri authorize = new(login.Header("Location")!);
-        Assert.Equal(harness.Idp.AuthorizeEndpoint, authorize.GetLeftPart(UriPartial.Path));
-
-        BrowserResponse approved = await browser.ClickAsync(authorize.ToString(), Manual, Ct);
-        Assert.Equal(HttpStatusCode.Redirect, approved.StatusCode);
-        Uri callback = new(approved.Header("Location")!);
-        Assert.Equal(app.Url("/signin-oidc"), new Uri(callback.GetLeftPart(UriPartial.Path)));
-        return callback;
-    }
 
     /// <summary>The navigation ended on the app's own shell, with a 200.</summary>
     public static void AssertOnShell(HarnessApp app, BrowserResponse landed)

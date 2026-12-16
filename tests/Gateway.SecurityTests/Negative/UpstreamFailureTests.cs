@@ -240,7 +240,8 @@ public sealed class UpstreamFailureTests
         string body = await response.Content.ReadAsStringAsync(Suite.Ct);
         await upstream.HandlersFinished().WaitAsync(Suite.Ct);
 
-        Assert.DoesNotContain(canary, upstream.Describe(), StringComparison.Ordinal);
+        // Over a boolean, so a failure names what leaked without printing the canary (#1724).
+        Assert.False(upstream.Describe().Contains(canary, StringComparison.Ordinal), "the double's record carries the canary it was sent");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("1", Assert.Single(response.Headers.GetValues(ControlledUpstream.MarkerHeader)));
         Assert.True(response.Headers.TransferEncodingChunked);
@@ -346,7 +347,7 @@ public sealed class UpstreamFailureTests
             },
         };
 
-        GatewayHarness harness = await Suite.StartAsync(options, ct);
+        GatewayHarness harness = await GatewayHarness.StartAsync(options, ct);
         try
         {
             RefreshOutcome outcome = await harness.UpdateRegistryAsync(

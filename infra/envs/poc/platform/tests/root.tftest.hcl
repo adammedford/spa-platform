@@ -813,6 +813,77 @@ run "an_additional_teardown_principal_refuses_an_assumed_role_session_arn" {
   expect_failures = [var.additional_teardown_principal_arns]
 }
 
+# The platform root under a second cell name (#1788; the decision on #1247, Q5 and Q6), for the
+# operator's roles, which carry no policy id (Q1). The runs above plan this root under poc alone,
+# so a teardown lookup or a state bucket that typed poc where it should read var.cell passed every
+# one of them (#1247, E7 and E11). Under a hyphen-suffixed second name, the adversarial neighbour of
+# poc, the root looks up that name's teardown role and reads the apps root's state from that name's
+# bucket, the default infra/bootstrap creates for it.
+# The role's ARN is overridden to poc-b's, so the principal list is seen to carry what the lookup
+# returned.
+#
+# Mutations that turn this run red: in main.tf the teardown lookup's name written as
+# spa-platform-poc-teardown (1 assertion fails); the state bucket's default written as
+# spa-platform-poc-tfstate-<account id> (1 fails).
+run "under_a_hyphen_suffixed_second_cell_name_the_root_reads_that_cell_s_teardown_role_and_state_bucket" {
+  command = plan
+
+  variables {
+    cell = "poc-b"
+  }
+
+  override_data {
+    target = data.aws_iam_role.teardown
+    values = { arn = "arn:aws:iam::111122223333:role/spa-platform-poc-b-teardown" }
+  }
+
+  assert {
+    condition = (
+      data.aws_iam_role.teardown.name == "spa-platform-poc-b-teardown"
+      && local.teardown_principal_arns == ["arn:aws:iam::111122223333:role/spa-platform-poc-b-teardown"]
+    )
+    error_message = "Under cell poc-b the root looks up spa-platform-poc-b-teardown, the role infra/bootstrap creates for that cell, and it is the one teardown principal (ADR-0014)."
+  }
+
+  assert {
+    condition     = data.terraform_remote_state.apps.config.bucket == "spa-platform-poc-b-tfstate-111122223333"
+    error_message = "Under cell poc-b, with no state_bucket given, the root reads the apps root's state from spa-platform-poc-b-tfstate-<account id>, the bucket infra/bootstrap creates for that cell, never another cell's."
+  }
+}
+
+# A cell's own teardown role arrives by lookup, above, so no teardown role belongs among the
+# additional principals: another cell's there would let it delete this cell's releases, and this
+# cell's own would only repeat the lookup (#1247, E8 and Q5). The refusal reads the role's name
+# after any path, as IAM's role/spa-platform-*-teardown would match it. The run above it, which adds
+# role/Operator, is the unrelated principal that still plans.
+#
+# Mutation that turns this run red: the validation that refuses a spa-platform-*-teardown role
+# removed from variables.tf (the run then plans, and expect_failures fails it).
+run "an_additional_teardown_principal_refuses_any_cell_s_teardown_role" {
+  command = plan
+
+  variables {
+    additional_teardown_principal_arns = ["arn:aws:iam::111122223333:role/spa-platform-poc-b-teardown"]
+  }
+
+  expect_failures = [var.additional_teardown_principal_arns]
+}
+
+# The same refusal for a teardown role under a role path: IAM names a role by its name whatever its
+# path, so role/ops/spa-platform-poc-b-teardown is the same kind of grant (#1788, the review).
+#
+# Mutation that turns this run red: the refusal's (?:[^/]+/)* path arm dropped from variables.tf,
+# so it reads :role/spa-platform-.+-teardown$ (the run then plans, and expect_failures fails it).
+run "an_additional_teardown_principal_refuses_a_cell_s_teardown_role_under_a_role_path" {
+  command = plan
+
+  variables {
+    additional_teardown_principal_arns = ["arn:aws:iam::111122223333:role/ops/spa-platform-poc-b-teardown"]
+  }
+
+  expect_failures = [var.additional_teardown_principal_arns]
+}
+
 # Change request 1.5a: every consumer but infra/bootstrap reads this output rather than deriving the
 # bucket's name, so the root publishes the name at plan, and it is the one the contract examples
 # render for this file's placeholders. Bootstrap applies before the bucket exists and derives the

@@ -110,8 +110,11 @@ public sealed class AccessTokenSourceTests
         Assert.Equal(200, refreshed.Status);
         Assert.Equal(SessionRef.Of(key), refreshed.SessionRef);
         Assert.Equal(SessionRef.Of(key), shell.SessionRef);
-        string refresh = Assert.Single(logs.Lines, l => l.Category == typeof(AccessTokenSource).FullName && l.Message.StartsWith("Refreshed", StringComparison.Ordinal)).Message;
-        Assert.Contains(SessionRef.Of(key), refresh, StringComparison.Ordinal);
+        // The line is selected by its event id, never its wording (#1697 seam 2). Mutation: rename the
+        // Refreshed template's method in AccessTokenSource; its line's event id is renamed with it, and
+        // this fails on the presence check, the Assert.Single below (1 test red).
+        CapturedLine refresh = Assert.Single(logs.Named<AccessTokenSource>("Refreshed"));
+        Assert.Equal(SessionRef.Of(key), refresh.Field("SessionRef"));
         Assert.All(logs.Lines, line => Assert.DoesNotContain(key, line.Text, StringComparison.Ordinal));
     }
 
@@ -325,8 +328,8 @@ public sealed class AccessTokenSourceTests
         Assert.Equal(grant.AccessToken, await StoredTokenAsync(gateway, "access_token", key));
         SessionRecord stored = Assert.IsType<SessionRecord>(await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
         Assert.Equal(winner!.Version + 1, stored.Version);
-        string line = Assert.Single(SourceLines(logs), l => l.StartsWith("Refresh write", StringComparison.Ordinal));
-        Assert.Contains("ended written after 2 versioned replaces", line, StringComparison.Ordinal);
+        CapturedLine line = Assert.Single(logs.Named<AccessTokenSource>("RefreshWrite"));
+        Assert.Equal(("written", 2), (line.Field("Outcome"), line.Field("StoreAttempts")));
     }
 
     [Fact]
@@ -354,10 +357,11 @@ public sealed class AccessTokenSourceTests
 
         Assert.Equal((503, "idp_unavailable"), (answer.Status, answer.Body));
         Assert.Equal(winner, await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
-        string warning = Assert.Single(SourceLines(logs), line => line.Contains("no access token", StringComparison.Ordinal));
-        Assert.Contains(SessionRef.Of(key), warning, StringComparison.Ordinal);
-        Assert.DoesNotContain(key, warning, StringComparison.Ordinal);
-        Assert.Contains(SourceLines(logs), l => l.Contains("ended superseded after 1 versioned replaces", StringComparison.Ordinal));
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("LostToRecordWithoutToken"));
+        Assert.Equal(SessionRef.Of(key), warning.Field("SessionRef"));
+        Assert.DoesNotContain(key, warning.Text, StringComparison.Ordinal);
+        CapturedLine write = Assert.Single(logs.Named<AccessTokenSource>("RefreshWrite"));
+        Assert.Equal(("superseded", 1), (write.Field("Outcome"), write.Field("StoreAttempts")));
     }
 
     [Fact]
@@ -424,7 +428,7 @@ public sealed class AccessTokenSourceTests
         IdentityGateway.Answer retried = await gateway.SendAsync(App1, IdentityGateway.TokenPath, jar);
 
         Assert.Equal(200, retried.Status);
-        Assert.Contains(SourceLines(logs), line => line.Contains("(deadline_exceeded)", StringComparison.Ordinal));
+        Assert.Equal("deadline_exceeded", Assert.Single(logs.Named<AccessTokenSource>("RefreshFailed")).Field("Error"));
         Assert.Collection(gateway.Idp.RefreshGrants,
             g => Assert.Equal("ok", g.Outcome),
             g => Assert.True(g is { Ok: true, ReplayedInsideGrace: true }));
@@ -487,9 +491,9 @@ public sealed class AccessTokenSourceTests
         IdentityGateway.Answer failure = await gateway.SendAsync(App1, IdentityGateway.TokenPath, jar);
 
         Assert.Equal((503, "idp_unavailable"), (failure.Status, failure.Body));
-        string warning = Assert.Single(SourceLines(logs));
-        Assert.Contains("(refresh_failed)", warning, StringComparison.Ordinal);
-        Assert.DoesNotContain(canary, warning, StringComparison.Ordinal);
+        CapturedLine warning = Assert.Single(logs.From<AccessTokenSource>());
+        Assert.Equal("refresh_failed", warning.Field("Error"));
+        Assert.DoesNotContain(canary, warning.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -516,8 +520,7 @@ public sealed class AccessTokenSourceTests
         IdentityGateway.Answer failure = await gateway.SendAsync(App1, IdentityGateway.TokenPath, jar);
 
         Assert.Equal((503, "idp_unavailable"), (failure.Status, failure.Body));
-        string warning = Assert.Single(SourceLines(logs));
-        Assert.Contains($"({error})", warning, StringComparison.Ordinal);
+        Assert.Equal(error, Assert.Single(logs.From<AccessTokenSource>()).Field("Error"));
     }
 
     private sealed class ErrorAnswer(string error) : HttpMessageHandler
@@ -567,10 +570,6 @@ public sealed class AccessTokenSourceTests
         Assert.True(took < usual / 2, $"the call gave up after {took}");
         return answer;
     }
-
-    /// <summary>The lines the token source itself wrote, oldest first.</summary>
-    private static string[] SourceLines(CapturedLog logs) =>
-        [.. logs.Lines.Where(line => line.Category == typeof(AccessTokenSource).FullName).Select(line => line.Text)];
 
     /// <summary>
     /// Asks for app 1's token on a due session while the provider holds the refresh, and runs

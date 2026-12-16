@@ -27,16 +27,13 @@ public sealed class FragmentsRunTests : IDisposable
 
     private static Step Control() => new("control", ClientTrace.Fresh().TraceId, Now, 200) { Expect = 200, Route = "health" };
 
-    /// <summary>git check-ignore answers <paramref name="ignored"/>; filter-log-events answers the control's line and <paramref name="lines"/>.</summary>
-    private static RecordedRunner Runner(bool ignored, Step control, params JsonObject[] lines) => RecordedRunner.WithExits(command => command switch
-    {
-        { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(ignored ? 0 : 1, ""),
-        { Program: "aws", Arguments: ["logs", "filter-log-events", ..] } => new CommandResult(0, new JsonObject
+    /// <summary>git check-ignore answers <paramref name="ignored"/>; the cell's lines are the control's and <paramref name="lines"/>.</summary>
+    private static RecordedRunner Runner(bool ignored, Step control, params CellLine[] lines) =>
+        new CellAnswers().WithLines([FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health")), .. lines]).Runner(command => command switch
         {
-            ["events"] = new JsonArray([FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health")), .. lines.Select(line => line.DeepClone())]),
-        }.ToJsonString()),
-        _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
-    });
+            { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(ignored ? 0 : 1, ""),
+            _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
+        });
 
     private FragmentsRun Run(RecordedRunner runner) =>
         new(new FragmentsEvidence(directory, runner), new ContinuityLog(FragmentsObserverTests.Cell, runner)) { Delivery = TimeSpan.Zero };
@@ -58,9 +55,9 @@ public sealed class FragmentsRunTests : IDisposable
         // Mutation: dropping the located task ids from FragmentsRun.Recorded leaves TaskIds without the control's task and
         // fails every row; writing `last` from the earlier file instead of this run's attempt drops N and the agents.
         Step control = Control();
-        (IReadOnlyList<Step> o3Steps, SuccessorRecord o3, JsonObject[] o3Lines) = FragmentsObserverTests.GoodSuccessor();
+        (IReadOnlyList<Step> o3Steps, SuccessorRecord o3, CellLine[] o3Lines) = FragmentsObserverTests.GoodSuccessor();
         RollingRefusalRecord rolling = await FragmentsObserverTests.GoodRollingAsync();
-        JsonObject[] lines = row switch
+        CellLine[] lines = row switch
         {
             FragmentsBounds.O3 => o3Lines,
             FragmentsBounds.Row10 => FragmentsObserverTests.RollingLines(),
@@ -106,7 +103,7 @@ public sealed class FragmentsRunTests : IDisposable
         // to the control's delivery, loses every refusal and apply line, and fails this test.
         Step control = Control();
         DateTimeOffset deploy = Now.AddMinutes(10);
-        JsonObject[] lines =
+        CellLine[] lines =
         [
             FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, deploy, new JsonObject { ["msg"] = "Registry document \"etag-2\" has an error: /schemaVersion: Expected \"1\" [schema]" }),
             FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, deploy, new JsonObject { ["msg"] = "Registry document \"etag-2\" is rejected with 1 error(s). Revision 41 stays live." }),
@@ -298,11 +295,10 @@ public sealed class FragmentsRunTests : IDisposable
         });
     }
 
-    /// <summary>git check-ignore answers ignored; filter-log-events answers no line at all, the control's among them.</summary>
-    private static RecordedRunner Uncontrolled() => RecordedRunner.WithExits(command => command switch
+    /// <summary>git check-ignore answers ignored; the cell's log holds no line at all, the control's among them.</summary>
+    private static RecordedRunner Uncontrolled() => new CellAnswers().WithLines().Runner(command => command switch
     {
         { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(0, ""),
-        { Program: "aws", Arguments: ["logs", "filter-log-events", ..] } => new CommandResult(0, new JsonObject { ["events"] = new JsonArray() }.ToJsonString()),
         _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
     });
 
