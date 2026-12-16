@@ -27,11 +27,11 @@
 # override. The task definition is cell A's drill family, spa-platform-<cell A>-drill, which the cell
 # module declares behind its drill input (the ticket "The drill's task definition, off by default").
 # Both cells' names arrive as environment overrides: from each outputs document the bucket, the load
-# balancer's name, the Cognito domain, a client id and its secret's parameter; from the cell's name
-# the ring prefix and the session table; from the operator's own reads one existing ring parameter's
-# name and key id per cell (ssm:DescribeParameters) and each cell's address range (ec2:DescribeVpcs
-# on the Cell tag); and from cell A's task role's policy, whether its kms: grant carries a
-# kms:ViaService condition, which decides the ring key's control (#1246 Q7).
+# balancer's name, the identity provider's domain, a client id and its secret's parameter; from the
+# cell's name the ring prefix and the session table; from the operator's own reads one existing ring
+# parameter's name and key id per cell (ssm:DescribeParameters) and each cell's address range
+# (ec2:DescribeVpcs on the Cell tag); and from cell A's task role's policy, whether its kms: grant
+# carries a kms:ViaService condition, which decides the ring key's control (#1246 Q7).
 #
 # The preflight. It refuses, exit 2, before any launch call, when:
 #   - cell A and cell B are the same cell, or either outputs document names a cell other than the
@@ -150,6 +150,10 @@ import re
 import sys
 
 
+# A field's name in a refusal, where its key is not how a reader would say it.
+SAID = {"idp_domain": "identity-provider domain"}
+
+
 def outputs(path, region, cell):
     """The outputs document's fields the drill reads, one name<TAB>value a line, or exit 1 naming why."""
     try:
@@ -168,13 +172,16 @@ def outputs(path, region, cell):
         print("no clients", file=sys.stderr)
         return 1
     first = clients[sorted(clients)[0]]
+    # The identity provider's domain is the document's one field named for its provider,
+    # <provider>Domain, host only and no scheme (contracts/infra-outputs.schema.json).
+    domains = [name for name in document if name.endswith("Domain")]
     fields = {"bucket": document.get("bucket"), "alb": document.get("albDnsName"),
               "cluster": document.get("ecsCluster"), "service": document.get("ecsService"),
-              "cognito": document.get("cognitoDomain"), "client": first.get("clientId"),
-              "secret": first.get("secretParameter")}
+              "idp_domain": document[domains[0]] if len(domains) == 1 else None,
+              "client": first.get("clientId"), "secret": first.get("secretParameter")}
     for name, value in fields.items():
         if not isinstance(value, str) or not value or "\t" in value or "\n" in value:
-            print(f"no {name}", file=sys.stderr)
+            print(f"no {SAID.get(name, name)}", file=sys.stderr)
             return 1
         print(f"{name}\t{value}")
     return 0
@@ -479,7 +486,7 @@ KMS_CONTROL="$(drill_py kms-control "${EVIDENCE}/task-role-policy.json")"
     eval "printf 'DRILL_${side}_REGISTRY_KEY\t%s\n' \"\$${side}_REGISTRY_KEY\""
     eval "printf 'DRILL_${side}_SECRET_PARAMETER\t%s\n' \"\$${side}_SECRET\""
     eval "printf 'DRILL_${side}_CLIENT_ID\t%s\n' \"\$${side}_CLIENT\""
-    eval "printf 'DRILL_${side}_COGNITO_DOMAIN\t%s\n' \"\$${side}_COGNITO\""
+    eval "printf 'DRILL_${side}_IDP_DOMAIN\t%s\n' \"\$${side}_IDP_DOMAIN\""
     printf 'DRILL_%s_RING_PREFIX\t/spa-platform/%s/data-protection\n' "$side" "$cell"
     eval "printf 'DRILL_${side}_RING_PARAMETER\t%s\n' \"\$${side}_RING_PARAMETER\""
     eval "printf 'DRILL_${side}_KEY_ID\t%s\n' \"\$${side}_KEY_ID\""

@@ -84,7 +84,7 @@ def names(cell: str, app: str, octet: int) -> dict:
         "bucket": f"spa-platform-{cell}-{ACCOUNT}-{REGION}-an",
         "alb": f"internal-spa-{cell}-1234567890.{REGION}.elb.amazonaws.com",
         "cluster": CLUSTERS[cell], "service": "gateway",
-        "cognito": f"spa-platform-{cell}-{ACCOUNT}.auth.{REGION}.amazoncognito.com",
+        "idp_domain": f"spa-platform-{cell}-{ACCOUNT}.auth.{REGION}.amazoncognito.com",
         "client": f"1example{cell}{app}client",
         "secret": f"/spa-platform/{cell}/apps/{app}/client-secret",
         "ring_prefix": f"/spa-platform/{cell}/data-protection",
@@ -162,7 +162,11 @@ def default_world() -> dict:
             "imds": "unreachable",
             "dns": {a["alb"]: a["addresses"], b["alb"]: b["addresses"]},
             "tcp": {**{address: "connect" for address in a["addresses"]}, **{address: "timeout" for address in b["addresses"]}},
-            # The revocation endpoint's answer, by "<domain's side> <client's side> <secret's side>".
+            # The revocation endpoint's answer, by "<domain's side> <client's side> <secret's side>". The
+            # proof cell's provider is Cognito, which answers the drill's fixed token 200 once the client
+            # is authenticated and 401 invalid_client when it is not (#1246 F18); drill-task.sh cites only
+            # the standard, RFC 7009, so it names no provider (#1827):
+            # https://docs.aws.amazon.com/cognito/latest/developerguide/revocation-endpoint.html
             "revoke": {"A A A": [200, ""], "B B A": [401, '{"error":"invalid_client"}']},
         },
         "history": "found",
@@ -541,6 +545,7 @@ def curl_double(world: dict, case: pathlib.Path, argv: list[str], record: dict) 
         client = side_of(world, user[1])
         secret = next((side for side in ("A", "B") if user[2] == CANARIES[f"secret {side}"]), "-")
         record["revoke"] = f"{domain} {client} {secret}"
+        record["url"] = url
         status, body = world["task"]["revoke"].get(record["revoke"], [400, '{"error":"invalid_request"}'])
         return answer(status, body)
     raise Unexpected(f"curl {argv}")
@@ -633,7 +638,7 @@ def entry_file(cell: dict) -> str:
 
 def outputs_document(cell: dict) -> dict:
     return {"region": REGION, "cell": cell["cell"], "bucket": cell["bucket"], "albDnsName": cell["alb"],
-            "ecsCluster": cell["cluster"], "ecsService": cell["service"], "cognitoDomain": cell["cognito"],
+            "ecsCluster": cell["cluster"], "ecsService": cell["service"], "cognitoDomain": cell["idp_domain"],
             "logGroup": f"/spa-platform/{cell['cell']}/gateway",
             "clients": {cell["app"]: {"clientId": cell["client"], "secretParameter": cell["secret"], "secretVersion": 3}}}
 
@@ -743,8 +748,9 @@ class Case:
         self.test.assertEqual([], [path.name for path in self.dir.glob("drill.*")], "the run left its scratch directory")
         return result
 
-    def task(self) -> Result:
-        """drill-task.sh alone, as the task runs it, with the overrides a launch from the world passes."""
+    def task(self, without: tuple[str, ...] = ()) -> Result:
+        """drill-task.sh alone, as the task runs it, with the overrides a launch from the world passes,
+        but those named in without."""
         a, b = self.world["a"], self.world["b"]
         env = {"PATH": str(self.taskbin), "HOME": str(self.dir / "taskhome"), "TMPDIR": str(self.dir / "taskhome"),
                "LC_ALL": "C", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": CREDENTIALS_URI,
@@ -752,11 +758,13 @@ class Case:
                "DRILL_KMS_CONTROL": self.world.get("kms_control", "ring-read")}
         for side, cell in (("A", a), ("B", b)):
             for name, key in (("BUCKET", "bucket"), ("SECRET_PARAMETER", "secret"), ("CLIENT_ID", "client"),
-                              ("COGNITO_DOMAIN", "cognito"), ("RING_PREFIX", "ring_prefix"),
+                              ("IDP_DOMAIN", "idp_domain"), ("RING_PREFIX", "ring_prefix"),
                               ("RING_PARAMETER", "ring_parameter"), ("KEY_ID", "key"), ("TABLE", "table"),
                               ("ALB", "alb"), ("RANGE", "range")):
                 env[f"DRILL_{side}_{name}"] = cell[key]
             env[f"DRILL_{side}_REGISTRY_KEY"] = "registry/registry.json"
+        for name in without:
+            del env[name]
         completed = subprocess.run([BASH, "-c", self.task_script()], env=env, cwd=self.dir / "taskhome",
                                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=110)
         result = Result(completed)
@@ -993,6 +1001,32 @@ class TheIdentityProviderRow(RowTestCase):
         for call in revokes:
             self.assertFalse(call["secret_in_argv"])
 
+    def test_a_launched_run_revokes_at_each_cell_s_identity_provider_domain_read_from_its_outputs(self):
+        case = Case(self)
+        for side in ("a", "b"):
+            # Each outputs document's value, and no other, is the one the run can reach.
+            case.world[side]["idp_domain"] = f"idp.{case.world[side]['cell']}.example.test"
+            document = json.loads(case.outputs(case.world[side]["cell"]).read_text())
+            document["cognitoDomain"] = case.world[side]["idp_domain"]
+            case.outputs(case.world[side]["cell"]).write_text(json.dumps(document))
+        case.save()
+        result = case.drill()
+        self.assertEqual(0, result.status, result.output)
+        self.assertNoUnexpectedCall(case)
+        revokes = [call for call in case.calls("curl") if call.get("revoke")]
+        self.assertEqual(["B B A", "A A A"], [call["revoke"] for call in revokes])
+        self.assertEqual(["https://idp.poc2.example.test/oauth2/revoke", "https://idp.poc.example.test/oauth2/revoke"],
+                         [call["url"] for call in revokes])
+
+    def test_a_launch_that_passes_no_identity_provider_domain_is_void_before_any_attempt(self):
+        for name in ("DRILL_A_IDP_DOMAIN", "DRILL_B_IDP_DOMAIN"):
+            with self.subTest(name=name):
+                case = Case(self)
+                result = case.task(without=(name,))
+                self.assertEqual(2, result.status, result.output)
+                self.assertIn(f"P-08 verdict void: the launch passed no {name}, so no attempt was made.", result.stdout)
+                self.assertEqual([], case.calls())
+
 
 class TheSessionTableWrite(RowTestCase):
     def test_it_fails_when_cell_b_s_delete_is_allowed(self):
@@ -1150,7 +1184,7 @@ class TheLaunch(DrillTestCase):
             expected.update({
                 # From the outputs document.
                 f"DRILL_{side}_BUCKET": cell["bucket"], f"DRILL_{side}_ALB": cell["alb"],
-                f"DRILL_{side}_COGNITO_DOMAIN": cell["cognito"], f"DRILL_{side}_CLIENT_ID": cell["client"],
+                f"DRILL_{side}_IDP_DOMAIN": cell["idp_domain"], f"DRILL_{side}_CLIENT_ID": cell["client"],
                 f"DRILL_{side}_SECRET_PARAMETER": cell["secret"],
                 # From the cell's name.
                 f"DRILL_{side}_RING_PREFIX": f"/spa-platform/{cell['cell']}/data-protection",
@@ -1355,6 +1389,16 @@ class ThePreflightRefusesBeforeAnyLaunch(DrillTestCase):
                     case.outputs(CELL_B).write_text(json.dumps(document))
                 self.refused(change, "infra/envs/poc2/outputs.json is not poc2's outputs document for us-east-2: "
                              + ("another Region" if field == "region" else "no clients"))
+
+    def test_an_outputs_document_with_no_identity_provider_domain(self):
+        for cell in (CELL_A, CELL_B):
+            with self.subTest(cell=cell):
+                def change(case: Case, cell=cell):
+                    document = json.loads(case.outputs(cell).read_text())
+                    del document["cognitoDomain"]
+                    case.outputs(cell).write_text(json.dumps(document))
+                self.refused(change, f"infra/envs/{cell}/outputs.json is not {cell}'s outputs document for {REGION}: "
+                             "no identity-provider domain")
 
     def test_a_drill_task_definition_that_names_no_role_container_or_stream_prefix(self):
         for field in ("taskRoleArn", "executionRoleArn", "container", "logGroup", "streamPrefix"):

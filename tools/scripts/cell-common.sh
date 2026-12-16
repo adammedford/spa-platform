@@ -36,8 +36,8 @@
 #                      type it does not know; unset or empty, there is none (#1351).
 #   SPA_DEFINITIONS_DIR the app definitions directory the proof cell's seed step,
 #                      tools/scripts/poc/seed.sh, publishes and adds every definition of, each from
-#                      its release directory fixtures/spa/<appId>; unset or empty, it is
-#                      fixtures/apps (#1786). It is the seed's only: the apps root reads its own
+#                      its release directory; unset or empty, it is the default seed.sh sets
+#                      (#1786). It is the seed's only: the apps root reads its own
 #                      definition_dirs, and the cell's entry file and variables keep the two alike.
 # None of the last three is read through need_entry: each script that reads one says what it does
 # when it is unset, and the last is the one entry value with a default. The proof cell's entry file
