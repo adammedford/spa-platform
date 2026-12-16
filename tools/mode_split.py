@@ -66,7 +66,8 @@ this project's proof cell, plan or fixtures (#1335, #1339), so each part may not
 - **unit contracts**, the Unit of adoption files under `contracts/` but a `*.example.json`: a
   workstream, a script name, a task id, or an `infra/`, `fixtures/` or `docs/plan/` path.
 
-The fixture app ids and the script names are read from the index at each run: each `appId` of
+The fixture app ids and the script names are taken at each run from the files the index lists, read
+from the working tree as every other file the guard reads is: each `appId` of
 `fixtures/apps/*.json`, each directory directly under `fixtures/spa` but `shell`, and the file name
 of each tracked file under `tools/scripts/`.
 

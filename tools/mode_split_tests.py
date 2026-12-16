@@ -352,6 +352,11 @@ class Adoption(Tree):
             self.write(path, "fixtures/ infra/envs/ app1 mock-api cognito docs/plan/ task 6 #42 workstream up.sh")
         self.assertEqual(0, self.run_check().returncode)
 
+    def test_the_exemptions_hold_for_the_reference_scripts_alone(self) -> None:
+        for label, path in (("cell module", "infra/modules/cell/a_tests.py"),
+                            ("reference notes", "docs/runbooks/cell_doubles.py")):
+            self.check_names(label, path, ["fixtures/"])
+
     def test_unreadable_sources(self) -> None:
         for data in ("{", "{}", "[]", '{"appId":3}', '{"appId":""}'):
             self.write("fixtures/apps/id.json", data)
