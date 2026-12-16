@@ -30,6 +30,7 @@ public sealed class LoadBalancerTransport : HttpMessageHandler
     private readonly Func<Uri> target;
     private readonly string clientAddress;
     private readonly HttpMessageInvoker network;
+    private readonly TransportRecorder? recorder;
 
     /// <param name="gateway">The gateway's listener, e.g. <c>http://127.0.0.1:54321/</c>.</param>
     /// <param name="clientAddress">The browser's address as the ALB reports it in <c>X-Forwarded-For</c>.</param>
@@ -44,8 +45,20 @@ public sealed class LoadBalancerTransport : HttpMessageHandler
     /// </param>
     /// <param name="clientAddress">The browser's address as the ALB reports it in <c>X-Forwarded-For</c>.</param>
     public LoadBalancerTransport(Func<Uri> target, string clientAddress = "198.51.100.7")
+        : this(target, clientAddress, recorder: null)
+    {
+    }
+
+    /// <summary>
+    /// The transport the harness builds at its three creation sites (#1696 Q15), recording into
+    /// <paramref name="recorder"/> what each response crossing it carries. One built through a public
+    /// constructor records nothing, so a browser over some other transport, such as the end-to-end
+    /// project's TLS load balancer, is not observed.
+    /// </summary>
+    internal LoadBalancerTransport(Func<Uri> target, string clientAddress, HarnessSource? recorder)
     {
         ArgumentNullException.ThrowIfNull(target);
+        this.recorder = recorder is null ? null : new TransportRecorder(recorder);
         this.target = target;
         this.clientAddress = clientAddress;
         network = new HttpMessageInvoker(new SocketsHttpHandler
@@ -69,9 +82,19 @@ public sealed class LoadBalancerTransport : HttpMessageHandler
     public static bool IsGatewayUrl(Uri url) =>
         url.HostNameType is not (UriHostNameType.IPv4 or UriHostNameType.IPv6) && !url.IsLoopback;
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Uri url = request.RequestUri ?? throw new InvalidOperationException("the request has no URI.");
+        recorder?.Sent(request);
+        HttpResponseMessage response = await ForwardAsync(request, url, ct);
+
+        // Both ways: the provider's redirect carrying a code comes back on the loopback one.
+        recorder?.Received(response, url);
+        return response;
+    }
+
+    private Task<HttpResponseMessage> ForwardAsync(HttpRequestMessage request, Uri url, CancellationToken ct)
+    {
         if (!IsGatewayUrl(url))
         {
             return network.SendAsync(request, ct);

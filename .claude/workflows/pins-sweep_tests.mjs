@@ -132,7 +132,8 @@ const commands = (prompt) => {
   return [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
 }
 // -X and --method are flags only after a space: a temporary directory's random name can hold "-X".
-const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method)\b|pr\s+(create|edit|comment|merge|close))/
+// The short flag can take its value attached (-XPATCH), so only --method ends at a word boundary.
+const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))/
 
 // served: { halt, listFails, pins: {family: {pinId: fields}}, sdkRow, openIssues, closedIssues, imageDigests, imageRows,
 //           report: {number, statuses}, checks: {family: fields}, trials: {family: 'red'|'not-run'}, ghDown }
@@ -676,6 +677,23 @@ try {
     if (/imagetools/.test(o.prompt('inventory')) || /--image-digests/.test(o.prompt('inventory'))) fail('baseImages off still reads the registry')
     if (o.result.files.some((f) => f.family === 'base-images') || o.result.baseImages.read !== false) fail(`baseImages off filed a base image: ${JSON.stringify(o.result.baseImages)}`)
     if (!fs.readFileSync(path.join(off.repo, LOG_REL, DATE, 'report-comment.md'), 'utf8').includes('- Base images: not read this run (baseImages false).')) fail('baseImages off: the report comment does not say the images were not read')
+  }
+
+  // 18. GH_WRITE reads -X and --method as flags only after whitespace, as truth-audit_tests.mjs's
+  //     does (#1751, from #1670's review). A temp name or a path segment can contain -X; the short
+  //     flag can take its value attached (-XPATCH), while --methods.json is a redirect target.
+  checks++
+  {
+    const log = '/var/folders/x1/T/pins-sweep-tests-Xk3f9q/.scratch/pins-sweep/log'
+    for (const [cmd, write] of [
+      [`gh api repos/adammedford/spa-platform/issues --paginate > ${log}/issues.json`, false],
+      ['gh api repos/adammedford/spa-platform/contents/a-X/b.md --jq .content', false],
+      ['gh api repos/adammedford/spa-platform/issues > --methods.json', false],
+      ['gh api -XPATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api -X PATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api --method=POST repos/adammedford/spa-platform/issues/1/comments', true],
+      ['gh api repos/adammedford/spa-platform/issues/1/comments --method POST -f body=x', true],
+    ]) if (GH_WRITE.test(cmd) !== write) fail(`GH_WRITE reads \`${cmd}\` as ${write ? 'no write' : 'a write'}`)
   }
 } catch (e) {
   console.error(`pins-sweep tests: the script did not run: ${e && e.stack ? e.stack : e}`)

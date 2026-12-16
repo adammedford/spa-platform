@@ -51,6 +51,52 @@ public sealed class RegistrationTests
         Assert.NotNull(client.ImplementationFactory);
     }
 
+    /// <summary>
+    /// #1759, bounded reads: the default clients stop waiting on a dead endpoint. A 2 s connect and a
+    /// 3 s attempt, three attempts with the Standard mode's backoff between them, end within about 9 s,
+    /// so a healthy third attempt still starts inside the registry source's 10 s deadline, and the key
+    /// ring's synchronous calls, which carry no token, end within about 12 s instead of minutes (#1586).
+    /// Read from the clients the container builds. Standard and 2 are the SDK's own defaults today and
+    /// are set anyway, so a change of default in a later SDK does not change them. Mutations: drop
+    /// ConnectTimeout or Timeout, and the default (null) fails its assertion; set Adaptive or 3 retries,
+    /// and those fail theirs.
+    /// </summary>
+    [Fact]
+    public void The_default_sdk_clients_bound_each_attempt_and_retry_twice()
+    {
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
+        builder.Configuration.AddJsonWithoutFileProvider(Examples.PathOf("platform-config.example.json"));
+        builder.AddPlatformRegistry();
+        using IHost host = builder.Build();
+
+        // The clients' constructors throw with no region in the default chain, as on CI's runner, and a
+        // workstation's profile may hold one. AWSConfigs.AWSRegion is the chain's first source, so
+        // setting it makes the build the same on both; no other test here builds a default client.
+        string? before = Amazon.AWSConfigs.AWSRegion;
+        Amazon.Runtime.IClientConfig[] configs;
+        try
+        {
+            Amazon.AWSConfigs.AWSRegion = "eu-west-2";
+            configs =
+            [
+                host.Services.GetRequiredService<IAmazonS3>().Config,
+                host.Services.GetRequiredService<IAmazonSimpleSystemsManagement>().Config,
+            ];
+        }
+        finally
+        {
+            Amazon.AWSConfigs.AWSRegion = before;
+        }
+
+        foreach (Amazon.Runtime.IClientConfig config in configs)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(2), Assert.IsAssignableFrom<Amazon.Runtime.ClientConfig>(config).ConnectTimeout);
+            Assert.Equal(TimeSpan.FromSeconds(3), config.Timeout);
+            Assert.Equal(Amazon.Runtime.RequestRetryMode.Standard, config.RetryMode);
+            Assert.Equal(2, config.MaxErrorRetry);
+        }
+    }
+
     [Fact]
     public void The_registry_is_one_live_registry_and_starts_with_nothing_live()
     {

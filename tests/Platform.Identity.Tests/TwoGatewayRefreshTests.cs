@@ -159,7 +159,7 @@ public sealed class TwoGatewayRefreshTests
         else
         {
             Assert.Equal(("invalid_grant", "session_ended"), (cell.Idp.RefreshGrants[1].Outcome, answer.Body));
-            Assert.Single(RefreshLeaseTests.SourceLines(logsB), line => line.Contains("has ended", StringComparison.Ordinal));
+            Assert.Single(logsB.Named<AccessTokenSource>("Ended"));
             Assert.Equal(302, (await cell.B.SendAsync(App1, "/", jar, headers: IdentityGateway.Navigation)).Status);
         }
 

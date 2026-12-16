@@ -9,7 +9,7 @@ export const meta = {
     { title: 'Check', detail: 'confirmFile only, one read agent: returns the issue\'s comments and the draft Confirm; the script sorts the questions with Apply\'s own code, prints the counts and lists, and stops (#302)' },
     { title: 'After', detail: 'after: true only (#635): one agent refuses a closed Overnight issue, and refuses until the merged landing pull request\'s head, matched to the head the morning verified, is in a fresh origin/main; then it closes, unassigns and removes worktrees whose tips are on origin/main, the integration worktree last, and prunes; then it runs tools/scratch_sweep.py --apply and reports its exit and last line, which fail nothing (#943). Apply follows, gated on the landed head\'s review record and CI, then one agent posts ## After <date>, a delta of it or nothing by the Hand-over rule (#969), and closes the issue once every question is settled and the pass refused nothing' },
     { title: 'Apply', detail: 'the after pass: one index of the Overnight issue\'s comments, one body reader per batch of the questions and Confirm comments, one classifier, then at most maxParallel appliers: the chain (commit appliers on integrator/morning-<date>, and those that edit a ticket body another may write) one at a time, tracker-only appliers in parallel; follow-ups an answer asks for are filed, edits to other tickets applied; nothing is classified with no Confirm comment' },
-    { title: 'Follow-ups', detail: 'followups: true only (#1082): one agent finds the Overnight <date> issue, open or closed, then reads the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded; one reads the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint) as an index of their records, and the open Apply tickets of every night; one record reader per batch returns the latest records\' bodies and the follow-ups already filed; the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
+    { title: 'Follow-ups', detail: 'followups: true only (#1082): one courier runs tools/follow_ups_reader.py window and returns its record (#1714): the Overnight <date> issue, open or closed, the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded, judged on disk; it is asked again, up to COURIER_READS reads, on a return the script cannot hold, and the pass halts naming the reader and its command when none holds; then one courier per page runs tools/follow_ups_reader.py discovery (#1716), which reads the window record on disk and the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint), judges their latest records through tools/review_record.py, and prints the counts, what went unread, the open Apply tickets of every night, OWNERSHIP.md and one page of its fetch index; each page is held to the window record, its counts and the pages before it, asked again on a fault and on a record that says running, up to COURIER_RUNNING running answers; one record reader per batch returns the latest records\' bodies and the follow-ups already filed; the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
   ],
 }
 
@@ -83,16 +83,21 @@ export const meta = {
 // the questions and Confirm comments are packed in order toward a 24,000-byte body budget
 // (BATCH_BYTES), one reader per batch, and a comment larger than that is read alone; no total cap on
 // the readers is imposed here. That is a packing target, not a hard bound on a return's size, and not
-// an exact one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window reader, whose first
-// step is the lookup (#514), 1 reader, one part reader per READ_PART_BYTES of what that reader read
-// (#1649), one record reader per batch of the latest records it indexed, at most 1 filer (#292), then 1
-// comments index, and 1 poster, or none when the follow-ups comment is identical with the discovery
-// clock masked: six, besides the part and record readers and the one reader of the night's earlier
-// follow-ups comments when there is one, and its re-reads. A night reads two or three parts and one
-// batch of records or none; a backfill, with no checkpoint, about fifteen parts (2026-12-10: 322 pull
-// requests, 213 KB of listing and index) and about twenty batches (#514: 455 KB of latest records with
-// a table on 2026-10-31). A window reader that returned no usable result runs neither the reader nor
-// its parts (#1649).
+// an exact one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
+// tools/follow_ups_reader.py's window step, whose first step is the lookup (#514, #1714), and its
+// re-asks, at most COURIER_READS - 1 more when a return is not held; 1 discovery courier per page of the
+// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running answers,
+// set from the 322-pull-request backfill extrapolated from measured gh reads (see the constant); one
+// record reader per batch of the latest records it indexed, at most 1 filer (#292), then 1 comments index,
+// and 1 poster, or none when the follow-ups comment is identical with the discovery clock masked: six,
+// besides the couriers' re-asks, the pages past the first, the record readers and the one reader of the
+// night's earlier follow-ups comments when there is one, and its re-reads. A page holds whole entries
+// within 16,000 bytes, about eighty, so a night reads one page and one batch of records or none, and a
+// backfill, with no checkpoint, a few pages (2026-12-10: 322 pull requests, 271 of them with a table, four
+// pages of at most 18 KB a record in the reader's companion) where it started about fifteen part readers before #1716, and about
+// twenty batches (#514: 455 KB of latest records with a table on 2026-10-31). A window record that says
+// the read failed runs no discovery (#1649), and a window courier whose return is never held halts the
+// pass after it (#1714).
 //
 // A second hand-over on one night (#969). A pass run twice posted its whole hand-over twice: #799
 // carries a "## Morning 2026-11-04" of 46 KB and a second of 42 KB, and 15 comments across the tracker
@@ -296,12 +301,87 @@ ${WTROOT ? `- Worktrees live under ${WTROOT}. Never create one under the repo.` 
 // agent returns again, so the refusal does not rest on the agent alone.
 // open: the after pass's lookup (#635 Q31), which lists closed issues too and stops on one, so a
 // closed Overnight issue is refused by name before anything else is read.
-// any: the follow-ups pass's lookup (#1082 Q9), which lists closed issues too and takes one, open or
-// closed: it posts on it without reopening it, and refuses only a date with no such issue.
+// The follow-ups pass's lookup (#1082 Q9) is the window step's, in tools/follow_ups_reader.py.
 const CLOSED_STOP = ' A closed Overnight issue is refused (#635 Q31): its comments are not read, and nothing is replayed, applied or cleaned up; a later change of mind goes to a new ticket.'
-const LOOKUP = (then, open = false, any = false) => (A.issue
-  ? `1. The issue. Run \`cd ${REPO} && gh issue view ${A.issue} --json number,title,state,url\`. listing is a one-element list of {number, title, state} from it. Unless its title is exactly "Overnight YYYY-MM-DD"${A.date ? ` with the date ${A.date}` : ''}${open ? ' and its state is OPEN' : ''}, stop here: return the listing with everything else empty or zero, and read, write and replay nothing more.${open ? CLOSED_STOP : ''}${any ? ' Its state, open or closed, does not stop you.' : ''} ${then}`
-  : `1. The issue. Run \`cd ${REPO} && gh issue list --state ${open || any ? 'all' : 'open'} --search "Overnight ${A.date} in:title" --json number,title,state --limit 100\`. listing is its output, verbatim. Unless exactly one issue in it is titled exactly "Overnight ${A.date}"${open ? ' and its state is OPEN' : ''}, stop here: return the listing with everything else empty or zero, and read, write and replay nothing more.${open ? CLOSED_STOP : ''}${any ? ' Its state, open or closed, does not stop you.' : ''} ${then}`)
+const LOOKUP = (then, open = false) => (A.issue
+  ? `1. The issue. Run \`cd ${REPO} && gh issue view ${A.issue} --json number,title,state,url\`. listing is a one-element list of {number, title, state} from it. Unless its title is exactly "Overnight YYYY-MM-DD"${A.date ? ` with the date ${A.date}` : ''}${open ? ' and its state is OPEN' : ''}, stop here: return the listing with everything else empty or zero, and read, write and replay nothing more.${open ? CLOSED_STOP : ''} ${then}`
+  : `1. The issue. Run \`cd ${REPO} && gh issue list --state ${open ? 'all' : 'open'} --search "Overnight ${A.date} in:title" --json number,title,state --limit 100\`. listing is its output, verbatim. Unless exactly one issue in it is titled exactly "Overnight ${A.date}"${open ? ' and its state is OPEN' : ''}, stop here: return the listing with everything else empty or zero, and read, write and replay nothing more.${open ? CLOSED_STOP : ''} ${then}`)
+
+// ---------------------------------------------------------------- the courier read (#1694)
+// A courier runs exactly one tools command and returns the record it printed, unchanged (GLOSSARY.md
+// -> "Courier", "Tools reader"). The reader judges on disk and prints a small record, so the script
+// carries a verdict and no text it would have to cut. This section is written to be copied whole into
+// another workflow script, as review-queue's commit-message read will (#1694, ticket 6), and names
+// nothing of this script but run, the agent call every script here has.
+// - The hold. A record is this read's only when it names the step and the subject it was asked about,
+//   each field of `subject` equal, and each list in `lists` holds as many entries as the count beside
+//   it states: a courier that dropped an entry, or brought back another step's record or another
+//   subject's, has a record that is not this read's. A caller's `hold`, given the record, names a fault
+//   of its own the same way: a record the caller can hold only against what it already holds.
+// - Asked again. Nothing, an error, a throw, an empty record or a record not this read's is asked again,
+//   up to COURIER_READS reads in all, the bound the morning's re-reads and review-queue's body reads keep
+//   (#1694, Implementation Decisions). A tools reader writes nothing but its run-log record, so asking
+//   again is safe; implement-ticket's couriers stop at once instead, because its tool steps write.
+// - Running. A held record whose status is "running" is a reader that kept its progress on disk and ran
+//   out of time (#1694, Q4): it is asked again, and its running answers count apart from the faults, up
+//   to COURIER_RUNNING of them; one more halts the step.
+// - Halted. A read that no return held halts the step: its reason names the reader and the label, the
+//   last fault, and the command to run by hand, as #1661's halt named the reader.
+// A record that is held is the reader's verdict, whatever it says, and its caller judges it: a refused
+// lookup or a failed read is held and never asked again.
+const COURIER_READS = 3
+// The running answers a read may give before it halts (#1694 Q4), set from the discovery step's case of
+// 2026-12-10's 322-pull-request backfill (#1716): that read is two gh reads a pull request, each 0.39 s
+// to 0.65 s when ten of them were measured on 2026-12-15, so about 330 s in all, extrapolated from those
+// reads and not timed as a whole backfill. At tools/follow_ups_reader.py's DISCOVERY_SECONDS (300 s a
+// call) it finishes on its second call, after one running answer. A GitHub three times slower takes
+// four calls, three running answers; the bound doubles that.
+const COURIER_RUNNING = 6
+const COURIER_READ = {
+  type: 'object',
+  properties: { record: { type: 'object' }, exit: { type: 'integer' }, error: { type: 'string' } },
+  required: ['record', 'exit', 'error'],
+}
+const courierReadPrompt = (command) => `You are a courier. Run exactly one Bash command, giving that Bash call a timeout of 600000 ms, and nothing else:
+
+\`${command}\`
+
+It prints one JSON record on one line. Return that record exactly as printed, parsed but unchanged, as record ({} when it printed none), and the command's exit code as exit. error is "" unless the command could not be run, and then says why. Do not run it a second time, do not run any other command, do not edit or write any file, and do not interpret, shorten or repair the record: the script judges it.`
+// The fault of a courier's return, or "" when its record is held.
+const courierFault = (got, subject, lists) => {
+  if (!got) return 'returned nothing'
+  if (got.error) return `returned an error: ${got.error}`
+  const r = got.record
+  if (!r || typeof r !== 'object' || Array.isArray(r) || !Object.keys(r).length) return 'returned an empty record'
+  for (const [k, v] of Object.entries(subject)) if (r[k] !== v) return `returned a record that is not this read's: its ${k} is ${JSON.stringify(r[k])}, not ${JSON.stringify(v)}`
+  for (const [list, count] of lists) {
+    if (!Array.isArray(r[list]) || r[list].length !== r[count]) return `returned a record that is not this read's: its ${list} holds ${Array.isArray(r[list]) ? r[list].length : 'no list'}, and its ${count} says ${JSON.stringify(r[count])}`
+  }
+  return ''
+}
+// courierRead({ command, subject, lists, hold, reader, label, phase }) -> { record, exit, reads } when a
+// finished return is held, else { record: null, reads, halted }. Each read after the first is labelled
+// <label>:<read>, a running answer's re-read too.
+const courierRead = async ({ command, subject, lists, hold, reader, label, phase: phaseName }) => {
+  let fault = ''
+  let faults = 0
+  let running = 0
+  for (let read = 1; ; read++) {
+    let got
+    try {
+      got = await run(courierReadPrompt(command), { label: read === 1 ? label : `${label}:${read}`, phase: phaseName, schema: COURIER_READ, effort: 'low' })
+      fault = courierFault(got, subject, lists) || (hold ? hold(got.record) : '')
+    } catch (e) {
+      fault = `threw: ${e && e.message ? e.message : e}`
+    }
+    if (!fault && got.record.status === 'running') {
+      if (++running > COURIER_RUNNING) return { record: null, reads: read, halted: `the ${reader} courier (${label}) returned a record that says running ${running} times, past the bound of ${COURIER_RUNNING} running answers (COURIER_RUNNING), so its read did not finish; run \`${command}\` yourself until the record it prints says done` }
+      continue
+    }
+    if (!fault) return { record: got.record, exit: got.exit, reads: read }
+    if (++faults >= COURIER_READS) return { record: null, reads: read, halted: `the ${reader} courier (${label}) ${fault}, on each of ${COURIER_READS} reads, so its record was not held; run \`${command}\` yourself and read the record it prints` }
+  }
+}
 
 // ---------------------------------------------------------------- schemas
 const COUNTS = { type: 'object', properties: { applied: { type: 'integer' }, skipped: { type: 'integer' }, failed: { type: 'integer' } }, required: ['applied', 'skipped', 'failed'] }
@@ -404,54 +484,6 @@ const APPLIED = {
     refused: { type: 'string' }, unreachable: { type: 'boolean' },
   },
   required: ['unit', 'commits', 'issues', 'candidates', 'rewrites', 'edits', 'edges', 'skipped', 'pushed', 'refused', 'unreachable'],
-}
-// The follow-ups window reader (#514): the lookup (#1082 Q9), the discovery start and the "Follow-ups
-// window:" lines of every "## Morning" and "## Follow-ups" comment on an Overnight issue (#1082 Q7),
-// cut by its jq so no body is carried, and since #1649 only a comment whose last window line advanced a
-// checkpoint, that line alone and cut after its boundary (WINDOW_HEAD); since #1651 only those JQ_WINDOW
-// keeps across the issues, the latest checkpoint and each boundary that is not a timestamp.
-const WINDOW_READ = {
-  type: 'object',
-  properties: {
-    listing: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, state: { type: 'string' } }, required: ['number', 'title', 'state'] } },
-    startedAt: { type: 'string' },
-    issues: { type: 'object', properties: { count: { type: 'integer' }, limit: { type: 'integer' }, numbers: { type: 'array', items: { type: 'integer' } }, error: { type: 'string' } }, required: ['count', 'limit', 'numbers', 'error'] },
-    handovers: { type: 'array', items: { type: 'object', properties: { issue: { type: 'integer' }, url: { type: 'string' }, author: { type: 'string' }, createdAt: { type: 'string' }, lines: { type: 'array', items: { type: 'string' } } }, required: ['issue', 'url', 'author', 'createdAt', 'lines'] } },
-    unread: { type: 'array', items: { type: 'object', properties: { issue: { type: 'integer' }, error: { type: 'string' } }, required: ['issue', 'error'] } },
-    error: { type: 'string' },
-  },
-  required: ['listing', 'startedAt', 'issues', 'handovers', 'unread', 'error'],
-}
-// One comment or review as the follow-ups reader's jq indexes it (#514): its record-like lines, size and
-// whether it holds the follow-ups table's header, never its body; the record readers return the bodies.
-const INDEXED = { type: 'object', properties: { url: { type: 'string' }, at: { type: 'string' }, association: { type: 'string' }, state: { type: 'string' }, bytes: { type: 'integer' }, hasTable: { type: 'boolean' }, lines: { type: 'array', items: { type: 'string' } } }, required: ['url', 'at', 'association', 'state', 'bytes', 'hasTable', 'lines'] }
-// The follow-ups reader's return (#1649): the whole read is in its OUTPUT FILE, and it returns the
-// listing's count, the comment listing, the Apply tickets, OWNERSHIP.md, and sizes, [number, bytes] for
-// each pull request, its listing row and its index together; the part readers return the rows and
-// entries themselves (FOLLOWUPS_PART).
-const FOLLOWUPS = {
-  type: 'object',
-  properties: {
-    listing: { type: 'object', properties: { count: { type: 'integer' }, limit: { type: 'integer' }, error: { type: 'string' } }, required: ['count', 'limit', 'error'] },
-    commentPrs: { type: 'object', properties: { numbers: { type: 'array', items: { type: 'integer' } }, error: { type: 'string' } }, required: ['numbers', 'error'] },
-    sizes: { type: 'array', items: { type: 'array', items: { type: 'integer' } } },
-    applyTickets: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, body: { type: 'string' }, url: { type: 'string' }, state: { type: 'string' }, author: { type: 'object', properties: { login: { type: 'string' } }, required: ['login'] } }, required: ['number', 'title', 'body', 'url', 'state', 'author'] } },
-    ownership: { type: 'string' },
-    error: { type: 'string' },
-  },
-  required: ['listing', 'commentPrs', 'sizes', 'applyTickets', 'ownership', 'error'],
-}
-// A part of that read (#1649): the listing rows and pull requests of the numbers it was given, as the
-// file holds them. A pull request's state and merge time are not required here: the script judges them,
-// so a reader that drops one is reported as incomplete rather than refused by the schema (#514 box 8).
-const FOLLOWUPS_PART = {
-  type: 'object',
-  properties: {
-    rows: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, state: { type: 'string' }, mergedAt: { type: 'string' }, updatedAt: { type: 'string' } }, required: ['number'] } },
-    prs: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, state: { type: 'string' }, mergedAt: { type: 'string' }, comments: { type: 'array', items: INDEXED }, reviews: { type: 'array', items: INDEXED }, error: { type: 'string' } }, required: ['number', 'comments', 'reviews', 'error'] } },
-    error: { type: 'string' },
-  },
-  required: ['rows', 'prs', 'error'],
 }
 const RECORDS_READ = {
   type: 'object',
@@ -744,164 +776,68 @@ const followUpsToFile = (read, mdir) => {
 // the reader listed only the open ones (#38, #39, #40, #494 and #568 were filed by hand). So the reader
 // also reads those merged since a durable checkpoint and those in any state that received a record since
 // it (Q9 to Q17 of #599, confirmed at https://github.com/adammedford/spa-platform/issues/599#issuecomment-6526553163).
-// - The checkpoint. A workflow script reads no clock, so the window reader's first command after the
-//   lookup is the UTC clock read, before any listing; that is the discovery start. When a pass's coverage
-//   completes, its comment's last "Follow-ups window:" line opens "checkpoint advanced to <discovery
-//   start>", and the next pass's window opens at the latest such boundary any of Adam's "## Morning"
-//   comments (before #1082) or "## Follow-ups" comments (since) on an Overnight issue records. A boundary
-//   is the discovery start, never the posting time, so windows overlap, and filedAs absorbs the overlap.
-//   With none recorded the pass backfills every pull request into main; none has been recorded, and none
-//   is seeded (#1082 Q7). Only Adam's comments count (CODING_STANDARDS.md -> "An authorisation is read
-//   from its author"), only a comment's last window line, so text a refusal quotes above it cannot set
-//   one, and a "kept at" line records none.
-// - Discovery. One listing of every pull request into main gives the open ones, those merged since and
-//   those updated since; a record submitted as a COMMENTED review bumps its pull request's updatedAt and
-//   is found that way, since no repository-wide listing serves reviews; the issue comments since the
-//   window are listed too, as the confirmed answer names them. Both are candidate queries: the script
-//   keeps a pull request only when it is open, merged at or after the checkpoint, or its latest record's
-//   own time (created_at, submitted_at) is at or after it.
+// - The checkpoint. A workflow script reads no clock, so the window step reads the clock after the
+//   lookup, before any listing; that is the discovery start. When a pass's coverage completes, its
+//   comment's last "Follow-ups window:" line opens "checkpoint advanced to <discovery start>", and the
+//   next pass's window opens at the latest such boundary any of Adam's "## Morning" comments (before
+//   #1082) or "## Follow-ups" comments (since) on an Overnight issue records. A boundary is the
+//   discovery start, never the posting time, so windows overlap, and filedAs absorbs the overlap. With
+//   none recorded the pass backfills every pull request into main (#1082 Q7). Only Adam's comments
+//   count, only a comment's last window line, and a "kept at" line records none.
+// - Where the window is judged (#1714). tools/follow_ups_reader.py's window step does the lookup,
+//   reads the clock and the hand-overs and applies those rules on disk, and prints a record that does
+//   not grow with the hand-overs: the listing, the discovery start, the checkpoint and its source, what
+//   went unread, and failed when the read cannot tell no checkpoint from one it did not read (#1649).
+//   Its companion, tools/follow_ups_reader_tests.py, holds each rule. Before it, a reader session
+//   returned the hand-overs and this script judged them, and that return grew with every checkpoint a
+//   pass advanced (#1651). A courier runs the step (the courier read, below); the script judges the
+//   lookup from the listing, refuses a failed read, and takes the rest as the record states it.
+// - Discovery (#1716). tools/follow_ups_reader.py's discovery step reads the window from the window
+//   step's record on disk and echoes it; lists every pull request into main, whose open ones, those
+//   merged since and those updated since it reads (a record submitted as a COMMENTED review bumps its
+//   pull request's updatedAt and is found that way), and the issue comments since the window; and
+//   judges each one's latest record through tools/review_record.py, the record reader, loaded by path.
+//   It keeps a pull request only when it is open, merged at or after the checkpoint, or its latest
+//   record's own time is at or after it, and indexes that record when it holds the follow-ups table.
+//   Its companion holds each rule. A courier runs the step, a page at a time (readDiscovery, below).
 // - Size. On 2026-10-31 the 83 pull requests with a record held 147 records, 1.5 MB, and the latest with
 //   a follow-ups table 41, 455 KB, far past what one agent's return has carried (#659). So the reader
-//   returns an index (each record-like line, a size, whether the table's header is there) and never a
-//   body; the script picks each kept pull request's latest record from it by the record grammar, and one
-//   record reader per BATCH_BYTES of them returns those bodies, with the issues already filed from their
-//   pull requests (the only ones filedAs is asked about).
-// - A return too large (#1649). On 2026-12-10 the window reader wrote 59 hand-overs, 31 KB as its jq
-//   printed them, to its OUTPUT FILE and returned a pointer to it in error with no hand-overs; the pass took
-//   that as no checkpoint and backfilled, and the follow-ups reader wrote its 322 pull requests, 217 KB, and
-//   returned a pointer too, so nothing was filed. So the window reader's jq keeps only what judgeWindow
-//   reads, each comment's last window line when it advanced a checkpoint, cut after its boundary (WINDOW_HEAD); a window read
-//   that failed with no checkpoint found is refused, never read as none; and the follow-ups reader returns
-//   the sizes of what it wrote, which part readers, one per READ_PART_BYTES, return from its file. A reader
-//   that returns no usable result is named among the refusals, the checkpoint is kept, and nothing is filed.
-//   That jq runs once per issue, so the hand-overs still grew by one with every pass that advanced a
-//   checkpoint (#1651): the window reader writes them all to its OUTPUT FILE and returns what JQ_WINDOW
-//   prints from it, the latest checkpoint and each boundary that is not a timestamp.
-// - Failing closed (Q12). What was returned is filed; every listing, pull request or record not read and
-//   every finding not filed is named on the window line, and then the checkpoint is kept, so the next
-//   pass reads the same span again. A malformed or missing state or timestamp is such a gap (Q17).
+//   prints a fetch index (each latest record's URL, kind, time, association, state, bytes and tail) and
+//   never a body, a page of whole entries within 16,000 bytes at a time, and one record reader per
+//   BATCH_BYTES of them returns those bodies, with the issues already filed from their pull requests (the
+//   only ones filedAs is asked about). Each body is held again here by latestRecordOf, so the reader and
+//   the script meet on the record line's rule (judgeRecords).
+// - A return too large (#1649). On 2026-12-10 the window reader returned a pointer to its file in place
+//   of its 59 hand-overs, and the pass took that as no checkpoint and backfilled; the follow-ups reader
+//   wrote its 322 pull requests, 217 KB, and returned a pointer too, so nothing was filed. So a window
+//   read that failed is refused, never read as none, and the discovery is read in pages a courier can
+//   return; until #1716 part readers, one per 16,000 bytes, copied that file back, about fifteen on a
+//   backfill. A discovery record no courier read holds is named among the refusals, the checkpoint is
+//   kept, and nothing is filed.
+// - The hold (#1694 Q3). Each page is held to its step, date and page, its lists to their counts, its
+//   window echo to the window record this script holds, its ownership text to its byte count, and to the
+//   pages before it: the same page count and total, its first entry where the last page ended, and the
+//   last page ending at the total (as gate-evidence holds its batches, #1210). A page not held is asked
+//   for again; no digest and no cross-record check.
 const UTC = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/
 const isUtc = (s) => typeof s === 'string' && UTC.test(s)
 const WINDOW_LINE = 'Follow-ups window: '
-const BOUNDARY = /^Follow-ups window: checkpoint advanced to (\S+?);/
-const PR_STATES = ['OPEN', 'CLOSED', 'MERGED']
-// The window reader's return: the checkpoint (since, "" for none), its source, the discovery start, and
-// what it could not read. A boundary that is not a timestamp is named and passed over, so the window
-// opens at the latest one that is: earlier, and so reading more, never less.
-// failed, when it is not "", says why the read cannot tell no checkpoint from one it did not read (#1649):
-// no hand-overs returned, or a read that failed and found none. The pass refuses it and reads nothing.
-const judgeWindow = (w) => {
-  if (!w) return { since: '', source: '', startedAt: '', unread: ['the window reader returned nothing, so no checkpoint or discovery start was read'], failed: 'the window reader returned nothing' }
-  const unread = []
-  const missed = []
-  if (w.error) missed.push(`the window reader: ${w.error}`)
-  const startedAt = isUtc(w.startedAt) ? w.startedAt : ''
-  if (!startedAt) unread.push(`the discovery start ${JSON.stringify(w.startedAt)} is not a UTC timestamp`)
-  const iss = w.issues || {}
-  if (iss.error) missed.push(`the listing of the Overnight issues: ${iss.error}`)
-  else if (!(iss.limit > 0) || !Number.isInteger(iss.count) || iss.count >= iss.limit) missed.push(`the listing of the issues returned ${iss.count} at its limit of ${iss.limit}, so an Overnight issue may be missing from it`)
-  for (const u of w.unread || []) missed.push(`the hand-overs on #${u.issue}: ${u.error || 'not read'}`)
-  unread.push(...missed)
-  const overnight = new Set(iss.numbers || [])
-  let best = null
-  for (const h of w.handovers || []) {
-    if (!h || h.author !== ADAM || !overnight.has(h.issue)) continue
-    const lines = (h.lines || []).filter((l) => typeof l === 'string' && l.startsWith(WINDOW_LINE))
-    const m = lines.length ? BOUNDARY.exec(lines[lines.length - 1]) : null
-    if (!m) continue
-    if (!isUtc(m[1])) { unread.push(`the hand-over ${h.url} records the boundary ${JSON.stringify(m[1])}, which is not a UTC timestamp`); continue }
-    if (!best || m[1] > best.since) best = { since: m[1], source: h.url || `a hand-over on #${h.issue}` }
-  }
-  if (best && startedAt && startedAt < best.since) unread.push(`the discovery start ${startedAt} is before the checkpoint ${best.since}`)
-  const failed = !Array.isArray(w.handovers) ? `the window reader returned no hand-overs${w.error ? `: ${w.error}` : ''}`
-    : !Array.isArray(iss.numbers) ? `the window reader returned no numbers in its listing of the Overnight issues${[iss.error, w.error].filter(Boolean).map((e) => `: ${e}`).join('')}`
-    : !best && missed.length ? `the window reader found no checkpoint, and its read failed: ${missed.join(' | ')}` : ''
-  // A refused read names why in failed alone: the rest of what it left unread says nothing more.
-  return { since: best ? best.since : '', source: best ? best.source : '', startedAt, unread: failed ? [] : unread, failed }
-}
-// Whether an index entry is a record by latestRecordOf's rule: a repository account, a comment or a
-// COMMENTED review, a line the record grammar reads.
-const indexedRecord = (e, kind) => !!e && REPOSITORY_ACCOUNTS.includes(e.association) && (kind === 'comment' || e.state === 'COMMENTED')
-  && (e.lines || []).some((l) => RECORD.test(String(l).replace(PY_STRIP, '')))
-// The reader's return judged against the window (since, "" for a backfill, under which every time is
-// at or after it): what was not read, the counts per discovery source, and the latest record to fetch
-// for each kept pull request whose latest record holds the table's header.
-const judgeDiscovery = (fr, since) => {
-  const unread = []
-  const counts = { open: 0, merged: 0, comments: 0, reviews: 0 }
-  const fetch = []
-  const L = fr.listing || {}
-  const rows = Array.isArray(L.rows) ? L.rows : []
-  if (L.error) unread.push(`the listing of pull requests into main: ${L.error}`)
-  else if (!(L.limit > 0) || rows.length >= L.limit) unread.push(`the listing of pull requests into main returned ${rows.length} at its limit of ${L.limit}, so it may be truncated`)
-  const C = fr.commentPrs || {}
-  if (since && C.error) unread.push(`the listing of issue comments since ${since}: ${C.error}`)
-  // What the reader was told to read, so one it passed over is named rather than read as nothing there.
-  const want = new Set()
-  const listed = new Set()
-  for (const r of rows) {
-    if (!r || !Number.isInteger(r.number)) { unread.push('a row of the listing with no number'); continue }
-    listed.add(r.number)
-    if (!PR_STATES.includes(r.state) || !isUtc(r.updatedAt) || !(r.state === 'MERGED' ? isUtc(r.mergedAt) : !r.mergedAt)) unread.push(`#${r.number} in the listing carries state ${JSON.stringify(r.state)}, mergedAt ${JSON.stringify(r.mergedAt)} and updatedAt ${JSON.stringify(r.updatedAt)}, which are not a state and UTC timestamps`)
-    else if (r.state === 'OPEN' || (r.mergedAt || '') >= since || r.updatedAt >= since) want.add(r.number)
-  }
-  for (const n of since ? C.numbers || [] : []) if (L.error || listed.has(n)) want.add(n)
-  const read = new Map((fr.prs || []).filter((p) => p && Number.isInteger(p.number)).map((p) => [p.number, p]))
-  for (const n of want) if (!read.has(n)) unread.push(`#${n} was not read`)
-  for (const p of read.values()) {
-    if (p.error) { unread.push(`#${p.number}: ${p.error}`); continue }
-    const merged = p.mergedAt || ''
-    if (!PR_STATES.includes(p.state)) { unread.push(`#${p.number} was read with no state (${JSON.stringify(p.state)})`); continue }
-    if (p.state === 'MERGED' ? !isUtc(merged) : merged !== '') { unread.push(`#${p.number} was read as ${p.state} with the merge time ${JSON.stringify(p.mergedAt)}`); continue }
-    const entries = [...(p.comments || []).map((e) => ({ e, kind: 'comment' })), ...(p.reviews || []).map((e) => ({ e, kind: 'review' }))]
-    const bad = entries.filter(({ e }) => !e || !isUtc(e.at))
-    if (bad.length) { unread.push(`#${p.number}: ${bad.map(({ e }) => `${(e && e.url) || 'an entry'} carries the time ${JSON.stringify(e && e.at)}`).join(', ')}, not a UTC timestamp`); continue }
-    // latestRecordOf's order: by time, a tie going to the later entry, comments before reviews.
-    let latest = null
-    for (const r of entries) {
-      if (!indexedRecord(r.e, r.kind)) continue
-      if (r.e.at >= since) counts[r.kind === 'comment' ? 'comments' : 'reviews']++
-      if (!latest || r.e.at >= latest.e.at) latest = r
-    }
-    if (p.state === 'OPEN') counts.open++
-    if (p.state === 'MERGED' && merged >= since) counts.merged++
-    const keep = p.state === 'OPEN' || (p.state === 'MERGED' && merged >= since) || (latest && latest.e.at >= since)
-    if (keep && latest && latest.e.hasTable) fetch.push({ pr: p.number, url: latest.e.url, kind: latest.kind, at: latest.e.at, bytes: latest.e.bytes || 0 })
-  }
-  return { unread, counts, fetch }
-}
-// The follow-ups reader's read, in parts (#1649): its sizes, [number, bytes], packed in order into parts of
-// at most READ_PART_BYTES (one larger is a part of its own), each a part reader's numbers.
-const readParts = (sizes) => {
-  const out = []
-  let cur = null
-  for (const [n, bytes] of sizes) {
-    if (!cur || cur.bytes + bytes > READ_PART_BYTES) { cur = { numbers: [], bytes: 0 }; out.push(cur) }
-    cur.numbers.push(n)
-    cur.bytes += bytes
-  }
-  return out
-}
-// The part readers' returns, joined: the rows and pull requests they returned, what they left unread, and
-// refused, each part reader that returned no usable result (#1649), which makes the whole read partial.
-const judgeParts = (parts, got) => {
-  const rows = []
-  const prs = []
-  const unread = []
-  const refused = []
-  parts.forEach((p, k) => {
-    const g = got[k]
-    const who = `the follow-ups part reader ${k + 1} (${p.numbers.length} pull requests, #${p.numbers[0]} to #${p.numbers[p.numbers.length - 1]})`
-    if (!g) { refused.push(`${who} returned nothing`); return }
-    if (!Array.isArray(g.rows) || !Array.isArray(g.prs)) { refused.push(`${who} returned no rows or pull requests${g.error ? `: ${g.error}` : ''}`); return }
-    // Empty rows and pull requests are what followupsPartPrompt's step 2 returns when its read failed: a part
-    // names at least one pull request, so a sound read returns it, and nothing returned is no usable result.
-    if (!g.rows.length && !g.prs.length) { refused.push(`${who} returned no rows or pull requests${g.error ? `: ${g.error}` : ''}`); return }
-    if (g.error) unread.push(`${who}: ${g.error}`)
-    rows.push(...g.rows)
-    prs.push(...g.prs)
-  })
-  return { rows, prs, unread, refused }
+// The window record's fields the discovery record echoes, held equal to the record this script holds.
+const ECHOED = ['date', 'issue', 'since', 'source', 'startedAt']
+// The fault of a held discovery page, or "": r is the page, w the window record, first page 1's record
+// (null when r is page 1) and at the count of entries the pages before it held.
+const discoveryFault = (r, w, first, at) => {
+  if (r.status === 'running' || r.failed) return ''
+  const echo = r.window && typeof r.window === 'object' ? r.window : {}
+  for (const k of ECHOED) if (echo[k] !== w[k]) return `returned a record of another window: its window's ${k} is ${JSON.stringify(echo[k])}, and the window record's is ${JSON.stringify(w[k])}`
+  if (typeof r.ownership !== 'string' || utf8Bytes(r.ownership) !== r.ownershipBytes) return `returned an ownership text of ${typeof r.ownership === 'string' ? utf8Bytes(r.ownership) : 'no'} bytes, and its ownershipBytes says ${JSON.stringify(r.ownershipBytes)}`
+  const f = r.fetch
+  if (!f || typeof f !== 'object' || !Array.isArray(f.entries) || ![f.pages, f.total, f.first].every(Number.isInteger) || f.pages < 1) return 'returned no page of the fetch index'
+  if (first && (f.pages !== first.fetch.pages || f.total !== first.fetch.total)) return `returned page ${f.page} of ${f.pages} with ${f.total} entries in all, and page 1 says ${first.fetch.pages} pages and ${first.fetch.total}`
+  if (f.first !== at) return `returned page ${f.page} from entry ${f.first}, and the pages before it end at ${at}, so the pages ${f.first < at ? 'overlap' : 'leave a gap'}`
+  const end = f.first + f.entries.length
+  if (f.page === f.pages ? end !== f.total : !f.entries.length || end >= f.total) return `returned page ${f.page} of ${f.pages} ending at entry ${end}, and the fetch index holds ${f.total}, so the pages ${end < f.total ? 'fall short of' : 'run past'} it`
+  return ''
 }
 // The records to fetch, in batches of at most BATCH_BYTES (one larger is a batch of its own).
 const recordBatches = (fetch) => {
@@ -957,7 +893,7 @@ const windowLineOf = (w) => (WINDOW_LINE + [
 // days old. So the follow-ups comment lists every open one, from any night, as a step of its own, oldest
 // first (by number, which GitHub gives in filing order), each with its target and the Confirm comment its
 // Raised-by line names (followUpTicket); the morning hand-over listed them before #1082 (Q2). Two
-// sources, one parser: the follow-ups reader's listing of the open issues, and the tickets a pass's
+// sources, one parser: the discovery reader's listing of the open issues, and the tickets a pass's
 // appliers filed, which a listing taken minutes later may not show yet; the follow-ups pass runs no
 // applier, so it passes an empty list (Q15). A ticket the listing names as closed is not listed. A listed ticket counts only when
 // Adam's account opened it, as the morning's appliers do: a title and a Raised-by line are all it takes
@@ -1001,6 +937,10 @@ const openApplyTickets = (listed, filedToday) => {
 // taken out before the full form is read, so the last full-form question above the table does not
 // swallow it. A table's header row (the line above its "---" separator) and the separator are not
 // questions; any other row whose first cell carries no number is a refusal, as above.
+// The questions case table, .claude/workflows/fixtures/overnight-questions.json, is the statement of
+// this grammar both readers answer, this section and tools/overnight_answers.py, as rows of comment
+// bodies and what each yields; morning_tests.mjs runs every row through this script's after pass and
+// holds the table to the forms overnight.js writes (#1699).
 const HEADING = /^## Questions: #(\d+), ([^,]+), (.*)$/
 const PART = /\s*\(part (\d+) of (\d+)\)\s*$/
 const Q_MARK = /^[ \t]*(?:\*\*Q(\d+)\.?\*\*|Q(\d+)\.(?=[ \t]))[ \t]*/gm
@@ -1582,17 +1522,6 @@ Return comments and error.`
 // This is a precaution, not a known limit: what stopped the one reader on 2026-10-31 was a safety
 // classifier (see the header), and nothing on #659 shows size is what trips it.
 const BATCH_BYTES = 24000
-// The follow-ups reader's read is returned in parts of at most this many bytes of listing rows and index
-// entries (#1649): below BATCH_BYTES, since each part's return wraps them, and a pull request's index runs
-// to 12 KB (2026-12-10: 322 pull requests, 562 bytes each on average). Since the 2026-12-10 returns of
-// 31 KB and 217 KB came back as a pointer to the file, 24 KB is the size a return is kept to.
-const READ_PART_BYTES = 16000
-// What the window reader returns of a window line (#1649): the line up to the ';' that ends its boundary,
-// which BOUNDARY needs whole, so a boundary with no whitespace that is not a timestamp is named however
-// long. A line with no ';', or whose boundary holds whitespace, BOUNDARY does not match, cut or uncut, and
-// judgeWindow passes it over unnamed, as before #1649; a line with no ';' is cut to WINDOW_HEAD. The rest is the unread list, up to 5 KB
-// on 2026-11-05, which judgeWindow never reads.
-const WINDOW_HEAD = 120
 // The comments Apply reads (readQuestions, readConfirmations), picked from the index in order by
 // the readers' own predicates (isQuestions, isConfirm) run on each comment's head, and packed into
 // batches of at most BATCH_BYTES. A head the readers' pattern cannot be judged on is not skipped: the
@@ -1757,91 +1686,39 @@ ${afterApplyRules(issue)}A no-repo-change question needs nothing made, though it
 ${rewriteRecord(date, issue, p.mdir)}`
 }
 
-// The line split the jq programs below cut a body at: PY_LINE_BREAK's set, as a jq string.
-const JQ_LINES = '"\\r\\n|[\\n\\u000b\\f\\r\\u001c-\\u001e\\u0085\\u2028\\u2029]"'
-// A comment's or a review's index entry (#514), as INDEXED: the lines that look like a record line, a
-// pattern looser than RECORD, which the script applies, so the cut drops no record.
-const JQ_INDEX = (at, state) => `[.[][] | (.body // "") as $b | {url: .html_url, at: (.${at} // ""), association: .author_association, state: ${state}, bytes: ($b | utf8bytelength), hasTable: ($b | contains("${FOLLOW_UP_HEAD_FOUR}")), lines: [$b | splits(${JQ_LINES}) | select(test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)"))]} | select(.lines | length > 0)]`
-// What the follow-ups reader returns of its read (#1649): the listing's count, limit and error, the comment
-// listing, the Apply tickets, OWNERSHIP.md, the error, and sizes: [number, bytes] for each pull request its
-// listing rows and entries name, the bytes of its row and its entry together, by which readParts packs it.
-const JQ_SIZES = '{listing: {count: (.listing.rows // [] | length), limit: .listing.limit, error: .listing.error}, commentPrs, applyTickets, ownership, error, sizes: ([(.listing.rows // [])[], (.prs // [])[] | select(.number | type == "number") | {n: .number, b: (tojson | utf8bytelength)}] | group_by(.n) | map([.[0].n, (map(.b) | add)]))}'
-// What the window reader returns of its read (#1651): the read whole, but its hand-overs reduced across
-// every Overnight issue to those judgeWindow can act on. Step 4's jq runs once per issue, so before this
-// the return grew by about 290 bytes with every pass that advanced a checkpoint, and at about 80 it would
-// pass the 24 KB a return is kept to (READ_PART_BYTES), when every pass after is refused. It keeps, of the
-// hand-overs by ADAM on an issue the listing names whose last window line BOUNDARY reads, each whose boundary
-// is not a UTC timestamp, so judgeWindow still names it, and the first with the latest one that is, which
-// judgeWindow takes (a later one by another account, or not a timestamp, would be passed over there and
-// leave no checkpoint, so they are filtered out before the latest is taken). The rest judgeWindow passes
-// over unnamed. A handovers that is not an array is left as it is, so a read that returned none is still
-// refused rather than read as no checkpoint. The timestamp test is UTC's, with \d as [0-9].
-const JQ_WINDOW = String.raw`(.issues.numbers // null) as $n | if (.handovers | type) == "array" then .handovers |= ([.[] | select(.author == "${ADAM}" and (.issue as $i | ($n | type) == "array" and any($n[]; . == $i))) | {h: ., b: ([.lines[]? | strings | select(startswith("${WINDOW_LINE}"))] | last | if type == "string" then [capture("^${WINDOW_LINE}checkpoint advanced to (?<b>\\S+?);")][0].b else null end)} | select(.b != null) | .utc = (.b | test("${UTC.source.replace(/\\d/g, '[0-9]')}"))] | [(.[] | select(.utc | not) | .h)] + [reduce (.[] | select(.utc)) as $x (null; if . == null or $x.b > .b then $x else . end) | select(. != null) | .h]) else . end`
 // The issues already filed from pull request <pr>, cut from the "Raised by #<pr> in:body" listing (#1155).
 // That search matches loosely: 30 issues and about 400 KB for #38 to #40, whole Overnight reports for
 // #475 and #474, so every record reader overflowed and the checkpoint never advanced. This keeps the
 // issues whose body has a "**Raised by:**" line naming #<pr>, as tools/land.sh's filed_jq does, and
 // reads that line as filedAs reads it: a line starts after \n, \r, U+2028 or U+2029 (a JS multiline
 // ^), and runs to the next \n. So it keeps every issue filedAs can hold a follow-up by, and drops only
-// ones filedAs would refuse anyway. U+2028 and U+2029 are written as jq escapes, as JQ_LINES writes
-// them, so the command an agent copies carries no invisible character.
+// ones filedAs would refuse anyway. U+2028 and U+2029 are written as jq escapes, so the command an agent copies carries no invisible character.
 const JQ_FILED = (pr) => String.raw`[.[] | select((.body // "") | test("(^|[\n\r\u2028\u2029])\\*\\*Raised by:\\*\\*[^\n]*#${pr}([^0-9]|$)"))]`
 
-// The follow-ups pass's first agent (#1082 Q9): the lookup, which takes the issue open or closed, then
-// the window. A date given by issue number alone is the title's, so the run log's directory is named
-// for <date> until the lookup reads it.
-const windowPrompt = () => {
-  const p = paths(A.date || '<date>')
-  return `Follow-ups window: find the night's Overnight issue, then read the moment discovery starts, and the checkpoints the earlier "## Morning" and "## Follow-ups" comments recorded (#514, #1082). Read and report; you write nothing but the OUTPUT FILE, and the script decides the window.
-
-${HOUSE(p.mdir)}
-
-OUTPUT FILE: ${p.mdir}/followups-window.txt
-${LOOKUP(`The date${A.date ? ` is ${A.date}` : ' is the one in that title'}; call it <date> above and below.`, false, true)}
-2. Before any other command after the lookup: \`date -u +%Y-%m-%dT%H:%M:%SZ\`. startedAt is what it prints, exactly: the discovery start, which the follow-ups comment records as the next checkpoint.
-3. The Overnight issues: \`cd ${REPO} && gh issue list --state all --limit 2000 --json number,title --jq '{count: length, numbers: [.[] | select(.title | test("^Overnight [0-9]{4}-[0-9]{2}-[0-9]{2}$")) | .number]}'\`. issues is {count, numbers} as it prints them, limit 2000, and error, "" or why it failed. It lists without --search, whose index can miss an issue filed minutes ago.
-4. For each of those numbers: \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '[.[][] | select((.body // "") | startswith("## Morning ") or startswith("## Follow-ups ")) | {url: .html_url, author: .user.login, createdAt: .created_at, lines: ([(.body // "") | splits(${JQ_LINES}) | select(startswith("${WINDOW_LINE}"))] | if length > 0 then [last | (index(";")) as $i | if $i then .[0:$i + 1] else .[0:${WINDOW_HEAD}] end] else [] end)} | select(.lines | length > 0 and (.[0] | startswith("${WINDOW_LINE}checkpoint advanced to ")))]'\`. Each entry it prints, with issue set to that number, is one of handovers, in the order printed; an issue whose read failed is one of unread, {issue, error}. The jq keeps only a comment whose last window line advanced a checkpoint, and that line's head (#1649).
-5. If GitHub cannot be reached, error says so. error is "" when nothing stopped you.
-6. Write the whole result, {listing, startedAt, issues, handovers, unread, error}, as JSON to the OUTPUT FILE, every hand-over in it. Then return exactly what the RETURN line's command prints: the same result with its hand-overs reduced across the issues to the latest checkpoint and each boundary that is not a timestamp, so the return stays small however many hand-overs there are (#1651).
-RETURN: \`jq -c '${JQ_WINDOW}' ${p.mdir}/followups-window.txt\``
-}
-
-const followupsPrompt = (date, since) => {
-  const p = paths(date)
-  const window = since ? `the pull requests into main the window since ${since} reaches` : 'every pull request into main (no checkpoint is recorded, so this pass backfills)'
-  return `Follow-ups: read ${window}, each one's review records as an index, the open Apply tickets and OWNERSHIP.md (#292, #514). Read and report; you file nothing, and the script decides what is read further and filed.
-
-${HOUSE(p.mdir)}
-
-OUTPUT FILE: ${p.mdir}/followups-read.txt
-WINDOW SINCE: ${since || 'none'}
-1. listing: \`cd ${REPO} && gh pr list --state all --base main --limit 1000 --json number,state,mergedAt,updatedAt --jq '[.[] | {number, state, mergedAt: (.mergedAt // ""), updatedAt}]'\`. listing is {rows: what it prints, verbatim, limit: 1000, error: "" or why it failed}.
-2. commentPrs: ${since ? `\`cd ${REPO} && gh api --paginate --slurp "repos/{owner}/{repo}/issues/comments?since=${since}&per_page=100" | jq '[.[][] | select(.html_url | test("/pull/[0-9]+#")) | select((.body // "") | test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)")) | .html_url | capture("/pull/(?<n>[0-9]+)#").n | tonumber] | unique'\`, the pull requests whose comments updated since the window hold a record line. commentPrs is {numbers: what it prints, error: "" or why it failed}.` : 'with no window there is no such listing: commentPrs is {numbers: [], error: ""}.'}
-3. The pull requests to read: ${since ? `every row of the listing whose state is OPEN, whose mergedAt is at or after ${since} or whose updatedAt is at or after ${since} (the timestamps compare as text), and every number of commentPrs the listing holds; every number of commentPrs, when the listing failed. A COMMENTED review bumps its pull request's updatedAt, and no listing serves reviews, so updatedAt is how a record submitted as a review is found.` : 'every row of the listing.'}
-4. For each of them: comments = \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/issues/<number>/comments | jq '${JQ_INDEX('created_at', '""')}'\`; reviews = \`cd ${REPO} && gh api --paginate --slurp repos/{owner}/{repo}/pulls/<number>/reviews | jq '${JQ_INDEX('submitted_at', '.state')}'\`. Each is one of prs, {number, state and mergedAt as its listing row has them, comments, reviews, error: "" or why either read failed}. Copy what the jq prints exactly: no body is returned here; the script picks each one's latest record, and a record reader returns its body.
-5. applyTickets, the open Apply tickets of every night (#481): \`cd ${REPO} && gh issue list --state open --limit 500 --json number,title,body,url,state,author --jq '[.[] | select(.title | test("^(Apply|The rest of) Q[0-9]+ of Overnight "))]'\`, each issue as served, its body verbatim and its author as {login}. It lists without --search, whose index can miss an issue filed minutes ago.
-6. ownership: OWNERSHIP.md as the main checkout holds it, \`cat ${REPO}/OWNERSHIP.md\`, verbatim (#479): the script derives each follow-up's owner from it, and tools/ticket_shape.py checks the result against the same file. "" when it cannot be read, which files nothing.
-7. If GitHub cannot be reached, error says so and prs and applyTickets are []. error is "" when nothing stopped you; a listing or a pull request that failed says so in its own error, and the rest is still read.
-8. Write the whole result, {listing, commentPrs, prs, applyTickets, ownership, error}, as JSON to the OUTPUT FILE. It is named .txt so that a later morning's Replay, which reads every .json file there as a phase file, passes over it. Then return exactly what the RETURN line's command prints: the listing's count, the Apply tickets, OWNERSHIP.md and each pull request's size, not the rows or the index, which part readers return from the file (#1649). On 2026-12-10 this read was 217 KB, too large for one return, and a return of only a pointer to the file filed nothing.
-RETURN: \`jq -c '${JQ_SIZES}' ${p.mdir}/followups-read.txt\``
-}
-
-// A part reader (#1649): the listing rows and index entries of the numbers it is given, cut from the file
-// the follow-ups reader wrote, so no one return carries the whole read. Its jq reads null or missing rows
-// as none, as JQ_SIZES does, so a failed listing still returns the pull requests commentPrs named (Q12:
-// what was returned is filed).
-const followupsPartPrompt = (date, k, numbers) => {
-  const p = paths(date)
-  const list = numbers.join(',')
-  return `Follow-ups: return part ${k} of the follow-ups read, the listing rows and index entries of the pull requests below, from the file the follow-ups reader wrote (#1649). Read and report; you run nothing but the RETURN line's command and write nothing but the OUTPUT FILE.
-
-${HOUSE(p.mdir)}
-
-OUTPUT FILE: ${p.mdir}/followups-part-${k}.txt
-PART: ${JSON.stringify(numbers)}
-1. Run the RETURN line's command, write what it prints to the OUTPUT FILE, and return exactly that: {rows, prs, error}.
-2. If the file cannot be read or the command fails, return {rows: [], prs: [], error: why}.
-RETURN: \`jq -c '{rows: [(.listing.rows // [])[] | select(.number | IN(${list}))], prs: [(.prs // [])[] | select(.number | IN(${list}))], error: ""}' ${p.mdir}/followups-read.txt\``
+// The follow-ups pass's first read (#1082 Q9, #1714): the window step, the lookup first, which takes the
+// issue open or closed. A date given by issue number alone is the title's, so the reader names the run
+// log's directory for it once the lookup has read it.
+const WINDOW_COMMAND = `cd ${REPO} && python3 -I tools/follow_ups_reader.py window --repo ${REPO}${A.date ? ` --date ${A.date}` : ''}${A.issue ? ` --issue ${A.issue}` : ''}`
+// The discovery step (#1716), page by page, once the lookup has given the night's date.
+const DISCOVERY_COMMAND = (date, page) => `cd ${REPO} && python3 -I tools/follow_ups_reader.py discovery --repo ${REPO} --date ${date} --page ${page}`
+// Every page of the discovery read, each through the courier read and held to the window record w and to
+// the pages before it: { record (page 1's), fetch (every page's entries, in order) }, or { failed } when
+// the reader found the read failed, or { halted } when a page was not held.
+const readDiscovery = async (date, w) => {
+  const pages = []
+  let at = 0
+  for (let page = 1; page === 1 || page <= pages[0].fetch.pages; page++) {
+    const got = await courierRead({
+      command: DISCOVERY_COMMAND(date, page), subject: { step: 'discovery', date, page },
+      lists: [['unread', 'unreadCount'], ['applyTickets', 'applyTicketsCount']], hold: (r) => discoveryFault(r, w, pages[0] || null, at),
+      reader: 'follow-ups discovery reader, tools/follow_ups_reader.py,', label: `followups-discovery:${page}`, phase: 'Follow-ups',
+    })
+    if (!got.record) return { halted: got.halted }
+    if (got.record.failed) return { failed: got.record.failed }
+    pages.push(got.record)
+    at += got.record.fetch.entries.length
+  }
+  return { record: pages[0], fetch: pages.flatMap((p) => p.fetch.entries) }
 }
 
 const recordsPrompt = (date, k, items) => {
@@ -2594,69 +2471,72 @@ if (AFTER) {
 
 // ---------------------------------------------------------------- run: the follow-ups pass (#1082)
 // The Follow-ups phase as it ran in the morning before #1082, with the same window, checkpoint, batches
-// and filer, then the follow-ups comment. Its first agent is the lookup and the window reader (Q9): a
-// date with no Overnight issue is refused there, and no other agent runs.
+// and filer, then the follow-ups comment. Its first agent is the window courier, whose reader's first step
+// is the lookup (Q9, #1714): a date with no Overnight issue is refused there, and no other agent runs.
 if (FOLLOWUPS_PASS) {
   phase('Follow-ups')
-  const wr = await run(windowPrompt(), { label: 'followups-window', phase: 'Follow-ups', schema: WINDOW_READ })
-  // A reader that returned no listing is refused by name before the lookup is judged (#1661): judgeLookup
-  // reads an absent listing as an empty one, and would blame a missing Overnight issue for the reader. A
-  // listing it did return, empty or not, is the lookup's to judge.
-  if (!wr || !Array.isArray(wr.listing)) return { mode: 'followups', halted: `the window reader (followups-window) returned ${wr ? 'no listing' : 'nothing'}${wr && wr.error ? `: ${wr.error}` : ''}, so no Overnight issue was looked up; nothing was read, filed or posted; relaunch the follow-ups pass`, agents: agentsRun }
-  const look = judgeLookup(wr.listing, false, true)
+  const wr = await courierRead({
+    command: WINDOW_COMMAND, subject: { step: 'window', date: A.date || '', issue: A.issue || 0 },
+    lists: [['listing', 'listingCount'], ['unread', 'unreadCount']], reader: 'follow-ups window reader, tools/follow_ups_reader.py,',
+    label: 'followups-window', phase: 'Follow-ups',
+  })
+  if (!wr.record) return { mode: 'followups', halted: `${wr.halted}; no Overnight issue was looked up; nothing was read, filed or posted; relaunch the follow-ups pass`, agents: agentsRun }
+  const w = wr.record
+  // A lookup gh could not answer is refused by the reader's name before the lookup is judged (#1661):
+  // judgeLookup reads an absent listing as an empty one, and would blame a missing Overnight issue. A
+  // listing it did read, empty or not, is the lookup's to judge, here as well as in the reader.
+  if (w.lookupError) return { mode: 'followups', halted: `the follow-ups window reader, tools/follow_ups_reader.py (followups-window), could not look the Overnight issue up: ${w.lookupError}; nothing was read, filed or posted; run \`${WINDOW_COMMAND}\` yourself, then relaunch the follow-ups pass`, agents: agentsRun }
+  const look = judgeLookup(w.listing, false, true)
   if (look.refused) return { mode: 'followups', halted: look.refused, agents: agentsRun }
+  if (w.refused) return { mode: 'followups', halted: `the follow-ups window reader refused the lookup: ${w.refused}; nothing was read, filed or posted`, agents: agentsRun }
   const DATE = look.date
   const ISSUE = look.issue
   const P = paths(DATE)
   const refusals = []
   log(`follow-ups ${DATE} (#${ISSUE}): run log ${P.mdir}`)
   const followUps = { filed: [], already: [], fixed: [], refused: [], forHuman: [] }
-  // The window first (#514): the discovery start, then the checkpoint. A window reader whose read found no
-  // checkpoint and failed, or that returned no hand-overs, cannot tell no checkpoint from one it did not
-  // read (#1649): the pass refuses it and reads nothing, rather than backfill, and the checkpoint is kept.
-  const win = judgeWindow(wr)
+  // The window first (#514), as the reader judged it on disk (#1714): the discovery start, then the
+  // checkpoint. A read that cannot tell no checkpoint from one it did not read (#1649) is refused: the
+  // pass reads nothing, rather than backfill, and the checkpoint is kept.
+  // A held record that carries a field of the window as no string is refused as a failed read, never read
+  // as no checkpoint: an absent since would otherwise backfill, an absent failed pass a failed read (#1649).
+  const shapeless = ['since', 'source', 'startedAt', 'failed'].filter((k) => typeof w[k] !== 'string')
+  const failed = shapeless.length ? `the follow-ups window reader's record carries no ${shapeless.join(', ')}, so the window was not read`
+    : w.failed ? `the follow-ups window reader found the read failed: ${w.failed}`
+      : w.since && !isUtc(w.since) ? `the follow-ups window reader recorded the checkpoint ${JSON.stringify(w.since)}, which is not a UTC timestamp` : ''
+  const win = { since: failed ? '' : w.since, source: failed ? '' : w.source, startedAt: isUtc(w.startedAt) ? w.startedAt : '', unread: failed ? [] : [...w.unread, ...(isUtc(w.startedAt) || w.unread.some((u) => /discovery/.test(u)) ? [] : [`the discovery start ${JSON.stringify(w.startedAt)} is not a UTC timestamp`])], failed }
   const unprocessed = [...win.unread]
   let windowCounts = null
   if (win.failed) {
     refusals.push(`${win.failed}; the checkpoint was not read, so no pull request was read and none was filed; relaunch the follow-ups pass`)
     unprocessed.push(win.failed)
   }
-  const fr = win.failed ? null : await run(followupsPrompt(DATE, win.since), { label: 'followups', phase: 'Follow-ups', schema: FOLLOWUPS })
-  // What the follow-ups reader returned is usable when it carries the sizes of what it read (#1649); one
-  // that returned a pointer to its file in error, or no sizes, is refused, and nothing is filed.
-  const sized = !!fr && !fr.error && Array.isArray(fr.sizes) && !!fr.listing && !!fr.commentPrs
-  // The open Apply tickets (#481): a reader that failed leaves them unread, which the comment says, never
-  // "none" (CODING_STANDARDS.md -> "A check fails closed"). This pass files no Apply ticket (Q15).
+  // The discovery (#1716): the reader's discovery step, page by page, through the courier read, each page
+  // held to the window record above. A page not held, or a read the reader found failed, files nothing and
+  // keeps the checkpoint.
+  const dr = win.failed ? null : await readDiscovery(DATE, w)
+  const found = dr && dr.record ? dr.record : null
+  // The open Apply tickets (#481), each cut by the reader to its Raised-by line: a read that failed leaves
+  // them unread, which the comment says, never "none" (CODING_STANDARDS.md -> "A check fails closed").
+  // This pass files no Apply ticket (Q15).
   const applyTickets = {
-    unread: win.failed ? 'the follow-ups agent did not run, since the window was not read' : !fr ? 'the follow-ups agent returned nothing' : fr.error ? `the follow-ups agent could not read them: ${fr.error}` : !sized ? 'the follow-ups agent returned no usable result' : '',
-    open: openApplyTickets(sized ? fr.applyTickets : [], []),
+    unread: win.failed ? 'the discovery reader did not run, since the window was not read' : dr.halted ? 'the discovery reader\'s record was not held' : dr.failed ? `the discovery read failed: ${dr.failed}` : found.applyTicketsError,
+    open: openApplyTickets(found ? found.applyTickets.map((t) => ({ ...t, body: t.raisedBy })) : [], []),
   }
   const named = (fs) => fs.map((f) => `#${f.pr} ${JSON.stringify(f.title)}`).join(', ')
-  const parts = sized ? readParts(fr.sizes) : []
-  const got = sized ? await parallel(parts.map((pt, k) => () => run(followupsPartPrompt(DATE, k + 1, pt.numbers), { label: `followups-part:${k + 1}`, phase: 'Follow-ups', schema: FOLLOWUPS_PART }))) : []
-  const read = judgeParts(parts, got)
   if (win.failed) {
     // Named above; nothing was read.
-  } else if (!fr) {
-    refusals.push('the follow-ups agent returned nothing: no review record\'s follow-ups were read, so none was filed')
-    unprocessed.push('the follow-ups reader returned nothing')
-  } else if (fr.error) {
-    refusals.push(`the follow-ups agent could not read the pull requests: ${fr.error}; none was filed`)
-    unprocessed.push(`the follow-ups reader: ${fr.error}`)
-  } else if (!sized) {
-    refusals.push('the follow-ups agent returned no usable result, no sizes of what it read: no review record\'s follow-ups were read, so none was filed')
-    unprocessed.push('the follow-ups reader returned no sizes')
-  } else if (read.refused.length) {
-    // A part reader with no usable result leaves the read partial (#1649): nothing is filed from it.
-    for (const r of read.refused) refusals.push(`${r}: the follow-ups read is partial, so none was filed; relaunch the follow-ups pass`)
-    unprocessed.push(...read.refused)
+  } else if (dr.halted) {
+    refusals.push(`${dr.halted}; no review record's follow-ups were read, so none was filed`)
+    unprocessed.push(dr.halted)
+  } else if (dr.failed) {
+    refusals.push(`the follow-ups discovery reader found the read failed: ${dr.failed}; no review record's follow-ups were read, so none was filed`)
+    unprocessed.push(`the follow-ups discovery: ${dr.failed}`)
   } else {
-    const L = fr.listing
-    if (!L.error && read.rows.length !== L.count) unprocessed.push(`the listing of pull requests into main held ${L.count} rows, and its parts returned ${read.rows.length}`)
-    const found = judgeDiscovery({ listing: { rows: read.rows, limit: L.limit, error: L.error }, commentPrs: fr.commentPrs, prs: read.prs }, win.since)
     windowCounts = found.counts
-    unprocessed.push(...read.unread, ...found.unread)
-    const batches = recordBatches(found.fetch)
+    unprocessed.push(...found.unread)
+    const fr = { ownership: found.ownership }
+    const batches = recordBatches(dr.fetch)
     const got = await parallel(batches.map((b, k) => () => run(recordsPrompt(DATE, k + 1, b.items), { label: `followups-batch:${k + 1}`, phase: 'Follow-ups', schema: RECORDS_READ })))
     const records = judgeRecords(batches, got)
     unprocessed.push(...records.unread)
@@ -2666,7 +2546,7 @@ if (FOLLOWUPS_PASS) {
     // OWNERSHIP.md the reader could not return, or one with no block, files none (CODING_STANDARDS.md
     // -> "A check fails closed"), as .github/path-ownership.py refuses one.
     if (toFile.length && !ownershipRules(fr.ownership).length) {
-      refusals.push(`the follow-ups agent returned no OWNERSHIP.md block, so no follow-up's owner could be derived and none was filed: ${named(toFile)}; relaunch to file them`)
+      refusals.push(`the follow-ups discovery reader returned no OWNERSHIP.md block, so no follow-up's owner could be derived and none was filed: ${named(toFile)}; relaunch to file them`)
       unprocessed.push(`not filed, with no OWNERSHIP.md block to derive an owner from: ${named(toFile)}`)
     } else if (toFile.length) {
       const fd = await run(fileFollowUpsPrompt(DATE, toFile), { label: 'followups-file', phase: 'Follow-ups', schema: FILED })

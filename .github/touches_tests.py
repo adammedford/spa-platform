@@ -64,6 +64,14 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(1, self.classify("build", ["tools/analyzer_configs_build_tests.py.orig"]))
         self.assertEqual(1, self.classify("build", ["docs/tools/analyzer_configs_build_tests.py"]))
 
+    def test_the_package_advisory_switch_companion_triggers_the_build(self):
+        # The companion evaluates every project with the SDK, which only the build job has, so a
+        # change to it alone must still run that job (#1752); a near name must not.
+        self.assertEqual(0, self.classify("build", ["tools/package_advisories_switch_tests.py"]))
+        self.assertEqual(1, self.classify("terraform", ["tools/package_advisories_switch_tests.py"]))
+        self.assertEqual(1, self.classify("build", ["tools/package_advisories_switch_tests.py.orig"]))
+        self.assertEqual(1, self.classify("build", ["docs/tools/package_advisories_switch_tests.py"]))
+
     def test_what_the_gateway_image_is_built_from_triggers_the_build(self):
         # The build half builds the gateway's image too, and .dockerignore decides its context (#210).
         self.assertEqual(0, self.classify("build", [".dockerignore"]))

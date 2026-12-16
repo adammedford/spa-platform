@@ -8,7 +8,7 @@
 // with overnight.js's implement result, the two pre-review axes (standards:<round>, spec:<round>) with
 // findings, each skeptic (skeptic:<round>:<i>) with a verdict, each repair (repair:<round>) with a head,
 // each courier (start, check:<n> or check:r<round>:<n>, prove:<round> or prove:<round>:<n>, release)
-// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings courier
+// with a record the tool wrote, served from fixtures/implement-ticket.json, and the findings writer
 // with what it wrote. The fixture's handover record is read against the handover command a finished
 // run's next names. tools/implement_ticket_tests.py holds the fixture to the tool's records' keys, so
 // a record's shape cannot change in one layer alone. Every
@@ -149,7 +149,9 @@ const dataLine = (prompt, marker) => {
 }
 // The commands a prompt asks an agent to run: its backtick spans.
 const commands = (prompt) => [...prompt.replace(/^[A-Z]+: .*$/gm, '').matchAll(/`([^`\n]+)`/g)].map((m) => m[1])
-const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete)|label|api\b[^`]*\s(-X|--method)\b|pr\s+(create|edit|comment|merge|close))|\bgit\b.*\b(commit|push|add|checkout|switch|worktree add)\b/
+// -X and --method are flags only after a space: a temporary directory's random name can hold "-X".
+// The short flag can take its value attached (-XPATCH), so only --method ends at a word boundary.
+const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))|\bgit\b.*\b(commit|push|add|checkout|switch|worktree add)\b/
 const second = (seams = CONFIRMED) => ({ ...FIRST, seams })
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -442,7 +444,7 @@ try {
 
   // 10. A finished run's next holds the tool's handover command on the findings file, the command the
   //     fixture's handover record steps through with --push added; the outstanding findings, an
-  //     empty list included, are handed to a courier to write there; one that does not confirm is
+  //     empty list included, are handed to a writer agent to write there; one that does not confirm is
   //     named in next.
   checks++
   {
@@ -458,17 +460,17 @@ try {
     ]) {
       const x = await execute(second(), served)
       if (x.result.done !== true || !commands(x.result.next).includes(handover)) fail(`${label}: done's next does not hold the handover command: ${x.result.next}`)
-      if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings courier is not the run's last agent: ${x.labels.join(', ')}`)
+      if (x.labels[x.labels.length - 1] !== 'findings') fail(`${label}: the findings writer is not the run's last agent: ${x.labels.join(', ')}`)
       const pr = x.prompt('findings')
-      if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings courier is not handed the outstanding findings for ${FILE}: ${pr}`)
+      if (!pr.includes(`content of ${FILE}, replacing`) || !same(dataLine(pr, 'FINDINGS'), { outstanding })) fail(`${label}: the findings writer is not handed the outstanding findings for ${FILE}: ${pr}`)
       if (!same((dataLine(pr, 'FINDINGS') || {}).outstanding, x.result.findings.outstanding) || x.result.findingsFile !== FILE || x.result.findingsWritten !== true) fail(`${label}: the return's findings file: ${JSON.stringify(x.result).slice(0, 300)}`)
     }
     const lost = await execute(second(), { findings: null })
-    if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings courier that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
+    if (lost.result.done !== true || lost.result.findingsWritten !== false || !String(lost.result.next).includes(`did not confirm writing ${FILE}`)) fail(`a findings writer that returned nothing: ${JSON.stringify(lost.result).slice(0, 300)}`)
     const elsewhere = await execute(second(), { findings: { written: true, path: '/tmp/other.json' } })
-    if (elsewhere.result.findingsWritten !== false) fail('a findings courier that wrote another path is taken as written')
+    if (elsewhere.result.findingsWritten !== false) fail('a findings writer that wrote another path is taken as written')
     const stopped = await execute(second(), { checks: ['checkFail'], repair: { 1: repairReturn(RUN.checkFail.head) } })
-    if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings courier: ${stopped.labels.join(', ')}`)
+    if (stopped.labels.includes('findings')) fail(`a run that did not end done ran the findings writer: ${stopped.labels.join(', ')}`)
   }
 
   // 11. No prompt and no return holds a review record's line.
@@ -487,6 +489,23 @@ try {
     for (const { args: a, result } of returns) {
       if (!result || typeof result.next !== 'string' || !result.next.trim()) fail(`a return with no next, for ${JSON.stringify(a).slice(0, 120)}: ${JSON.stringify(result).slice(0, 200)}`)
     }
+  }
+
+  // 13. GH_WRITE reads -X and --method as flags only after whitespace, as truth-audit_tests.mjs's
+  //     does (#1751, from #1670's review). A temp name or a path segment can contain -X; the short
+  //     flag can take its value attached (-XPATCH), while --methods.json is a redirect target.
+  checks++
+  {
+    const log = '/var/folders/x1/T/implement-ticket-tests-Xk3f9q/.scratch/implement-ticket/log'
+    for (const [cmd, write] of [
+      [`gh api repos/adammedford/spa-platform/issues --paginate > ${log}/issues.json`, false],
+      ['gh api repos/adammedford/spa-platform/contents/a-X/b.md --jq .content', false],
+      ['gh api repos/adammedford/spa-platform/issues > --methods.json', false],
+      ['gh api -XPATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api -X PATCH repos/adammedford/spa-platform/issues/1', true],
+      ['gh api --method=POST repos/adammedford/spa-platform/issues/1/comments', true],
+      ['gh api repos/adammedford/spa-platform/issues/1/comments --method POST -f body=x', true],
+    ]) if (GH_WRITE.test(cmd) !== write) fail(`GH_WRITE reads \`${cmd}\` as ${write ? 'no write' : 'a write'}`)
   }
 } catch (e) {
   console.error(`implement-ticket tests: the script did not run: ${e && e.stack ? e.stack : e}`)

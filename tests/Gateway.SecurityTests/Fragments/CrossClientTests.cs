@@ -21,7 +21,7 @@ public sealed class CrossClientTests
     [Fact]
     public async Task G9_O11_whoami_through_the_shell_and_the_fragment_route_reports_each_client_id()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         HarnessFragment orders = shell.Fragment("orders");
         using TestBrowser browser = harness.CreateBrowser();
@@ -56,7 +56,7 @@ public sealed class CrossClientTests
     [Fact]
     public async Task G9_O11_a_cross_client_call_is_refused_by_client_id()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(1), Suite.Ct);
         HarnessApp shell = harness.App("shell");
         HarnessFragment orders = shell.Fragment("orders");
 

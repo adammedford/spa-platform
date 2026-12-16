@@ -60,12 +60,12 @@ public sealed class OrphanedSuccessorTests
         Assert.Equal(
             fragment is null ? ["AppId", "Outcome", "SessionRef"] : ["AppId", "FragmentId", "Outcome", "SessionRef"],
             Fields(line));
-        Assert.Equal("revoked", Field(line, "Outcome"));
-        Assert.Equal(SessionRef.Of(key), Field(line, "SessionRef"));
-        Assert.Equal(Shell.AppId, Field(line, "AppId"));
+        Assert.Equal("revoked", line.Field("Outcome"));
+        Assert.Equal(SessionRef.Of(key), line.Field("SessionRef"));
+        Assert.Equal(Shell.AppId, line.Field("AppId"));
         if (fragment is not null)
         {
-            Assert.Equal(fragment.FragmentId, Field(line, "FragmentId"));
+            Assert.Equal(fragment.FragmentId, line.Field("FragmentId"));
         }
 
         string all = string.Join("\n", logs.Lines.Select(l => l.Text));
@@ -117,7 +117,7 @@ public sealed class OrphanedSuccessorTests
 
         IdentityGateway.Answer answer = await holder;
         Assert.Equal((401, "unauthenticated"), (answer.Status, answer.Body));
-        Assert.Equal("revoked", Field(Assert.Single(OrphanLines(logs)), "Outcome"));
+        Assert.Equal("revoked", Assert.Single(OrphanLines(logs)).Field("Outcome"));
     }
 
     [Fact]
@@ -139,8 +139,10 @@ public sealed class OrphanedSuccessorTests
         Assert.Equal(503, answer.Status);
         Assert.Single(gateway.Idp.RefreshGrants);
         Assert.Empty(gateway.Idp.Revocations);
-        Assert.Contains(logs.Lines, l => l.Message.Contains("ended superseded after 1 versioned replaces", StringComparison.Ordinal));
+        CapturedLine write = Assert.Single(logs.Named<AccessTokenSource>("RefreshWrite"));
+        Assert.Equal(("superseded", 1), (write.Field("Outcome"), write.Field("StoreAttempts")));
         Assert.Empty(OrphanLines(logs));
+        await AnotherSessionsOrphanIsFoundAsync(gateway, store, logs);
     }
 
     [Fact]
@@ -163,8 +165,10 @@ public sealed class OrphanedSuccessorTests
         TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
         Assert.Equal((200, grant.AccessToken), (answer.Status, answer.Body));
         Assert.Empty(gateway.Idp.Revocations);
-        Assert.Contains(logs.Lines, l => l.Message.Contains("ended exhausted after 3 versioned replaces", StringComparison.Ordinal));
+        CapturedLine write = Assert.Single(logs.Named<AccessTokenSource>("RefreshWrite"));
+        Assert.Equal(("exhausted", 3), (write.Field("Outcome"), write.Field("StoreAttempts")));
         Assert.Empty(OrphanLines(logs));
+        await AnotherSessionsOrphanIsFoundAsync(gateway, store, logs);
     }
 
     [Theory]
@@ -222,7 +226,7 @@ public sealed class OrphanedSuccessorTests
         TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
         Assert.True(gateway.Idp.IsRedeemable(grant.RefreshTokenIssued!));
         CapturedLine line = Assert.Single(OrphanLines(logs));
-        Assert.Equal(outcome, Field(line, "Outcome"));
+        Assert.Equal(outcome, line.Field("Outcome"));
         string all = string.Join("\n", logs.Lines.Select(l => l.Text));
         Assert.DoesNotContain(key, all, StringComparison.Ordinal);
         TokenSearch.AssertNoTokens(gateway.Idp, all);
@@ -249,7 +253,26 @@ public sealed class OrphanedSuccessorTests
         Assert.Equal((401, "unauthenticated"), (answer.Status, answer.Body));
         Assert.Equal(presented, Assert.Single(gateway.Idp.Revocations).Token);
         Assert.False(gateway.Idp.IsRedeemable(presented));
-        Assert.Equal("revoked", Field(Assert.Single(OrphanLines(logs)), "Outcome"));
+        Assert.Equal("revoked", Assert.Single(OrphanLines(logs)).Field("Outcome"));
+    }
+
+    /// <summary>
+    /// The presence check beside an absence of orphaned successor lines (#1697 user story 11): a second
+    /// session, signed in after the first's refresh, whose own refresh write finds it gone, logs the one
+    /// orphaned successor line the same selector finds. A renamed template then fails here, where the
+    /// absence alone would pass.
+    /// </summary>
+    private static async Task AnotherSessionsOrphanIsFoundAsync(IdentityGateway gateway, ScriptedSessionStore store, CapturedLog logs)
+    {
+        store.BeforeReplace = null;
+        (Dictionary<string, string> jar, string key) = await FragmentRefreshTests.SignInAsync(gateway, lifetimeOf: DueFor(Shell.OAuth.ClientId));
+        store.BeforeReplace = RemoveOnFirst(store);
+
+        IdentityGateway.Answer answer = await FragmentRefreshTests.TokenAsync(gateway, jar);
+
+        Assert.Equal((401, "unauthenticated"), (answer.Status, answer.Body));
+        CapturedLine line = Assert.Single(OrphanLines(logs));
+        Assert.Equal(("revoked", SessionRef.Of(key)), (line.Field("Outcome"), line.Field("SessionRef")));
     }
 
     /// <summary>Only <paramref name="client"/>'s set due at sign-in.</summary>
@@ -333,12 +356,9 @@ public sealed class OrphanedSuccessorTests
         }
     }
 
-    /// <summary>The orphaned successor lines: the token source's lines that name the successor.</summary>
-    private static CapturedLine[] OrphanLines(CapturedLog logs) =>
-        [.. logs.Lines.Where(l => l.Category == typeof(AccessTokenSource).FullName && l.Message.Contains("successor", StringComparison.Ordinal))];
+    /// <summary>The orphaned successor lines, the shell set's and a fragment's, selected by event id.</summary>
+    private static CapturedLine[] OrphanLines(CapturedLog logs) => logs.Named<AccessTokenSource>("OrphanRevoked", "FragmentOrphanRevoked");
 
     private static string[] Fields(CapturedLine line) =>
         [.. line.State.Select(p => p.Key).Where(k => k != "{OriginalFormat}").Order(StringComparer.Ordinal)];
-
-    private static object? Field(CapturedLine line, string name) => Assert.Single(line.State, p => p.Key == name).Value;
 }

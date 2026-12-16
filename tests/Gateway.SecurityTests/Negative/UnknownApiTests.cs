@@ -38,7 +38,7 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
         public GatewayHarness Harness { get; private set; } = null!;
 
         public async ValueTask InitializeAsync() =>
-            Harness = await Suite.StartAsync(ct: TestContext.Current.CancellationToken);
+            Harness = await GatewayHarness.StartAsync(ct: TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await Harness.DisposeAsync();
     }
@@ -96,7 +96,7 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
         // supply this input, and fixtures/ is workstream 5's: the entry therefore arrives the way an
         // operator's would, by publishing a revision that takes one name off app 2
         // (CODING_STANDARDS.md -> "An assertion must be able to fail").
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
 
         // The echo API, because it answers every path. The mock API's listeners answer 404 to a path
         // they do not map, which would be indistinguishable from the proxy's own 404 and would make
@@ -208,7 +208,7 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
     [Fact]
     public async Task A_signed_in_caller_meets_the_same_refusals_and_no_upstream_sees_the_request()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);

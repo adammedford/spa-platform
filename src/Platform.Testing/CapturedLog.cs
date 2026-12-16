@@ -8,9 +8,12 @@ using Microsoft.Extensions.Options;
 namespace Platform.Testing;
 
 /// <summary>
-/// One line a host logged, as a record. <see cref="Text"/> is what a never-logged search (N-16) reads:
-/// the message and, when there is one, the exception with its inner exceptions, because a credential
-/// in an exception message is something the search must find.
+/// One line a host logged, as a record. On a stage host, which has no console formatter and renders
+/// nothing, <see cref="Text"/> is what a never-logged search reads: the message and, when there is
+/// one, the exception with its inner exceptions, because a credential in an exception message is
+/// something the search must find. Where a console formatter is configured, as in the gateway test
+/// harness, N-16 reads the rendered form stdout would carry instead (dbb5b606), and the harness's
+/// search names the reading a caller gets: the rendered lines alone, or those and this text.
 /// </summary>
 /// <param name="State">
 /// The structured state the line was logged with, as name and value pairs; for a message template
@@ -127,7 +130,11 @@ public sealed class CapturedLog
             (level is null || line.Level == level)
             && line.State.Any(pair => pair.Key == "Rule" && string.Equals(pair.Value?.ToString(), rule, StringComparison.Ordinal)))];
 
-    /// <summary>Whether any line's <see cref="CapturedLine.Text"/> contains <paramref name="value"/>, ordinally.</summary>
+    /// <summary>
+    /// Whether any line's <see cref="CapturedLine.Text"/> contains <paramref name="value"/>, ordinally:
+    /// the record's text, which is a stage host's never-logged reading, not the gateway test harness's
+    /// run-wide N-16 reading of the rendered lines.
+    /// </summary>
     public bool Contains(string value) => Lines.Any(line => line.Text.Contains(value, StringComparison.Ordinal));
 
     /// <summary>

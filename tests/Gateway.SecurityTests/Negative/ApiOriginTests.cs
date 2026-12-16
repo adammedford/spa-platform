@@ -32,7 +32,7 @@ public sealed class ApiOriginTests(ApiOriginTests.Cell cell) : IClassFixture<Api
         public GatewayHarness Harness { get; private set; } = null!;
 
         public async ValueTask InitializeAsync() =>
-            Harness = await Suite.StartAsync(ct: TestContext.Current.CancellationToken);
+            Harness = await GatewayHarness.StartAsync(ct: TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await Harness.DisposeAsync();
     }
@@ -216,7 +216,7 @@ public sealed class ApiOriginTests(ApiOriginTests.Cell cell) : IClassFixture<Api
     [Fact]
     public async Task A_signed_in_browser_is_refused_the_same_way_and_its_successful_answers_grant_no_cross_origin_read()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);

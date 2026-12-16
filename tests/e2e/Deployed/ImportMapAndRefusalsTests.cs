@@ -50,7 +50,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
     private const string LiveHash = "'sha256-sQ92vDRNjCMPx8t5f/pkfFgrSEw5bmQXF4fOCmWL9wg='";
 
     /// <summary>The live registry: the shell at its seeded release with the fixture's first two fragments.</summary>
-    private static string Registry() => new JsonObject
+    private static JsonObject Registry() => new()
     {
         ["revision"] = 41,
         ["apps"] = new JsonArray(new JsonObject
@@ -60,7 +60,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
             ["csp"] = new JsonObject { ["script-src"] = new JsonArray(LiveHash) },
             ["fragments"] = new JsonArray([.. FixtureIds.Take(2).Select(id => new JsonObject { ["fragmentId"] = id, ["release"] = id + "-r1" })]),
         }),
-    }.ToJsonString();
+    };
 
     /// <summary>spactl as O5 runs it: a publish keeps the release's files, an app add the entry's release and script-src.</summary>
     private sealed class Spactl
@@ -179,9 +179,8 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static RecordedRunner RegistryRunner() => new(arguments => arguments is ["s3", "cp", _, "-", "--region", _]
-        ? Registry()
-        : throw new InvalidOperationException($"unexpected aws {string.Join(' ', arguments)}"));
+    /// <summary>The cell's answers hold only the live registry, so any other read fails as unscripted.</summary>
+    private static RecordedRunner RegistryRunner() => new CellAnswers().WithRegistry(Registry()).Runner();
 
     private static O5Lever Lever(Spactl spactl, RecordedRunner runner) =>
         new(spactl.RunAsync, new InMemoryObjectStore(), new FragmentsReaders(Cell, runner), "shell", Definition(),
@@ -329,39 +328,44 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
                 : null;
         }
 
-        public RecordedRunner Runner(Step control) => RecordedRunner.WithExits(command =>
+        /// <summary>Each read of the gateway's lines, as it asked for them.</summary>
+        public List<LogQuery> LogReads { get; } = [];
+
+        /// <summary>
+        /// The cell's answers: the control's line, a request line per session and per step sent, and each
+        /// session's item at its version, keyed by its reference; git check-ignore answers ignored.
+        /// </summary>
+        public RecordedRunner Runner(Step control) => new CellAnswers
         {
-            switch (command)
+            Lines = query =>
             {
-                case { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] }:
-                    return new CommandResult(0, "");
-                case { Program: "aws", Arguments: ["logs", "filter-log-events", ..] }:
-                    JsonArray events = [FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health"))];
-                    foreach ((string trace, string sessionRef) in RefByTrace)
-                    {
-                        events.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, Start,
-                            FragmentsObserverTests.RequestLine(new Step("session", trace, Start, 200), "bff", sessionRef)));
-                    }
+                LogReads.Add(query);
+                List<CellLine> lines = [FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health"))];
+                foreach ((string trace, string sessionRef) in RefByTrace)
+                {
+                    lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, Start,
+                        FragmentsObserverTests.RequestLine(new Step("session", trace, Start, 200), "bff", sessionRef)));
+                }
 
-                    foreach ((string sessionRef, DateTimeOffset at, string? rule) in StepLines)
-                    {
-                        JsonObject line = FragmentsObserverTests.RequestLine(new Step("step", ClientTrace.Fresh().TraceId, at, 302), "bff", sessionRef);
-                        line["status"] = 302;
-                        line["rule"] = rule;
-                        events.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, line));
-                    }
+                foreach ((string sessionRef, DateTimeOffset at, string? rule) in StepLines)
+                {
+                    JsonObject line = FragmentsObserverTests.RequestLine(new Step("step", ClientTrace.Fresh().TraceId, at, 302), "bff", sessionRef);
+                    line["status"] = 302;
+                    line["rule"] = rule;
+                    lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, line));
+                }
 
-                    return new CommandResult(0, new JsonObject { ["events"] = events }.ToJsonString());
-                case { Program: "aws", Arguments: ["dynamodb", "scan", .., "--expression-attribute-values", string values, _, _, _, _, _, _, _, _] }:
-                    string asked = JsonNode.Parse(values)![":ref"]!["S"]!.GetValue<string>();
-                    Events.Add($"read {asked}");
-                    return new CommandResult(0, new JsonObject
-                    {
-                        ["Items"] = Versions.TryGetValue(asked, out long version) ? new JsonArray(new JsonObject { ["version"] = new JsonObject { ["N"] = version.ToString(System.Globalization.CultureInfo.InvariantCulture) } }) : new JsonArray(),
-                    }.ToJsonString());
-                default:
-                    throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}");
-            }
+                return lines;
+            },
+            SessionItems = scan =>
+            {
+                Events.Add($"read {scan.KeyPrefix}");
+                return [.. Versions.Select(each => new SessionItem(each.Key) { Attributes = new Dictionary<string, object> { ["version"] = each.Value } })];
+            },
+        }.Runner(command => command switch
+        {
+            { Program: "git", Arguments: [.., "check-ignore", "-q", "--", _] } => new CommandResult(0, ""),
+            _ => throw new InvalidOperationException($"unexpected {command.Program} {string.Join(' ', command.Arguments)}"),
         });
     }
 
@@ -498,7 +502,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
              "--expression-attribute-values", new JsonObject { [":ref"] = new JsonObject { ["S"] = own } }.ToJsonString(), "--projection-expression", "#v", "--expression-attribute-names", """{"#v":"version"}""",
              "--output", "json", "--region", Cell.Region],
             scan);
-        Assert.Contains(runner.Calls, call => call.Arguments is ["logs", "filter-log-events", "--log-group-name", _, ..]);
+        Assert.Contains(cell.LogReads, query => query.LogGroup == Cell.LogGroup);
     }
 
     [Fact]
@@ -595,7 +599,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         FailingEngine engine = new();
         FragmentsBrowserRows rows = new(new Engines([engine]), Shell) { Delay = (_, _) => Task.CompletedTask };
 
-        AggregateException failed = await Assert.ThrowsAsync<AggregateException>(() => rows.ChainRefusalsAsync(Reader(new RecordedRunner(_ => "")), Ct));
+        AggregateException failed = await Assert.ThrowsAsync<AggregateException>(() => rows.ChainRefusalsAsync(Reader(new CellAnswers().Runner()), Ct));
 
         Exception[] each = [.. failed.Flatten().InnerExceptions];
         Assert.Equal(["the sign-in failed", "the page did not close", "the page did not close"], each.Select(inner => inner.Message));
@@ -607,7 +611,7 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
     {
         // Mutation: dropping the reference check from SessionVersions.VersionOfAsync sends the scan below and fails the
         // first assertion.
-        RecordedRunner runner = new(_ => """{"Items":[]}""");
+        RecordedRunner runner = new CellAnswers().WithSessionItems().Runner();
 
         await Assert.ThrowsAsync<ArgumentException>(() => Reader(runner).VersionOfAsync("abc' OR pk <> '", Ct));
         Assert.Empty(runner.Calls);

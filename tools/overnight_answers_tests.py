@@ -15,15 +15,23 @@ reader that land.sh cannot.
 
 **The --lookup form has the same seam, with gh doubled.** `overnight_answers.py --lookup` makes the
 gh calls itself, so its cases put a strict gh double alone on PATH that serves the listing and the
-comments and records every call; any other call exits 97. One case runs the same fixtures through
-both forms and asserts the same output, so the two cannot drift apart.
+comments and records every call; any other call exits 97. Every row of the questions case table
+runs through both forms and must print the same lines, and so does one case of this file's own, so
+the two cannot drift apart.
 
-**The rules are the morning's.** A questions comment, a question and a Confirm comment are read
-as .claude/workflows/morning.js reads them ("the questions, read here"): the heading
-`## Questions: #<n>, <task>, <title>`, the `(part k of m)` suffix, the marks `**Q<n>.**`, `**Q<n>**`
-and `Q<n>.`, and a Confirm comment by the human's account whose first sentence names the questions
-it covers, with its `Q<n>:` lines covering too. The fixtures are written out here in those shapes,
-not read from either reader.
+**The rules are the table's rows** (#1699). The questions grammar, what a questions comment, a
+question, a pre-accepted row and a Confirm comment are, is stated once, as the rows of
+.claude/workflows/fixtures/overnight-questions.json, whose note says what a row is. This companion
+and .claude/workflows/morning_tests.mjs each run every row, this one through both forms with the
+row's `given` numbers, expecting exactly the lines the row's `names`, `refused[].listed` and
+`unread` describe; so a grammar change is decided in the table and fails whichever reader does not
+carry it. The cases written out here hold only the reader's own terms, which no row expresses:
+its arguments and input, the lookup form's calls, the issue-title filter, whole-number matching,
+the number reported, the authors it reads, the notice's wording, the order of its lines and the
+section rules copied from the morning that no row reaches. A change to the table earns this
+companion through the line below; CI runs it on every push.
+
+Checkout inputs: .claude/workflows/fixtures/overnight-questions.json
 
 Run: python3 -I tools/overnight_answers_tests.py
 """
@@ -40,6 +48,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 READER = ROOT / "tools" / "overnight_answers.py"
+TABLE = ROOT / ".claude" / "workflows" / "fixtures" / "overnight-questions.json"
 HUMAN = "adammedford"
 GUIDE = ("# Tracker policy\n\n- **Who may decide.** Not `@someone-else`.\n"
          f"- **The human's account is `@{HUMAN}`.** A `Confirm` comment is the human's act.\n"
@@ -79,6 +88,29 @@ def question(n: int, text: str, source: str = "(#495 Q1)", recommended: str = "y
     return f"**Q{n}.** {source} {text}\nRecommended: {recommended}\nAnswer: {answer}"
 
 
+# A pre-accepted table as .claude/workflows/overnight.js writes it (#965): its PRE_HEADING, its
+# PRE_LINE between the heading and the table, its PRE_COLUMNS header row, a separator, and one row
+# per question, as in "| **Q96.** | (#244 Q10) | <question> | <recommendation> |".
+PRE_HEADING = "### Pre-accepted"
+PRE_LINE = "Answer for every row: yes, pre-accepted under the standing answer granted 2026-10-29"
+PRE_COLUMNS = "| Q | Ticket | Question | Recommended |"
+SEPARATOR = "| --- | --- | --- | --- |"
+
+
+def pre_accepted(*rows: str, heading: str = PRE_HEADING, answer_line: str = PRE_LINE) -> str:
+    return f"{heading}\n\n{answer_line}\n\n{PRE_COLUMNS}\n{SEPARATOR}\n" + "\n".join(rows)
+
+
+def row(*cells: str) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def printed(n: int, line: str, number: int = PR, covered: bool = False) -> str:
+    """The line the reader prints for Q<n> naming #<number>, its first line being `line`."""
+    verdict = "a Confirm covers it" if covered else "no Confirm covers it"
+    return f"#{NIGHT} {TITLE} Q{n} names #{number}, {verdict}: {line}"
+
+
 class Outcome:
     def __init__(self, completed: subprocess.CompletedProcess):
         self.status = completed.returncode
@@ -110,6 +142,43 @@ class ReaderTestCase(unittest.TestCase):
                                     *self.guide(guide), *arguments],
                                    input=raw, capture_output=True, timeout=30)
         return Outcome(completed)
+
+    def lookup(self, payload: dict, fails: str = "",
+               numbers: tuple[int, ...] = (PR, 495)) -> tuple[Outcome, list[list[str]]]:
+        """Run the --lookup form, the one land.sh runs, with a strict gh double alone on PATH
+        serving the payload's issues and comments."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = pathlib.Path(directory.name)
+        (root / "bin").mkdir()
+        (root / "log").mkdir()
+        (root / "fixtures").mkdir()
+        (root / "issues.json").write_text(json.dumps(payload["issues"]))
+        for number, pages in payload["comments"].items():
+            (root / "fixtures" / f"{number}.json").write_text(json.dumps(pages))
+        double = root / "bin" / "gh"
+        double.write_text(GH_DOUBLE.format(log=shlex.quote(str(root / "log")), fails=shlex.quote(fails),
+                                           issues=shlex.quote(str(root / "issues.json")),
+                                           fixtures=shlex.quote(str(root / "fixtures"))))
+        double.chmod(0o755)
+        number_args = [arg for n in numbers for arg in ("--number", str(n))]
+        completed = subprocess.run([sys.executable, "-I", str(READER), *number_args, "--lookup",
+                                    *self.guide()], capture_output=True, timeout=30,
+                                   env={"PATH": str(root / "bin"), "HOME": str(root)})
+        calls = [path.read_bytes().decode().split("\0")[:-1]
+                 for path in sorted((root / "log").glob("call-*"),
+                                    key=lambda path: int(path.name.split("-")[1]))]
+        return Outcome(completed), calls
+
+    def both(self, comments: list, numbers: tuple[int, ...] = (PR,)) -> Outcome:
+        """Run the comments of one Overnight issue through the --lookup form and the stdin form with
+        the same numbers, assert the two print the same, and return the stdin form's outcome."""
+        payload = {"issues": [[issue()]], "comments": {str(NIGHT): [comments]}}
+        through_stdin = self.read(payload=payload, numbers=numbers)
+        through_gh, _ = self.lookup(payload, numbers=numbers)
+        self.assertEqual((through_stdin.status, through_stdin.stdout),
+                         (through_gh.status, through_gh.stdout), through_gh.stderr)
+        return through_stdin
 
     def assertLines(self, outcome: Outcome, *lines: str):
         self.assertEqual(0, outcome.status, outcome.stderr)
@@ -181,38 +250,10 @@ class MatchingTests(ReaderTestCase):
                          f"#{NIGHT} {TITLE} Q3 names #{PR}, no Confirm covers it: (#495 Q1) Which merge?",
                          f"#{NIGHT} {TITLE} Q4 names #{PR}, no Confirm covers it: (#495 Q1) And this?")
 
-    def test_each_mark_form_opens_a_question(self):
-        body = questions(f"**Q1.** (#495 Q1) First, with #{PR}.", f"**Q2** Second, with #{PR}.",
-                         f"Q3. Third, with #{PR}.", f"Q4 is not a mark, with #{PR}.")
-        self.assertLines(self.read([comment(body)]),
-                         f"#{NIGHT} {TITLE} Q1 names #{PR}, no Confirm covers it: (#495 Q1) First, with #{PR}.",
-                         f"#{NIGHT} {TITLE} Q2 names #{PR}, no Confirm covers it: Second, with #{PR}.",
-                         f"#{NIGHT} {TITLE} Q3 names #{PR}, no Confirm covers it: Third, with #{PR}.")
-
-    def test_a_plain_mark_is_followed_by_a_space_or_a_tab(self):
-        # A tab opens a question as a space does (Q2). A digit (Q3), a letter of either case (Q4,
-        # Q5), punctuation (Q6) or a line break (Q7) after the full stop does not, so each of those
-        # lines stays Q2's text, and the only line printed is Q2's. #5 is in none of Q1's or Q2's
-        # own words, so a mark read at any of them takes the number with it and changes the line.
-        # Together they tell the space-or-tab rule from a list of what may not follow (#1079).
-        body = questions("**Q1.** First.", "Q2.\tSecond.", f"Q3.5 is a version, with #{PR}.",
-                         f"Q4.x is a name, with #{PR}.", f"Q5.X is a name, with #{PR}.",
-                         f"Q6.) is punctuation, with #{PR}.", f"Q7.\nA line after it, with #{PR}.")
-        self.assertLines(self.read([comment(body)]),
-                         f"#{NIGHT} {TITLE} Q2 names #{PR}, no Confirm covers it: Second.")
-
     def test_no_matching_question_prints_nothing(self):
         body = questions(question(1, "Does #495 need no lane?"))
         self.assertLines(self.read([comment(body)]))
         self.assertLines(self.read([]))
-
-    def test_the_parts_of_a_split_comment_are_joined_in_order(self):
-        # Q7's tail, naming the pull request, is in part 2, which is listed before part 1.
-        second = questions("A line continuing Q7.\nSo it waits on #%d." % PR, part=" (part 2 of 2)")
-        first = questions("**Q7.** (#495 Q2) A question cut at the boundary.", part=" (part 1 of 2)")
-        self.assertLines(self.read([comment(second, T1, n=1), comment(first, T2, n=2)]),
-                         f"#{NIGHT} {TITLE} Q7 names #{PR}, no Confirm covers it: (#495 Q2) A question "
-                         "cut at the boundary.")
 
     def test_only_issues_titled_overnight_date_are_read_and_pull_requests_are_not(self):
         body = questions(question(1, f"Waits on #{PR}."))
@@ -224,58 +265,6 @@ class MatchingTests(ReaderTestCase):
         self.assertLines(self.read(payload=payload),
                          f"#{NIGHT} {TITLE} Q1 names #{PR}, no Confirm covers it: (#495 Q1) Waits on #{PR}.",
                          f"#530 Overnight 2026-10-30 Q1 names #{PR}, no Confirm covers it: (#495 Q1) Waits on #{PR}.")
-
-
-class ConfirmTests(ReaderTestCase):
-    """Whether a Confirm comment on the issue covers the question, by the morning's rule."""
-
-    BODY = questions(question(1, f"One, at #{PR}."), question(2, f"Two, at #{PR}."),
-                     question(3, f"Three, at #{PR}."), question(5, f"Five, at #{PR}."))
-
-    def verdicts(self, *confirms: dict) -> list[str]:
-        outcome = self.read([comment(self.BODY, n=1), *confirms])
-        self.assertEqual(0, outcome.status, outcome.stderr)
-        return [line.split(", ", 1)[1].split(":")[0] for line in outcome.stdout.splitlines()]
-
-    def test_a_range_in_the_first_sentence_covers_each_question_in_it(self):
-        for text in ("Confirm Q1 to Q2.", "Confirm Q1-Q2, with overrides below.", "Confirm Q1–2.",
-                     "Confirm Q1 through Q2"):
-            with self.subTest(text=text):
-                self.assertEqual(["a Confirm covers it", "a Confirm covers it", "no Confirm covers it",
-                                  "no Confirm covers it"], self.verdicts(comment(text, T2, n=2)))
-
-    def test_single_numbers_in_the_first_sentence_cover(self):
-        self.assertEqual(["no Confirm covers it", "a Confirm covers it", "no Confirm covers it",
-                          "a Confirm covers it"], self.verdicts(comment("Confirm Q2 and Q5.", T2, n=2)))
-
-    def test_a_number_named_after_the_first_sentence_does_not_cover(self):
-        self.assertEqual(["a Confirm covers it", "no Confirm covers it", "no Confirm covers it",
-                          "no Confirm covers it"],
-                         self.verdicts(comment("Confirm Q1. Q2 and Q3 stay open.", T2, n=2)))
-
-    def test_a_number_named_after_the_first_line_does_not_cover(self):
-        # The first line has no full stop, so only the line break can end the first sentence: read
-        # past it, the sentence runs to the stop on the second line and takes Q2 and Q3 in (#1079).
-        self.assertEqual(["a Confirm covers it", "no Confirm covers it", "no Confirm covers it",
-                          "no Confirm covers it"],
-                         self.verdicts(comment("Confirm Q1 only\nQ2 and Q3 stay open.", T2, n=2)))
-
-    def test_an_override_line_covers_and_a_bare_confirm_covers_nothing_else(self):
-        self.assertEqual(["no Confirm covers it", "no Confirm covers it", "a Confirm covers it",
-                          "no Confirm covers it"],
-                         self.verdicts(comment("Confirm, with the overrides below.\n\nQ3: no, keep it.",
-                                               T2, n=2)))
-
-    def test_every_confirm_comment_counts(self):
-        self.assertEqual(["a Confirm covers it", "no Confirm covers it", "a Confirm covers it",
-                          "no Confirm covers it"],
-                         self.verdicts(comment("Confirm Q1.", T1, n=2), comment("Confirm Q3.", T2, n=3)))
-
-    def test_a_confirm_from_another_account_or_not_opening_confirm_does_not_count(self):
-        self.assertEqual(["no Confirm covers it"] * 4,
-                         self.verdicts(comment("Confirm Q1 to Q5.", T2, login="a-stranger", n=2),
-                                       comment("I would Confirm Q1 to Q5.", T2, n=3),
-                                       comment("Confirmation pending for Q1 to Q5.", T2, n=4)))
 
 
 class AuthorTests(ReaderTestCase):
@@ -327,6 +316,112 @@ class AuthorTests(ReaderTestCase):
         self.assertLines(self.read([anonymous, nulled]))
 
 
+class PreAcceptedTests(ReaderTestCase):
+    """A pre-accepted question is one table row under a `### Pre-accepted` heading (#965), read as
+    .claude/workflows/morning.js reads it (#1711). The rows of the questions case table carry the
+    rows' own grammar; these cases hold the section's edges no row has, and the order of lines,
+    which is this reader's term. Every case runs through both forms."""
+
+    def test_lines_follow_the_comments_order(self):
+        # A full-form question inside the section, after the table, is read as one and listed after
+        # the rows above it; Q4, above the table, is listed first.
+        body = questions(question(4, f"First, at #{PR}?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", f"Second, at #{PR}?", "yes.")),
+                         f"**Q1.** (#495 Q1) Third, at #{PR}?")
+        self.assertLines(self.both([comment(body)]), printed(4, f"(#495 Q1) First, at #{PR}?"),
+                         printed(2, f"(#495 Q2) Second, at #{PR}?"),
+                         printed(1, f"(#495 Q1) Third, at #{PR}?"))
+
+    def test_only_a_level_three_heading_opens_the_section_and_it_may_be_indented(self):
+        table = pre_accepted(row("**Q2.**", "(#495 Q2)", f"Second, at #{PR}?", "yes."),
+                             heading="{}")
+        for heading, lines in (
+                ("## Pre-accepted", [printed(1, "(#495 Q1) Does #495 need a lane?")]),
+                ("#### Pre-accepted", [printed(1, "(#495 Q1) Does #495 need a lane?")]),
+                ("  ### Pre-accepted", [printed(2, f"(#495 Q2) Second, at #{PR}?")]),
+                ("\t### Pre-accepted", [printed(2, f"(#495 Q2) Second, at #{PR}?")])):
+            with self.subTest(heading=heading):
+                body = questions(question(1, "Does #495 need a lane?"), table.replace("{}", heading, 1))
+                self.assertLines(self.both([comment(body)]), *lines)
+
+    def test_the_section_ends_at_a_heading_of_any_level(self):
+        # After "#### Later" the row is no row of the section, so it stays the full-form Q1's text.
+        body = questions(question(1, "Does #495 need a lane?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", "Is the name right?", "yes.")),
+                         "#### Later", row("**Q3.**", "(#495 Q3)", f"Third, at #{PR}?", "yes."))
+        self.assertLines(self.both([comment(body)]), printed(1, "(#495 Q1) Does #495 need a lane?"))
+
+    def test_a_second_heading_opens_the_section_again(self):
+        body = questions(question(1, "Does #495 need a lane?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", "Is the name right?", "yes.")),
+                         "### Notes", "Prose between the tables.",
+                         pre_accepted(row("**Q3.**", "(#495 Q3)", f"Third, at #{PR}?", "yes.")))
+        self.assertLines(self.both([comment(body)]), printed(3, f"(#495 Q3) Third, at #{PR}?"))
+
+    def test_a_heading_ending_in_a_carriage_return_opens_no_section(self):
+        # morning.js's PRE_ROWS_HEADING ends `.*$`, and JavaScript's `.` stops at `\r`, so the
+        # morning reads no row under this heading: the table stays the full-form Q1's text, and Q1 is
+        # listed for the number the row names.
+        body = questions(question(1, "Does #495 need a lane?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", f"Second, at #{PR}?", "yes."),
+                                      heading=PRE_HEADING + "\r"))
+        self.assertLines(self.both([comment(body)]), printed(1, "(#495 Q1) Does #495 need a lane?"))
+
+    def test_the_answer_line_is_taken_out_wherever_it_stands_in_the_section(self):
+        # The answer line names the pull request here only so that keeping it in Q1's block would
+        # list Q1; it stands below the table, where it is still found by its words.
+        body = questions(question(1, "Does #495 need a lane?"),
+                         pre_accepted(row("**Q2.**", "(#495 Q2)", "Is the name right?", "yes."),
+                                      answer_line="Some prose."),
+                         f"{PRE_LINE}, recorded at #{PR}.")
+        self.assertLines(self.both([comment(body)]))
+
+    def test_a_numbered_row_above_a_separator_is_a_header_row(self):
+        body = questions(question(1, "Does #495 need a lane?"),
+                         f"{PRE_HEADING}\n\n{PRE_LINE}\n\n"
+                         + row("**Q2.**", "(#495 Q2)", f"Second, at #{PR}?", "yes.") + "\n" + SEPARATOR)
+        self.assertLines(self.both([comment(body)]))
+
+
+class TableTests(ReaderTestCase):
+    """Every row of the questions case table, .claude/workflows/fixtures/overnight-questions.json
+    (#1699, ticket 3), run through both forms with the row's `given` numbers as --number arguments.
+    The lines expected are built from the row's own fields, which the table's note defines: each
+    question with `names`, each `listed` question under a refusal, and one notice per `unread`
+    entry. The order of lines within an issue is the reader's own term, held by its own cases, so
+    the row states the lines as a set; they are compared sorted, so a line printed twice is a line
+    too many."""
+
+    def test_every_row_prints_the_lines_it_describes_through_both_forms(self):
+        table = json.loads(TABLE.read_text(encoding="utf-8"))
+        rows = table.get("rows")
+        self.assertTrue(isinstance(rows, list) and rows, f"{TABLE} has no rows")
+        for row in rows:
+            with self.subTest(row=row.get("why")):
+                self.assertTrue(isinstance(row.get("given"), list) and row["given"]
+                                and all(isinstance(n, int) for n in row["given"]),
+                                "the row gives no numbers for --number")
+                comments, urls = [], {}
+                for n, entry in enumerate(row["comments"], start=1):
+                    login = HUMAN if entry["author"] == "human" else entry["author"]
+                    comments.append(comment(entry["body"], entry["at"], login=login, n=n))
+                    if login != HUMAN and entry["body"].startswith("## Questions: "):
+                        urls.setdefault(login, []).append(comments[-1]["html_url"])
+                expected = [printed(q["q"], q["line"], q["names"], q["covered"])
+                            for q in row["questions"] if "names" in q]
+                for refusal in row.get("refused", []):
+                    self.assertIn("listed", refusal, f"the refusal {refusal['says']!r} has no listed")
+                    expected += [printed(x["q"], x["printed"], x["names"], x["covered"])
+                                 for x in refusal["listed"]]
+                for notice in row.get("unread", []):
+                    url = urls.get(notice["login"], []).pop(0)
+                    expected.append(f"#{NIGHT} {TITLE}: a questions comment by {notice['login']} names "
+                                    f"#{notice['names']} and is not read: {url}")
+                outcome = self.both(comments, numbers=tuple(row["given"]))
+                self.assertEqual(0, outcome.status, outcome.stderr)
+                self.assertEqual(sorted(expected), sorted(outcome.stdout.splitlines()))
+
+
 class UnreadableTests(ReaderTestCase):
     """Input the reader cannot judge: exit 2, nothing on standard output, the reason on standard
     error."""
@@ -376,29 +471,6 @@ esac
 class LookupTests(ReaderTestCase):
     """The --lookup form: the same lines from the same fixtures served by a gh double, and the
     calls it makes."""
-
-    def lookup(self, payload: dict, fails: str = "") -> tuple[Outcome, list[list[str]]]:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        root = pathlib.Path(directory.name)
-        (root / "bin").mkdir()
-        (root / "log").mkdir()
-        (root / "fixtures").mkdir()
-        (root / "issues.json").write_text(json.dumps(payload["issues"]))
-        for number, pages in payload["comments"].items():
-            (root / "fixtures" / f"{number}.json").write_text(json.dumps(pages))
-        double = root / "bin" / "gh"
-        double.write_text(GH_DOUBLE.format(log=shlex.quote(str(root / "log")), fails=shlex.quote(fails),
-                                           issues=shlex.quote(str(root / "issues.json")),
-                                           fixtures=shlex.quote(str(root / "fixtures"))))
-        double.chmod(0o755)
-        completed = subprocess.run([sys.executable, "-I", str(READER), "--number", str(PR), "--number",
-                                    "495", "--lookup", *self.guide()], capture_output=True, timeout=30,
-                                   env={"PATH": str(root / "bin"), "HOME": str(root)})
-        calls = [path.read_bytes().decode().split("\0")[:-1]
-                 for path in sorted((root / "log").glob("call-*"),
-                                    key=lambda path: int(path.name.split("-")[1]))]
-        return Outcome(completed), calls
 
     def test_both_forms_print_the_same_lines(self):
         body = questions(question(1, f"Waits on #{PR}."), question(2, "Closes #495 then."),

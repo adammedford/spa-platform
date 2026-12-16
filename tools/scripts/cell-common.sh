@@ -16,11 +16,12 @@
 # it sets REGION, WORK, OUT and ERR itself.
 #
 # The cell's entry values (#1348). The scripts hold no cell's paths or names: the operator sets
-# these in the environment, with no default, and a script that needs one and finds it unset exits 2
-# naming it, before it asks AWS anything. Each script names the ones it reads in a call to
-# need_entry. A relative path is read from the checkout's root, the directory two above this file,
-# so a script reads the same cell wherever it is started from. The proof cell's are in its entry
-# file, cell.env, sourced beside the operator's session.
+# these in the environment, with no default but the one SPA_DEFINITIONS_DIR's entry below gives, and
+# a script that needs one and finds it unset exits 2 naming it, before it asks AWS anything. Each
+# script names the ones it reads in a call to need_entry. A relative path is read from the
+# checkout's root, the directory two above this file, so a script reads the same cell wherever it is
+# started from. The proof cell's are in its entry file, cell.env, sourced beside the operator's
+# session.
 #   SPA_CELL           the cell's name: its teardown role, task definition families, key ring prefix
 #                      and Cell tag. --cell, where a script takes it, defaults to this.
 #   SPA_PLATFORM_ROOT  the platform root's directory, which applies the images and holds the bucket.
@@ -33,9 +34,14 @@
 #                      verify-tunnel.sh ask when no --host is given (#1351).
 #   SPA_TEARDOWN_JUDGE the cell's teardown judge, which verify-teardown.sh asks about an ARN of a
 #                      type it does not know; unset or empty, there is none (#1351).
-# Neither of the last two is read through need_entry: each script that reads one says what it does
-# when it is unset. The proof cell's entry file sets one more, SPA_CERT_DOMAIN, for its own
-# certificate script; no script here reads it (#1351).
+#   SPA_DEFINITIONS_DIR the app definitions directory the proof cell's seed step,
+#                      tools/scripts/poc/seed.sh, publishes and adds every definition of, each from
+#                      its release directory; unset or empty, it is the default seed.sh sets
+#                      (#1786). It is the seed's only: the apps root reads its own
+#                      definition_dirs, and the cell's entry file and variables keep the two alike.
+# None of the last three is read through need_entry: each script that reads one says what it does
+# when it is unset, and the last is the one entry value with a default. The proof cell's entry file
+# sets one more, SPA_CERT_DOMAIN, for its own certificate script; no script here reads it (#1351).
 #
 # Written for the bash 3.2 that ships with macOS.
 # Owner: workstream 1, AWS and IaC.
@@ -486,10 +492,67 @@ build_and_push() {
   printf '%s@%s' "$repository" "$digest"
 }
 
+# The three build arguments both Dockerfiles turn into the image's org.opencontainers.image labels,
+# each `unset` when it cannot be known (#1767; #1585 Q2 and Q6). The image then names the commit and
+# release it came from, which the gateway reports once it reads them.
+#
+# The checkout's origin URL without any userinfo@, so a token in the URL never reaches a label: from
+# a URL's authority (RFC 3986, section 3.2), and from git's scp-like user@host:path form; unset
+# outside git or with no origin, git absent among them: a command not found fails as git outside a
+# repository does. The configured URL, before any insteadOf rewrite.
+build_source() {
+  local url scheme rest authority head
+  if ! url="$(git -C "$REPO_ROOT" config --get remote.origin.url 2> /dev/null)" || [ -z "$url" ]; then
+    printf 'unset'
+    return 0
+  fi
+  case "$url" in
+    *://*)
+      scheme="${url%%://*}"
+      rest="${url#*://}"
+      authority="${rest%%/*}"
+      url="${scheme}://${authority##*@}${rest#"$authority"}"
+      ;;
+    *)
+      # git's scp-like syntax is the one whose first colon comes before any slash: "This syntax is
+      # only recognized if there are no slashes before the first colon"
+      # (https://git-scm.com/docs/git-clone#_git_urls). Any other string is a local path.
+      head="${url%%:*}"
+      case "$head" in
+        "$url" | */*) ;;
+        *) url="${head##*@}:${url#*:}" ;;
+      esac
+      ;;
+  esac
+  printf '%s' "$url"
+}
+
+# HEAD's whole commit, with -dirty when a tracked file differs from it, staged or not (an untracked
+# file does not count); unset outside git, or without it. A dirty tree never fails the build: the
+# label says so.
+build_revision() {
+  local commit
+  if ! commit="$(git -C "$REPO_ROOT" rev-parse --verify --quiet 'HEAD^{commit}' 2> /dev/null)"; then
+    printf 'unset'
+    return 0
+  fi
+  # --quiet implies --exit-code, so the exit status is 0 only for no difference
+  # (https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---exit-code). Any answer but "no
+  # difference" is taken as one: the label never claims a clean tree it did not see.
+  git -C "$REPO_ROOT" diff --quiet HEAD -- > /dev/null 2>&1 || commit="${commit}-dirty"
+  printf '%s' "$commit"
+}
+
 # Docker's own output, through the redaction: it names the repository, which carries the account.
+# VERSION is the operator's SPA_BUILD_VERSION and never a tag on HEAD: a gate tag such as
+# g6-continuity names a gate, not a release (#1767).
 docker_build() {
-  local status=0
+  local status=0 source revision
+  source="$(build_source)"
+  revision="$(build_revision)"
   docker buildx build --pull --platform linux/arm64 --sbom=true --provenance=mode=max \
+    --build-arg "SOURCE=${source}" --build-arg "REVISION=${revision}" \
+    --build-arg "VERSION=${SPA_BUILD_VERSION:-unset}" \
     --file "${REPO_ROOT}/$1" --tag "$2" --push "$REPO_ROOT" 2>&1 | redact_stream || status=$?
   return "$status"
 }

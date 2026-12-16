@@ -20,7 +20,9 @@
          -p:SpaPackageAdvisoriesFail=false, so an advisory never stops CodeQL's analysis. An
          image's restore runs inside Docker, which does not see GITHUB_ACTIONS, and warns. The
          shape is Microsoft's "Running NuGet Audit in CI":
-         https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages -->
+         https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages
+         tools/package_advisories_switch_tests.py evaluates the switch in every project, on CI, locally
+         and as CodeQL builds, and reads each code's outcome by the rule NuGet applies (#1752). -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902</WarningsNotAsErrors>
     <NuGetAuditMode>all</NuGetAuditMode>
     <SpaPackageAdvisoriesFail Condition="'$(SpaPackageAdvisoriesFail)' == ''">$(GITHUB_ACTIONS)</SpaPackageAdvisoriesFail>

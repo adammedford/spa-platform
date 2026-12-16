@@ -29,17 +29,19 @@ carry a real gh. `GIT_DIR` or `CDPATH` inherited would change what git or `cd` d
 **Real git; a double for gh and for python3.** Every git call land.sh makes works offline, so each
 case builds a bare `origin` and a clone of it in its throwaway directory and lets the refusals meet
 git itself. gh is the one call that leaves the machine, so each case's bin holds a strict gh double:
-it answers the four `pr view` shapes land.sh uses, the two `api` listings of the pull request's
-comments and reviews (from the case's own fixtures), the `api` reads of an issue a Closes line
-names and of its comments (from the case's `issues`, or an issue with no labels and no comments
-for one it does not name, #530), the `api` listing of the open issues (from the case's
+it answers the four `pr view` shapes land.sh and its readers use, the two `api` listings of the
+pull request's comments and reviews (from the case's own fixtures), the `api` reads of an issue a
+Closes line names and of its comments (from the case's `issues`, or an issue with no labels and no
+comments for one it does not name, #530), the `api` listing of the open issues (from the case's
 `open_issues`, none by default, #531), and `pr merge`, and it records every call's arguments. Any
 other call is recorded and exits 97, which turns a new gh call in land.sh into a red case instead
-of an empty answer. land.sh runs python3 before its merge once for each ticket its description
-closes, for tools/decision_citation.py beside it, once for tools/review_record.py beside it, and
-once for tools/overnight_answers.py beside it, and the double hands all three readers' calls to
-the real interpreter, so every case reads its decisions, its records and the overnight answers
-with the real readers (#67, #530, #531). After the merge it derives the roadmap and then,
+of an empty answer. land.sh runs python3 before its merge once for tools/closing_references.py
+beside it, which reads the description and judges its closing references (#1741), once for each
+ticket its description closes, for tools/decision_citation.py beside it, once for
+tools/review_record.py beside it, and once for tools/overnight_answers.py beside it, and the double
+hands all four readers' calls to the real interpreter, so every case reads its closing references,
+its decisions, its records and the overnight answers with the real readers (#67, #530, #531,
+#1741). After the merge it derives the roadmap and then,
 for a merge into main only, deletes the branches the merge finished, and the double records each of
 those calls with the directory it ran in. The merge body is an argument, so its bytes are in the
 record of the merge call, and they are what expose a wrong path: a body path checked in one
@@ -90,15 +92,27 @@ and reports last. The tools in a case's bin directory are links to wrappers writ
 run, because on the Mac this was measured on a newly written file costs about 45 ms more the first
 time it runs; the doubles are still each case's own.
 
-**The closing-reference rule is a shared table** (#745). .claude/workflows/review-queue.js applies
-land.sh's rule to a description before its review spends an agent (#688), a copy in JavaScript,
-since a workflow script runs nothing. The rows of .claude/workflows/fixtures/closing-references.json
-are what both answer, and this companion and review-queue_tests.mjs each run every row against
-their own copy, so a change to the rule in one file and not the other fails one of them. A change
-to the table earns this companion through the line below, and every workflow companion through
-its directory.
+**The closing-reference rule is a shared table** (#745). The rule land.sh applies is
+tools/closing_references.py's, which land.sh runs in its lookup form (#1741).
+.claude/workflows/review-queue.js applies the same rule to a description before its review spends
+an agent (#688), a copy in JavaScript, since a workflow script runs nothing. The rows of
+.claude/workflows/fixtures/closing-references.json are what both answer:
+tools/closing_references_tests.py runs every row through the reader's stdin form and holds the
+table's shape check, and review-queue_tests.mjs runs every row against its copy, so a change to the
+rule in one file and not the other fails one of them. This companion runs four rows through
+land.sh, so through the reader's lookup form, the one form only a real run reaches (#1701, seam 2):
+row 55, a reference-style link whose target is on a later line, in the C locale, which proves the
+lookup form reads the whole description and words the link sentence as land.sh prints it; and the
+three rows marked `locales` under C.UTF-8, which put bytes outside ASCII through the lookup form's
+reads of gh and git. Its hand-written ClosesTests keep what only a real run shows (a merge's
+message never counts, the head fetched by sha before its commits are read, --unreviewed lifting
+nothing, unreadable commits and an unreadable description refused, the unnamed tickets' and the
+owner/repo form's sentences in the lookup form's wording) and the pure-rule cases #745 left in
+place. A change to the reader earns this companion through the line below, since the lookup form is
+proved only here, and so does a change to the table, since four of its rows run here; a change to
+the table also earns every workflow companion through its directory.
 
-Checkout inputs: .claude/workflows/fixtures/closing-references.json
+Checkout inputs: .claude/workflows/fixtures/closing-references.json tools/closing_references.py
 
 Run: python3 -I tools/land_tests.py
 """
@@ -120,7 +134,9 @@ import unittest
 from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The closing-reference rows land.sh and .claude/workflows/review-queue.js both answer (#745).
+# The closing-reference rows tools/closing_references.py, which land.sh runs, and
+# .claude/workflows/review-queue.js both answer (#745, #1741); four of them run here, below
+# ClosesTests.
 CLOSING_TABLE = ROOT / ".claude" / "workflows" / "fixtures" / "closing-references.json"
 CLOSING_ROWS = json.loads(CLOSING_TABLE.read_text())["rows"]
 spec = importlib.util.spec_from_file_location("companion_runner", ROOT / "tools" / "companion_runner.py")
@@ -130,6 +146,7 @@ SCRIPT = ROOT / "tools" / "land.sh"
 READER = ROOT / "tools" / "review_record.py"
 CITATION = ROOT / "tools" / "decision_citation.py"
 ANSWERS = ROOT / "tools" / "overnight_answers.py"
+CLOSING = ROOT / "tools" / "closing_references.py"
 CLEANUP = ROOT / "tools" / "prune_branches.py"
 SWEEP = ROOT / "tools" / "sweep_worktrees.py"
 BASH = "/bin/bash"
@@ -291,6 +308,7 @@ comments={comments}
 reviews={reviews}
 filed={filed}
 view_fails={view_fails}
+body_fails={body_fails}
 api_fails={api_fails}
 list_fails={list_fails}
 server={server}
@@ -351,8 +369,11 @@ case "$1" in
         case "$5 $7" in
           "state .state") printf '%s\\n' "$state" ;;
           "baseRefName .baseRefName") printf '%s\\n' "$base" ;;
-          # The description, as `--jq .body` prints a string: its bytes and a newline.
-          "body .body") /bin/cat -- "$description" ;;
+          # The description, as `--jq .body` prints a string: its bytes and a newline. A case
+          # can fail this read alone, where view_fails fails every one (#1741).
+          "body .body")
+            if [ -n "$body_fails" ]; then printf '%s\\n' "$body_fails" >&2; exit 1; fi
+            /bin/cat -- "$description" ;;
           # The k-th read of the head answers the k-th of $heads, and the last one after that, so
           # a case can move the head between two reads the way a push during the run would.
           "headRefOid .headRefOid")
@@ -426,8 +447,10 @@ esac
 
 PYTHON_DOUBLE = """#!/bin/bash
 # A double for python3, written by tools/land_tests.py. land.sh runs python3 once for each ticket
-# its description closes and up to four more times.
-# Before its merge it runs the decision reader beside it for each ticket the description closes,
+# its description closes and up to five more times.
+# Before its merge it runs the closing-reference reader beside it (#1741), whose gh and git calls
+# reach the gh double and the case's git, then the decision reader beside it for each ticket the
+# description closes,
 # then the review record reader beside it, then the overnight answers reader beside it (#531),
 # and each of those calls goes to the real interpreter in every case, so the readers under test
 # are the real ones. After the merge it derives
@@ -442,7 +465,7 @@ PYTHON_DOUBLE = """#!/bin/bash
 # sweep print a line and exit 3, and one that writes $dir/real-cleanup hands both to the real
 # interpreter. The reader's arguments after its path are its own to check (#488:
 # `--pr <number> --head <head>`), and its gh calls reach the gh double.
-if [ "$#" -ge 2 ] && [ "$1" = -I ] && {{ [ "$2" = {reader} ] || [ "$2" = {citation} ] || [ "$2" = {answers} ]; }}; then exec {python} "$@"; fi
+if [ "$#" -ge 2 ] && [ "$1" = -I ] && {{ [ "$2" = {closing} ] || [ "$2" = {reader} ] || [ "$2" = {citation} ] || [ "$2" = {answers} ]; }}; then exec {python} "$@"; fi
 n=0
 while [ -e {log}/python3-call-$n ]; do n=$((n + 1)); done
 printf '%s\\0' "$(pwd -P)" "$@" > {log}/python3-call-$n
@@ -510,7 +533,7 @@ class Case:
                  view_fails: str = "", api_fails: str = "", list_fails: str = "",
                  description: str = "", issues: dict | None = None,
                  open_issues: list | None = None, search_fails: str = "", gh: bool = True,
-                 python3: bool = True):
+                 python3: bool = True, body_fails: str = ""):
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         # Resolved, because bash's pwd reports the physical path when the caller's PWD is not
@@ -541,7 +564,8 @@ class Case:
             self.serve(state=state, base=base, heads=heads, comments=comments, reviews=reviews,
                        filed=filed, view_fails=view_fails, api_fails=api_fails,
                        list_fails=list_fails, description=description, issues=issues,
-                       open_issues=open_issues, search_fails=search_fails)
+                       open_issues=open_issues, search_fails=search_fails,
+                       body_fails=body_fails)
         if python3:
             self.write_python3(past_merge=False)
 
@@ -568,7 +592,7 @@ class Case:
               filed: list[str] | None = None, view_fails: str = "", api_fails: str = "",
               list_fails: str = "", server: str = "", description: str = "",
               issues: dict | None = None, open_issues: list | None = None,
-              search_fails: str = ""):
+              search_fails: str = "", body_fails: str = ""):
         """Writes the gh double, the two listings, the filed titles, the description and the issues
         it answers from. Given a `server`, a clone of origin, its merge goes through; without one
         the merge fails, as every case outside PostMergeTests, ClosesTests and DecisionCitationTests
@@ -577,7 +601,9 @@ class Case:
         prints (#573), none by default; `list_fails` makes that listing fail with the text. `issues`
         maps an issue number to {"issue": <the issue>, "comments": [<its comments>]}, for the
         tickets a Closes line names (#530) and for the Overnight issues among `open_issues`, the
-        open issues listing (#531), which `search_fails` makes fail with that message."""
+        open issues listing (#531), which `search_fails` makes fail with that message.
+        `body_fails` makes the read of the description fail with the text, and no other read
+        (#1741)."""
         # One page each, as `gh api --paginate --slurp` wraps them (`gh api --help`).
         listings = {"comments": CLEARS if comments is None else comments, "reviews": reviews or []}
         for name, entries in listings.items():
@@ -597,7 +623,8 @@ class Case:
             comments=shlex.quote(str(self.dir / "comments.json")),
             reviews=shlex.quote(str(self.dir / "reviews.json")),
             filed=shlex.quote(str(self.dir / "filed")),
-            view_fails=shlex.quote(view_fails), api_fails=shlex.quote(api_fails),
+            view_fails=shlex.quote(view_fails), body_fails=shlex.quote(body_fails),
+            api_fails=shlex.quote(api_fails),
             list_fails=shlex.quote(list_fails),
             server=shlex.quote(server), during_merge=shlex.quote(str(self.dir / "during-merge")),
             description=shlex.quote(str(self.dir / "description")),
@@ -610,6 +637,7 @@ class Case:
         `past_merge`."""
         self.write_executable("python3", PYTHON_DOUBLE.format(
             log=shlex.quote(str(self.log)), reader=shlex.quote(str(READER)),
+            closing=shlex.quote(str(CLOSING)),
             citation=shlex.quote(str(CITATION)), answers=shlex.quote(str(ANSWERS)),
             python=shlex.quote(os.path.realpath(sys.executable)),
             past_merge="true" if past_merge else "false", cleanup=shlex.quote(str(CLEANUP)),
@@ -1776,20 +1804,6 @@ class ClosesTests(LandTestCase):
             self.assertEqual([], result.land_lines())
             self.assertEqual([case.base_tip, case.head], case.on_origin("main").parents)
 
-    def test_the_shared_table_is_whole(self):
-        # A row answers one way, a ticket as digits, and carries no merge: land.sh's side builds
-        # its commits as non-merge commits, so a row that meant a merge would test nothing.
-        self.assertGreater(len(CLOSING_ROWS), 0)
-        for row in CLOSING_ROWS:
-            with self.subTest(why=row.get("why")):
-                self.assertEqual({"why", "description", "commits"},
-                                 set(row) - {"unnamed", "otherRepository", "link", "locales"})
-                self.assertEqual(1, len({"unnamed", "otherRepository", "link"} & set(row)))
-                self.assertIs(True, row.get("locales", True))
-                self.assertTrue(row["commits"] and all(isinstance(m, str) for m in row["commits"]))
-                for n in row.get("unnamed", []):
-                    self.assertRegex(n, r"^[0-9]+$")
-
     def test_a_head_whose_commits_cannot_be_read_is_refused(self):
         # The double's head is a sha origin does not hold, so the fetch for it fails.
         case = Case(self, description="Closes #352")
@@ -1797,24 +1811,53 @@ class ClosesTests(LandTestCase):
         self.assertRefused(case, result, f"could not read the commits of #{PR} up to {HEAD}",
                            READS_HEAD)
 
+    def test_a_description_gh_cannot_read_ends_in_one_line_with_gh_s_words(self):
+        # The one behaviour #1741 changes: before the reader, set -e ended land.sh with gh's words
+        # alone. Every read before it goes through; gh's words run to two lines, folded onto one.
+        case = Case(self, body_fails="HTTP 502: Bad Gateway\n(https://api.github.com/graphql)")
+        result = case.run(PR, *case.with_body, "--subject", "Merge task 9.9: x")
+        self.assertRefused(case, result, "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+                           READS_HEAD)
+        self.assertEqual(1, len(result.land_lines()), result.stderr)
+        self.assertTrue(result.land_lines()[0].startswith(
+            f"land: could not judge the closing references of #{PR}: "), result.stderr)
+        self.assertEqual(1, result.stderr.count("HTTP 502"), result.stderr)
 
-# One case for each row of the shared table, so the rows run at the same time as any other cases
-# do; the name carries the row's index, which a failure is looked up by in the table.
-for index, row in enumerate(CLOSING_ROWS):
-    def test_row(self, row=row):
+
+# Four rows of the shared table run here, each a case of its own so they run at the same time as any
+# other cases do; the name carries the row's index, which a failure is looked up by in the table.
+# The rest are the pattern match tools/closing_references_tests.py proves through the reader's stdin
+# form in seconds, and a run of land.sh adds nothing to them (#1701, seam 2).
+#
+# The link-form through-case is found by its why, not its index, so a row inserted above it cannot
+# swap in another row; a why reworded without this line stops the companion before any case runs.
+LINK_ROW_WHY = "a reference-style link, its target on a later line"
+LINK_ROWS = [index for index, row in enumerate(CLOSING_ROWS) if row["why"] == LINK_ROW_WHY]
+if len(LINK_ROWS) != 1:
+    raise SystemExit(f"land_tests: {CLOSING_TABLE.name} holds {len(LINK_ROWS)} rows whose why is "
+                     f"{LINK_ROW_WHY!r}; the link-form through-case needs exactly one.")
+# That row in the C locale: the lookup form reads the whole description, so a link's target on a
+# later line still reaches the rule, and land.sh words the link sentence the reader prints.
+for index in LINK_ROWS:
+    def test_row(self, row=CLOSING_ROWS[index]):
         self.assertRowAnswered(row)
-    test_row.__doc__ = f"Row {index} of {CLOSING_TABLE.name}: {row['why']}."
+    test_row.__doc__ = f"Row {index} of {CLOSING_TABLE.name}: {CLOSING_ROWS[index]['why']}."
     setattr(ClosesTests, f"test_shared_table_row_{index:02d}", test_row)
-    # A row marked locales runs again under C.UTF-8, a locale macOS and glibc both carry, whose
-    # [[:alnum:]] holds é and, on macOS, whose [[:space:]] holds a no-break space: land.sh reads
-    # the rule in the C locale whatever its caller's, as the script's ASCII copy reads it.
-    if row.get("locales"):
-        def test_row_in_utf8(self, row=row):
-            self.assertRowAnswered(row, "C.UTF-8")
-        test_row_in_utf8.__doc__ = f"Row {index} of {CLOSING_TABLE.name} under C.UTF-8: {row['why']}."
-        setattr(ClosesTests, f"test_shared_table_row_{index:02d}_in_c_utf8", test_row_in_utf8)
-        del test_row_in_utf8
-del index, row, test_row
+# A row marked locales runs under C.UTF-8, a locale macOS and glibc both carry, whose [[:alnum:]]
+# holds é and, on macOS, whose [[:space:]] holds a no-break space: the reader land.sh runs judges
+# bytes whatever its caller's locale, and its lookup form passes gh's and git's bytes through
+# undecoded (#1741). Those rows' C-locale cases are the reader's companion's.
+LOCALE_ROWS = [index for index, row in enumerate(CLOSING_ROWS) if row.get("locales")]
+if not LOCALE_ROWS:
+    raise SystemExit(f"land_tests: {CLOSING_TABLE.name} marks no row locales, so no case would put "
+                     "bytes outside ASCII through the lookup form.")
+for index in LOCALE_ROWS:
+    def test_row_in_utf8(self, row=CLOSING_ROWS[index]):
+        self.assertRowAnswered(row, "C.UTF-8")
+    test_row_in_utf8.__doc__ = (f"Row {index} of {CLOSING_TABLE.name} under C.UTF-8: "
+                                f"{CLOSING_ROWS[index]['why']}.")
+    setattr(ClosesTests, f"test_shared_table_row_{index:02d}_in_c_utf8", test_row_in_utf8)
+del index, test_row, test_row_in_utf8
 
 
 class DecisionCitationTests(LandTestCase):

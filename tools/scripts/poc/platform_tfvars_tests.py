@@ -25,6 +25,7 @@ Run: python3 -I tools/scripts/poc/platform_tfvars_tests.py
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import re
 import sys
@@ -498,6 +499,142 @@ class TheSampleGetsAWritableRoot(Tfvars):
         result = case.run(SCRIPT)
         self.assertUnchanged(case, before, result, 1)
         self.assertIn("gateway_writable_root", result.stderr)
+
+
+# #1790: the compromise drill's three inputs (#1246 Q3, Q4). drill_image is the public AWS CLI image by
+# digest, looked up as the sample image's is, and drill_script is tools/scripts/drill-task.sh's text, in
+# drill.auto.tfvars.json beside the file, so the drill's task definition revision fixes what ran.
+CLI = "public.ecr.aws/aws-cli/aws-cli"
+CLI_REFERENCE = f"{CLI}:latest"
+CLI_DIGEST = "sha256:" + "c" * 64
+DRILL_JSON = "infra/envs/poc/platform/drill.auto.tfvars.json"
+
+
+class DrillWritesTheDrillsInputs(Tfvars):
+
+    def drill_case(self, content: str | None = None, *, cli: str | None = CLI_DIGEST) -> cell.Case:
+        case = self.case(content if content is not None else operator_file())
+        if cli is not None:
+            case.world["public_images"][CLI_REFERENCE] = cli
+        case.save()
+        return case
+
+    def script_text(self, case: cell.Case) -> str:
+        return case.script("drill-task.sh").read_text()
+
+    def drill_json(self, case: cell.Case) -> pathlib.Path:
+        return case.repo / DRILL_JSON
+
+    def test_the_file_gains_drill_and_the_image_by_digest_and_the_script_goes_beside_it_whole(self):
+        case = self.drill_case()
+        result = case.run(SCRIPT, "--drill")
+        self.assertEqual(0, result.status, result.output)
+        self.assertNoUnexpectedCall(case)
+        after = self.tfvars(case).decode()
+        self.assertEqual(["drill = true"], re.findall(r"(?m)^drill\s*=.*$", after))
+        self.assertEqual([f'drill_image = "{CLI}@{CLI_DIGEST}"'], re.findall(r"(?m)^drill_image\s*=.*$", after))
+        # Under the example's commented line for each, where the example has one.
+        lines = after.splitlines()
+        for key, line in (("drill", "drill = true"), ("drill_image", f'drill_image = "{CLI}@{CLI_DIGEST}"')):
+            commented = [index for index, text in enumerate(lines) if re.match(rf"^#\s*{key}\s*=", text)]
+            if commented:
+                self.assertEqual(line, lines[commented[0] + 1])
+        # The script's text, exactly, as the one value of the JSON file.
+        self.assertEqual({"drill_script": self.script_text(case)}, json.loads(self.drill_json(case).read_text()))
+        self.assertEqual(["drill.auto.tfvars.json", "terraform.tfvars"], self.neighbours(case))
+        self.assertRegex(result.stdout, r"changed: [^\n]*drill, drill_image, drill_script")
+        self.assertIn(CLI_DIGEST, result.stdout)
+        self.assertEqual([["buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", SAMPLE_REFERENCE],
+                          ["buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", CLI_REFERENCE]],
+                         [call["argv"] for call in case.calls("docker")])
+
+    def test_the_script_s_interpolation_and_quotes_reach_the_json_unchanged(self):
+        # The text Terraform would read as interpolation in a .tfvars string is in the script; JSON keeps it.
+        case = self.drill_case()
+        self.assertEqual(0, case.run(SCRIPT, "--drill").status)
+        text = self.script_text(case)
+        for fragment in ("${NEEDED}", '"$DRILL_B_BUCKET"', "\\", "%{http_code}"):
+            self.assertTrue(fragment in text, f"drill-task.sh no longer holds {fragment!r}")
+        self.assertEqual(text, json.loads(self.drill_json(case).read_bytes())["drill_script"])
+
+    def test_a_given_drill_digest_is_written_with_no_lookup_for_it(self):
+        case = self.drill_case(cli=None)
+        result = case.run(SCRIPT, "--drill", "--drill-digest", GIVEN)
+        self.assertEqual(0, result.status, result.output)
+        self.assertIn(f'\ndrill_image = "{CLI}@{GIVEN}"\n', self.tfvars(case).decode())
+        self.assertEqual([SAMPLE_REFERENCE], [call["argv"][-1] for call in case.calls("docker")])
+
+    def test_a_failed_or_malformed_lookup_of_the_cli_image_leaves_both_files_as_they_were(self):
+        for name, digest in (("not found", None), ("empty", ""), ("short", "sha256:517607ae")):
+            with self.subTest(lookup=name):
+                case = self.drill_case(cli=digest)
+                before = self.tfvars(case)
+                result = case.run(SCRIPT, "--drill")
+                self.assertUnchanged(case, before, result, 1)
+                self.assertIn(f"the digest lookup of {CLI_REFERENCE}", result.stderr)
+                self.assertFalse(self.drill_json(case).exists())
+
+    def test_a_malformed_drill_digest_or_one_without_drill_is_refused_before_any_lookup(self):
+        for args in (("--drill", "--drill-digest", "sha256:517607ae"), ("--drill", "--drill-digest", ""),
+                     ("--drill-digest", GIVEN)):
+            with self.subTest(args=args):
+                case = self.drill_case()
+                before = self.tfvars(case)
+                result = case.run(SCRIPT, *args)
+                self.assertUnchanged(case, before, result, 2)
+                self.assertIn("--drill-digest", result.stderr)
+                self.assertEqual([], case.calls())
+
+    def test_a_second_run_changes_nothing_and_says_so(self):
+        case = self.drill_case()
+        self.assertEqual(0, case.run(SCRIPT, "--drill").status)
+        once = (self.tfvars(case), self.drill_json(case).read_bytes())
+        result = case.run(SCRIPT, "--drill")
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual(once, (self.tfvars(case), self.drill_json(case).read_bytes()))
+        self.assertNotIn("changed:", result.stdout.replace("unchanged:", ""))
+        self.assertRegex(result.stdout, r"unchanged: [^\n]*drill, drill_image, drill_script")
+
+    def test_an_older_script_in_the_json_is_replaced_whole(self):
+        case = self.drill_case()
+        self.drill_json(case).write_text(json.dumps({"drill_script": "echo an older drill", "other": 1}))
+        result = case.run(SCRIPT, "--drill")
+        self.assertEqual(0, result.status, result.output)
+        self.assertEqual({"drill_script": self.script_text(case)}, json.loads(self.drill_json(case).read_text()))
+        self.assertRegex(result.stdout, r"changed: [^\n]*drill_script")
+
+    def test_a_drill_key_in_a_shape_it_does_not_edit_leaves_both_files_alone(self):
+        files = {
+            "a quoted drill": operator_file() + 'drill = "true"\n',
+            "drill set twice": operator_file() + "drill = false\ndrill = false\n",
+            "an interpolated drill_image": operator_file() + 'drill_image = "${var.image}"\n',
+        }
+        for name, content in files.items():
+            with self.subTest(file=name):
+                case = self.drill_case(content)
+                before = self.tfvars(case)
+                result = case.run(SCRIPT, "--drill")
+                self.assertUnchanged(case, before, result, 1)
+                self.assertIn("drill", result.stderr)
+                self.assertFalse(self.drill_json(case).exists())
+
+    def test_drill_without_the_task_script_is_refused_and_writes_nothing(self):
+        case = self.drill_case()
+        case.script("drill-task.sh").unlink()
+        before = self.tfvars(case)
+        result = case.run(SCRIPT, "--drill")
+        self.assertUnchanged(case, before, result, 2)
+        self.assertIn("there is no tools/scripts/drill-task.sh to write as drill_script", result.stderr)
+        self.assertFalse(self.drill_json(case).exists())
+
+    def test_without_drill_neither_file_gains_a_drill_input(self):
+        case = self.drill_case()
+        result = case.run(SCRIPT)
+        self.assertEqual(0, result.status, result.output)
+        self.assertIsNone(re.search(r"(?m)^drill(_image)?\s*=", self.tfvars(case).decode()))
+        self.assertFalse(self.drill_json(case).exists())
+        self.assertNotIn("drill", result.stdout)
+        self.assertEqual([SAMPLE_REFERENCE], [call["argv"][-1] for call in case.calls("docker")])
 
 
 if __name__ == "__main__":

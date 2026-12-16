@@ -22,11 +22,15 @@ public sealed class FragmentLogoutTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static string[] LogoutLines(CapturedLog logs) =>
-        [.. logs.Lines.Where(l => l.Category == typeof(SessionEnd).FullName).Select(l => l.Text)];
+    /// <summary>The logout revocation lines, the shell set's and each fragment's, selected by event id.</summary>
+    private static CapturedLine[] LogoutLines(CapturedLog logs) => logs.Named<SessionEnd>("Revocation", "FragmentRevocation");
 
-    private static string LineFor(CapturedLog logs, string? fragmentId) => Assert.Single(LogoutLines(logs), l =>
-        fragmentId is null ? !l.Contains("fragment", StringComparison.Ordinal) : l.Contains("fragment " + fragmentId + ":", StringComparison.Ordinal));
+    /// <summary>The one logout revocation line for the shell's set (null) or for <paramref name="fragmentId"/>'s.</summary>
+    private static CapturedLine LineFor(CapturedLog logs, string? fragmentId) => fragmentId is null
+        ? Assert.Single(logs.Named<SessionEnd>("Revocation"))
+        : Assert.Single(logs.Named<SessionEnd>("FragmentRevocation"), l => Equals(l.Field("FragmentId"), fragmentId));
+
+    private static object? OutcomeFor(CapturedLog logs, string? fragmentId) => LineFor(logs, fragmentId).Field("Outcome");
 
     [Theory]
     [InlineData(ClientCredentialStyle.PostBody, ClientAuth.Post)]
@@ -56,10 +60,10 @@ public sealed class FragmentLogoutTests
         Assert.All(byClient.Values, r => Assert.Equal(expected, r.Auth));
 
         Assert.Equal(3, LogoutLines(logs).Length);
-        Assert.EndsWith("revoking its refresh token: revoked.", LineFor(logs, null), StringComparison.Ordinal);
-        Assert.EndsWith("of fragment orders: revoked.", LineFor(logs, "orders"), StringComparison.Ordinal);
-        Assert.EndsWith("of fragment billing: revoked.", LineFor(logs, "billing"), StringComparison.Ordinal);
-        Assert.All(LogoutLines(logs), l => Assert.Contains(SessionRef.Of(key), l, StringComparison.Ordinal));
+        Assert.Equal("revoked", OutcomeFor(logs, null));
+        Assert.Equal("revoked", OutcomeFor(logs, "orders"));
+        Assert.Equal("revoked", OutcomeFor(logs, "billing"));
+        Assert.All(LogoutLines(logs), l => Assert.Equal(SessionRef.Of(key), l.Field("SessionRef")));
 
         Assert.Null(await gateway.Sessions.GetAsync(key, Ct));
         Assert.Equal(302, logout.Status);
@@ -88,9 +92,9 @@ public sealed class FragmentLogoutTests
 
         Assert.Equal(302, logout.Status);
         Assert.Equal(Shell.OAuth.ClientId, Assert.Single(gateway.Idp.Revocations).ClientId);
-        Assert.EndsWith(": revoked.", LineFor(logs, null), StringComparison.Ordinal);
-        Assert.EndsWith("of fragment orders: client_changed.", LineFor(logs, "orders"), StringComparison.Ordinal);
-        Assert.EndsWith("of fragment billing: no_scheme.", LineFor(logs, "billing"), StringComparison.Ordinal);
+        Assert.Equal("revoked", OutcomeFor(logs, null));
+        Assert.Equal("client_changed", OutcomeFor(logs, "orders"));
+        Assert.Equal("no_scheme", OutcomeFor(logs, "billing"));
         Assert.Null(await gateway.Sessions.GetAsync(key, Ct));
     }
 
@@ -161,9 +165,9 @@ public sealed class FragmentLogoutTests
 
         Assert.Equal(302, logout.Status);
         Assert.True(elapsed.Elapsed >= small.LogoutGateBudget - TimeSpan.FromMilliseconds(100), $"logout returned after {elapsed.Elapsed}");
-        Assert.EndsWith("of fragment orders: gate_timeout.", LineFor(logs, "orders"), StringComparison.Ordinal);
-        Assert.EndsWith(": revoked.", LineFor(logs, null), StringComparison.Ordinal);
-        Assert.EndsWith("of fragment billing: revoked.", LineFor(logs, "billing"), StringComparison.Ordinal);
+        Assert.Equal("gate_timeout", OutcomeFor(logs, "orders"));
+        Assert.Equal("revoked", OutcomeFor(logs, null));
+        Assert.Equal("revoked", OutcomeFor(logs, "billing"));
         Assert.DoesNotContain(gateway.Idp.Revocations, r => r.ClientId == Orders.OAuth.ClientId);
         Assert.Null(await store.Inner.GetAsync(key, Ct));
 
@@ -242,7 +246,7 @@ public sealed class FragmentLogoutTests
 
         elapsed.Stop();
         Assert.Equal(302, logout.Status);
-        Assert.Equal(3, LogoutLines(logs).Count(l => l.EndsWith(": deadline_exceeded.", StringComparison.Ordinal)));
+        Assert.Equal(["deadline_exceeded", "deadline_exceeded", "deadline_exceeded"], LogoutLines(logs).Select(l => l.Field("Outcome")));
         Assert.Null(await gateway.Sessions.GetAsync(key, Ct));
         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(4), $"logout took {elapsed.Elapsed}");
     }
@@ -265,7 +269,7 @@ public sealed class FragmentLogoutTests
 
         elapsed.Stop();
         Assert.Equal(302, logout.Status);
-        Assert.Equal(3, LogoutLines(logs).Count(l => l.EndsWith(": revoked.", StringComparison.Ordinal)));
+        Assert.Equal(["revoked", "revoked", "revoked"], LogoutLines(logs).Select(l => l.Field("Outcome")));
         Assert.Null(await gateway.Sessions.GetAsync(key, Ct));
         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(4), $"logout took {elapsed.Elapsed}");
     }
@@ -286,12 +290,10 @@ public sealed class FragmentLogoutTests
         Assert.Equal(401, (await FragmentRefreshTests.TokenAsync(gateway, jar, Billing)).Status);
         Assert.Equal(302, (await gateway.SendAsync(Shell, IdentityGateway.LogoutPath, jar, "POST")).Status);
 
-        string[] ours = [.. logs.Lines
-            .Where(l => l.Category == typeof(AccessTokenSource).FullName || l.Category == typeof(SessionEnd).FullName)
-            .Select(l => l.Text)];
-        Assert.Contains(ours, l => l.Contains("fragment orders", StringComparison.Ordinal) && l.StartsWith("Refresh write", StringComparison.Ordinal));
-        Assert.Contains(ours, l => l.Contains("fragment billing", StringComparison.Ordinal) && l.Contains("has ended", StringComparison.Ordinal));
-        Assert.Contains(ours, l => l.Contains("of fragment orders:", StringComparison.Ordinal));
+        // The search covers the new lines only if they were written: each is found by its event id first.
+        Assert.Equal("orders", Assert.Single(logs.Named<AccessTokenSource>("FragmentRefreshWrite")).Field("FragmentId"));
+        Assert.Equal("billing", Assert.Single(logs.Named<AccessTokenSource>("FragmentEnded")).Field("FragmentId"));
+        Assert.Contains(logs.Named<SessionEnd>("FragmentRevocation"), l => Equals(l.Field("FragmentId"), "orders"));
         string all = string.Join("\n", logs.Lines.Select(l => l.Text));
         TokenSearch.AssertNoTokens(gateway.Idp, all);
         Assert.DoesNotContain(key, all, StringComparison.Ordinal);

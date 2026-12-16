@@ -96,6 +96,31 @@ public sealed class GatewayHarness : IAsyncDisposable
         Secrets = secrets;
         Log = log;
         this.document = document;
+        SweepSource = new HarnessSource(this, options.Apps);
+    }
+
+    /// <summary>
+    /// What the never-logged sweep reads of this harness (N-16; #1696): its lines, the client secrets it
+    /// minted and the tokens its provider issued; a snapshot once it is disposed.
+    /// </summary>
+    internal HarnessSource SweepSource { get; }
+
+    /// <summary>
+    /// The never-logged search over this harness's own log (N-16; #1696): every value the harness
+    /// recorded, with <paramref name="sent"/>, the values the test itself sent, each under a kind of its
+    /// own, against every line in the form <paramref name="reading"/> names. Returns the verdict and
+    /// never asserts; its failure text names a leak's kind, form and offset, never the value or the line.
+    ///
+    /// <para>A search made mid-test reads the log as it stands, so it can miss a line written after it,
+    /// such as the request line <c>UsePlatformTelemetry</c> writes once the response has left (#1696
+    /// Q11). The run-wide rendered sweep of <see cref="RunSweep.Default"/> is the backstop for those.
+    /// <see cref="LogReading.RenderedAndText"/> throws once the harness is disposed: its record text is
+    /// not kept (#1696 Q8).</para>
+    /// </summary>
+    public SweepVerdict Sweep(LogReading reading, params Canary[] sent)
+    {
+        ArgumentNullException.ThrowIfNull(sent);
+        return RunSweep.Search([SweepSource], sent, reading);
     }
 
     /// <summary>Builds the next host's factory over the harness's shared parts; set once in <see cref="StartAsync"/>.</summary>
@@ -156,10 +181,14 @@ public sealed class GatewayHarness : IAsyncDisposable
     /// <summary>
     /// Puts a secret the harness minted where the gateway reads it: <see cref="Secrets"/>, and under
     /// <see cref="GatewayHarnessOptions.SecretsThroughParameterStore"/> also <see cref="SecretParameters"/>
-    /// at the version the reference pins, failing loudly when the store would number it otherwise.
+    /// at the version the reference pins, failing loudly when the store would number it otherwise. Records
+    /// the secret for the never-logged sweep under <paramref name="kind"/>, which its caller passes.
     /// </summary>
-    private void SetSecret(string secretRef, string value)
+    private void SetSecret(string secretRef, string value, string kind)
     {
+        // Recorded here, as it is minted, and never rebuilt from Apps at the end of the run: a rotation
+        // replaces the app there, and the rotated-out secret must stay on the list (#1696 user story 3).
+        SweepSource.Record(kind, value);
         Secrets[secretRef] = value;
         if (SecretParameters is { } store)
         {
@@ -287,6 +316,11 @@ public sealed class GatewayHarness : IAsyncDisposable
         ParameterStoreStub? sharedParameterStore = options.KeyRing == KeyRingSharing.OneParameterStore ? new ParameterStoreStub() : null;
         ParameterStoreStub? secretParameters = options.SecretsThroughParameterStore ? new ParameterStoreStub() : null;
 
+        // The harness's record (#1696), set once the harness exists and before any host starts: every
+        // recorder below writes to it.
+        HarnessSource recorder = null!;
+        ISessionStore? recordedCellStore = null;
+
         (GatewayFactory, string?, ParameterStoreStub?, HostSessionStore?) NewHost(int index)
         {
             string? instance = cell ? options.InstanceIds[index] : null;
@@ -297,7 +331,9 @@ public sealed class GatewayHarness : IAsyncDisposable
                 _ => null,
             };
 
-            HostSessionStore? sessions = instance is null ? null : new HostSessionStore(sessionStore!);
+            // In cell mode the recorder sits over the switchable store the harness already holds, one for
+            // every host, so each host's view still names that store as the shared one (#1696 Q2).
+            HostSessionStore? sessions = instance is null ? null : new HostSessionStore(sessionStore!, recordedCellStore!);
             GatewayFactory hostFactory = new(settings, services => ConfigureHost(services, instance, parameterStore, sessions));
             return (hostFactory, instance, parameterStore, sessions);
         }
@@ -334,7 +370,8 @@ public sealed class GatewayHarness : IAsyncDisposable
             }
             else
             {
-                services.AddSingleton<IClientSecretSource>(secrets);
+                // Every secret the gateway reads is recorded, whichever path put it in the table (#1696 Q1).
+                services.AddSingleton<IClientSecretSource>(new RecordingClientSecretSource(secrets, recorder));
             }
             if (options.Clock is { } clock)
             {
@@ -358,6 +395,11 @@ public sealed class GatewayHarness : IAsyncDisposable
 
             options.ConfigureServices?.Invoke(services);
 
+            if (instance is null)
+            {
+                RecordSessionStore(services, recorder);
+            }
+
             // Beside the console logger, rendering with the formatter the gateway configured for it by
             // name. Last, as a stage host registers its capture, so a test's hook that clears the
             // providers cannot take the capture with them.
@@ -373,6 +415,14 @@ public sealed class GatewayHarness : IAsyncDisposable
         harness.SessionStore = sessionStore;
         harness.RefreshLeases = leases;
         harness.SecretParameters = secretParameters;
+        recorder = harness.SweepSource;
+        if (sessionStore is not null)
+        {
+            recordedCellStore = new RecordingSessionStore(sessionStore, recorder, ownsInner: false);
+        }
+
+        // At each put, not at the gateway's read: a secret put and never read is recorded too (#1696 Q1).
+        secretParameters?.Written = value => recorder.RecordUnlessKnown(CanaryKinds.TestSetClientSecret, value);
 
         try
         {
@@ -419,6 +469,8 @@ public sealed class GatewayHarness : IAsyncDisposable
             throw;
         }
 
+        // Only a start that succeeded, and every one, so no test opts in to N-16's sweep (#1696 Q8).
+        RunSweep.Default.Enrol(harness);
         return harness;
     }
 
@@ -475,7 +527,7 @@ public sealed class GatewayHarness : IAsyncDisposable
     public TestBrowser CreateBrowser(Func<GatewayHost> route)
     {
         ArgumentNullException.ThrowIfNull(route);
-        return new(new LoadBalancerTransport(() => route().Address));
+        return new(new LoadBalancerTransport(() => route().Address, DefaultClientAddress, SweepSource));
     }
 
     /// <summary>
@@ -504,9 +556,34 @@ public sealed class GatewayHarness : IAsyncDisposable
         services.Add(new ServiceDescriptor(type, inner[0].ServiceKey, stub));
     }
 
+    /// <summary>
+    /// Wraps the gateway's registered session store, the last registration, in the harness's recorder
+    /// (#1696 Q2), on a start whose store the harness does not hold. The wrap is built from the
+    /// registration as it stands, factory, type or instance, so the store is still the one the
+    /// configuration chose (<c>Session:Store</c>, or a test's own). Fails loudly when there is none, so a
+    /// change to how the gateway registers its store is seen here rather than leaving sessions unrecorded.
+    /// </summary>
+    private static void RecordSessionStore(IServiceCollection services, HarnessSource recorder)
+    {
+        ServiceDescriptor registered = services.LastOrDefault(d => d.ServiceType == typeof(ISessionStore) && !d.IsKeyedService)
+            ?? throw new InvalidOperationException("the gateway registered no session store, so the harness has nothing to record.");
+        services.RemoveAll<ISessionStore>();
+        services.Add(new ServiceDescriptor(typeof(ISessionStore), provider => registered switch
+        {
+            { ImplementationInstance: ISessionStore instance } => new RecordingSessionStore(instance, recorder, ownsInner: false),
+            { ImplementationFactory: { } factory } => new RecordingSessionStore((ISessionStore)factory(provider), recorder, ownsInner: true),
+            _ => new RecordingSessionStore(
+                (ISessionStore)ActivatorUtilities.CreateInstance(provider, registered.ImplementationType!), recorder, ownsInner: true),
+        }, registered.Lifetime));
+    }
+
     /// <summary>The stand-in load balancer on its own, alternating between the hosts in the order they started.</summary>
+    /// <remarks>It records what each response carries for the never-logged sweep (#1696 Q15).</remarks>
     public LoadBalancerTransport CreateLoadBalancer() =>
-        new(() => hosts[(int)((uint)Interlocked.Increment(ref nextTarget) % (uint)hosts.Count)].Address);
+        new(() => hosts[(int)((uint)Interlocked.Increment(ref nextTarget) % (uint)hosts.Count)].Address, DefaultClientAddress, SweepSource);
+
+    /// <summary>The client address the transport's public constructors default to.</summary>
+    private const string DefaultClientAddress = "198.51.100.7";
 
     /// <summary>
     /// Signs <paramref name="browser"/> in to an app the way a user does: a navigation to <c>/bff/login</c>,
@@ -534,6 +611,28 @@ public sealed class GatewayHarness : IAsyncDisposable
 
         return landed;
     }
+
+    /// <summary>
+    /// Signs <paramref name="browser"/> in to <paramref name="app"/> one hop at a time, each a typed
+    /// navigation that follows no redirect, from <c>/bff/login</c> (with <paramref name="returnUrl"/> when
+    /// given) up to <paramref name="stop"/>, and returns that hop's URL unrequested. The browser's page is
+    /// the last hop requested. Throws, naming the stop, the hops and where the login ended by path and
+    /// client id only, when a hop before the stop is not a redirect, the stop is not reached, or the stop's
+    /// own check fails (#1702).
+    /// </summary>
+    public Task<Uri> SignInUpToAsync(TestBrowser browser, HarnessApp app, SignInStop stop,
+                              string? returnUrl = null, CancellationToken ct = default) =>
+        SignInDriver.SignInUpToAsync(this, browser, app, stop, returnUrl, ct);
+
+    /// <summary>
+    /// <see cref="SignInAsync(TestBrowser, HarnessApp, CancellationToken)"/> with every access token the
+    /// provider issues meanwhile already expired, so the first call through an upstream route refreshes.
+    /// The provider's access-token lifetime is put back to the value it had on entry, whether or not the
+    /// sign-in lands (#1702).
+    /// </summary>
+    public Task<BrowserResponse> SignInWithExpiredAccessTokenAsync(TestBrowser browser, HarnessApp app,
+                              CancellationToken ct = default) =>
+        SignInDriver.SignInWithExpiredAccessTokenAsync(this, browser, app, ct);
 
     /// <summary>A browser signed in to every app of the first registry revision, in the order <see cref="GatewayHarnessOptions.Apps"/> lists them.</summary>
     public async Task<TestBrowser> CreateSignedInBrowserAsync(CancellationToken ct = default)
@@ -797,7 +896,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             after.ClientSecret,
             after.Url("/signin-oidc").ToString(),
             [after.Url("/signout-callback-oidc").ToString(), after.Url("/").ToString()]);
-        SetSecret(after.SecretRef, after.ClientSecret);
+        SetSecret(after.SecretRef, after.ClientSecret, CanaryKinds.AppClientSecret);
         apps[appId] = after;
 
         RefreshOutcome outcome = await UpdateRegistryAsync(next =>
@@ -839,7 +938,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             after.ClientSecret,
             app.Url("/signin-oidc/" + fragmentId).ToString(),
             [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-        SetSecret(after.SecretRef, after.ClientSecret);
+        SetSecret(after.SecretRef, after.ClientSecret, CanaryKinds.FragmentClientSecret);
         apps[appId] = app with { Fragments = [.. app.Fragments.Select(f => f.FragmentId == fragmentId ? after : f)] };
 
         RefreshOutcome outcome = await UpdateRegistryAsync(next =>
@@ -953,15 +1052,24 @@ public sealed class GatewayHarness : IAsyncDisposable
     {
         // A replace a test froze and never let go would hold its host's shutdown for the whole drain.
         SessionStore?.Resume();
-        foreach (GatewayHost host in hosts)
+        try
         {
-            await host.DisposeAsync();
-        }
+            foreach (GatewayHost host in hosts)
+            {
+                await host.DisposeAsync();
+            }
 
-        await MockApi.DisposeAsync();
-        await echoListener.DisposeAsync();
-        await Idp.DisposeAsync();
-        registryWrites.Dispose();
+            await MockApi.DisposeAsync();
+            await echoListener.DisposeAsync();
+        }
+        finally
+        {
+            // After the hosts, whose shutdown lines are rendered lines too, and before the provider, which
+            // the sweep never reads after disposal (#1696 Q8).
+            SweepSource.Freeze();
+            await Idp.DisposeAsync();
+            registryWrites.Dispose();
+        }
     }
 
     private Dictionary<string, string> upstreamsByApi = new(StringComparer.Ordinal);
@@ -993,7 +1101,7 @@ public sealed class GatewayHarness : IAsyncDisposable
             app.Url("/signin-oidc").ToString(),
             // The standard profile returns to the signout callback; the Cognito profile lands on / (ADR-0011).
             [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-        SetSecret(app.SecretRef, app.ClientSecret);
+        SetSecret(app.SecretRef, app.ClientSecret, CanaryKinds.AppClientSecret);
 
         if (fragmentIds is { Count: > 0 })
         {
@@ -1011,7 +1119,7 @@ public sealed class GatewayHarness : IAsyncDisposable
                     fragment.ClientSecret,
                     app.Url("/signin-oidc/" + fragmentId).ToString(),
                     [app.Url("/signout-callback-oidc").ToString(), app.Url("/").ToString()]);
-                SetSecret(fragment.SecretRef, fragment.ClientSecret);
+                SetSecret(fragment.SecretRef, fragment.ClientSecret, CanaryKinds.FragmentClientSecret);
                 fragments.Add(fragment);
             }
 

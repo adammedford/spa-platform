@@ -28,10 +28,10 @@ public sealed class RefreshTests
 
         // Only the shell's set is due: its code exchange is answered with an expired access token, and
         // every fragment hop after it with a fresh one.
+        // Keeps the switch, not the expired sign-in: it restores after the shell's callback, so only the shell's tokens are expired.
         harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        BrowserResponse start = await Steps.ToAsync(browser, shell.Url("/bff/login?returnUrl=%2F"), Ct);
-        BrowserResponse beforeCallback = await Steps.UntilAsync(browser, start, url => url.AbsolutePath == "/signin-oidc", Ct);
-        BrowserResponse callback = await Steps.ToAsync(browser, Steps.Next(beforeCallback)!, Ct);
+        Uri shellCallback = await harness.SignInUpToAsync(browser, shell, SignInStop.Callback, "/", Ct);
+        BrowserResponse callback = await Steps.ToAsync(browser, shellCallback, Ct);
         harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
         BrowserResponse landed = await browser.NavigateAsync(Steps.Next(callback)!, ct: Ct);
         Assert.Equal(HttpStatusCode.OK, landed.StatusCode);

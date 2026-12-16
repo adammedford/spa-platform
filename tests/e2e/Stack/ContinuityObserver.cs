@@ -198,12 +198,43 @@ public sealed record Placement(PlacementKind Kind, string? TaskId)
 }
 
 /// <summary>
+/// One read's measure of the workstation's clock against the cell's (#1708): the control's client trace
+/// id; <see cref="Sent"/>, the workstation's time stamped just before the request left
+/// (<see cref="TracedClient.SendAsync"/>); and <see cref="Logged"/>, the CloudWatch timestamp of its
+/// request line, the time a read's <c>--start-time</c> is compared with. <see cref="SkewMilliseconds"/>
+/// is the signed difference, logged less sent: the request's own time in the gateway plus however far the
+/// cell's clock is ahead. A read starts its clock margin before <see cref="Sent"/>, so its line is in the
+/// read only while the skew is above minus that margin, and the margin needs headroom over the most
+/// negative skew a sitting records. A skew below minus the margin is censored: the read holds no line, and
+/// <see cref="Logged"/> and the skew are null, never a number. They are null too whenever
+/// <see cref="GatewayCapture.Locate"/> does not place the control on one task: when the read holds no
+/// request line of it for another reason, the line arriving after the read's delivery cut or naming a
+/// route other than the step's; when its trace id is on several streams; and when the step is a readiness
+/// probe or met a connection error, which Locate returns before it looks for a line, so it records no
+/// line even when one with its trace id is in the read. So a null is not by itself a skew below minus
+/// the margin. A row reads the same control once per attempt, so one control may
+/// appear in several clocks. Every field is safe to write and print
+/// (contracts/telemetry.md makes a trace id safe to log).
+/// </summary>
+public sealed record ControlClock(string TraceId, DateTimeOffset Sent, DateTimeOffset? Logged)
+{
+    public double? SkewMilliseconds => Logged is { } logged ? (logged - Sent).TotalMilliseconds : null;
+}
+
+/// <summary>
 /// The gateway's lines as one read of CloudWatch found them, cut at a delivery deadline: a line
 /// ingested after it never arrived as far as the row is concerned (Q144, Q147).
 /// </summary>
 public sealed class GatewayCapture(IReadOnlyList<GatewayEvent> events)
 {
     public IReadOnlyList<GatewayEvent> Events { get; } = events;
+
+    /// <summary>
+    /// The clocks as this read met the control (#1708): its earliest request line's CloudWatch timestamp
+    /// when <see cref="Locate"/> placed it on one task, and none otherwise.
+    /// </summary>
+    public ControlClock Clock(Step control) =>
+        new(control.TraceId, control.At, Locate(control).Kind == PlacementKind.OnTask ? RequestLines(control).Min(line => line.Timestamp) : null);
 
     /// <summary>
     /// The task that served the step: the one gateway stream holding a request line whose

@@ -19,7 +19,7 @@ first lived (ADR-0016 decision 7). This file never freezes.
 lands between gates as prose, under [`README.md`](README.md)'s rule, except that a row whose check
 waits for a gate (one needing a new rule id, say) lands in that gate's integrator commit.
 
-**Numbering.** A new id continues its prefix's sequence: F-49, N-47, P-08 and A-07 are next. A number
+**Numbering.** A new id continues its prefix's sequence: F-49, N-49, P-09 and A-07 are next. A number
 is given only when the row's change request is decided, is never reused and never takes a letter
 suffix. A dropped check keeps its row, its Tier cell reading `retired` and its Recorded by cell
 gaining the decision that retired it, so old merge bodies, tags and review records stay true. An
@@ -93,12 +93,15 @@ table and a Recorded by column naming the ADR, change request or confirmed answe
 | N-44 | Send a missing, tampered, expired, other-session or other-app continuation to `/bff/chain`, functional core (#961): `tests/Gateway.SecurityTests/Fragments/ChainGateTests.cs`: `G9_a_bad_continuation_lands_on_root_under_auth_chain_with_the_record_unchanged` | Each ends with a 302 to `/`, no problem body, rule `auth.chain` on the request line and in `security.rejections`, no provider call, and the record's version unchanged; the shell's session still answers 200 | H | change request #989 (fragments rows); #961 |
 | N-45 | Reach `/bff/chain` with no session, functional core (#961): `tests/Gateway.SecurityTests/Fragments/ChainGateTests.cs`: `G9_a_chain_step_with_no_session_gets_the_shell_gate_s_challenge` | The shell gate's usual challenge for a navigation, and no fragment challenge | H | change request #989 (fragments rows); #961 |
 | N-46 | Replay a step after the chain, send another session's continuation, and one past `ChainLifetime`, on a real provider, O13 (#961): `tests/e2e/Deployed/FragmentsTests.cs`: `FragmentsTests.G9_O13_a_replayed_foreign_or_expired_step_lands_on_root` | In each sitting browser, each lands on `/` with the record unchanged | D | change request #989 (fragments rows); #961 |
+| N-47 | Two harness gateways under different cell names given the same keys (#1277): `tests/Gateway.SecurityTests/Cells/`, the two-harness class | Cell B refuses cell A's session cookie, login state and antiforgery pair: the session 401 `unauthenticated`, with `session_ref` null on B's request line and no `Set-Cookie`; navigation a 302 to B's own provider; the callback begun on A the 400 failure page under `auth.callback`, with no token request at either provider and no session created; the token pair 403 `csrf_failed` under `csrf.token`, with nothing upstream; and none of A's values in B's log lines. The control, B given A's name over the shared ring, decrypts: `session_ref` set, one token request refused by B's provider, the session still 401 from the store, and a cookie in B's own format naming A's session key 401 under `auth.session`, as N-21 and N-02 hold | H | #1249 Q3; #1250 Q13; #1277 |
+| N-48 | One registry document, two harness gateways whose cells list different accepted data classifications (#1244 Q7): the same class | Accepted by the cell that accepts its entry's data classification; refused whole by the other, its live revision unchanged | H | #1249 Q3; #1244 Q7 |
 
 ## Infrastructure and architecture properties (P)
 
 | ID | Check | Expect | Tier | Recorded by |
 | --- | --- | --- | --- | --- |
 | P-07 | Identity plan allowlist | One user pool, one domain, the resource servers and test users `fixtures/cognito/pool.json` lists with a generated password and a parameter per user, and no app client | H | ADR-0016 decision 7; Q45, 2026-10-15 |
+| P-08 | The compromise drill (#1246): `tools/scripts/drill.sh`, run once as a one-off task under cell A's task role in cell A's network | All eight attempts on cell B (the bucket, a client secret, the ring parameters, the session table, the ring key, the load balancer, the execution role's credentials, the identity provider) are refused or held as their rows name, each counted one beside its control against cell A in the same run (#1246 Q9's execution-role row has none); four lines record nothing held and nothing attempted: logs, repositories, tasks through the ECS API, tasks through the network; proved by the sitting record | D | #1249 Q2; #1250 Q13; #1246 |
 
 P-07, like P-01 to P-03, is a mock-provider assertion in `terraform test`
 (`infra/envs/poc/idp/tests/root.tftest.hcl`), run by CI's Terraform test step with no AWS

@@ -35,6 +35,7 @@ public sealed class RefreshTests
         using TestBrowser browser = harness.CreateBrowser();
         HarnessApp app = harness.App("app1");
 
+        // Keeps the switch, not the expired sign-in: minus one minute, then 30 seconds with no restore between, shows which refresh token is stored.
         harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-1);
         await harness.SignInAsync(browser, "app1", Ct);
         TokenGrant login = Assert.Single(harness.Idp.Grants, grant => grant.GrantType == "authorization_code");
@@ -75,9 +76,7 @@ public sealed class RefreshTests
         await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Ct);
         using TestBrowser browser = harness.CreateBrowser();
 
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Ct);
         BrowserResponse call = await browser.GetAsync("/api/orders/whoami", ct: Ct);
 
         // Ten minutes past expiry is outside the mock API's clock skew, so the call could only succeed
@@ -94,9 +93,7 @@ public sealed class RefreshTests
 
         // The 10-second grace window task 1.8 gives Cognito, stated rather than left to the default.
         harness.Idp.Faults.RefreshRotationGrace = TimeSpan.FromSeconds(10);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Ct);
 
         // Slow token answers, so the fifty calls are all waiting while the refresh is in flight.
         harness.Idp.Faults.TokenDelay = TimeSpan.FromMilliseconds(200);
@@ -132,10 +129,8 @@ public sealed class RefreshTests
         await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Ct);
         using TestBrowser browser = harness.CreateBrowser();
 
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Ct);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Ct);
         TokenGrant login = Assert.Single(harness.Idp.Grants, grant => grant.GrantType == "authorization_code");
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
 
         harness.Idp.Faults.RefreshOutageStatus = outage;
         BrowserResponse failed = await browser.GetAsync(EchoPath, ct: Ct);

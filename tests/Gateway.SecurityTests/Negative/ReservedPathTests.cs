@@ -27,7 +27,7 @@ public sealed class ReservedPathTests(ReservedPathTests.Cell cell) : IClassFixtu
         public GatewayHarness Harness { get; private set; } = null!;
 
         public async ValueTask InitializeAsync() =>
-            Harness = await Suite.StartAsync(ct: TestContext.Current.CancellationToken);
+            Harness = await GatewayHarness.StartAsync(ct: TestContext.Current.CancellationToken);
 
         public async ValueTask DisposeAsync() => await Harness.DisposeAsync();
     }
@@ -66,7 +66,7 @@ public sealed class ReservedPathTests(ReservedPathTests.Cell cell) : IClassFixtu
     [Fact]
     public async Task With_a_live_session_both_methods_are_404_and_the_session_survives()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         HarnessApp app = harness.App("app1");
         using TestBrowser browser = harness.CreateBrowser();
         await harness.SignInAsync(browser, "app1", Suite.Ct);
