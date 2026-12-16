@@ -1391,16 +1391,15 @@ class ThePreflightRefusesBeforeAnyLaunch(DrillTestCase):
                              + ("another Region" if field == "region" else "no clients"))
 
     def test_an_outputs_document_with_no_identity_provider_domain(self):
-        # The domain is the one field whose name ends in Domain: none, or two, and the drill names no
-        # domain rather than guess which (#1827).
-        for cell, shape in ((CELL_A, "none"), (CELL_B, "none"), (CELL_B, "two")):
+        # The field missing or empty, and the drill names no domain (#1827).
+        for cell, shape in ((CELL_A, "missing"), (CELL_B, "missing"), (CELL_B, "empty")):
             with self.subTest(cell=cell, shape=shape):
                 def change(case: Case, cell=cell, shape=shape):
                     document = json.loads(case.outputs(cell).read_text())
-                    if shape == "none":
+                    if shape == "missing":
                         del document["cognitoDomain"]
                     else:
-                        document["otherDomain"] = "idp.other.example.test"
+                        document["cognitoDomain"] = ""
                     case.outputs(cell).write_text(json.dumps(document))
                 self.refused(change, f"infra/envs/{cell}/outputs.json is not {cell}'s outputs document for {REGION}: "
                              "no identity-provider domain")
