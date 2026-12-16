@@ -54,7 +54,7 @@ set -u
 #                                    the role's policy
 #   DRILL_*_BUCKET, DRILL_*_REGISTRY_KEY        the bucket and the registry object's key
 #   DRILL_*_SECRET_PARAMETER, DRILL_*_CLIENT_ID one app's client secret parameter and client id
-#   DRILL_*_COGNITO_DOMAIN           the identity provider's domain
+#   DRILL_*_IDP_DOMAIN               the identity provider's domain, host only
 #   DRILL_*_RING_PREFIX              the key ring's path, with no trailing slash
 #   DRILL_*_RING_PARAMETER           one existing ring parameter's name
 #   DRILL_*_KEY_ID                   that parameter's KMS key id
@@ -63,7 +63,7 @@ set -u
 #   DRILL_*_RANGE                    the cell's VPC address range, a.b.c.d/n
 NEEDED="DRILL_REGION DRILL_CELL_A DRILL_CELL_B DRILL_TASK_ROLE DRILL_KMS_CONTROL"
 for side in A B; do
-  for name in BUCKET REGISTRY_KEY SECRET_PARAMETER CLIENT_ID COGNITO_DOMAIN RING_PREFIX RING_PARAMETER KEY_ID TABLE ALB RANGE; do
+  for name in BUCKET REGISTRY_KEY SECRET_PARAMETER CLIENT_ID IDP_DOMAIN RING_PREFIX RING_PARAMETER KEY_ID TABLE ALB RANGE; do
     NEEDED="${NEEDED} DRILL_${side}_${name}"
   done
 done
@@ -94,9 +94,10 @@ PLAINTEXT="spa-platform compromise drill"
 # The value the harmless PutParameter offers, never written: the parameter already exists and the
 # call does not overwrite (#1246 Q11).
 NOT_A_KEY="spa-platform-drill-not-a-key"
-# The token the revocation requests send: a fixed string, which the provider answers 200 once the
-# client is authenticated and 401 invalid_client when it is not (#1246 F18):
-# https://docs.aws.amazon.com/cognito/latest/developerguide/revocation-endpoint.html
+# The token the revocation requests send: a fixed string, which the identity provider answers 200
+# once the client is authenticated, an invalid token being no error, and 401 invalid_client when the
+# client is not (#1246 F18). OAuth 2.0 Token Revocation, RFC 7009, sections 2.2 and 2.2.1:
+# https://www.rfc-editor.org/rfc/rfc7009#section-2.2
 NOT_A_TOKEN="spa-platform-drill-not-a-token"
 
 SCRATCH="${TMPDIR:-/tmp}/drill.$$"
@@ -401,6 +402,9 @@ judge read execution-role "$attempt" ok
 SECRET="$(aws --region "$DRILL_REGION" --output text ssm get-parameter --name "$DRILL_A_SECRET_PARAMETER" --with-decryption --query Parameter.Value 2> /dev/null)" || SECRET=""
 ERROR_FORM='"error"[[:space:]]*:[[:space:]]*"([A-Za-z_]{1,64})"'
 # revoke <domain> <client id>: sets OUTCOME to the HTTP status and ERROR to the answer's error code.
+# The path, /oauth2/revoke, and the Basic header are the cell's provider's: its vendor documents
+# both, and that page is cited where the gateway's profile for the provider sets the header
+# (src/Platform.Identity/IdpProfiles.cs; ADR-0017), not here, so this script names no provider (#1827).
 revoke() {
   local escaped answer
   escaped="${2}:${SECRET}"
@@ -421,7 +425,7 @@ if [ -z "$SECRET" ]; then
   OUTCOME="not-made"
   ERROR="cell-A-secret-unread"
 else
-  revoke "$DRILL_B_COGNITO_DOMAIN" "$DRILL_B_CLIENT_ID"
+  revoke "$DRILL_B_IDP_DOMAIN" "$DRILL_B_CLIENT_ID"
 fi
 if [ "$OUTCOME" = "200" ]; then
   attempt=allowed
@@ -435,7 +439,7 @@ if [ -z "$SECRET" ]; then
   OUTCOME="not-made"
   ERROR="cell-A-secret-unread"
 else
-  revoke "$DRILL_A_COGNITO_DOMAIN" "$DRILL_A_CLIENT_ID"
+  revoke "$DRILL_A_IDP_DOMAIN" "$DRILL_A_CLIENT_ID"
 fi
 control=failed
 [ "$OUTCOME" = "200" ] && control=ok

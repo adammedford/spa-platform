@@ -451,7 +451,9 @@ class SeedReadsItsDefinitionsDirectoryFromTheEntryFile(cell.CompanionTestCase):
                 break
             entry.append(line)
         text = " ".join(line.lstrip("# ") for line in entry)
-        self.assertIn("unset or empty, it is fixtures/apps", text)
+        # The default's home, not its value: the header is a reference script's, and names no
+        # fixtures/ path (#1827).
+        self.assertIn("unset or empty, it is the default seed.sh sets", text)
         self.assertIn("tools/scripts/poc/seed.sh", text)
 
     def test_the_script_names_fixtures_apps_only_beside_the_key_it_defaults(self):
