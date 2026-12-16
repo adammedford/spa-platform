@@ -370,8 +370,8 @@ public sealed class RegistrySource
     }
 
     /// <summary>
-    /// Reads the registry document's body as UTF-8. A helper of its own so a ceiling on the body's
-    /// size composes over the same read (#1579).
+    /// Reads the registry document's body as UTF-8, under the read deadline the caller links, the one
+    /// place the poll reads that body.
     /// </summary>
     private static async Task<string> ReadDocumentAsync(Stream body, CancellationToken ct)
     {

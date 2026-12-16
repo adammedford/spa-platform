@@ -26,7 +26,8 @@ namespace Platform.Registry;
 /// there is one.</item>
 /// </list>
 ///
-/// This is the classification seam #1579's bounded failure categories share or align with.
+/// One classifier for the registry's <c>{Failure}</c> lines, the poller's and the source's, so the same
+/// failure logs the same token wherever it is met.
 /// </summary>
 internal static class RegistryFailure
 {

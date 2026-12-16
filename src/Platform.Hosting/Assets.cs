@@ -35,8 +35,8 @@ internal sealed partial class Assets(ILogger logger, ArrayPool<byte>? chunks = n
 {
     /// <summary>
     /// How long one <c>GetAsync</c> may take to answer with the object's headers, linked with the
-    /// request's abort token (#1586, Q5): under the ALB's 60 s idle timeout, with room for the release
-    /// walk #1604 composes over this.
+    /// request's abort token (#1586, Q5): under the ALB's 60 s idle timeout, and long enough that a
+    /// healthy third attempt after two stalled ones still finishes inside it (#1586, Q1).
     /// </summary>
     internal static readonly TimeSpan ObjectHeaderDeadline = TimeSpan.FromSeconds(10);
 
