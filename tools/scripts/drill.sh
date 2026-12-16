@@ -172,8 +172,9 @@ def outputs(path, region, cell):
         print("no clients", file=sys.stderr)
         return 1
     first = clients[sorted(clients)[0]]
-    # The identity provider's domain is the document's one field named for its provider,
-    # <provider>Domain, host only and no scheme (contracts/infra-outputs.schema.json).
+    # The identity provider's domain, host only and no scheme: the one field of the document whose
+    # name ends in Domain. contracts/infra-outputs.schema.json holds exactly one such field today;
+    # with none, or more than one, the drill does not guess and refuses.
     domains = [name for name in document if name.endswith("Domain")]
     fields = {"bucket": document.get("bucket"), "alb": document.get("albDnsName"),
               "cluster": document.get("ecsCluster"), "service": document.get("ecsService"),
