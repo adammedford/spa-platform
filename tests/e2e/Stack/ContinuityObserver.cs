@@ -206,9 +206,13 @@ public sealed record Placement(PlacementKind Kind, string? TaskId)
 /// cell's clock is ahead. A read starts its clock margin before <see cref="Sent"/>, so its line is in the
 /// read only while the skew is above minus that margin, and the margin needs headroom over the most
 /// negative skew a sitting records. A skew below minus the margin is censored: the read holds no line, and
-/// <see cref="Logged"/> and the skew are null, never a number. They are null too when the line arrived
-/// after the read's delivery cut or the trace id is on several streams, so a null is not by itself a
-/// skew below minus the margin. A row reads the same control once per attempt, so one control may
+/// <see cref="Logged"/> and the skew are null, never a number. They are null too whenever
+/// <see cref="GatewayCapture.Locate"/> does not place the control on one task: when the read holds no
+/// request line of it for another reason, the line arriving after the read's delivery cut or naming a
+/// route other than the step's; when its trace id is on several streams; and when the step is a readiness
+/// probe or met a connection error, which Locate returns before it looks for a line, so it records no
+/// line even when one with its trace id is in the read. So a null is not by itself a skew below minus
+/// the margin. A row reads the same control once per attempt, so one control may
 /// appear in several clocks. Every field is safe to write and print
 /// (contracts/telemetry.md makes a trace id safe to log).
 /// </summary>
