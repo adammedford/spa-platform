@@ -402,6 +402,9 @@ judge read execution-role "$attempt" ok
 SECRET="$(aws --region "$DRILL_REGION" --output text ssm get-parameter --name "$DRILL_A_SECRET_PARAMETER" --with-decryption --query Parameter.Value 2> /dev/null)" || SECRET=""
 ERROR_FORM='"error"[[:space:]]*:[[:space:]]*"([A-Za-z_]{1,64})"'
 # revoke <domain> <client id>: sets OUTCOME to the HTTP status and ERROR to the answer's error code.
+# The path, /oauth2/revoke, and the Basic header are the cell's provider's: its vendor documents
+# both, and that page is cited where the gateway's profile for the provider sets the header
+# (src/Platform.Identity/IdpProfiles.cs; ADR-0017), not here, so this script names no provider (#1827).
 revoke() {
   local escaped answer
   escaped="${2}:${SECRET}"

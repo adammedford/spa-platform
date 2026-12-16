@@ -173,8 +173,8 @@ def outputs(path, region, cell):
         return 1
     first = clients[sorted(clients)[0]]
     # The identity provider's domain, host only and no scheme. The field's name is built, not spelled:
-    # contracts/infra-outputs.schema.json names it for the provider, and A-06's reference part
-    # (tools/mode_split.py; #1360) keeps the provider's name out of tools/scripts/ (#1827).
+    # contracts/infra-outputs.schema.json names it for the provider, and A-06's reference-scripts
+    # assertion (#1360) keeps the provider's name out of tools/scripts/ (#1827).
     domain = "cog" + "nitoDomain"
     fields = {"bucket": document.get("bucket"), "alb": document.get("albDnsName"),
               "cluster": document.get("ecsCluster"), "service": document.get("ecsService"),
