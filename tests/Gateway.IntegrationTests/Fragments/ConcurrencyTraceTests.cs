@@ -357,23 +357,10 @@ public sealed class ConcurrencyTraceTests
 
         // A chain step: a fresh login on B stopped at its first /bff/chain step, whose read then fails.
         using TestBrowser browser = cell.Harness.CreateBrowser(() => cell.B);
-        BrowserResponse hop = await browser.NavigateAsync(
-            cell.Shell.Url("/bff/login?returnUrl=%2F"), new RequestOptions { Redirect = RedirectMode.Manual }, Ct);
-        Uri? step = null;
-        for (int i = 0; i < 4 && step is null; i++)
-        {
-            Uri next = new(hop.Url, hop.Header("Location") ?? throw new InvalidOperationException($"no redirect at {hop}"));
-            if (next.AbsolutePath == "/bff/chain")
-            {
-                step = next;
-                break;
-            }
-
-            hop = await browser.NavigateAsync(next, new RequestOptions { Redirect = RedirectMode.Manual }, Ct);
-        }
+        Uri step = await cell.Harness.SignInUpToAsync(browser, cell.Shell, SignInStop.FirstChainStep, "/", Ct);
 
         cell.B.SessionStore.BeforeGet = () => throw HostSessionStore.Unavailable("read (GetItem)");
-        BrowserResponse chained = await browser.NavigateAsync(step!, new RequestOptions { Redirect = RedirectMode.Manual }, Ct);
+        BrowserResponse chained = await browser.NavigateAsync(step, new RequestOptions { Redirect = RedirectMode.Manual }, Ct);
         cell.B.SessionStore.BeforeGet = null;
         Assert.Equal(HttpStatusCode.ServiceUnavailable, chained.StatusCode);
         Assert.Equal("session_store_unavailable", TwoHostShell.Code(chained));
@@ -401,15 +388,8 @@ public sealed class ConcurrencyTraceTests
         using TestBrowser browser = harness.CreateBrowser();
         RequestOptions manual = new() { Redirect = RedirectMode.Manual };
 
-        // Step the login by hand to the point where orders' hop sends the browser to the provider.
-        BrowserResponse hop = await browser.NavigateAsync(shell.Url("/bff/login?returnUrl=%2Fdone"), manual, Ct);
-        for (int i = 0; !(hop.Header("Location") is { } at && at.Contains("client_id=" + shell.Fragment("orders").ClientId + "&", StringComparison.Ordinal)); i++)
-        {
-            Assert.True(i < 4, $"the login never reached orders' hop: {hop}");
-            hop = await browser.NavigateAsync(new Uri(hop.Url, hop.Header("Location")!), manual, Ct);
-        }
-
-        Uri authorize = new(hop.Url, hop.Header("Location")!);
+        // Stop the login where orders' hop sends the browser to the provider.
+        Uri authorize = await harness.SignInUpToAsync(browser, shell, SignInStop.FragmentAuthorize("orders"), "/done", Ct);
         HarnessFragment? after = null;
         if (rotated)
         {
@@ -591,9 +571,7 @@ internal sealed class TwoHostShell : IAsyncDisposable
         {
             TestBrowser onA = harness.CreateBrowser(() => harness.Hosts[0]);
             TestBrowser onB = harness.CreateBrowser(() => harness.Hosts[1]);
-            harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-            BrowserResponse landed = await Fragments.LoginAsync(onA, harness.App("shell"), "/", ct);
-            harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+            BrowserResponse landed = await harness.SignInWithExpiredAccessTokenAsync(onA, harness.App("shell"), ct);
             if (landed.StatusCode != HttpStatusCode.OK)
             {
                 throw new InvalidOperationException($"the sign-in on A ended at {landed}.");

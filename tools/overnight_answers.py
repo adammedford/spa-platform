@@ -18,7 +18,11 @@ finds. **It only reports** (#531): nothing it finds, and nothing it fails to rea
 merge, which is a deliberate departure from CODING_STANDARDS.md -> "A check fails closed" for a
 reader whose answer is advice to the human, not a gate.
 
-**What is read, in the morning's shapes.** An Overnight issue is an open issue whose title,
+**What is read, in the morning's shapes.** The statement of what this reader reads is the
+questions case table, .claude/workflows/fixtures/overnight-questions.json (#1699): each row is a
+set of comments and the lines this reader prints from them, and the same rows say what the
+morning's parser yields, so the two readers of the grammar are proved on one input. The paragraphs
+below describe the rules; the rows decide them. An Overnight issue is an open issue whose title,
 with leading and trailing whitespace stripped, is exactly `Overnight <yyyy-mm-dd>`; the stripped
 title is the one printed. A questions comment on it is one whose first line is
 `## Questions: #<ticket>, <task id>, <title>`, with a `(part k of m)` suffix when the night split

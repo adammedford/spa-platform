@@ -28,7 +28,7 @@ public sealed class ChainStepTests
         await using GatewayHarness harness = await GatewayHarness.StartAsync(GatewayHarnessOptions.Shell(2), Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = harness.CreateBrowser();
-        Uri step = await Steps.FirstChainStepAsync(browser, shell, "/done", Ct);
+        Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, "/done", Ct);
 
         BrowserResponse proceeded = await browser.NavigateAsync(
             step,
@@ -59,7 +59,7 @@ public sealed class ChainStepTests
         {
             HarnessApp shell = harness.App("shell");
             using TestBrowser browser = harness.CreateBrowser();
-            Uri step = await Steps.FirstChainStepAsync(browser, shell, "/done", Ct);
+            Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, "/done", Ct);
             Assert.Equal(RefreshOutcome.Swapped, await harness.UpdateRegistryAsync(
                 next => next["apps"]![0]!["fragments"]!.AsArray().RemoveAt(0), Ct));
 
@@ -77,7 +77,7 @@ public sealed class ChainStepTests
         {
             HarnessApp shell = harness.App("shell");
             using TestBrowser browser = harness.CreateBrowser();
-            Uri step = await Steps.FirstChainStepAsync(browser, shell, "/done", Ct);
+            Uri step = await harness.SignInUpToAsync(browser, shell, SignInStop.FirstChainStep, "/done", Ct);
             BrowserResponse chained = await browser.NavigateAsync(step, ct: Ct);
             Assert.Equal(shell.Url("/done"), chained.Url);
             string key = Assert.Single(harness.SessionStore!.Created);

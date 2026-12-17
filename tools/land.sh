@@ -58,7 +58,8 @@
 # GitHub's form for another repository's ticket, or before a bare GitHub issue URL (#806), is refused
 # outright, because the check cannot tell whether it names a ticket here; the remedy is `Closes #n`.
 # So is a keyword before `GH-n`, and one before a `[` or `<` in a description that holds a GitHub
-# issue URL, the link forms GitHub was seen to close on, which the rule's comment below names (#1147).
+# issue URL, the link forms GitHub was seen to close on (#1147). tools/closing_references.py beside
+# this script holds that rule, and its docstring says why (#1741).
 #
 # It merges only a body that cites each decision it owes (#530). A closing reference that names a
 # change request decided `ADR: no` closes a request whose why lives nowhere but the merge body, so
@@ -228,124 +229,23 @@ head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
 full_sha='^[0123456789abcdef]{40}$'
 [[ $head =~ $full_sha ]] || die "gh reported '$head' as the head of #$pr, which is not a full commit sha."
 
-# A closing reference in the description, such as `Closes #n`, closes ticket n when this merges into
-# the default branch:
-# https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue.
-# So each n has to be a ticket the branch did work for (#566). On 2026-10-29 #536's branch was
-# rebuilt without e2fc266, the one commit naming #352, and its description still closed #352, whose
-# work change request #551 still carried; only a sub-agent's reading caught it. Every n a closing
-# reference names must appear as `#n`, or as the token `issue-n`, in the message (subject, body or
-# trailer) of a non-merge commit between the base and the pinned head. `issue-n` is how an
-# overnight lane's task commit names a ticket with no plan row, `Task issue-<n>: ...` in
-# .claude/workflows/overnight.js, where only the lane's merge carries `Ticket: #n`; without it the
-# check refused 13 of the 23 Closes lines of #529, on the overnight route (decided on #566:
-# https://github.com/adammedford/spa-platform/issues/566#issuecomment-6511060750). A ticket whose
-# body has a `**Plan row:** X` line gets task id X, so its lane commit, `Task X: ...`, names it
-# only where the lane wrote #n in the body; one that did not is refused, failing closed, and the
-# refusal's remedy applies.
-# A merge is left out because its message names what it joins, which a rebuild can keep after the
-# commit that did the work is gone. It runs with --unreviewed too: a review record clears a head,
-# not a description, which can change after it. .claude/workflows/review-queue.js applies this same
-# rule before its review spends any agent on the head (#688), in a JavaScript copy, and a table holds
-# the two in step (#745): .claude/workflows/fixtures/closing-references.json lists descriptions,
-# commit messages and what the rule answers, tools/land_tests.py runs this script on every row and
-# review-queue_tests.mjs runs that one on every row. A change to the rule here changes that copy and
-# the table in the same commit, or one of the companions fails.
-#
-# The form docs/agents/landing-work.md -> "Land it" asks for, and .claude/workflows/morning.js
-# reads, is one `Closes #n` to a line. The check reads what GitHub documents (#578): any of its closing
-# keywords (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved), in any case, an
-# optional colon after it, then `#n`, anywhere in a line and as many times to a line as it occurs,
-# https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue,
-# so a `Fixes #n` written by hand still has to name a ticket the branch did work for. The keyword
-# is a whole word (`prefixes #3` closes nothing), n is every digit after the `#`, and what follows
-# the number, such as the carriage return that ends each line of a description edited on the web,
-# is ignored. A keyword before `owner/repo#n`, GitHub's form for a ticket of another repository,
-# also closes a ticket here when owner/repo is this repository, and telling the two apart would
-# take a read of this repository's name, so the form is refused before anything is read, failing
-# closed (CODING_STANDARDS.md -> "A check fails closed"): the refusal asks for `Closes #n`, the
-# form docs/agents/landing-work.md gives, and nothing here closes another repository's ticket.
-# GitHub issue URLs after the keyword are refused on the same basis (#806); a URL must not
-# bypass the check simply because the local #n reader does not recognize it. The closing-keywords
-# page cited above does not list a URL, and
-# https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls
-# lists one as a reference and says nothing of closing, so which shapes close is observed, not
-# documented, and GitHub can change it: #1053's Answer holds the table, read on 2026-11-07.
-# `https://github.com/owner/repo/issues/n` closed its ticket, as it did with a trailing `/` or a
-# `#fragment`, which the pattern reads because it does not anchor the URL's end. `http://`, `www.`
-# and no scheme closed nothing; the pattern still refuses the first two, because a needless refusal
-# costs a rewrite and a missed form merges a ticket no commit names. GitHub also closed on the URL
-# of a Markdown link, `[text](url)` or `[text][ref]`, on the URL inside `<url>` or `<a href>`, and
-# on `GH-n` (#1147), and each is refused before a commit is read. `GH-n` in any case is refused as
-# `owner/repo#n` is, and not read as `#n`. A keyword, an optional colon and whitespace, then `[` or
-# `<` refuses the description when it holds a GitHub issue URL on any line, since a reference-style
-# link's target and a link broken over two lines put the URL on another line; the check parses no
-# Markdown, so `Fixes <thing>` beside an unrelated issue URL is refused too, and so is a link inside
-# a code span, which GitHub did not close on: the remedy is to reword it. The link form is looked
-# for once the whole description is read for the forms above, so either of those wins over it, and
-# on the first line holding one the last on that line is named. The rows of
-# .claude/workflows/fixtures/closing-references.json that hold these, from "GH-n is refused, not
-# read as #n, though a commit names #26" on, name each form refused and four that merge: a
-# relative link, the keyword alone on its line and a bold link, none of which closed on GitHub,
-# and a link beside a pull request's URL, which is no issue URL.
-# bash's =~ finds one match, so a line is read from its right end, each match's prefix
-# becoming the next line to read, and the numbers are put back in the line's order. `#n` and
-# `issue-n` are matched in a message only where no digit follows, so #35 is not found inside #352
-# nor issue-35 inside issue-352, and `issue-n` only where no letter, digit or underscore comes
-# before it. The head's commits are read only when there is a closing reference, and fetched by
-# sha when this clone lacks them, the way actions/checkout fetches a pull request's commit from
-# GitHub: https://github.com/actions/checkout.
-# The rule is read in the C locale whatever the caller's is, and the caller's is put back after it
-# (#745). [[:alnum:]] and [[:space:]] read the locale's classes, so in a UTF-8 locale, C.UTF-8
-# among them, an é before a keyword hid it and a no-break space after one was whitespace, while
-# land_tests.py runs this under LC_ALL=C and review-queue.js's copy reads ASCII: a description
-# could pass the review's pre-check and be refused here. An assignment to LC_ALL takes effect at
-# once in bash, and is exported only when the caller exported it.
-description="$(gh pr view "$pr" --json body --jq .body)"
-had_lc_all="${LC_ALL+set}"
-caller_lc_all="${LC_ALL-}"
-LC_ALL=C
-keyword='([Cc][Ll][Oo][Ss][Ee]([Ss]|[Dd])?|[Ff][Ii][Xx]([Ee][Ss]|[Ee][Dd])?|[Rr][Ee][Ss][Oo][Ll][Vv][Ee]([Ss]|[Dd])?)'
-# In each match, group 1 is what comes before the keyword, groups 2 to 5 the keyword and its
-# endings, and group 6 the ticket: `n` of `#n`, the whole `owner/repo#n`, `GH-n` or a GitHub issue
-# URL.
-closing="^(.*[^[:alnum:]_])?${keyword}:?[[:space:]]*#([0-9]+)([^0-9].*)?\$"
-issue_url='[Hh][Tt][Tt][Pp][Ss]?://([Ww][Ww][Ww][.])?[Gg][Ii][Tt][Hh][Uu][Bb][.][Cc][Oo][Mm]/[^[:space:]/#]+/[^[:space:]/#]+/[Ii][Ss][Ss][Uu][Ee][Ss]/[0-9]+'
-other_repository="^(.*[^[:alnum:]_])?${keyword}:?[[:space:]]*([^[:space:]#/]+/[^[:space:]#/]+#[0-9]+|[Gg][Hh]-[0-9]+|${issue_url})"
-# Group 2 of a link form is the keyword through the `[` or `<` that opens the link.
-link_form="^(.*[^[:alnum:]_])?(${keyword}:?[[:space:]]*[[<])"
-closes=""
-link=""
-while IFS= read -r line; do
-  if [[ $line =~ $other_repository ]]; then
-    die "the description of #$pr closes ${BASH_REMATCH[6]}, the owner/repo#n form, the GH-n form or a GitHub issue URL, which this check cannot read against the commits here, so it does not merge. Write Closes #n for a ticket of this repository (docs/agents/landing-work.md -> Land it); a ticket of another repository is not closed from here."
-  fi
-  if [ -z "$link" ] && [[ $line =~ $link_form ]]; then
-    link="${BASH_REMATCH[2]}"
-  fi
-  in_line=""
-  while [[ $line =~ $closing ]]; do
-    in_line=" #${BASH_REMATCH[6]}$in_line"
-    line="${BASH_REMATCH[1]}"
-  done
-  closes="$closes$in_line"
-done <<< "$description"
-if [ -n "$link" ] && [[ $description =~ $issue_url ]]; then
-  die "the description of #$pr closes through a link, $link, beside a GitHub issue URL, which this check cannot read against the commits here, so it does not merge. Write Closes #n for a ticket of this repository (docs/agents/landing-work.md -> Land it); a ticket of another repository is not closed from here."
-fi
-if [ -n "$closes" ]; then
-  { git cat-file -e "$head^{commit}" 2>/dev/null || git fetch -q origin "$head"; } \
-    && messages="$(git log --no-merges --format=%B "origin/$base..$head")" \
-    || die "could not read the commits of #$pr up to $head, so the tickets its closing references name cannot be checked."
-  unnamed=""
-  for ticket in $closes; do
-    named="($ticket|(^|[^[:alnum:]_])issue-${ticket#\#})([^0-9]|\$)"
-    [[ $messages =~ $named ]] || unnamed="$unnamed $ticket"
-  done
-  [ -z "$unnamed" ] \
-    || die "the description of #$pr closes$unnamed, which no non-merge commit between origin/$base and $head names as #n or issue-n, so it does not merge. Name each in the commit that did its work; a ticket the branch only advances takes a Ticket: #n line instead (docs/agents/landing-work.md -> Land it)."
-fi
-if [ -n "$had_lc_all" ]; then LC_ALL="$caller_lc_all"; else unset LC_ALL; fi
+# The closing references in the description, such as `Closes #n`, which close their tickets when
+# this merges into the default branch, each of which a non-merge commit between the base and the
+# pinned head has to name (#566). tools/closing_references.py beside this script holds the rule, its
+# why and its citations (#1741); its lookup form reads the description with gh, and the commits with
+# git only when there is a reference, and answers on its status: 0 and each reference as `#n` on a
+# line of its own, which the decision reads and the overnight answers call below go on to use; 1 and
+# the refusal's one sentence; 2 and one line on why it could not judge, gh's or git's words folded
+# onto it. Either sentence is carried whole on the `land:` line, behind a literal prefix. It runs
+# with --unreviewed too, and before the review records are read: a review record clears a head, not
+# a description, which can change after it.
+status=0
+closes="$(python3 -I "$here/closing_references.py" --pr "$pr" --base "$base" --head "$head" 2>&1)" || status=$?
+case "$status" in
+  0) ;;
+  1) die "the closing references of #$pr are refused: $closes" ;;
+  *) die "could not judge the closing references of #$pr: $closes" ;;
+esac
 
 # The body is $text, read once after the argument loop (#552) and reused from here on, because
 # it may be a named pipe or an inherited descriptor, which gives its bytes once (#72). $(<)

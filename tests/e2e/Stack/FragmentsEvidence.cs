@@ -77,8 +77,12 @@ public sealed record RowBound(int Attempts, TimeSpan Wall)
 /// </summary>
 public sealed record FragmentsContext(int? N, IReadOnlyList<string> UserAgents, IReadOnlyList<string> TaskIds);
 
-/// <summary>One attempt of a fragments row: its context, the requests it sent, and its recording as the observer read it.</summary>
-public sealed record FragmentsAttempt(int Number, FragmentsContext Context, IReadOnlyList<Step> Steps, JsonElement Record);
+/// <summary>
+/// One attempt of a fragments row: its context, the requests it sent, its recording as the observer read
+/// it, and its read's <see cref="ControlClock"/> (#1708), null for an attempt that made no read or for
+/// one a file written before it holds.
+/// </summary>
+public sealed record FragmentsAttempt(int Number, FragmentsContext Context, IReadOnlyList<Step> Steps, JsonElement Record, ControlClock? Clock = null);
 
 /// <summary>
 /// What a fragments row writes when it ends: its attempts and wall time so far, reruns included, its

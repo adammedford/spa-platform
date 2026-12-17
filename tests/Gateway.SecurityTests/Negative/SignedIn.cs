@@ -11,8 +11,10 @@ namespace Gateway.SecurityTests.Negative;
 
 /// <summary>
 /// What the session-bearing rows of plan row 6.3 share: the session cookie read and written as the
-/// gateway's own cookie handler reads and writes it, a page to stand on without a session, and a
-/// login stopped at the callback so a test can replay, alter or redirect it.
+/// gateway's own cookie handler reads and writes it, a page to stand on without a session, and the
+/// readers and writers of a callback that a login stopped at the callback by the harness's sign-in
+/// driver (<see cref="GatewayHarness.SignInUpToAsync"/> with <see cref="SignInStop.Callback"/>) hands
+/// a test to replay, alter or redirect.
 ///
 /// <para><b>Why the test reads the cookie with the gateway's own format.</b> N-02 and N-21 are about
 /// what happens <i>after</i> decryption succeeds: "the store is bound to app and client", and
@@ -99,25 +101,6 @@ internal static class SignedIn
         BrowserResponse session = await SessionAsync(browser);
         Assert.Equal(HttpStatusCode.OK, session.StatusCode);
         return Assert.IsType<string>(Property(session, "csrfToken"));
-    }
-
-    /// <summary>
-    /// Starts a login to the app and stops at the callback: <c>/bff/login</c>, then the provider's
-    /// authorize endpoint, which answers with a redirect to <c>/signin-oidc</c> carrying the code and
-    /// state. The browser holds the login-state cookies; the callback has not been requested.
-    /// </summary>
-    public static async Task<Uri> UpToCallbackAsync(GatewayHarness harness, TestBrowser browser, HarnessApp app)
-    {
-        BrowserResponse login = await browser.NavigateAsync(app.Url("/bff/login"), Manual, Suite.Ct);
-        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
-        Uri authorize = new(login.Header("Location")!);
-        Assert.Equal(harness.Idp.AuthorizeEndpoint, authorize.GetLeftPart(UriPartial.Path));
-
-        BrowserResponse approved = await browser.ClickAsync(authorize.ToString(), Manual, Suite.Ct);
-        Assert.Equal(HttpStatusCode.Redirect, approved.StatusCode);
-        Uri callback = new(approved.Header("Location")!);
-        Assert.Equal(app.Url("/signin-oidc"), new Uri(callback.GetLeftPart(UriPartial.Path)));
-        return callback;
     }
 
     /// <summary>A query parameter of a URL, unescaped.</summary>

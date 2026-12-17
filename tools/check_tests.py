@@ -501,8 +501,8 @@ class HookTests(CheckTestCase):
         result = case.run(hook=True)
         self.assertEqual(1, result.status)
         self.assertLines(["python3 double failed: -I tools/mode_split.py",
-                          "pre-push: a tracked path has no one value of README.md's path table, or breaks its "
-                          "clauses, or none was judged.",
+                          "pre-push: a tracked path has no one value of README.md's path table, a part names "
+                          "what its mode forbids, or none was judged.",
                           HOOK_FIX], result.stderr)
         self.assertEqual(PYTHON_CHECKS, case.calls())
 

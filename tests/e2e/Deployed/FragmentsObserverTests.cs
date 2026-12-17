@@ -188,42 +188,31 @@ public sealed class FragmentsObserverTests
     /// A scan answer: a lease item and a session item whose sizes are, by DynamoDB's rules, pk 2 + 15,
     /// appId 5 + 4, version 7 + 2, ticket 6 + 300, format 6 + 2, flag 4 + 1, tags 4 + 3 + 2 * (1 + 3), 369 in all.
     /// </summary>
-    private static string Scan() => new JsonObject
-    {
-        ["Items"] = new JsonArray(
-            new JsonObject { ["pk"] = new JsonObject { ["S"] = "lease#not-a-key" }, ["token"] = new JsonObject { ["S"] = "t" } },
-            new JsonObject
+    private static SessionItem[] Scan() =>
+    [
+        new("lease#not-a-key") { Attributes = new Dictionary<string, object> { ["token"] = "t" } },
+        new("session#abcdefg")
+        {
+            Attributes = new Dictionary<string, object>
             {
-                ["pk"] = new JsonObject { ["S"] = "session#abcdefg" },
-                ["appId"] = new JsonObject { ["S"] = "app1" },
-                ["version"] = new JsonObject { ["N"] = "12" },
-                ["ticket"] = new JsonObject { ["B"] = Convert.ToBase64String(new byte[300]) },
-                ["format"] = new JsonObject { ["N"] = "2" },
-                ["flag"] = new JsonObject { ["BOOL"] = true },
-                ["tags"] = new JsonObject { ["L"] = new JsonArray(new JsonObject { ["S"] = "abc" }, new JsonObject { ["S"] = "def" }) },
-            }),
-    }.ToJsonString();
+                ["appId"] = "app1",
+                ["version"] = 12L,
+                ["ticket"] = new byte[300],
+                ["format"] = 2L,
+                ["flag"] = true,
+                ["tags"] = new object[] { "abc", "def" },
+            },
+        },
+    ];
 
     private static readonly DateTimeOffset Start = new(2026, 11, 18, 2, 10, 20, TimeSpan.Zero);
     private static readonly DateTimeOffset Stop = new(2026, 11, 18, 2, 12, 40, TimeSpan.Zero);
 
-    private static string Datapoints(params (int Minute, double Sum)[] points) => new JsonObject
-    {
-        ["Label"] = "ConsumedWriteCapacityUnits",
-        ["Datapoints"] = new JsonArray([.. points.Select(point => (JsonNode)new JsonObject
-        {
-            ["Timestamp"] = new DateTimeOffset(2026, 11, 18, 2, point.Minute, 0, TimeSpan.Zero).ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
-            ["Sum"] = point.Sum,
-            ["Unit"] = "Count",
-        })]),
-    }.ToJsonString();
+    private static CapacityPeriod[] Datapoints(params (int Minute, double Sum)[] points) =>
+        [.. points.Select(point => new CapacityPeriod(new DateTimeOffset(2026, 11, 18, 2, point.Minute, 0, TimeSpan.Zero), point.Sum))];
 
-    private static RecordedRunner Aws(string scan, string datapoints) => new(arguments => arguments switch
-    {
-        ["dynamodb", "scan", "--table-name", Table, ..] => scan,
-        ["cloudwatch", "get-metric-statistics", ..] when arguments.Contains($"Name=TableName,Value={Table}") => datapoints,
-        _ => throw new InvalidOperationException($"no recorded answer for aws {string.Join(' ', arguments)}"),
-    });
+    private static RecordedRunner Aws(SessionItem[] scan, CapacityPeriod[] datapoints) =>
+        new CellAnswers().WithSessionItems(scan).WithWriteCapacity(datapoints).Runner();
 
     private static async Task<RecordSize> RecordedSizeAsync(RecordedRunner runner, IReadOnlyList<string>? others = null)
     {
@@ -256,7 +245,7 @@ public sealed class FragmentsObserverTests
         // Mutation: skipping the per-minute lookup (or the control check, or the WCU sum check) in FragmentsObserver.Size
         // passes the matching case; reading a control with no datapoint as quiet (dropping its `is not { } quiet`
         // return, the review's reversal of the implementer's decision 5) passes the last.
-        string points = reason switch
+        CapacityPeriod[] points = reason switch
         {
             "no ConsumedWriteCapacityUnits period at 2026-11-18 02:11:00Z" => Datapoints((9, 0), (10, 2), (12, 4), (13, 0)),
             "control period at 2026-11-18 02:13:00Z consumed 1 WCU" => Datapoints((9, 0), (10, 2), (11, 3), (12, 2), (13, 1)),
@@ -278,7 +267,27 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OtherWriters = ["spactl"] } }), "contaminated");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OverlappingWorkloads = null } }), "isolation was not checked");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = null }), "no capacity sample");
-        AssertNotPassed(FragmentsObserver.Size(new RecordSize(FragmentsReaders.ItemSizeOf("""{"Items":[]}""", "ticket"), good.Capacity)), "no stored-item or serialized-payload size");
+        ItemSize none = await new FragmentsReaders(Cell, new CellAnswers().WithSessionItems().Runner()).ItemSizeAsync(Table, "ticket", Ct);
+        AssertNotPassed(FragmentsObserver.Size(new RecordSize(none, good.Capacity)), "no stored-item or serialized-payload size");
+    }
+
+    /// <summary>The size rows' scan and capacity read, their whole argv pinned before #1700 moves them (Q12): the isolated table by name, in the cell's Region.</summary>
+    [Fact]
+    public async Task O4_reads_the_isolated_table_with_this_whole_scan_and_capacity_argv()
+    {
+        // Mutation: adding "--consistent-read" to FragmentsReaders.ItemSizeAsync's scan, or naming another table in its
+        // capacity read's dimension, fails this test.
+        RecordedRunner runner = Aws(Scan(), Datapoints((10, 2)));
+
+        await RecordedSizeAsync(runner);
+
+        Assert.All(runner.Calls, call => Assert.Equal("aws", call.Program));
+        Assert.Equal(["dynamodb", "scan", "--table-name", Table, "--output", "json", "--region", "us-east-1"], runner.Calls[0].Arguments);
+        Assert.Equal(
+            ["cloudwatch", "get-metric-statistics", "--namespace", "AWS/DynamoDB", "--metric-name", "ConsumedWriteCapacityUnits",
+             "--dimensions", $"Name=TableName,Value={Table}", "--start-time", "2026-11-18T02:08:20.0000000Z", "--end-time", "2026-11-18T02:14:40.0000000Z",
+             "--period", "60", "--statistics", "Sum", "--output", "json", "--region", "us-east-1"],
+            runner.Calls[1].Arguments);
     }
 
     [Fact]
@@ -305,18 +314,15 @@ public sealed class FragmentsObserverTests
     public async Task N_is_the_count_of_fragments_the_shells_live_entry_names_and_an_absent_shell_is_refused()
     {
         // Mutation: reading `?.Count + 1 ?? 0` in FragmentsReaders.FragmentsOfAsync reads 3 and 1 and fails this test.
-        string registry = new JsonObject
+        JsonObject registry = new()
         {
             ["schemaVersion"] = 2,
             ["revision"] = 42,
             ["apps"] = new JsonArray(
                 new JsonObject { ["appId"] = "app1", ["fragments"] = new JsonArray(new JsonObject { ["fragmentId"] = "orders" }, new JsonObject { ["fragmentId"] = "billing" }) },
                 new JsonObject { ["appId"] = "app2" }),
-        }.ToJsonString();
-        RecordedRunner runner = new(arguments => arguments is ["s3", "cp", var from, "-", ..] && from == $"s3://{Cell.Bucket}/{CellAws.RegistryKey}"
-            ? registry
-            : throw new InvalidOperationException("unexpected call"));
-        FragmentsReaders readers = new(Cell, runner);
+        };
+        FragmentsReaders readers = new(Cell, new CellAnswers().WithRegistry(registry).Runner());
 
         Assert.Equal(2, await readers.FragmentsOfAsync("app1", Ct));
         Assert.Equal(0, await readers.FragmentsOfAsync("app2", Ct));
@@ -598,25 +604,15 @@ public sealed class FragmentsObserverTests
 
     // ---- the gateway's lines, as CloudWatch answers them (F-31 and N-38) ----
 
-    internal static JsonObject Line(string task, DateTimeOffset at, JsonObject message) => new()
-    {
-        ["logStreamName"] = "gateway/gateway/" + task,
-        ["timestamp"] = at.ToUnixTimeMilliseconds(),
-        ["ingestionTime"] = at.AddSeconds(3).ToUnixTimeMilliseconds(),
-        ["message"] = message.ToJsonString(),
-    };
+    /// <summary>A gateway line on the task's stream, ingested three seconds after it was written, as the cell's recorded answers give it.</summary>
+    internal static CellLine Line(string task, DateTimeOffset at, JsonObject message) => CellLine.OnTask(task, at, message);
 
     internal static JsonObject RequestLine(Step step, string route = "bff", string? sessionRef = null) =>
         new() { ["msg"] = "request", ["trace_id"] = step.TraceId, ["route"] = route, ["session_ref"] = sessionRef, ["ts"] = step.At.ToString("O") };
 
-    internal static async Task<GatewayCapture> CaptureAsync(params JsonObject[] lines)
-    {
-        JsonArray events = [.. lines.Select(line => line.DeepClone())];
-        RecordedRunner runner = new(arguments => arguments is ["logs", "filter-log-events", ..]
-            ? new JsonObject { ["events"] = events.DeepClone() }.ToJsonString()
-            : throw new InvalidOperationException("unexpected call"));
-        return await new ContinuityLog(Cell, runner).ReadAsync(SignedIn.AddHours(-1), SignedIn.AddHours(2), Ct);
-    }
+    /// <summary>The capture the observer reads; the cell answers nothing but the log, so an observer that asked for more fails as unscripted.</summary>
+    internal static async Task<GatewayCapture> CaptureAsync(params CellLine[] lines) =>
+        await new ContinuityLog(Cell, new CellAnswers().WithLines(lines).Runner()).ReadAsync(SignedIn.AddHours(-1), SignedIn.AddHours(2), Ct);
 
     // ---- Row 10, the pre-fragments refusal (F-31) ----
 
@@ -624,34 +620,18 @@ public sealed class FragmentsObserverTests
     private const string PostDigest = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
     private const string Commit = "0123456789abcdef0123456789abcdef01234567";
 
-    private static string Described(params (string Id, string Digest)[] tasks) => new JsonObject
-    {
-        ["tasks"] = new JsonArray([.. tasks.Select(task => (JsonNode)new JsonObject
-        {
-            ["taskArn"] = $"arn:aws:ecs:us-east-1:123456789012:task/spa-poc/{task.Id}",
-            ["lastStatus"] = "RUNNING",
-            ["desiredStatus"] = "RUNNING",
-            ["containers"] = new JsonArray(new JsonObject { ["name"] = "gateway", ["imageDigest"] = task.Digest }),
-        })]),
-    }.ToJsonString();
-
     internal static async Task<RollingRefusalRecord> GoodRollingAsync()
     {
-        RecordedRunner ecs = new(arguments => arguments switch
-        {
-            ["ecs", "list-tasks", ..] => new JsonObject { ["taskArns"] = new JsonArray($"arn:aws:ecs:us-east-1:123456789012:task/spa-poc/{TaskA}", $"arn:aws:ecs:us-east-1:123456789012:task/spa-poc/{TaskB}") }.ToJsonString(),
-            ["ecs", "describe-tasks", ..] => Described((TaskA, PreDigest), (TaskB, PostDigest)),
-            _ => throw new InvalidOperationException("unexpected call"),
-        });
+        RecordedRunner ecs = new CellAnswers().WithTasks(new CellTask(TaskA) { Digest = PreDigest }, new CellTask(TaskB) { Digest = PostDigest }).Runner();
         return new RollingRefusalRecord(new ImageProvenance(Commit, PreDigest), new ImageProvenance(null, PostDigest), 42, await new FragmentsReaders(Cell, ecs).TaskImagesAsync(Ct));
     }
 
-    internal static JsonObject[] RollingLines(bool preApplied = false) =>
+    internal static CellLine[] RollingLines(bool preApplied = false) =>
     [
         Line(TaskA, SignedIn, new JsonObject { ["msg"] = "Registry document \"etag-2\" has an error: /schemaVersion: Expected \"1\" [schema]" }),
         Line(TaskA, SignedIn, new JsonObject { ["msg"] = "Registry document \"etag-2\" is rejected with 1 error(s). Revision 41 stays live." }),
         Line(TaskB, SignedIn, new JsonObject { ["msg"] = "Registry revision 42 (\"etag-2\") is live with 2 app(s)." }),
-        .. preApplied ? [Line(TaskA, SignedIn.AddSeconds(30), new JsonObject { ["msg"] = "Registry revision 42 (\"etag-2\") is live with 2 app(s)." })] : Array.Empty<JsonObject>(),
+        .. preApplied ? [Line(TaskA, SignedIn.AddSeconds(30), new JsonObject { ["msg"] = "Registry revision 42 (\"etag-2\") is live with 2 app(s)." })] : Array.Empty<CellLine>(),
     ];
 
     [Fact]
@@ -663,7 +643,7 @@ public sealed class FragmentsObserverTests
         Assert.Equal([new TaskImage(TaskA, PreDigest), new TaskImage(TaskB, PostDigest)], record.Tasks);
         Assert.Equal(Verdict.Passed, FragmentsObserver.RollingRefusal(record, await CaptureAsync(RollingLines())).Verdict);
 
-        JsonObject[] otherError = [Line(TaskA, SignedIn, new JsonObject { ["msg"] = "Registry document \"etag-2\" has an error: /apps/0/host: bad" }), .. RollingLines()[1..]];
+        CellLine[] otherError = [Line(TaskA, SignedIn, new JsonObject { ["msg"] = "Registry document \"etag-2\" has an error: /apps/0/host: bad" }), .. RollingLines()[1..]];
         AssertNotPassed(FragmentsObserver.RollingRefusal(record, await CaptureAsync(otherError)), "no refusal by schemaVersion");
     }
 
@@ -703,8 +683,8 @@ public sealed class FragmentsObserverTests
         // Mutation: removing the `!byVersion || !stays` clause's `!stays`, or the fragments task's apply check, from
         // FragmentsObserver.RollingRefusal passes the "stays" or the "fragments task" case.
         RollingRefusalRecord good = await GoodRollingAsync();
-        JsonObject[] lines = RollingLines();
-        (RollingRefusalRecord record, JsonObject[] read, string reason) = broken switch
+        CellLine[] lines = RollingLines();
+        (RollingRefusalRecord record, CellLine[] read, string reason) = broken switch
         {
             "revision" => (good with { Revision = null }, lines, "revision is missing"),
             "one image" => (good with { Tasks = [good.Tasks[1]] }, lines, "0 pre-fragments and 1 fragments task(s)"),
@@ -746,7 +726,7 @@ public sealed class FragmentsObserverTests
     /// <paramref name="template"/> filled as the logger fills it, with each placeholder also a field in
     /// the formatter's snake case, as the gateway's JSON lines carry them.
     /// </summary>
-    private static JsonObject Logged(string task, DateTimeOffset at, string template, string? outcome = null, int attempts = 1)
+    private static CellLine Logged(string task, DateTimeOffset at, string template, string? outcome = null, int attempts = 1)
     {
         (string Placeholder, string Field, string? Value)[] values =
         [
@@ -792,12 +772,12 @@ public sealed class FragmentsObserverTests
     /// record; on B the refresh obtained orders' successor while the logout ran, its write found the record gone
     /// (<c>missing</c>), and it revoked the successor it orphaned, after the removal.
     /// </summary>
-    internal static (IReadOnlyList<Step> Steps, SuccessorRecord Record, JsonObject[] Lines) GoodSuccessor(
+    internal static (IReadOnlyList<Step> Steps, SuccessorRecord Record, CellLine[] Lines) GoodSuccessor(
         string logoutOutcome = "revoked", string write = "missing", string orphan = "revoked")
     {
         Step logout = At("logout", 0) with { Route = "bff" };
         Step refresh = At("refresh", 0) with { Route = "api" };
-        JsonObject[] lines =
+        CellLine[] lines =
         [
             Line(TaskA, logout.At, RequestLine(logout, sessionRef: SessionRef)),
             Line(TaskB, refresh.At, RequestLine(refresh, "api", SessionRef)),
@@ -815,7 +795,7 @@ public sealed class FragmentsObserverTests
     {
         // Mutation: reading the orphan line by field presence alone (dropping its message head) takes the write line,
         // outcome missing, as the orphan line, and this fails.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
 
         RowResult result = FragmentsObserver.Successor(steps, record, await CaptureAsync(lines));
 
@@ -829,8 +809,8 @@ public sealed class FragmentsObserverTests
         // Mutation: dropping the logout line's message head from FragmentsObserver.Successor takes the earlier
         // sign-in write line, which carries the same session, fragment and outcome fields, as orders' revocation,
         // outcome written, and the row fails in place of passing.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
-        JsonObject signIn = Logged(TaskA, steps[0].At.AddSeconds(-20), SignInWriteTemplate, "written");
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
+        CellLine signIn = Logged(TaskA, steps[0].At.AddSeconds(-20), SignInWriteTemplate, "written");
 
         RowResult result = FragmentsObserver.Successor(steps, record, await CaptureAsync([signIn, .. lines]));
 
@@ -845,7 +825,7 @@ public sealed class FragmentsObserverTests
     public async Task O3_an_orphaned_successor_line_with_any_other_outcome_fails_naming_both_tasks(string outcome)
     {
         // Mutation: dropping the orphan outcome's Failed return from FragmentsObserver.Successor passes these.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor(orphan: outcome);
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor(orphan: outcome);
 
         RowResult result = FragmentsObserver.Successor(steps, record, await CaptureAsync(lines));
 
@@ -860,8 +840,8 @@ public sealed class FragmentsObserverTests
     {
         // Mutation: removing the late-refresh return from FragmentsObserver.Successor reaches the orphan line, which
         // passes, and the Failed assertion fails.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
-        JsonObject late = Logged(TaskB, steps[0].At.AddSeconds(10), RefreshedTemplate);
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
+        CellLine late = Logged(TaskB, steps[0].At.AddSeconds(10), RefreshedTemplate);
 
         RowResult result = FragmentsObserver.Successor(steps, record, await CaptureAsync([.. lines, late]));
 
@@ -877,7 +857,7 @@ public sealed class FragmentsObserverTests
     {
         // Mutation: dropping the `missing` check from FragmentsObserver.Successor goes on to the orphan line's search, which
         // finds none in these lines, so the row is still not proved but for that reason, and the reason assertion fails.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor(write: write);
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor(write: write);
 
         RowResult result = FragmentsObserver.Successor(steps, record, await CaptureAsync(lines[..6]));
 
@@ -889,11 +869,11 @@ public sealed class FragmentsObserverTests
     public async Task O3_no_refresh_write_line_is_the_missed_race_and_an_orphan_line_before_the_removal_is_not_proved()
     {
         // Mutation: dropping `> removedAt` from the orphan line's search in FragmentsObserver.Successor passes the early case.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync([.. lines[..5], lines[6]])), $"the race was missed: no refresh write line for fragment orders on {TaskB}");
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync(lines[..6])), $"no orphaned successor line for fragment orders on {TaskB} after the logout's removal");
 
-        JsonObject early = Logged(TaskB, steps[0].At.AddSeconds(1), OrphanTemplate, "revoked");
+        CellLine early = Logged(TaskB, steps[0].At.AddSeconds(1), OrphanTemplate, "revoked");
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync([.. lines[..6], early])), "after the logout's removal");
     }
 
@@ -901,8 +881,8 @@ public sealed class FragmentsObserverTests
     public async Task O3_a_successor_obtained_before_the_logout_is_not_one_obtained_during_it()
     {
         // Mutation: taking the first Refreshed line whatever its time (dropping `>= logout.At`) in FragmentsObserver.Successor passes this row.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
-        JsonObject early = Logged(TaskB, steps[0].At.AddSeconds(-30), RefreshedTemplate);
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
+        CellLine early = Logged(TaskB, steps[0].At.AddSeconds(-30), RefreshedTemplate);
 
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync([lines[0], lines[1], early, .. lines[3..]])), $"no successor was obtained on {TaskB} while the logout ran");
     }
@@ -911,13 +891,13 @@ public sealed class FragmentsObserverTests
     public async Task O3_one_task_no_revocation_or_no_session_is_not_proved_and_an_unrevoked_set_fails()
     {
         // Mutation: removing the `on.TaskId == other.TaskId` clause from FragmentsObserver.Successor passes the one-task case.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
-        JsonObject[] oneTask = [.. lines.Select(line => (JsonObject)JsonNode.Parse(line.ToJsonString().Replace(TaskB, TaskA, StringComparison.Ordinal))!)];
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
+        CellLine[] oneTask = [.. lines.Select(line => line with { Stream = line.Stream.Replace(TaskB, TaskA, StringComparison.Ordinal), Message = line.Message.Replace(TaskB, TaskA, StringComparison.Ordinal) })];
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync(oneTask)), "two different tasks");
         AssertNotPassed(FragmentsObserver.Successor(steps, record, await CaptureAsync([.. lines[..4], .. lines[5..]])), "no logout revocation line");
         AssertNotPassed(FragmentsObserver.Successor(steps, record with { SessionRef = "" }, await CaptureAsync(lines)), "no session reference");
 
-        (IReadOnlyList<Step> unrevokedSteps, _, JsonObject[] unrevoked) = GoodSuccessor("gate_timeout");
+        (IReadOnlyList<Step> unrevokedSteps, _, CellLine[] unrevoked) = GoodSuccessor("gate_timeout");
         RowResult left = FragmentsObserver.Successor(unrevokedSteps, record, await CaptureAsync(unrevoked));
         Assert.Equal(Verdict.Failed, left.Verdict);
         AssertNotPassed(left, "outcome gate_timeout");
@@ -928,11 +908,11 @@ public sealed class FragmentsObserverTests
     {
         // Mutation: reading a Refreshed line with no fragment_id as the fragment's (FragmentsObserver.FragmentOf's
         // `is not { } id ||` form, before the review) passes the shell's refresh as the successor.
-        (IReadOnlyList<Step> steps, SuccessorRecord record, JsonObject[] lines) = GoodSuccessor();
+        (IReadOnlyList<Step> steps, SuccessorRecord record, CellLine[] lines) = GoodSuccessor();
         Step refresh = steps[1];
         DateTimeOffset refreshedAt = refresh.At.AddSeconds(1);
         // As contracts/telemetry.md (#986) writes them: fragment_id on the request line only, trace_id on both.
-        JsonObject refreshed = Line(TaskB, refreshedAt, new JsonObject { ["msg"] = "Refreshed the access token", ["session_ref"] = SessionRef, ["trace_id"] = refresh.TraceId, ["ts"] = refreshedAt.ToString("O") });
+        CellLine refreshed = Line(TaskB, refreshedAt, new JsonObject { ["msg"] = "Refreshed the access token", ["session_ref"] = SessionRef, ["trace_id"] = refresh.TraceId, ["ts"] = refreshedAt.ToString("O") });
         JsonObject fragmentRequest = RequestLine(refresh, "api", SessionRef);
         fragmentRequest["fragment_id"] = "orders";
 

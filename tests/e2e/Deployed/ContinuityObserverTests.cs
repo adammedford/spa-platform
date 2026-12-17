@@ -28,7 +28,7 @@ public sealed partial class ContinuityObserverTests
     /// <summary>A recorded CloudWatch answer: request lines and Refreshed lines on task streams, each with when it was ingested.</summary>
     private sealed class CloudWatch
     {
-        private readonly JsonArray events = [];
+        private readonly List<CellLine> lines = [];
 
         public CloudWatch Request(string task, Step step, string? route = null, string? sessionRef = Session, TimeSpan? delivered = null, string stream = "gateway/gateway/") =>
             Line(stream + task, step.At, delivered ?? TimeSpan.FromSeconds(5), new JsonObject
@@ -59,24 +59,17 @@ public sealed partial class ContinuityObserverTests
 
         private CloudWatch Line(string stream, DateTimeOffset at, TimeSpan delivered, JsonObject line)
         {
-            events.Add(new JsonObject
-            {
-                ["logStreamName"] = stream,
-                ["timestamp"] = at.ToUnixTimeMilliseconds(),
-                ["message"] = line.ToJsonString(),
-                ["ingestionTime"] = (at + delivered).ToUnixTimeMilliseconds(),
-                ["eventId"] = events.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            });
+            lines.Add(new CellLine(stream, at, line.ToJsonString()) { Ingested = at + delivered });
             return this;
         }
 
+        /// <summary>The capture the observer reads; the cell answers nothing but the log, so an observer that asked for more fails as unscripted.</summary>
         public async Task<GatewayCapture> CaptureAsync(DateTimeOffset deadline)
         {
-            RecordedRunner runner = new(arguments => arguments is ["logs", "filter-log-events", ..]
-                ? new JsonObject { ["events"] = events.DeepClone() }.ToJsonString()
-                : throw new InvalidOperationException("the observer asked for more than the log"));
-            GatewayCapture capture = await new ContinuityLog(Cell, runner).ReadAsync(T0, deadline, Ct);
-            Assert.All(runner.Calls, call => Assert.Contains("gateway/", call.Arguments));
+            List<LogQuery> asked = [];
+            CellAnswers answers = new() { Lines = query => { asked.Add(query); return lines; } };
+            GatewayCapture capture = await new ContinuityLog(Cell, answers.Runner()).ReadAsync(T0, deadline, Ct);
+            Assert.All(asked, query => Assert.Equal("gateway/", query.StreamPrefix));
             return capture;
         }
     }

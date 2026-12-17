@@ -278,11 +278,22 @@ def harvest(path: pathlib.Path) -> Harvest:
     return future.result()
 
 
+# The scripts whose calls are made inside a task, under its task role, and never in the operator's
+# session these doubles stand in for: drill-task.sh is the compromise drill's command, run by the
+# drill's one-off task (#1790). Its credential calls (a client secret, the ring, a registry token) are
+# answered by drill_tests.py's own double of the task role's view of two cells, which plants a canary
+# for each value they hand out and searches every run's output and evidence for each (#1246 Q6), as
+# this file holds the cell scripts' doubles to SECRETS.
+IN_TASK = ("drill-task.sh",)
+
+
 def scripts_calling(name: str) -> list[str]:
-    """The cell scripts whose code, outside comments, makes the call `name`."""
+    """The cell scripts whose code, outside comments, makes the call `name`: IN_TASK's left out."""
     pattern = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
     found = []
     for script in sorted(HERE.rglob("*.sh")):
+        if script.name in IN_TASK:
+            continue
         code = "\n".join(line.split("#", 1)[0] for line in script.read_text().splitlines())
         if pattern.search(code):
             found.append(script.name)

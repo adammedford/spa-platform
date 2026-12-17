@@ -24,14 +24,12 @@ public sealed partial class BffBodyTests
     [Fact]
     public async Task N23_no_bff_response_body_carries_a_token_or_a_token_shaped_string()
     {
-        await using GatewayHarness harness = await Suite.StartAsync(ct: Suite.Ct);
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(ct: Suite.Ct);
         using TestBrowser browser = harness.CreateBrowser();
 
         // An expired first access token, so the session read after it refreshes and the rotated
         // tokens are among those searched for.
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(-10);
-        await harness.SignInAsync(browser, "app1", Suite.Ct);
-        harness.Idp.Faults.AccessTokenLifetime = TimeSpan.FromMinutes(5);
+        await harness.SignInWithExpiredAccessTokenAsync(browser, harness.App("app1"), Suite.Ct);
         BrowserResponse session = await SignedIn.SessionAsync(browser);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/orders/whoami", ct: Suite.Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SignedIn.SessionAsync(browser)).StatusCode);

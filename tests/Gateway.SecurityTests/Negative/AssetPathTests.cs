@@ -53,7 +53,7 @@ public sealed class AssetPathTests : IAsyncLifetime
     /// </summary>
     public async ValueTask InitializeAsync()
     {
-        harness = await Suite.StartAsync(recorder.Options(), TestContext.Current.CancellationToken);
+        harness = await GatewayHarness.StartAsync(recorder.Options(), TestContext.Current.CancellationToken);
         browser = await harness.CreateSignedInBrowserAsync(TestContext.Current.CancellationToken);
     }
 

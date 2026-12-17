@@ -37,7 +37,8 @@ WRITTEN_FIELDS = sorted(entry["field"] for entry in cell.field_map()["fields"] i
 import unittest  # noqa: E402
 
 SCRIPT = "poc/seed.sh"
-# Read from the fixtures, never typed here: the seed is every definition in fixtures/apps/.
+# Read from the fixtures, never typed here: with SPA_DEFINITIONS_DIR unset, as the proof cell's entry
+# file leaves it, the seed is every definition in fixtures/apps/ (#1786).
 APPS = sorted(path.stem for path in (cell.ROOT / "fixtures" / "apps").glob("*.json"))
 
 
@@ -291,21 +292,178 @@ class SeedRefuses(cell.CompanionTestCase):
         world["roots"]["idp"]["cell"] = "poc2"
         self.refused(world, 1, "the idp root's cell differs from the platform root's")
 
-    def test_no_app_definition_publishes_nothing_and_fails(self):
-        # The loop over fixtures/apps/*.json runs no time, and the seed must not then say it passed
-        # (#192). Not refused(): the outputs document is written before the loop.
+    def test_no_app_definition_is_refused_before_any_call(self):
+        # The loop over the definitions runs no time, and the seed must not then say it passed
+        # (#192). Since #1786 an empty definitions directory, the default one included, is refused
+        # before the first AWS call rather than after the outputs document is written.
         case = cell.Case(self)
         for definition in (case.repo / "fixtures" / "apps").glob("*.json"):
             definition.unlink()
         result = case.run(SCRIPT)
-        self.assertEqual(1, result.status, result.output)
-        self.assertIn("fixtures/apps/ holds no app definition.", result.stderr)
+        self.assertEqual(2, result.status, result.output)
+        self.assertIn("fixtures/apps/ holds no app definition", result.stderr)
         self.assertNotIn("pass:", result.stdout)
-        self.assertEqual([], case.calls("dotnet"))
-        self.assertNoUnexpectedCall(case)
+        self.assertEqual([], case.calls())
+        self.assertFalse(case.outputs_path().exists())
 
     def test_a_release_name_that_is_not_one(self):
         self.refused(cell.default_world(), 2, "--release must be", "--release", "a/b")
+
+
+# --- #1786: the definitions directory is the entry file's ---------------------------------------------
+
+# A second cell's definitions directory, this companion's own (the second cell's real one is another
+# ticket's). Its name does not begin with fixtures/apps, so a message that names the default
+# directory cannot pass for one that names this.
+OTHER = "fixtures/cell2-apps"
+OTHER_APP = "app4"
+
+
+def other_case(test, definitions: dict[str, dict] | None = None) -> cell.Case:
+    """A case whose tree holds OTHER with one definition, app1's under another appId and host, its
+    release directory under fixtures/spa/, and the apps root's client for it beside app1's and
+    app2's, so that fixtures/apps/ stays seedable and only the directory keeps it out."""
+    world = cell.default_world()
+    base = json.loads((cell.ROOT / "fixtures" / "apps" / "app1.json").read_text())
+    if definitions is None:
+        definitions = {OTHER_APP: {**base, "appId": OTHER_APP, "host": f"{OTHER_APP}.spa-poc.test:8443"}}
+    case = cell.Case(test, world=world)
+    directory = case.repo / OTHER
+    directory.mkdir(parents=True)
+    for app, definition in definitions.items():
+        (directory / f"{app}.json").write_text(json.dumps(definition, indent=2))
+        site = case.repo / "fixtures" / "spa" / app
+        site.mkdir(parents=True, exist_ok=True)
+        (site / "index.html").write_text(f"<!doctype html><title>{app}</title>\n")
+        world["roots"]["apps"]["clients"][app] = {
+            "clientId": f"1example23456789{app}client", "secretParameter": f"/spa-platform/poc/apps/{app}/client-secret",
+            "secretVersion": 1}
+    case.save()
+    return case
+
+
+class SeedReadsItsDefinitionsDirectoryFromTheEntryFile(cell.CompanionTestCase):
+    """#1786: the seed publishes and adds every definition in SPA_DEFINITIONS_DIR, read from the
+    checkout's root, and fixtures/apps when it is unset or empty (#1244 Q12, #1250 Q8)."""
+
+    def test_unset_or_empty_it_seeds_exactly_fixtures_apps(self):
+        for value in (None, ""):
+            with self.subTest(value=value):
+                case = other_case(self)
+                result = case.run(SCRIPT, env=case.env(SPA_DEFINITIONS_DIR=value))
+                self.assertEqual(0, result.status, result.output)
+                self.assertNoUnexpectedCall(case)
+                calls = spactl_calls(case)
+                self.assertEqual(APPS, [c[2] for c in calls if c[:2] == ["release", "publish"]])
+                self.assertEqual([str(case.repo / "fixtures" / "apps" / f"{app}.json") for app in APPS],
+                                 [c[2] for c in calls if c[:2] == ["app", "add"]])
+                self.assertEqual(APPS, sorted(e["appId"] for e in case.load()["registry"]["apps"]))
+
+    def test_naming_another_directory_it_seeds_exactly_that_directorys_definitions(self):
+        for value in (OTHER, f"{OTHER}/", "absolute"):
+            with self.subTest(value=value):
+                case = other_case(self)
+                given = str(case.repo / OTHER) if value == "absolute" else value
+                result = case.run(SCRIPT, env=case.env(SPA_DEFINITIONS_DIR=given))
+                self.assertEqual(0, result.status, result.output)
+                self.assertNoUnexpectedCall(case)
+                calls = spactl_calls(case)
+                publishes = [c for c in calls if c[:2] == ["release", "publish"]]
+                adds = [c for c in calls if c[:2] == ["app", "add"]]
+                self.assertEqual([OTHER_APP], [c[2] for c in publishes])
+                # Each from its release directory under fixtures/spa/, as before.
+                self.assertEqual(str(case.repo / "fixtures" / "spa" / OTHER_APP), publishes[0][3])
+                self.assertEqual([str(case.repo / OTHER / f"{OTHER_APP}.json")], [c[2] for c in adds])
+                self.assertEqual(publishes[0][4], adds[0][adds[0].index("--release") + 1])
+                self.assertEqual([OTHER_APP], [e["appId"] for e in case.load()["registry"]["apps"]])
+                self.assertNotIn("fixtures/apps", result.output)
+
+    def test_a_directory_that_is_missing_or_holds_no_definition_is_refused_before_any_call(self):
+        for shape in ("missing", "empty", "no json", "a directory named like one"):
+            with self.subTest(shape=shape):
+                case = other_case(self, definitions={})
+                directory = case.repo / OTHER
+                if shape == "missing":
+                    directory.rmdir()
+                elif shape == "no json":
+                    (directory / "app4.yaml").write_text("appId: app4\n")
+                elif shape == "a directory named like one":
+                    (directory / "app4.json").mkdir()
+                result = case.run(SCRIPT, env=case.env(SPA_DEFINITIONS_DIR=OTHER))
+                self.assertEqual(2, result.status, result.output)
+                # Which of the two it is: no directory at all, or one with nothing to seed in it.
+                expected = (f"the definitions directory {OTHER} is not a directory" if shape == "missing"
+                            else f"{OTHER}/ holds no app definition")
+                self.assertIn(expected, result.stderr)
+                self.assertNotIn("fixtures/apps", result.output)
+                self.assertEqual([], case.calls())
+                self.assertFalse(case.outputs_path().exists())
+
+    def test_a_file_in_place_of_the_directory_is_refused_before_any_call(self):
+        case = other_case(self, definitions={})
+        (case.repo / OTHER).rmdir()
+        (case.repo / OTHER).write_text("{}\n")
+        result = case.run(SCRIPT, env=case.env(SPA_DEFINITIONS_DIR=OTHER))
+        self.assertEqual(2, result.status, result.output)
+        self.assertIn(f"the definitions directory {OTHER} is not a directory", result.stderr)
+        self.assertEqual([], case.calls())
+
+    def test_what_it_refuses_a_definition_of_that_directory_with_names_the_directory(self):
+        base = json.loads((cell.ROOT / "fixtures" / "apps" / "app1.json").read_text())
+        for shape in ("fragments", "no release directory"):
+            with self.subTest(shape=shape):
+                if shape == "fragments":
+                    case = other_case(self, definitions={OTHER_APP: {**SHELL_DEFINITION, "appId": OTHER_APP}})
+                    expected = f"{OTHER}/{OTHER_APP}.json has fragments"
+                else:
+                    case = other_case(self, definitions={OTHER_APP: {**base, "appId": OTHER_APP}})
+                    for path in sorted((case.repo / "fixtures" / "spa" / OTHER_APP).rglob("*"), reverse=True):
+                        path.unlink()
+                    (case.repo / "fixtures" / "spa" / OTHER_APP).rmdir()
+                    expected = f"{OTHER}/{OTHER_APP}.json has no release directory at fixtures/spa/{OTHER_APP}"
+                result = case.run(SCRIPT, env=case.env(SPA_DEFINITIONS_DIR=OTHER))
+                self.assertEqual(1, result.status, result.output)
+                self.assertIn(expected, result.stderr)
+                self.assertNotIn("fixtures/apps", result.output)
+
+    def test_a_shell_without_fragments_is_refused_naming_the_directory(self):
+        case = other_case(self)
+        plain = case.dir / "plain.json"
+        plain.write_text(json.dumps({key: value for key, value in SHELL_DEFINITION.items() if key != "fragments"}))
+        result = case.run(SCRIPT, "--shell", str(plain), env=case.env(SPA_DEFINITIONS_DIR=OTHER))
+        self.assertEqual(2, result.status, result.output)
+        self.assertIn(f"seeded from {OTHER}/", result.stderr)
+        self.assertNotIn("fixtures/apps", result.output)
+        self.assertEqual([], case.calls("dotnet"))
+
+    def test_cell_commons_header_names_the_key_its_default_and_the_script_that_reads_it(self):
+        # The header's entry-value list: a line opening with the key, and its continuation lines,
+        # indented past the names' column, up to the next entry or the next sentence.
+        header = []
+        for line in (cell.SCRIPTS / "cell-common.sh").read_text().splitlines():
+            if not line.startswith("#"):
+                break
+            header.append(line)
+        start = next(i for i, line in enumerate(header) if line.startswith("#   SPA_DEFINITIONS_DIR "))
+        entry = [header[start]]
+        for line in header[start + 1:]:
+            if not line.startswith("#" + " " * 20):
+                break
+            entry.append(line)
+        text = " ".join(line.lstrip("# ") for line in entry)
+        # The default's home, not its value: the header is a reference script's, and names no
+        # fixtures/ path (#1827).
+        self.assertIn("unset or empty, it is the default seed.sh sets", text)
+        self.assertIn("tools/scripts/poc/seed.sh", text)
+
+    def test_the_script_names_fixtures_apps_only_beside_the_key_it_defaults(self):
+        # Acceptance: no message or comment names fixtures/apps as the seed's source where the
+        # directory comes from the key. Each line that names it names SPA_DEFINITIONS_DIR too: the
+        # default's expansion, and the header's sentences that say it is the default.
+        text = (cell.SCRIPTS / "poc" / "seed.sh").read_text()
+        lines = [line for line in text.splitlines() if "fixtures/apps" in line]
+        self.assertNotEqual([], lines, "the default is no longer named: this test reads nothing")
+        self.assertEqual([], [line for line in lines if "SPA_DEFINITIONS_DIR" not in line])
 
 
 # --- #999: the fragment step -------------------------------------------------------------------------
@@ -840,9 +998,10 @@ class TheReferenceScriptsNameNoCell(unittest.TestCase):
     cell_documents.py any field list, root name or Cognito name."""
 
     def test_the_reference_scripts_are_the_ones_the_spec_names(self):
-        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "logs.sh", "rollback.sh",
-                          "teardown.sh", "tunnel.sh", "verify-release-immutability.sh", "verify-teardown.sh",
-                          "verify-tunnel.sh"], [path.name for path in REFERENCE])
+        # drill.sh and drill-task.sh: the compromise drill, which takes two cells as arguments (#1790).
+        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "drill-task.sh", "drill.sh", "logs.sh",
+                          "rollback.sh", "teardown.sh", "tunnel.sh", "verify-release-immutability.sh",
+                          "verify-teardown.sh", "verify-tunnel.sh"], [path.name for path in REFERENCE])
 
     def test_no_reference_script_names_an_infra_envs_path(self):
         for path in REFERENCE:

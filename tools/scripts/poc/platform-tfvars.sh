@@ -13,6 +13,8 @@
 #   tools/scripts/poc/platform-tfvars.sh
 #   tools/scripts/poc/platform-tfvars.sh --sample-digest sha256:<64 hex>   # no lookup
 #   tools/scripts/poc/platform-tfvars.sh --bastion                         # and the tunnel's hop
+#   tools/scripts/poc/platform-tfvars.sh --drill                           # and the compromise drill
+#   tools/scripts/poc/platform-tfvars.sh --drill --drill-digest sha256:<64 hex>   # no lookup for it
 #
 # It writes into infra/envs/poc/platform/terraform.tfvars, which you copy from
 # terraform.tfvars.example first:
@@ -33,13 +35,24 @@
 #     deploy.sh and tunnel.sh refuse a cell whose outputs document names none, so a from-nothing
 #     sitting that deploys passes it; without it neither key is written, and any the file sets is
 #     left as it is. The bastion runs, and is billed, until an apply sets it back to false.
+#   - with --drill only, the compromise drill's three inputs (#1790; "The compromise drill" #1246 Q3
+#     and Q4): drill = true and drill_image, the public AWS CLI image public.ecr.aws/aws-cli/aws-cli
+#     pinned by the digest --drill-digest gives, or else by the current digest of its latest tag,
+#     read as the sample image's is; and drill_script, the text of tools/scripts/drill-task.sh, the
+#     attempts the drill's task runs as its command. The script goes into drill.auto.tfvars.json
+#     beside this file, written whole as JSON, whose string values Terraform takes literally where a
+#     .tfvars string would read the script's ${...} as interpolation, and which Terraform loads after
+#     this file. So the task definition's revision fixes the image and the text that ran. The drill
+#     is on for the drilled-from cell only, in the drill's sitting (#1246 Q5, Q12), and starts no
+#     task by itself: tools/scripts/drill.sh launches it. Without --drill none of the three is
+#     written, and any the files set is left as it is.
 # A key the file sets is changed in place, its comments and every other line kept; a key it does not
-# set is added, gateway_image, bastion and bastion_image under the example's commented line for each.
-# Every value is checked first, and the new file is written beside the old one and moved over it
-# only then, so a failed or malformed lookup leaves the file byte for byte as it was. A run that
-# would change nothing writes nothing.
+# set is added, gateway_image, bastion, bastion_image, drill and drill_image under the example's
+# commented line for each. Every value is checked first, and each new file is written beside the old
+# one and moved over it only then, so a failed or malformed lookup leaves both files byte for byte as
+# they were. A run that would change nothing writes nothing.
 #
-# It prints which keys changed and which did not, and no value but the sample digest: the issuer
+# It prints which keys changed and which did not, and no value but the two digests: the issuer
 # names the user pool, and the Cognito domain carries the account id.
 #
 # Run it as the operator's own session after the identity root is applied, with its backend
@@ -53,7 +66,7 @@
 # Exit status: 0 when the file holds the values, written or already there; 1 when a lookup failed or
 # answered a malformed value, or the file holds a key in a shape this script does not edit, each
 # named, and the file is unchanged; 2 when it did not start (a usage error, a malformed
-# --sample-digest, a missing tool, no terraform.tfvars).
+# --sample-digest or --drill-digest, a missing tool, no terraform.tfvars).
 #
 # Written for the bash 3.2 that ships with macOS, like tools/scripts/poc/certs.sh.
 # Owner: workstream 1, AWS and IaC.
@@ -76,6 +89,11 @@ ISSUER_NAME="cognito-poc"
 IDP_ROOT="${REPO_ROOT}/infra/envs/poc/idp"
 PLATFORM_ROOT="${REPO_ROOT}/infra/envs/poc/platform"
 TFVARS="${PLATFORM_ROOT}/terraform.tfvars"
+# The drill's image and its script (#1246 Q3): the public AWS CLI image, and the attempts its task runs.
+CLI_REPOSITORY="public.ecr.aws/aws-cli/aws-cli"
+CLI_TAG="latest"
+DRILL_TASK_SCRIPT="${SCRIPTS_DIR}/drill-task.sh"
+DRILL_TFVARS="${PLATFORM_ROOT}/drill.auto.tfvars.json"
 
 # A SHA-256 digest in full: 64 lowercase hex.
 # https://github.com/opencontainers/image-spec/blob/v1.1.1/descriptor.md#sha-256
@@ -90,6 +108,9 @@ DOMAIN_FORM='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 SAMPLE_DIGEST=""
 DIGEST_GIVEN=""
 BASTION=""
+DRILL=""
+DRILL_DIGEST=""
+DRILL_DIGEST_GIVEN=""
 
 usage() {
   # The header above, up to the Owner line, is this script's manual.
@@ -99,6 +120,8 @@ usage() {
 Options
   --sample-digest sha256:<64 hex>   Pin the sample image by this digest, with no lookup.
   --bastion                         Also write bastion = true and bastion_image, the same pin.
+  --drill                           Also write drill = true, drill_image and drill_script.
+  --drill-digest sha256:<64 hex>    Pin the drill's AWS CLI image by this digest, with no lookup.
   -h, --help                        This text.
 EOF
 }
@@ -112,6 +135,13 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --bastion) BASTION="yes" ;;
+    --drill) DRILL="yes" ;;
+    --drill-digest)
+      [ "$#" -ge 2 ] || refuse "--drill-digest needs a value. Try --help."
+      DRILL_DIGEST="$2"
+      DRILL_DIGEST_GIVEN="yes"
+      shift
+      ;;
     -h | --help)
       usage
       exit 0
@@ -124,10 +154,17 @@ done
 if [ -n "$DIGEST_GIVEN" ] && ! [[ "$SAMPLE_DIGEST" =~ $DIGEST_FORM ]]; then
   refuse "--sample-digest takes a full digest, sha256: and 64 lowercase hex digits."
 fi
+if [ -n "$DRILL_DIGEST_GIVEN" ]; then
+  [ -n "$DRILL" ] || refuse "--drill-digest pins the drill's image, so it goes with --drill."
+  [[ "$DRILL_DIGEST" =~ $DIGEST_FORM ]] ||
+    refuse "--drill-digest takes a full digest, sha256: and 64 lowercase hex digits."
+fi
 
 need_terraform
 need_tool python3 "xcode-select --install"
 [ -n "$DIGEST_GIVEN" ] || need_tool docker "Install Docker Desktop, or pass --sample-digest."
+[ -z "$DRILL" ] || [ -n "$DRILL_DIGEST_GIVEN" ] || need_tool docker "Install Docker Desktop, or pass --drill-digest."
+[ -z "$DRILL" ] || [ -f "$DRILL_TASK_SCRIPT" ] || refuse "there is no $(root_name "$DRILL_TASK_SCRIPT") to write as drill_script."
 [ -f "$TFVARS" ] ||
   refuse "there is no $(root_name "$TFVARS"). Copy $(root_name "$PLATFORM_ROOT")/terraform.tfvars.example to it first."
 
@@ -197,19 +234,40 @@ except Exception:
     fail "${LOOKUP} answered no full digest. $(root_name "$TFVARS") is unchanged. $(retry_advice)"
 fi
 
+# The drill's image, looked up as the sample's is.
+if [ -n "$DRILL" ] && [ -z "$DRILL_DIGEST_GIVEN" ]; then
+  LOOKUP="the digest lookup of ${CLI_REPOSITORY}:${CLI_TAG}"
+  status=0
+  docker buildx imagetools inspect --format '{{json .Manifest}}' "${CLI_REPOSITORY}:${CLI_TAG}" \
+    > "${WORK}/drill-manifest" 2> "$ERR" || status=$?
+  [ "$status" -eq 0 ] ||
+    fail "${LOOKUP} failed (exit ${status}): $(sed -n '$p' "$ERR"). $(root_name "$TFVARS") is unchanged. Try again later, or pass --drill-digest."
+  DRILL_DIGEST="$(python3 -I -c 'import json, sys
+try:
+    print(json.load(open(sys.argv[1]))["digest"])
+except Exception:
+    pass' "${WORK}/drill-manifest")"
+  [[ "$DRILL_DIGEST" =~ $DIGEST_FORM ]] ||
+    fail "${LOOKUP} answered no full digest. $(root_name "$TFVARS") is unchanged. Try again later, or pass --drill-digest."
+fi
+
 # --- the rewrite -----------------------------------------------------------------------------------
 
-python3 -I - "$TFVARS" "$ISSUER_NAME" "$ISSUER" "https://${DOMAIN}" "${SAMPLE_REPOSITORY}@${SAMPLE_DIGEST}" "/" "$BASTION" <<'PY' ||
+python3 -I - "$TFVARS" "$ISSUER_NAME" "$ISSUER" "https://${DOMAIN}" "${SAMPLE_REPOSITORY}@${SAMPLE_DIGEST}" "/" "$BASTION" \
+  "$DRILL" "${CLI_REPOSITORY}@${DRILL_DIGEST}" "$DRILL_TASK_SCRIPT" "$DRILL_TFVARS" <<'PY' ||
 """Rewrites the named keys of a terraform.tfvars in place, line by line, and moves the result over
 the file only when every key is in a shape it can edit. It changes the value between a key's quotes
-and nothing else on the line, so a trailing comment stays. Its messages name keys, never values."""
+and nothing else on the line, so a trailing comment stays. Its messages name keys, never values.
+With the drill, it writes drill.auto.tfvars.json whole as well, staged beside it and moved over it
+with the other."""
+import json
 import os
 import re
 import stat
 import sys
 import tempfile
 
-path, issuer_name, authority, origin, image, health, bastion = sys.argv[1:8]
+path, issuer_name, authority, origin, image, health, bastion, drill, drill_image, drill_script, drill_json = sys.argv[1:12]
 
 
 class Refused(Exception):
@@ -349,29 +407,62 @@ try:
     if bastion:
         set_scalar("bastion", "true", after_comment=True, boolean=True)
         set_scalar("bastion_image", image, after_comment=True)
+    if drill:
+        set_scalar("drill", "true", after_comment=True, boolean=True)
+        set_scalar("drill_image", drill_image, after_comment=True)
 except Refused as refused:
     print(f"platform-tfvars: {refused}, so the file is unchanged. Edit that key by hand, or remove it "
           "for this script to write.", file=sys.stderr)
     sys.exit(1)
 
-updated = "".join(lines).encode("utf-8")
-if changed and updated != original:
-    directory = os.path.dirname(path)
-    # A name Terraform never loads as variables, in the same directory, so the move is a rename.
-    # https://developer.hashicorp.com/terraform/language/values/variables#variable-definition-files
-    descriptor, staged = tempfile.mkstemp(prefix=".terraform.tfvars.", suffix=".staged", dir=directory)
+# The drill's script, as JSON: Terraform takes a .tfvars.json string literally, with no ${...}
+# interpolation, which the script's text is full of. The file is this script's own, written whole.
+# https://developer.hashicorp.com/terraform/language/values/variables#variable-definition-files
+script_document = None
+if drill:
+    with open(drill_script, encoding="utf-8") as handle:
+        script_document = (json.dumps({"drill_script": handle.read()}, indent=2) + "\n").encode("utf-8")
     try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(updated)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(staged, stat.S_IMODE(os.stat(path).st_mode))
-        # https://docs.python.org/3/library/os.html#os.replace
-        os.replace(staged, path)
-    except BaseException:
+        with open(drill_json, "rb") as handle:
+            before = handle.read()
+    except FileNotFoundError:
+        before = None
+    if before == script_document:
+        unchanged.append("drill_script")
+        script_document = None
+    else:
+        changed.append("drill_script")
+
+
+def stage(target: str, content: bytes) -> str:
+    """content written beside target under a name Terraform never loads as variables, so the move
+    over target is a rename; with target's mode when it exists."""
+    descriptor, staged = tempfile.mkstemp(prefix=f".{os.path.basename(target)}.", suffix=".staged",
+                                          dir=os.path.dirname(target))
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+    if os.path.exists(target):
+        os.chmod(staged, stat.S_IMODE(os.stat(target).st_mode))
+    return staged
+
+
+updated = "".join(lines).encode("utf-8")
+moves = []
+try:
+    if changed and updated != original:
+        moves.append((stage(path, updated), path))
+    if script_document is not None:
+        moves.append((stage(drill_json, script_document), drill_json))
+    # https://docs.python.org/3/library/os.html#os.replace
+    for staged, target in moves:
+        os.replace(staged, target)
+except BaseException:
+    for staged, _ in moves:
         if os.path.exists(staged):
             os.unlink(staged)
-        raise
+    raise
 if changed:
     print("platform-tfvars: changed: " + ", ".join(changed))
 if unchanged:
@@ -380,6 +471,9 @@ PY
   fail "$(root_name "$TFVARS") was not rewritten; it is unchanged."
 
 note "the sample image is pinned at ${SAMPLE_DIGEST}"
+if [ -n "$DRILL" ]; then
+  note "the drill's AWS CLI image is pinned at ${DRILL_DIGEST}, and drill_script is $(root_name "$DRILL_TASK_SCRIPT") in $(root_name "$DRILL_TFVARS"). Turn drill off and apply once the drill has run (#1246 Q5)."
+fi
 if [ -n "$BASTION" ]; then
   note "pass: $(root_name "$TFVARS") holds the identity root's issuer, the sample image pin and the bastion, pinned the same. The platform root's first apply is next."
 else

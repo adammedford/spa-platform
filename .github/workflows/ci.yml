@@ -326,6 +326,16 @@ jobs:
         # the land.sh companion below runs only one case of each.
         run: python3 -I tools/decision_citation_tests.py
 
+      - name: The closing-reference reader refuses a description that closes a ticket no commit names
+        # tools/land.sh merges only a description whose every closing reference names a ticket a
+        # non-merge commit names, and refuses the forms it cannot read against the commits (#566,
+        # #578, #806, #1147); tools/closing_references.py is the code that decides it (#1741). Its
+        # companion runs every row of .claude/workflows/fixtures/closing-references.json through the
+        # reader's stdin form, the locales rows again under C.UTF-8, and one case for each refusal
+        # and each input it cannot judge, with no git and no gh; the land.sh companion below runs
+        # the rows again through the lookup form.
+        run: python3 -I tools/closing_references_tests.py
+
       - name: The ticket-shape check fails each rule's breach and passes the bodies it must pass
         # When tools/ticket_shape.py rejects a ready-for-agent ticket, ticket-shape.yml
         # relabels it needs-triage (#247). tools/overnight_collect.py imports the checker,
@@ -336,11 +346,13 @@ jobs:
       - name: The overnight answers reader lists the questions that wait on a landing, and whether a Confirm covers each
         # tools/land.sh prints, before it merges, each question on an open `Overnight <date>` issue
         # that names the pull request or a ticket it closes (#531), and this is the code that reads
-        # them. Its companion feeds it GitHub's shapes of the open issues and their comments built
-        # to trip each rule -- a title merely containing Overnight, a pull request in the listing,
-        # a number inside a longer one, an HTML entity or a link fragment, a question split across
-        # parts, a Confirm whose first sentence, override lines or author decide coverage -- and
-        # the land.sh companion below runs only one case of each.
+        # them. Its companion runs every row of the questions case table,
+        # .claude/workflows/fixtures/overnight-questions.json, which morning_tests.mjs runs too
+        # (#1699), through both of the reader's forms: the grammar of marks, parts, pre-accepted rows
+        # and Confirm comments is stated there once. Its own cases feed GitHub's shapes built to trip
+        # the reader's own terms -- a title merely containing Overnight, a pull request in the
+        # listing, a number inside a longer one, an HTML entity or a link fragment, an outsider's
+        # comment -- and the land.sh companion below runs only one case of each.
         run: python3 -I tools/overnight_answers_tests.py
 
       - name: The retro's record reader reads each record line the way its rules say
@@ -786,6 +798,14 @@ jobs:
         # Directory.Build.props, at most 30 days. CI's alone, like the image scan, because its
         # verdict moves with the date, not with the change.
         run: python3 -I tools/nuget_audit_accepted.py --expiry
+
+      - name: Every project fails on a high package advisory in CI and warns on one elsewhere
+        # #1752: Directory.Build.props's SpaPackageAdvisoriesFail switch, evaluated by MSBuild in every
+        # project of the solution with GITHUB_ACTIONS true, absent, and true under the CodeQL builds'
+        # -p:SpaPackageAdvisoriesFail=false. It needs the SDK, which the Documents job has not, and no
+        # restore, so it runs here, before the build that it says will fail on a high advisory. The
+        # companion is a build input in .github/touches.sh, so a change to it alone still runs this job.
+        run: python3 -I tools/package_advisories_switch_tests.py
 
       - name: Build
         # Warnings are errors, set in Directory.Build.props. A low or moderate package advisory

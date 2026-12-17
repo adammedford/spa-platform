@@ -2201,6 +2201,13 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
     // keyed by the agent's own reading would run a ws6 ticket in the integrator's lane.
     if (!c.prompt.includes('Give each ticket in "tickets" the "owner" of the tool\'s ticket with the same issue number, copied as printed, in place of yours (#1070)')) fail('#1070: the collect prompt does not copy each ticket\'s owner from tools/overnight_collect.py')
     if (!c.prompt.includes('so never derive one yourself; a ticket the tool does not list keeps yours.')) fail('#1070: the collect prompt lets the agent derive an owner from Touches paths')
+    // #1750: the open-box count is the forecast's, so a later fix to how a box is read reaches collect through the
+    // tool; the prompt holds no reading of its own, and a ticket with no count of the tool's is -1, never 0.
+    if (!c.prompt.includes('Give each ticket in "tickets" the "openBoxes" of the tool\'s ticket with the same issue number, copied as printed (#1750)')) fail('#1750: the collect prompt does not copy each ticket\'s openBoxes from tools/overnight_collect.py')
+    for (const banned of ['re.findall', 'Count it, do not estimate']) if (c.prompt.includes(banned)) fail(`#1750: the collect prompt still counts boxes itself: it holds "${banned}"`)
+    if (!c.prompt.includes('-1 for a ticket the tool does not list, and never count a box yourself')) fail('#1750: the collect prompt does not give openBoxes -1 to a ticket the tool does not list')
+    if (!c.prompt.includes('give every ticket [] for willEndPartial and for touches, and -1 for openBoxes,')) fail('#1750: the collect prompt does not give every ticket openBoxes -1 when the forecast exits non-zero')
+    if (!c.prompt.includes('The count the close-in-morning status rule above reads is the forecast\'s')) fail('#1750: the collect prompt does not say the close-in-morning status rule reads the forecast\'s count')
   }
   // A conflict before any integration gate has passed back-merges the run base, never the branch's tip as read.
   {

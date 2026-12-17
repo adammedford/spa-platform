@@ -26,25 +26,12 @@ namespace Gateway.SecurityTests.Negative;
 /// <c>__Host-</c> prefix, which the test browser does not do (R-D3); the deployed suite holds
 /// them.</para>
 ///
-/// <para>Canary coverage spans this project's harnesses through <see cref="StartAsync"/> and the
-/// assembly's final <see cref="SuiteSweep"/>.</para>
+/// <para>Canary coverage spans every harness this project starts, with no helper: each one enrols
+/// itself in <see cref="RunSweep.Default"/> when its start succeeds, and the assembly's
+/// <see cref="SuiteSweep"/> asserts that sweep's verdict after the last test (N-16; #1696).</para>
 /// </summary>
 internal static class Suite
 {
-    /// <summary>
-    /// A harness for one test class, with every line it logs and every client secret it minted
-    /// enrolled in the suite-wide canary sweep (N-16). Every harness in this project is started
-    /// through here, which is what lets that row's claim be about the whole run rather than a sample:
-    /// a class that called <see cref="GatewayHarness.StartAsync"/> itself would produce lines nothing
-    /// sweeps.
-    /// </summary>
-    public static async Task<GatewayHarness> StartAsync(GatewayHarnessOptions? options = null, CancellationToken ct = default)
-    {
-        GatewayHarness harness = await GatewayHarness.StartAsync(options, ct);
-        CanarySweep.Watch(harness);
-        return harness;
-    }
-
     /// <summary>The cancellation token of the running test, as xUnit v3 supplies it.</summary>
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 }

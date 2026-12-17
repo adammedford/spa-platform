@@ -69,35 +69,32 @@ public sealed partial class FragmentsWorkloadsTests
         }
     }
 
-    /// <summary>The ECS and CloudWatch reads a drive sends, answered from the recording; the service starts at three tasks, a count no topology the drive scales to.</summary>
-    private static RecordedRunner Aws(List<CapacityPeriod>? periods = null) => new(arguments => arguments switch
-    {
-        ["ecs", "describe-services", ..] => """{ "services": [ { "desiredCount": 3 } ] }""",
-        ["ecs", "update-service", ..] => "{}",
-        ["ecs", "wait", "services-stable", ..] => "",
-        ["cloudwatch", "get-metric-statistics", ..] => new JsonObject
-        {
-            ["Datapoints"] = new JsonArray([.. (periods ?? []).Select(period => new JsonObject { ["Timestamp"] = period.Start.ToString("O"), ["Sum"] = period.Sum })]),
-        }.ToJsonString(),
-        _ => throw new InvalidOperationException($"unexpected aws {string.Join(' ', arguments)}"),
-    });
+    /// <summary>The ECS and CloudWatch reads a drive sends, answered from the cell's recorded state; the service desires three tasks, a count no topology the drive scales to.</summary>
+    private static CellAnswers Aws(List<CapacityPeriod>? periods = null) =>
+        new CellAnswers().WithService(new CellService(3, [])).WithWriteCapacity(periods ?? []);
 
-    private static string Scaled(string[] command) => command is ["ecs", "update-service", .., "--desired-count", string count, "--output", "json", "--region", _] ? count : "";
+    /// <summary>The scale to <paramref name="tasks"/>, its whole argv pinned before #1700 moves it (Q12).</summary>
+    private static string[] ScaleTo(int tasks) =>
+        ["ecs", "update-service", "--cluster", "spa-poc", "--service", "gateway", "--desired-count", tasks.ToString(CultureInfo.InvariantCulture), "--output", "json", "--region", "us-east-1"];
 
-    private static async Task<(RefreshContention Record, IReadOnlyList<Step> Steps, Sessions Sessions, RecordedRunner Aws)> ContentionAsync(Func<string, Exception?>? fail = null)
+    /// <summary>The stable waiter, its whole argv pinned before #1700 moves it (Q12).</summary>
+    private static readonly string[] StableWait = ["ecs", "wait", "services-stable", "--cluster", "spa-poc", "--services", "gateway", "--region", "us-east-1"];
+
+    private static async Task<(RefreshContention Record, IReadOnlyList<Step> Steps, Sessions Sessions, CellAnswers Cell, RecordedRunner Aws)> ContentionAsync(Func<string, Exception?>? fail = null)
     {
         ManualClock clock = new(Start);
         Sessions sessions = new(clock) { Fail = fail ?? (_ => null) };
-        RecordedRunner aws = Aws();
+        CellAnswers cell = Aws();
+        RecordedRunner aws = cell.Runner();
         FragmentsWorkloads workloads = new(FragmentsObserverTests.Cell, aws, sessions) { Clock = clock, Delay = Moves(clock) };
         (RefreshContention record, IReadOnlyList<Step> steps) = await workloads.ContentionAsync(Fragments, Ct);
-        return (record, steps, sessions, aws);
+        return (record, steps, sessions, cell, aws);
     }
 
     /// <summary>The lines the cell writes for the drive: a request line per step on its session, a refresh write per call, and the overlap's two fragment writes.</summary>
-    private static JsonObject[] ContentionLines(Sessions sessions, int attempts = 1, string outcome = "written")
+    private static CellLine[] ContentionLines(Sessions sessions, int attempts = 1, string outcome = "written")
     {
-        List<JsonObject> lines = [];
+        List<CellLine> lines = [];
         foreach ((Step step, string session) in sessions.SignIns)
         {
             lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, step.At, FragmentsObserverTests.RequestLine(step, sessionRef: session)));
@@ -126,14 +123,15 @@ public sealed partial class FragmentsWorkloadsTests
     {
         // Mutation: dropping the restore from FragmentsWorkloads.ContentionAsync (ScaleAsync(desired, restore)) leaves the
         // service at the drive's last count, and restoring to a fixed 2 (ScaleAsync(2, restore)) in place of the count
-        // read puts it at the wrong one; each fails the second assertion.
-        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, RecordedRunner aws) = await ContentionAsync();
+        // read puts it at the wrong one; each fails the second assertion. Dropping "--output", "json" from
+        // FragmentsWorkloads.ScaleAsync's update-service, or "--region" from its waiter, fails the whole-argv pins.
+        (_, _, _, CellAnswers cell, RecordedRunner aws) = await ContentionAsync();
 
-        string[][] commands = [.. aws.Calls.Select(call => call.Arguments)];
-        Assert.Equal(["ecs", "describe-services", "--cluster", FragmentsObserverTests.Cell.Cluster, "--services", FragmentsObserverTests.Cell.Service, "--output", "json", "--region", FragmentsObserverTests.Cell.Region], commands[0]);
-        Assert.Equal(["1", "2", "3"], commands.Select(Scaled).Where(count => count.Length > 0));
-        Assert.Equal(3, commands.Count(command => command is ["ecs", "wait", "services-stable", ..]));
-        Assert.Equal("3", Scaled(commands[^2]));
+        Assert.Equal(["ecs", "describe-services", "--cluster", FragmentsObserverTests.Cell.Cluster, "--services", FragmentsObserverTests.Cell.Service, "--output", "json", "--region", FragmentsObserverTests.Cell.Region], aws.Calls[0].Arguments);
+        Assert.Equal([1, 2, 3], cell.ScaledTo);
+        Assert.Equal(3, cell.StableWaits);
+        Assert.Equal(ScaleTo(3), aws.Calls[^2].Arguments);
+        Assert.Equal(StableWait, aws.Calls[^1].Arguments);
     }
 
     [Fact]
@@ -141,7 +139,7 @@ public sealed partial class FragmentsWorkloadsTests
     {
         // Mutation: dropping the wait for DueAfter from FragmentsWorkloads.SampleAsync sends the calls at the sign-ins'
         // time and fails the second assertion; reading writes from the wrong topology's steps fails the verdict.
-        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _) = await ContentionAsync();
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
 
         Assert.Equal(2 * FragmentsWorkloads.Repetitions * FragmentsObserver.DueSets, sessions.Calls.Count);
         DateTimeOffset lastSignIn = sessions.SignIns.Where(each => each.Step.Name.StartsWith("o2-t1-", StringComparison.Ordinal)).Max(each => each.Step.At);
@@ -164,7 +162,7 @@ public sealed partial class FragmentsWorkloadsTests
     public async Task O2s_writes_count_each_lost_replace_as_a_conflict_and_an_exhausted_budget()
     {
         // Mutation: counting conflicts as attempts - 1 whatever the outcome (FragmentsLines.Count) gives 2 here and fails this test.
-        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _) = await ContentionAsync();
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
 
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions, 3, "exhausted")));
 
@@ -177,8 +175,8 @@ public sealed partial class FragmentsWorkloadsTests
     {
         // Mutation: making WithWrites answer one WriteCount per timed call when the lines hold none passes the observer
         // here, where the cell recorded no write, and fails this test.
-        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _) = await ContentionAsync();
-        JsonObject[] requests = [.. ContentionLines(sessions).Where(line => !line["message"]!.GetValue<string>().Contains("versioned replaces", StringComparison.Ordinal))];
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+        CellLine[] requests = [.. ContentionLines(sessions).Where(line => !line.Message.Contains("versioned replaces", StringComparison.Ordinal))];
 
         RowResult result = FragmentsObserver.Contention(FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(requests)));
 
@@ -193,14 +191,14 @@ public sealed partial class FragmentsWorkloadsTests
         TimeoutException failure = new("the provider's page did not load");
         ManualClock clock = new(Start);
         Sessions sessions = new(clock) { Fail = name => name == "o2-t1-session-2" ? failure : null };
-        RecordedRunner aws = Aws();
+        CellAnswers cell = Aws();
+        RecordedRunner aws = cell.Runner();
         FragmentsWorkloads workloads = new(FragmentsObserverTests.Cell, aws, sessions) { Clock = clock, Delay = Moves(clock) };
 
         await Assert.ThrowsAsync<TimeoutException>(() => workloads.ContentionAsync(Fragments, Ct));
 
-        string[][] commands = [.. aws.Calls.Select(call => call.Arguments)];
-        Assert.Equal(["1", "3"], commands.Select(Scaled).Where(count => count.Length > 0));
-        Assert.Equal("3", Scaled(commands[^2]));
+        Assert.Equal([1, 3], cell.ScaledTo);
+        Assert.Equal(ScaleTo(3), aws.Calls[^2].Arguments);
     }
 
     private static async Task<(CapacitySample Sample, IReadOnlyList<Step> Steps, DateTimeOffset Until, RecordedRunner Aws)> CapacityAsync(DateTimeOffset start)
@@ -209,14 +207,14 @@ public sealed partial class FragmentsWorkloadsTests
         Sessions sessions = new(clock);
         DateTimeOffset first = FragmentsWorkloads.Minute(start).AddMinutes(2);
         List<CapacityPeriod> periods = [new(first.AddMinutes(-1), 0), new(first, 9), new(first.AddMinutes(1), 6), new(first.AddMinutes(2), 0)];
-        RecordedRunner aws = Aws(periods);
+        RecordedRunner aws = Aws(periods).Runner();
         FragmentsWorkloads workloads = new(FragmentsObserverTests.Cell, aws, sessions) { Clock = clock, Delay = Moves(clock) };
         (CapacitySample sample, IReadOnlyList<Step> steps, DateTimeOffset until) =
             await workloads.CapacityAsync(new FragmentsReaders(FragmentsObserverTests.Cell, aws), "isolated-table", Ct);
         return (sample, steps, until, aws);
     }
 
-    private static JsonObject[] CapacityLines(IReadOnlyList<Step> steps) =>
+    private static CellLine[] CapacityLines(IReadOnlyList<Step> steps) =>
         [.. steps.Select((step, i) => FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, step.At, FragmentsObserverTests.RequestLine(step, sessionRef: $"s{i + 1:D2}")))];
 
     [Fact]
@@ -251,7 +249,7 @@ public sealed partial class FragmentsWorkloadsTests
         (CapacitySample sample, IReadOnlyList<Step> steps, _, _) = await CapacityAsync(Start);
         Step stray = new("someone", ClientTrace.Fresh().TraceId, sample.Start.AddSeconds(5), 200);
         Step before = new("control", ClientTrace.Fresh().TraceId, FragmentsWorkloads.Minute(sample.Start).AddMinutes(-2), 200);
-        JsonObject[] lines =
+        CellLine[] lines =
         [
             .. CapacityLines(steps),
             FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, stray.At, FragmentsObserverTests.RequestLine(stray, "api", "other")),

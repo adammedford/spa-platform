@@ -8,8 +8,8 @@ namespace Gateway.E2ETests.Stack;
 /// <summary>
 /// One continuity row's run (#358): the row's bounds read back from its earlier evidence (Q148), the
 /// lever pulled only when something is left of them, each attempt followed by the log-delivery wait
-/// and a read of CloudWatch cut at that wait (Q144), the control checked on every read (Q143), and
-/// the evidence file written whatever the verdict (Q142).
+/// and a read of CloudWatch cut at that wait (Q144), the control checked on every read (Q143) and its
+/// clocks recorded from every read (#1708), and the evidence file written whatever the verdict (Q142).
 /// </summary>
 public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log)
 {
@@ -39,6 +39,7 @@ public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log
 
         Stopwatch wall = Stopwatch.StartNew();
         List<Attempt> attempts = [];
+        List<ControlClock> clocks = [];
         RowResult result = RowResult.NotProved("no attempt was made", []);
         try
         {
@@ -51,6 +52,7 @@ public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log
             {
                 attempts.Add(await attempt(attempts.Count + 1, ct));
                 GatewayCapture capture = await WaitAndReadAsync(control, attempts.SelectMany(each => each.Steps), ct);
+                clocks.Add(capture.Clock(control));
                 if (ContinuityObserver.Control(control, capture) is { } uncontrolled)
                 {
                     result = uncontrolled;
@@ -71,12 +73,12 @@ public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log
                 result = RowResult.NotProved(StoppedWith(stopped), result.Observations);
             }
 
-            await WriteBesideAsync(stopped, () => evidence.WriteAsync(row, result, attempts, wall.Elapsed, CancellationToken.None, ShownBy(stopped)));
+            await WriteBesideAsync(stopped, () => evidence.WriteAsync(row, result, attempts, wall.Elapsed, CancellationToken.None, ShownBy(stopped), clocks));
             FailUnlessPassedOn(stopped, result);
             throw;
         }
 
-        await evidence.WriteAsync(row, result, attempts, wall.Elapsed, CancellationToken.None);
+        await evidence.WriteAsync(row, result, attempts, wall.Elapsed, CancellationToken.None, clocks: clocks);
         return result;
     }
 
@@ -92,11 +94,13 @@ public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log
         Stopwatch wall = Stopwatch.StartNew();
         RowResult result = RowResult.NotProved("the row did not finish", []);
         Attempt? recorded = null;
+        ControlClock? clock = null;
         try
         {
             T driven = await drive(ct);
             recorded = new Attempt(1, [.. steps(driven)]);
             GatewayCapture capture = await WaitAndReadAsync(control, recorded.Steps, ct);
+            clock = capture.Clock(control);
             result = ContinuityObserver.Control(control, capture) ?? judge(driven, capture);
         }
         catch (Exception stopped)
@@ -106,12 +110,12 @@ public sealed class ContinuityRun(ContinuityEvidence evidence, ContinuityLog log
                 result = RowResult.NotProved(StoppedWith(stopped), []);
             }
 
-            await WriteBesideAsync(stopped, () => evidence.WriteAsync(row, result, recorded is null ? [] : [recorded], wall.Elapsed, CancellationToken.None, ShownBy(stopped)));
+            await WriteBesideAsync(stopped, () => evidence.WriteAsync(row, result, recorded is null ? [] : [recorded], wall.Elapsed, CancellationToken.None, ShownBy(stopped), clock is null ? [] : [clock]));
             FailUnlessPassedOn(stopped, result);
             throw;
         }
 
-        await evidence.WriteAsync(row, result, recorded is null ? [] : [recorded], wall.Elapsed, CancellationToken.None);
+        await evidence.WriteAsync(row, result, recorded is null ? [] : [recorded], wall.Elapsed, CancellationToken.None, clocks: clock is null ? [] : [clock]);
         return result;
     }
 

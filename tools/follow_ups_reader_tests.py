@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Test companion for tools/follow_ups_reader.py: the follow-ups window, judged on disk (#1714).
+"""Test companion for tools/follow_ups_reader.py: the follow-ups window and discovery, judged on disk
+(#1714, #1716).
 
 Owner: integrator. Built under ticket 1 of spec #1694, at its second seam (#1694, "Decided in a
 session: the seams"): the reader is run as its courier runs it, `python3 -I
@@ -22,13 +23,26 @@ timestamp, a failed read that cannot tell no checkpoint from one unread) and #16
 hand-overs that advanced a checkpoint, the record within RECORD_BOUND). The courier's faults stay in
 morning_tests.mjs as knobs of its stub.
 
+**The discovery step's cases** (#1716). Each runs `python3 -I tools/follow_ups_reader.py discovery`
+in one checkout (Checkout) whose run log holds a window record, so a call can continue from what the
+last one kept, with the gh double answering the pull requests into main, each one's comments and
+reviews, the issue comments since a checkpoint, a pull request's view and the open issues. The #514
+window rules and #1649's part rule cases moved here from morning_tests.mjs's 17c and its #1649
+block: which pull requests the window reaches, the latest record by the record reader's order and
+accounts, a row with no state or time, each gh failure named, the listing at its limit, and
+2026-12-10's 322-pull-request backfill, its fetch index paged within PAGE_BYTES and the pages summed
+to their total. DiscoveryRecordReader runs the case again on a copy of the reader beside a record
+reader whose rule was mutated, and the outcome follows the mutation, so the record line is read
+through tools/review_record.py and has no spelling in this reader.
+
 **The shared fixture.** .claude/workflows/fixtures/follow-ups-reader.json holds the records
-morning_tests.mjs serves as the window courier's returns. FixtureKeys runs the scenarios that wrote
+morning_tests.mjs serves as the window courier's returns, and the discovery record whose keys the
+discovery courier's returns carry. FixtureKeys runs the scenarios that wrote
 it and fails when a record the reader prints has a key the fixture's lacks, or the reverse, so a
 record's shape changes in the reader, the fixture and the script together. `--write-fixture` rewrites
 the fixture from those scenarios.
 
-Checkout inputs: .claude/workflows/fixtures/follow-ups-reader.json
+Checkout inputs: .claude/workflows/fixtures/follow-ups-reader.json tools/review_record.py
 
 Run: python3 -I tools/follow_ups_reader_tests.py
 """
@@ -95,7 +109,27 @@ if args[:5] == ["issue", "list", "--state", "all", "--search"] and args[6:] == [
     answer(lookups[args[5]])
 if args == ["issue", "list", "--state", "all", "--limit", "2000", "--json", "number,title"]:
     answer(world["issues"])
+if args == ["pr", "list", "--state", "all", "--base", "main", "--limit", "1000", "--json", "number,state,mergedAt,updatedAt"]:
+    answer(world["prs"])
+if args[:2] == ["pr", "view"] and args[3:] == ["--json", "number,state,mergedAt"]:
+    if args[2] not in world.get("prView", {{}}):
+        unexpected()
+    answer(world["prView"][args[2]])
+if args == ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,state,author"]:
+    answer(world["open"])
 if args[:3] == ["api", "--paginate", "--slurp"] and len(args) == 4:
+    since = "repos/{{owner}}/{{repo}}/issues/comments?since="
+    if args[3].startswith(since) and args[3].endswith("&per_page=100"):
+        value = args[3][len(since):-len("&per_page=100")]
+        if value not in world.get("since", {{}}):
+            unexpected()
+        answer(world["since"][value])
+    pulls, reviews = "repos/{{owner}}/{{repo}}/pulls/", "/reviews"
+    if args[3].startswith(pulls) and args[3].endswith(reviews):
+        number = args[3][len(pulls):-len(reviews)]
+        if number not in world.get("reviews", {{}}):
+            unexpected()
+        answer(world["reviews"][number])
     prefix, suffix = "repos/{{owner}}/{{repo}}/issues/", "/comments"
     if args[3].startswith(prefix) and args[3].endswith(suffix):
         number = args[3][len(prefix):-len(suffix)]
@@ -172,7 +206,7 @@ def read(the_world: dict, *arguments: str) -> Run:
         calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         written = None
         files = sorted(str(f.relative_to(repo)) for f in repo.rglob("*") if f.is_file())
-        logs = list((repo / ".scratch" / "overnight" / "log").glob("*/followups-window.json"))
+        logs = list((repo / ".scratch" / "overnight" / "log").glob("*/followups-window.txt"))
         if len(logs) == 1:
             written = logs[0].read_text()
         run = Run(completed, calls, written, str(root))
@@ -233,7 +267,7 @@ class Lookup(Harness):
     def test_an_issue_by_number_names_its_date_and_writes_under_it(self):
         run = read(world(view={str(ISSUE): {**overnight(ISSUE), "url": "u"}}), "--issue", str(ISSUE))
         self.assertWhole(run, "")
-        self.assertTrue(run.record["log"].endswith(f"morning-{DATE}/followups-window.json"), run.record["log"])
+        self.assertTrue(run.record["log"].endswith(f"morning-{DATE}/followups-window.txt"), run.record["log"])
 
     def test_an_issue_whose_date_is_not_the_one_given_is_refused(self):
         run = read(world(view={str(ISSUE): {**overnight(ISSUE, date="2026-10-22"), "url": "u"}}),
@@ -492,9 +526,9 @@ class Record(Harness):
     def test_the_run_log_holds_what_was_printed(self):
         run = read(world(comments=checkpoints((ISSUE, [handover(ISSUE, 1, CP)]))))
         self.assertEqual(run.stdout, run.written)
-        self.assertTrue(run.record["log"].endswith(f"/.scratch/overnight/log/morning-{DATE}/followups-window.json"))
+        self.assertTrue(run.record["log"].endswith(f"/.scratch/overnight/log/morning-{DATE}/followups-window.txt"))
         # It writes nothing else.
-        self.assertEqual([f".scratch/overnight/log/morning-{DATE}/followups-window.json"], run.files)
+        self.assertEqual([f".scratch/overnight/log/morning-{DATE}/followups-window.txt"], run.files)
 
     def test_bad_arguments_print_no_record(self):
         for arguments in (["--date", "2026-10"], ["--issue", "0"], []):
@@ -505,6 +539,422 @@ class Record(Harness):
                 self.assertEqual([], run.calls)
 
 
+# --- the discovery step (#1716) -----------------------------------------------------------------
+PRL = "https://github.com/adammedford/spa-platform/pull"
+HEAD_SHA, BASE_SHA = "e" * 40, "f" * 40
+TABLE = ("## Follow-ups\n\n| Finding | Axis | Where | First carried by |\n| --- | --- | --- | --- |\n"
+         "| {finding} | Spec | .claude/workflows/morning.js | this record |\n\n")
+PAGE_BYTES = 16000
+
+
+def rec(pr: int, rid: int, at: str, finding: str = "", *, verdict: str = "merge", review: bool = False,
+        association: str = "OWNER", line: str | None = None, newlines: int = 0) -> dict:
+    """A review record as GitHub serves it: a comment, or a COMMENTED review; with a finding, its
+    follow-ups table. line replaces the record line, as a body written oddly carries it."""
+    record = line if line is not None else f"Reviewed {HEAD_SHA} against {BASE_SHA}: {verdict}"
+    body = "## Review\n\n" + (TABLE.format(finding=finding) if finding else "Findings: none carried.\n\n") \
+        + record + "\n" * newlines
+    if review:
+        return {"body": body, "author_association": association, "state": "COMMENTED", "submitted_at": at,
+                "html_url": f"{PRL}/{pr}#pullrequestreview-{rid}"}
+    return {"body": body, "author_association": association, "created_at": at,
+            "html_url": f"{PRL}/{pr}#issuecomment-{rid}"}
+
+
+def pull(number: int, state: str = "MERGED", merged: str = "", updated: str = "", comments: list | None = None,
+         reviews: list | None = None) -> dict:
+    times = sorted([c.get("created_at") for c in comments or []] + [r.get("submitted_at") for r in reviews or []])
+    return {"number": number, "state": state, "mergedAt": merged or None,
+            "updatedAt": updated or (times[-1] if times else "2026-10-21T00:00:00Z"),
+            "comments": comments or [], "reviews": reviews or []}
+
+
+def discovery_world(prs: list[dict], *, since_comments: dict | None = None, open_issues: list | None = None,
+                    pr_view: dict | None = None, errors: dict | None = None) -> dict:
+    """The world the discovery step reads: the listing of the pull requests into main, each one's
+    comments and reviews, the issue comments since a checkpoint, and the open issues. errors: {"prs",
+    "since", "open", "comments:<n>", "reviews:<n>"} -> what gh said."""
+    errors = errors or {}
+    the_world = world()
+    the_world["prs"] = {"error": errors["prs"]} if "prs" in errors else [
+        {k: p[k] for k in ("number", "state", "mergedAt", "updatedAt") if k in p} for p in prs]
+    the_world["comments"] = {str(p["number"]): ({"error": errors[f"comments:{p['number']}"]}
+                                                if f"comments:{p['number']}" in errors else [p["comments"]])
+                             for p in prs}
+    the_world["reviews"] = {str(p["number"]): ({"error": errors[f"reviews:{p['number']}"]}
+                                               if f"reviews:{p['number']}" in errors else [p["reviews"]])
+                            for p in prs}
+    the_world["since"] = {k: ({"error": errors["since"]} if "since" in errors else [v])
+                          for k, v in (since_comments or {}).items()}
+    the_world["open"] = {"error": errors["open"]} if "open" in errors else (open_issues or [])
+    the_world["prView"] = pr_view or {}
+    return the_world
+
+
+def window_record(since: str = CP, **fields) -> dict:
+    return {"step": "window", "date": DATE, "issue": 0, "listing": [overnight(ISSUE)], "listingCount": 1,
+            "lookupError": "", "refused": "", "startedAt": CLOCK, "since": since,
+            "source": f"{REPO_URL}/{ISSUE}#issuecomment-1" if since else "", "issues": {"count": 1, "limit": 2000, "error": ""},
+            "unread": [], "unreadCount": 0, "failed": "", "log": "", **fields}
+
+
+class Checkout:
+    """One main checkout across discovery calls, so a call continues from what the last one kept.
+    tools: a directory holding the reader and the record reader to run, this checkout's by default."""
+
+    def __init__(self, the_world: dict, window: dict | None = None, ownership: str | None = None,
+                 tools: pathlib.Path | None = None):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.directory.name)
+        self.bin, self.repo = self.root / "bin", self.root / "repo"
+        self.bin.mkdir()
+        self.repo.mkdir()
+        self.tools = tools or ROOT / "tools"
+        for tool in ("gh", "date"):
+            double = self.bin / tool
+            double.write_text(DOUBLE.format(python=sys.executable))
+            double.chmod(0o755)
+        self.set_world(the_world)
+        if ownership is not None:
+            (self.repo / "OWNERSHIP.md").write_text(ownership, encoding="utf-8")
+        self.log_dir = self.repo / ".scratch" / "overnight" / "log" / f"morning-{DATE}"
+        self.log_dir.mkdir(parents=True)
+        if window is not False:
+            self.set_window(window or window_record())
+
+    def set_world(self, the_world: dict) -> None:
+        (self.root / "world.json").write_text(json.dumps(the_world))
+
+    def set_window(self, record) -> None:
+        (self.log_dir / "followups-window.txt").write_text(
+            (record if isinstance(record, str) else json.dumps(record)) + "\n")
+
+    def discover(self, *arguments: str, page: int = 1) -> Run:
+        log = self.root / "calls.log"
+        if log.exists():
+            log.unlink()
+        env = {"PATH": str(self.bin), "HOME": str(self.root), "LC_ALL": "C",
+               "WORLD": str(self.root / "world.json"), "CALL_LOG": str(log)}
+        completed = subprocess.run([sys.executable, "-I", str(self.tools / "follow_ups_reader.py"), "discovery",
+                                    "--repo", str(self.repo), "--date", DATE, "--page", str(page), *arguments],
+                                   capture_output=True, text=True, timeout=600, env=env, cwd=self.root)
+        calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        run = Run(completed, calls, None, str(self.root))
+        run.files = sorted(str(f.relative_to(self.repo)) for f in self.repo.rglob("*") if f.is_file())
+        return run
+
+    def pages(self) -> list[dict]:
+        """Every page of a finished read, page 1 first."""
+        first = self.discover()
+        out = [first.record]
+        for k in range(2, first.record["fetch"]["pages"] + 1):
+            out.append(self.discover(page=k).record)
+        return out
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.directory.cleanup()
+
+
+def fetched(records: list[dict]) -> list[str]:
+    return [e["url"] for r in records for e in r["fetch"]["entries"]]
+
+
+class DiscoveryHarness(unittest.TestCase):
+    def assertDone(self, run: Run, status: int | None = None) -> dict:
+        self.assertIsNotNone(run.record, run.stdout + run.stderr)
+        self.assertEqual("done", run.record["status"], run.stdout)
+        if status is not None:
+            self.assertEqual(status, run.status, run.stdout + run.stderr)
+        return run.record
+
+    def assertUnread(self, record: dict, fragment: str) -> None:
+        self.assertTrue(any(fragment in u for u in record["unread"]), f"{fragment!r} is not in {record['unread']}")
+        self.assertEqual(len(record["unread"]), record["unreadCount"])
+
+
+class DiscoveryWindow(DiscoveryHarness):
+    """The window comes from the window step's record on disk, and is echoed (#1694 Q3)."""
+
+    def test_the_window_record_on_disk_is_read_and_echoed(self):
+        with Checkout(discovery_world([], since_comments={CP: []})) as c:
+            r = self.assertDone(c.discover(), 0)
+            self.assertEqual({"date": DATE, "issue": 0, "since": CP, "source": f"{REPO_URL}/{ISSUE}#issuecomment-1",
+                              "startedAt": CLOCK}, r["window"])
+            self.assertEqual(("discovery", DATE, 1), (r["step"], r["date"], r["page"]))
+
+    def test_a_missing_or_failed_window_record_fails_the_read_before_any_call(self):
+        for what, window, said in (
+                ("missing", False, "could not be read"),
+                ("no JSON", "{not json", "could not be read"),
+                ("failed", window_record(failed="no checkpoint was found, and the read failed: x"), "names no window to read"),
+                ("refused", window_record(refused="found 0 issues"), "names no window to read"),
+                ("a checkpoint that is no timestamp", window_record(since="2026-10-29"), "is no UTC timestamp")):
+            with self.subTest(what=what), Checkout(discovery_world([]), window=window) as c:
+                run = c.discover()
+                self.assertEqual(1, run.status, run.stdout + run.stderr)
+                self.assertIn(said, run.record["failed"])
+                self.assertEqual([], run.calls)
+
+    def test_progress_kept_against_another_window_is_read_again(self):
+        prs = [pull(701, "OPEN", comments=[rec(701, 1, "2026-10-30T01:00:00Z", "F701")])]
+        with Checkout(discovery_world(prs, since_comments={CP: [], "2026-10-30T09:00:00Z": []})) as c:
+            self.assertDone(c.discover(), 0)
+            self.assertEqual([], c.discover().calls)  # the finished read is cut from disk
+            c.set_window(window_record(since="2026-10-30T09:00:00Z", startedAt="2026-10-31T09:00:00Z"))
+            again = c.discover()
+            self.assertDone(again, 0)
+            self.assertEqual("2026-10-30T09:00:00Z", again.record["window"]["since"])
+            self.assertIn(["gh", "pr", "list", "--state", "all", "--base", "main", "--limit", "1000", "--json",
+                           "number,state,mergedAt,updatedAt"], again.calls)
+
+
+class DiscoveryRules(DiscoveryHarness):
+    """#514 (Q9 to Q17 of #599), moved here from morning_tests.mjs's 17c: which pull requests the window
+    reaches, which latest record holds the table, and the counts."""
+
+    def test_the_window_reaches_merged_since_recorded_since_and_open(self):
+        prs = [
+            pull(701, "MERGED", "2026-10-29T12:00:00Z", comments=[rec(701, 1, "2026-10-29T09:00:00Z", "merged since")]),
+            pull(702, "MERGED", "2026-10-20T12:00:00Z", comments=[rec(702, 2, "2026-10-20T11:00:00Z", "superseded")],
+                 reviews=[rec(702, 3, "2026-10-29T15:00:00Z", "a new review", review=True)]),
+            pull(703, "CLOSED", comments=[rec(703, 4, "2026-10-29T16:00:00Z", "closed, recorded since")]),
+            pull(704, "MERGED", "2026-10-20T12:00:00Z", "2026-10-29T17:00:00Z",
+                 comments=[rec(704, 5, "2026-10-20T11:00:00Z", "stale")]),
+            pull(705, "OPEN"),
+            pull(706, "MERGED", "2026-10-10T12:00:00Z", "2026-10-10T12:00:00Z",
+                 comments=[rec(706, 6, "2026-10-10T11:00:00Z", "never read")]),
+        ]
+        with Checkout(discovery_world(prs, since_comments={CP: [rec(703, 4, "2026-10-29T16:00:00Z", "x")]})) as c:
+            run = c.discover()
+            r = self.assertDone(run, 0)
+            self.assertEqual([f"{PRL}/701#issuecomment-1", f"{PRL}/702#pullrequestreview-3", f"{PRL}/703#issuecomment-4"],
+                             fetched([r]))
+            self.assertEqual({"open": 1, "merged": 1, "comments": 1, "reviews": 1}, r["counts"])
+            self.assertNotIn(["gh", "api", "--paginate", "--slurp", "repos/{owner}/{repo}/issues/706/comments"], run.calls)
+
+    def test_a_backfill_reads_every_pull_request(self):
+        prs = [pull(741, "MERGED", "2026-10-16T12:00:00Z", comments=[rec(741, 41, "2026-10-16T11:00:00Z", "old")]),
+               pull(742, "CLOSED")]
+        with Checkout(discovery_world(prs), window=window_record(since="")) as c:
+            r = self.assertDone(c.discover(), 0)
+            self.assertEqual([f"{PRL}/741#issuecomment-41"], fetched([r]))
+            self.assertEqual({"open": 0, "merged": 1, "comments": 1, "reviews": 0}, r["counts"])
+
+    def test_an_entry_carries_bytes_tail_time_association_and_state_and_no_head(self):
+        review = rec(751, 52, "2026-10-29T13:00:00Z", "tie", review=True, newlines=2)
+        prs = [pull(751, "OPEN", comments=[rec(751, 51, "2026-10-29T13:00:00Z", "comment")], reviews=[review])]
+        with Checkout(discovery_world(prs, since_comments={CP: []})) as c:
+            entry = self.assertDone(c.discover(), 0)["fetch"]["entries"][0]
+        # A comment and a review in one second: the later entry, the review, as latestRecordOf picks it.
+        self.assertEqual({"pr": 751, "url": f"{PRL}/751#pullrequestreview-52", "kind": "review",
+                          "at": "2026-10-29T13:00:00Z", "bytes": len(review["body"].encode()), "tail": 2,
+                          "association": "OWNER", "state": "COMMENTED"}, entry)
+
+    def test_an_outsiders_later_record_is_no_record(self):
+        prs = [pull(761, "OPEN", comments=[rec(761, 61, "2026-10-29T13:00:00Z", "owner"),
+                                           rec(761, 62, "2026-10-29T14:00:00Z", "outsider", association="NONE")],
+                    reviews=[rec(761, 63, "2026-10-29T15:00:00Z", "outsider", review=True, association="CONTRIBUTOR")])]
+        with Checkout(discovery_world(prs, since_comments={CP: []})) as c:
+            r = self.assertDone(c.discover(), 0)
+        self.assertEqual([f"{PRL}/761#issuecomment-61"], fetched([r]))
+        self.assertEqual(1, r["counts"]["comments"])
+        self.assertEqual(0, r["counts"]["reviews"])
+
+    def test_a_five_column_table_is_indexed_as_the_four_column_one_is(self):
+        # #966: the records since carry a fifth column, Fails on; the header's first four cells find both.
+        five = rec(772, 1, "2026-10-29T13:00:00Z", "five")
+        five["body"] = five["body"].replace("| First carried by |\n| --- | --- | --- | --- |", "| First carried by | Fails on |\n| --- | --- | --- | --- | --- |")
+        self.assertIn("| Fails on |", five["body"])
+        prs = [pull(772, "OPEN", comments=[five]), pull(773, "OPEN", comments=[rec(773, 2, "2026-10-29T13:00:00Z", "four")])]
+        with Checkout(discovery_world(prs, since_comments={CP: []})) as c:
+            self.assertEqual([f"{PRL}/772#issuecomment-1", f"{PRL}/773#issuecomment-2"], fetched([self.assertDone(c.discover(), 0)]))
+
+    def test_a_latest_record_with_no_table_is_not_fetched(self):
+        prs = [pull(771, "OPEN", comments=[rec(771, 1, "2026-10-29T13:00:00Z", "older"), rec(771, 2, "2026-10-29T14:00:00Z")])]
+        with Checkout(discovery_world(prs, since_comments={CP: []})) as c:
+            self.assertEqual([], fetched([self.assertDone(c.discover(), 0)]))
+
+    def test_a_row_with_no_state_or_time_is_named(self):
+        good = pull(732, "MERGED", "2026-10-29T14:00:00Z", comments=[rec(732, 32, "2026-10-29T13:00:00Z", "ok")])
+        for what, bad in (("no state", {**pull(731), "state": None, "updatedAt": "2026-10-29T18:00:00Z"}),
+                          ("a malformed merge time", pull(733, "MERGED", "2026-10-29 14:00", "2026-10-29T18:00:00Z")),
+                          ("no updatedAt", {**pull(735, "OPEN"), "updatedAt": None})):
+            with self.subTest(what=what), Checkout(discovery_world([good, bad], since_comments={CP: []})) as c:
+                r = self.assertDone(c.discover(), 1)
+                self.assertUnread(r, f"#{bad['number']} in the listing carries state")
+                self.assertEqual([f"{PRL}/732#issuecomment-32"], fetched([r]))
+
+    def test_a_malformed_record_time_is_named(self):
+        prs = [pull(734, "OPEN", "", "2026-10-29T18:00:00Z", comments=[rec(734, 34, "yesterday", "x")])]
+        with Checkout(discovery_world(prs, since_comments={CP: []})) as c:
+            self.assertUnread(self.assertDone(c.discover(), 1), "the comments and reviews of #734: the record reader could not judge it")
+
+    def test_a_listing_at_its_limit_is_named(self):
+        rows = [pull(5000 + k, "MERGED", "2026-10-01T00:00:00Z", "2026-10-01T00:00:00Z") for k in range(1000)]
+        with Checkout(discovery_world(rows, since_comments={CP: []})) as c:
+            run = c.discover()
+            self.assertUnread(self.assertDone(run, 1), "the listing of pull requests into main returned 1000 at its limit of 1000")
+            self.assertFalse(any(call[1:3] == ["api", "--paginate"] and "/pulls/" in call[-1] for call in run.calls))
+
+    def test_the_comment_listing_reaches_a_pull_request_the_listing_holds(self):
+        # Merged and updated before the checkpoint by the listing, recorded since by the comment listing.
+        prs = [pull(781, "MERGED", "2026-10-20T12:00:00Z", "2026-10-20T12:00:00Z",
+                    comments=[rec(781, 81, "2026-10-29T13:00:00Z", "recorded since")])]
+        since = {CP: [rec(781, 81, "2026-10-29T13:00:00Z", "x"), {"html_url": f"{REPO_URL}/9#issuecomment-1", "body": "Reviewed"}]}
+        with Checkout(discovery_world(prs, since_comments=since)) as c:
+            self.assertEqual([f"{PRL}/781#issuecomment-81"], fetched([self.assertDone(c.discover(), 0)]))
+
+
+class DiscoveryFailures(DiscoveryHarness):
+    """Each gh failure is named, never read as nothing there (#514 box 7, #1649)."""
+
+    PRS = [pull(721, "MERGED", "2026-10-29T14:00:00Z", comments=[rec(721, 21, "2026-10-29T13:00:00Z", "F_A")]),
+           pull(722, "MERGED", "2026-10-29T15:00:00Z", comments=[rec(722, 22, "2026-10-28T13:00:00Z", "F_B")])]
+
+    def test_each_gh_failure_is_named_and_what_was_read_is_fetched(self):
+        for key, said in (("prs", "the listing of pull requests into main: "), ("since", f"the listing of issue comments since {CP}: "),
+                          ("open", "the listing of the open Apply tickets: "), ("comments:722", "the comments and reviews of #722: "),
+                          ("reviews:722", "the comments and reviews of #722: ")):
+            pr_view = {"721": {"number": 721, "state": "MERGED", "mergedAt": "2026-10-29T14:00:00Z"}}
+            since = {CP: [rec(721, 21, "2026-10-29T13:00:00Z", "x")]}
+            with self.subTest(failure=key), Checkout(discovery_world(self.PRS, since_comments=since, pr_view=pr_view,
+                                                                     errors={key: "HTTP 502 " + key})) as c:
+                r = self.assertDone(c.discover(), 1)
+                self.assertUnread(r, said + ("`gh pr list` exited 1: " if key == "prs" else ""))
+                self.assertUnread(r, "HTTP 502 " + key)
+                self.assertIn(f"{PRL}/721#issuecomment-21", fetched([r]))
+
+    def test_a_failed_pull_request_view_is_named(self):
+        since = {CP: [rec(721, 21, "2026-10-29T13:00:00Z", "x")]}
+        world_ = discovery_world(self.PRS, since_comments=since, errors={"prs": "HTTP 502"})
+        world_["prView"] = {"721": {"error": "HTTP 502 viewing"}}
+        with Checkout(world_) as c:
+            self.assertUnread(self.assertDone(c.discover(), 1), "the comments and reviews of #721: `gh pr view` exited 1: HTTP 502 viewing")
+
+    def test_one_failure_of_many_reads_is_one_entry_naming_each(self):
+        prs = [pull(3000 + k, "OPEN") for k in range(40)]
+        errors = {f"comments:{3000 + k}": "HTTP 502 reading comments" for k in range(40)}
+        with Checkout(discovery_world(prs, since_comments={CP: []}, errors=errors)) as c:
+            r = self.assertDone(c.discover(), 1)
+        self.assertEqual(1, r["unreadCount"], r["unread"])
+        self.assertTrue(all(f"#{3000 + k}" in r["unread"][0] for k in range(40)))
+
+
+class DiscoveryRecordReader(DiscoveryHarness):
+    """The record line is the record reader's rule, tools/review_record.py loaded by path (#1694)."""
+
+    def test_the_record_reader_s_rule_picks_the_latest_record(self):
+        prs = [pull(791, "OPEN", comments=[rec(791, 1, "2026-10-29T13:00:00Z", "merge record"),
+                                           rec(791, 2, "2026-10-29T14:00:00Z", "hold record", verdict="hold")])]
+        the_world = discovery_world(prs, since_comments={CP: []})
+        with Checkout(the_world) as c:
+            self.assertEqual([f"{PRL}/791#issuecomment-2"], fetched([self.assertDone(c.discover(), 0)]))
+        # The same case in a checkout whose record reader's rule reads no hold: the reader follows it, so
+        # the record line has no spelling of its own here.
+        with tempfile.TemporaryDirectory() as directory:
+            tools = pathlib.Path(directory)
+            (tools / "follow_ups_reader.py").write_text(READER.read_text())
+            rule = (ROOT / "tools" / "review_record.py").read_text()
+            mutated = rule.replace('r"(?P<verdict>merge|hold)")', 'r"(?P<verdict>merge)")')
+            self.assertNotEqual(rule, mutated, "the record reader's rule was not found to mutate")
+            (tools / "review_record.py").write_text(mutated)
+            with Checkout(the_world, tools=tools) as c:
+                self.assertEqual([f"{PRL}/791#issuecomment-1"], fetched([self.assertDone(c.discover(), 0)]))
+
+
+class DiscoveryApplyAndOwnership(DiscoveryHarness):
+    def test_each_open_apply_ticket_is_cut_to_its_fields_and_raised_by_line(self):
+        body = "**Raised by:** #226, Q3, confirmed at https://example.invalid/c\n\nA long body " + "x" * 3000
+        issues = [{"number": 900, "title": "Apply Q3 of Overnight 2026-10-21 to #301", "body": body,
+                   "url": f"{REPO_URL}/900", "state": "OPEN", "author": {"login": ADAM, "name": "A"}, "labels": []},
+                  {"number": 901, "title": "The rest of Q4 of Overnight 2026-10-21 on #302", "body": "no line",
+                   "url": f"{REPO_URL}/901", "state": "OPEN", "author": {"login": "someone"}},
+                  {"number": 902, "title": "Something else", "body": body, "url": "u", "state": "OPEN", "author": {"login": ADAM}}]
+        with Checkout(discovery_world([], since_comments={CP: []}, open_issues=issues)) as c:
+            r = self.assertDone(c.discover(), 0)
+        self.assertEqual([{"number": 900, "title": "Apply Q3 of Overnight 2026-10-21 to #301", "url": f"{REPO_URL}/900",
+                           "state": "OPEN", "author": {"login": ADAM},
+                           "raisedBy": "**Raised by:** #226, Q3, confirmed at https://example.invalid/c"},
+                          {"number": 901, "title": "The rest of Q4 of Overnight 2026-10-21 on #302", "url": f"{REPO_URL}/901",
+                           "state": "OPEN", "author": {"login": "someone"}, "raisedBy": ""}], r["applyTickets"])
+        self.assertEqual(2, r["applyTicketsCount"])
+
+    def test_ownership_is_carried_with_its_byte_count(self):
+        text = "# Ownership — who owns what\n\n```\n/tools/ integrator\n```\n"
+        with Checkout(discovery_world([], since_comments={CP: []}), ownership=text) as c:
+            r = self.assertDone(c.discover(), 0)
+        self.assertEqual(text, r["ownership"])
+        self.assertEqual(len(text.encode("utf-8")), r["ownershipBytes"])
+        self.assertNotEqual(len(text), r["ownershipBytes"])
+
+
+class DiscoveryRunning(DiscoveryHarness):
+    """A read that runs out of time keeps its progress, says running, and finishes on the next call."""
+
+    def test_a_read_out_of_time_says_running_and_finishes_from_what_it_kept(self):
+        prs = [pull(810 + k, "OPEN", comments=[rec(810 + k, k, "2026-10-29T13:00:00Z", f"F{k}")]) for k in range(3)]
+        the_world = discovery_world(prs, since_comments={CP: []})
+        with Checkout(the_world) as whole:
+            once = self.assertDone(whole.discover(), 0)
+        with Checkout(the_world) as c:
+            statuses, reads = [], []
+            for _ in range(10):
+                run = c.discover("--seconds", "0")
+                statuses.append((run.record["status"], run.status))
+                reads += [call[-1] for call in run.calls if call[1:3] == ["api", "--paginate"] and "?since=" not in call[-1]]
+                if run.record["status"] == "done":
+                    break
+            self.assertEqual([("running", 3)] * 3 + [("done", 0)], statuses)
+            self.assertEqual(sorted(set(reads)), sorted(reads), "a pull request was read twice")
+            self.assertEqual(6, len(reads))
+            self.assertEqual({k: once[k] for k in ("counts", "fetch", "unread")}, {k: run.record[k] for k in ("counts", "fetch", "unread")})
+
+
+class DiscoveryPages(DiscoveryHarness):
+    """#1649's 322-pull-request backfill, moved here: its fetch index, paged within PAGE_BYTES."""
+
+    def test_a_backfill_of_322_pull_requests_pages_within_the_bound_and_sums_to_the_total(self):
+        prs = []
+        for k in range(322):
+            n, day = 1000 + k, f"{1 + k % 28:02d}"
+            recorded = k < 271
+            comments = [] if not recorded else [rec(n, 100 * n, f"2026-11-{day}T08:00:00Z", verdict="hold"),
+                                                rec(n, 100 * n + 1, f"2026-11-{day}T09:00:00Z", f"Backfill finding on #{n}")]
+            state = "OPEN" if k % 17 == 3 else "CLOSED" if k % 23 == 5 else "MERGED"
+            prs.append(pull(n, state, f"2026-11-{day}T1{k % 10}:00:00Z" if state == "MERGED" else "", comments=comments))
+        # With this checkout's OWNERSHIP.md and ten open Apply tickets, as a page carries them: each printed
+        # record stays within the 24,000 bytes morning_tests.mjs plays a courier's return under.
+        tickets = [{"number": 900 + k, "title": f"Apply Q{k} of Overnight 2026-12-0{1 + k % 9} to #{300 + k}",
+                    "body": f"**Raised by:** #226, Q{k} of Overnight 2026-12-01, confirmed at {REPO_URL}/226#issuecomment-{k}\n" + "x" * 2000,
+                    "url": f"{REPO_URL}/{900 + k}", "state": "OPEN", "author": {"login": ADAM}} for k in range(10)]
+        with Checkout(discovery_world(prs, open_issues=tickets), window=window_record(since=""),
+                      ownership=(ROOT / "OWNERSHIP.md").read_text(encoding="utf-8")) as c:
+            pages = c.pages()
+        for page in pages:
+            self.assertLessEqual(len(json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode()), 24000)
+        total = pages[0]["fetch"]["total"]
+        self.assertEqual(271, total)
+        self.assertGreater(len(pages), 1)
+        at = 0
+        for k, page in enumerate(pages, 1):
+            fetch = page["fetch"]
+            self.assertEqual((k, len(pages), total, at), (fetch["page"], fetch["pages"], fetch["total"], fetch["first"]))
+            self.assertLessEqual(len(json.dumps(fetch["entries"], separators=(",", ":")).encode()), PAGE_BYTES)
+            at += len(fetch["entries"])
+        self.assertEqual(total, at)
+        self.assertEqual([f"{PRL}/{1000 + k}#issuecomment-{100 * (1000 + k) + 1}" for k in range(271)], fetched(pages))
+
+    def test_a_page_past_the_last_is_named(self):
+        with Checkout(discovery_world([], since_comments={CP: []})) as c:
+            self.assertDone(c.discover(), 0)
+            run = c.discover(page=2)
+        self.assertEqual("page 2 was asked for, and the fetch index has 1", run.record["failed"])
+        self.assertEqual(1, run.status)
+
+
 # --- the shared fixture -------------------------------------------------------------------------
 # The scenarios that write the fixture: a window with a checkpoint, and a backfill with none.
 def fixture_records() -> dict:
@@ -512,6 +962,15 @@ def fixture_records() -> dict:
         "window": read(world(comments=checkpoints((ISSUE, [handover(ISSUE, 1, CP)])))),
         "backfill": read(world()),
     }
+    # The discovery step's record: one pull request reached by the window, its latest record holding
+    # the follow-ups table, with an open Apply ticket and an ownership file.
+    apply = [{"number": 900, "title": "Apply Q3 of Overnight 2026-10-21 to #301", "url": f"{REPO_URL}/900",
+              "body": "**Raised by:** #226, Q3, confirmed at https://example.invalid/c", "state": "OPEN",
+              "author": {"login": ADAM}}]
+    prs = [pull(811, "MERGED", "2026-10-29T12:00:00Z", comments=[rec(811, 1, "2026-10-29T11:00:00Z", "A finding")])]
+    with Checkout(discovery_world(prs, since_comments={CP: []}, open_issues=apply),
+                  ownership="```\n* integrator\n```\n") as c:
+        runs["discovery"] = c.discover()
     records = {}
     for name, run in runs.items():
         if run.record is None:
@@ -537,14 +996,24 @@ class FixtureKeys(unittest.TestCase):
                 self.assertEqual(sorted(fixture[name]), sorted(record),
                                  f"the reader's {name} record and {FIXTURE.name}'s differ in their keys: "
                                  "change the reader, the fixture and morning.js together")
-                self.assertEqual(sorted(fixture[name]["issues"]), sorted(record["issues"]))
+                for nested in ("issues", "window", "counts", "fetch", "progress"):
+                    if nested in record:
+                        self.assertEqual(sorted(fixture[name][nested]), sorted(record[nested]),
+                                         f"the reader's {name} record and {FIXTURE.name}'s differ in {nested}'s keys")
+                for listed in ("applyTickets", "listing"):
+                    for got, held in zip(record.get(listed, []), fixture[name].get(listed, [])):
+                        self.assertEqual(sorted(held), sorted(got), f"{name}'s {listed} entries differ in their keys")
+                if record.get("step") == "discovery":
+                    self.assertTrue(record["fetch"]["entries"] and fixture[name]["fetch"]["entries"])
+                    self.assertEqual(sorted(fixture[name]["fetch"]["entries"][0]), sorted(record["fetch"]["entries"][0]),
+                                     "the discovery record's fetch index entries differ in their keys")
 
 
 def write_fixture() -> None:
     note = ("The records tools/follow_ups_reader.py prints, for morning_tests.mjs to serve as the window "
-            "courier's returns (#1714). Written by running tools/follow_ups_reader_tests.py "
+            "and discovery couriers' returns (#1714, #1716). Written by running tools/follow_ups_reader_tests.py "
             "--write-fixture, which runs that companion's fixture scenarios (a window with a checkpoint, "
-            "a backfill with none) against its gh and date doubles, with its temporary directory replaced "
+            "a backfill with none, and a discovery read of one pull request) against its gh and date doubles, with its temporary directory replaced "
             f"by {FIXTURE_ROOT}. That companion's FixtureKeys fails when a record the reader prints and the "
             "one held here differ in a key, so a record's shape changes in the reader, this file and the "
             "script together.")

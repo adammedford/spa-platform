@@ -12,7 +12,9 @@ namespace Gateway.E2ETests.Stack;
 /// login hold that timed out, <see cref="Page"/> is what the page showed then (#1003): its URL with no
 /// query and its visible text, and the requests and console errors the page met during the hold (#1193),
 /// all through <see cref="Redacted.Text"/>; a run that did not stop there writes
-/// none, so a rerun's file never carries an earlier run's page beside its own verdict. No field can hold
+/// none, so a rerun's file never carries an earlier run's page beside its own verdict.
+/// <see cref="Clocks"/> holds each read's <see cref="ControlClock"/>, reruns included, the measure the
+/// clock margin is set from (#1708); a file written before it reads as having none. No field can hold
 /// a cookie, a token, a session key or a ticket.
 /// </summary>
 public sealed record RowEvidence(
@@ -23,7 +25,8 @@ public sealed record RowEvidence(
     string Reason,
     IReadOnlyList<string> Observations,
     IReadOnlyList<Attempt> Steps,
-    PageShown? Page = null);
+    PageShown? Page = null,
+    IReadOnlyList<ControlClock>? Clocks = null);
 
 /// <summary>What is left of a row's bounds (Q144, Q148).</summary>
 public sealed record RowBudget(int Attempts, TimeSpan Wall)
@@ -67,9 +70,10 @@ public sealed class ContinuityEvidence(string directory, ICommandRunner runner)
 
     /// <summary>
     /// Writes the row's file: this run's attempts and wall time added to the earlier file's, and this
-    /// run's steps after the earlier ones, and what the page showed if this run stopped at a timed-out hold.
+    /// run's steps after the earlier ones, what the page showed if this run stopped at a timed-out hold, and
+    /// this run's reads' clocks after the earlier ones.
     /// </summary>
-    public async Task<RowEvidence> WriteAsync(string row, RowResult result, IReadOnlyList<Attempt> attempts, TimeSpan wall, CancellationToken ct, PageShown? page = null)
+    public async Task<RowEvidence> WriteAsync(string row, RowResult result, IReadOnlyList<Attempt> attempts, TimeSpan wall, CancellationToken ct, PageShown? page = null, IReadOnlyList<ControlClock>? clocks = null)
     {
         RowEvidence? earlier = await EarlierAsync(row, ct);
         RowEvidence evidence = new(
@@ -80,7 +84,8 @@ public sealed class ContinuityEvidence(string directory, ICommandRunner runner)
             result.Reason,
             result.Observations,
             [.. earlier?.Steps ?? [], .. attempts],
-            page);
+            page,
+            [.. earlier?.Clocks ?? [], .. clocks ?? []]);
         Directory.CreateDirectory(Path.GetFullPath(directory));
         await File.WriteAllTextAsync(PathOf(row), JsonSerializer.Serialize(evidence, Json), ct);
         return evidence;

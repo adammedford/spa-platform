@@ -108,8 +108,9 @@ ref of an unmodified clone, never from a fork:
 operator scripts under `tools/scripts/`, the runbooks under `docs/runbooks/`, and the browser client
 under `client/`. Nothing promises that a reference stays as it is between refs.
 
-Nothing else is taken. To see the gateway work before adopting it, without AWS, run the hermetic
-cell from a clone, as `tests/e2e/README.md` shows.
+Nothing else is taken. What the unit supports, and what it does not, is
+[`contracts/support-statement.md`](contracts/support-statement.md). To see the gateway work before
+adopting it, without AWS, run the hermetic cell from a clone, as `tests/e2e/README.md` shows.
 
 Licensed under the Apache License, Version 2.0: see [LICENSE](LICENSE).
 

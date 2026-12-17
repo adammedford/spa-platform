@@ -53,7 +53,7 @@ public sealed class MethodAndLimitTests(MethodAndLimitTests.Cell cell) : IClassF
         public async ValueTask InitializeAsync()
         {
             CancellationToken ct = TestContext.Current.CancellationToken;
-            Harness = await Suite.StartAsync(ct: ct);
+            Harness = await GatewayHarness.StartAsync(ct: ct);
             Counts = CountedMetrics.Watch(Harness);
 
             using TestBrowser browser = Harness.CreateBrowser();
@@ -205,13 +205,19 @@ public sealed class MethodAndLimitTests(MethodAndLimitTests.Cell cell) : IClassF
         Assert.Equal(431, response.StatusCode);
         Assert.Empty(response.Body);
 
-        // And no stage logged any of it, because Kestrel answered before any stage ran. Swept over
-        // the log rather than over the status line, which could not have carried a request header's
-        // value in the first place (CODING_STANDARDS.md -> "An assertion must be able to fail").
-        Assert.NotEmpty(Harness.Log.Rendered);
-        Assert.DoesNotContain(
-            Harness.Log.Rendered, line => line.Contains(oversized, StringComparison.Ordinal));
+        // And no stage logged any of it, because Kestrel answered before any stage ran. Searched for
+        // over the log rather than over the status line, which could not have carried a request
+        // header's value in the first place (CODING_STANDARDS.md -> "An assertion must be able to
+        // fail"): the harness's search, on the rendered reading, with the header as a canary of its
+        // own kind (#1696). Its verdict fails a harness that rendered no line, and names a leak by
+        // kind and offset, never by its 40 KB.
+        SweepVerdict verdict = Harness.Sweep(LogReading.Rendered, new Canary(OversizedHeader, oversized));
+        Assert.Equal(1, verdict.SearchedByKind.GetValueOrDefault(OversizedHeader));
+        Assert.True(verdict.Failures.Count == 0, $"after the oversized header: {verdict}");
     }
+
+    /// <summary>The kind the oversized header is searched for under.</summary>
+    private const string OversizedHeader = "an oversized request header";
 
     [Fact]
     public async Task A_header_inside_the_limit_is_served()
