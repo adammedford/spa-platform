@@ -65,41 +65,41 @@ export const meta = {
 // verify agent and writes nothing. It fails only on a question number no questions comment yields; a
 // leading "no" is a normal override, listed and never a failure.
 //
-// Agent budget: seven in #78 -> "Agent budget"; #292 added the follow-ups reader and filer (nine),
-// #319 the comments index (ten), #514 the window reader (eleven); #1082 then split that budget by
-// pass. The morning pass (#1082): Replay 1, Verify 1, and Hand-over 1 comments index (#969) and 1
-// poster, or none when the hand-over is identical to the latest earlier
-// one: four, besides the one reader of the night's earlier hand-overs when there is one, started at most
-// VERIFIED_READS times in all, since the verified read reads again only what a return did not hold (#1694).
-// The issue lookup
-// is the Replay agent's first step, not an agent of its own. A re-run whose open pull request's
-// description names an older head than the branch's adds one, the description writer (#300). A
-// morning whose landing pull request is already merged (#661) takes the same four at most: Verify
-// reports the merge in place of steps 1 to 8, and no description writer runs. The after pass (#635
-// Q27): 1 cleanup agent, whose first step is the lookup, then Apply's 1 comments index, the body
-// readers, 1 classifier and at most maxParallel appliers in the bounded grouping, and 1 agent for the
-// After comment and the close, none when the comment is identical and the issue stays open: seven at
-// the default, besides the body readers, and the reader of the night's earlier After comments when there
-// are any (#969), each read through the verified read: VERIFIED_READS reads in all, so at most three
-// times the first read's readers, and a read again starts readers only for the comments still missing,
-// packed afresh. The body readers' cost rule (#661 Q24): the questions and Confirm comments are packed in
-// order toward a 24,000-byte body budget (BATCH_BYTES), one reader per batch, and a comment larger than
-// that is read alone; no total cap on the readers is imposed here. That is a packing target, not a hard
-// bound on a return's size, and not an exact one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
+// Agent budget: seven in #78 -> "Agent budget"; #292 added the follow-ups reader and filer (nine), #319
+// the comments index (ten), #514 the window reader (eleven); #1082 then split that budget by pass. The
+// morning pass (#1082): Replay 1, Verify 1, and Hand-over 1 comments index (#969) and 1 poster, or none
+// when the hand-over is identical to the latest earlier one: four, besides the one reader of the night's
+// earlier hand-overs when there is one, started at most VERIFIED_READS times in all, since the verified
+// read reads again only what a return did not hold (#1694). The issue lookup is the Replay agent's first
+// step, not an agent of its own. A re-run whose open pull request's description names an older head than
+// the branch's adds one, the description writer (#300). A morning whose landing pull request is already
+// merged (#661) takes the same four at most: Verify reports the merge in place of steps 1 to 8, and no
+// description writer runs. The after pass (#635 Q27): 1 cleanup agent, whose first step is the lookup,
+// then Apply's 1 comments index, the body readers, 1 classifier and at most maxParallel appliers in the
+// bounded grouping, and 1 agent for the After comment and the close, none when the comment is identical
+// and the issue stays open: seven at the default, besides the body readers, and the reader of the
+// night's earlier After comments when there are any (#969), each read through the verified read:
+// VERIFIED_READS reads in all, so at most three times the first read's readers, and a read again starts
+// readers only for the comments still missing, packed afresh. The body readers' cost rule (#661 Q24):
+// the questions and Confirm comments are packed in order toward a 24,000-byte body budget (BATCH_BYTES),
+// one reader per batch, and a comment larger than that is read alone; no total cap on the readers is
+// imposed here. That is a packing target, not a hard bound on a return's size, and not an exact
+// one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
 // tools/follow_ups_reader.py's window step, whose first step is the lookup (#514, #1714), and its
 // re-asks, at most COURIER_READS - 1 more when a return is not held; 1 discovery courier per page of the
-// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running answers,
-// set from the 322-pull-request backfill extrapolated from measured gh reads (see the constant); one
-// record reader per batch of the latest records it indexed, at most 1 filer (#292), then 1 comments index,
-// and 1 poster, or none when the follow-ups comment is identical with the discovery clock masked: six,
-// besides the couriers' re-asks, the pages past the first, the record readers and the one reader of the
-// night's earlier follow-ups comments when there is one, started at most VERIFIED_READS times. A page holds whole entries
-// within 16,000 bytes, about eighty, so a night reads one page and one batch of records or none, and a
-// backfill, with no checkpoint, a few pages (2026-12-10: 322 pull requests, 271 of them with a table, four
-// pages of at most 18 KB a record in the reader's companion) where it started about fifteen part readers before #1716, and about
-// twenty batches (#514: 455 KB of latest records with a table on 2026-10-31). A window record that says
-// the read failed runs no discovery (#1649), and a window courier whose return is never held halts the
-// pass after it (#1714).
+// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running
+// answers, set from the 322-pull-request backfill extrapolated from measured gh reads (see the
+// constant); one record reader per batch of the latest records it indexed, at most 1 filer (#292), then
+// 1 comments index, and 1 poster, or none when the follow-ups comment is identical with the discovery
+// clock masked: six, besides the couriers' re-asks, the pages past the first, the record readers and the
+// one reader of the night's earlier follow-ups comments when there is one, started at most
+// VERIFIED_READS times. A page holds whole entries within 16,000 bytes, about eighty, so a night reads
+// one page and one batch of records or none, and a backfill, with no checkpoint, a few pages
+// (2026-12-10: 322 pull requests, 271 of them with a table, four pages of at most 18 KB a record in the
+// reader's companion) where it started about fifteen part readers before #1716, and about twenty batches
+// (#514: 455 KB of latest records with a table on 2026-10-31). A window record that says the read failed
+// runs no discovery (#1649), and a window courier whose return is never held halts the pass after it
+// (#1714).
 //
 // A second hand-over on one night (#969). A pass run twice posted its whole hand-over twice: #799
 // carries a "## Morning 2026-11-04" of 46 KB and a second of 42 KB, and 15 comments across the tracker
@@ -387,9 +387,9 @@ const courierRead = async ({ command, subject, lists, hold, reader, label, phase
 
 // ---------------------------------------------------------------- the verified read (#1694)
 // A verified read holds each text a reader session returns to an index the script read separately
-// (GLOSSARY.md -> "Verified read"). This section is written to be copied whole into review-queue, whose
-// twin check will hold the two equal by text (#1694, ticket 5), and names nothing of this script but run
-// and parallel, which every script here has.
+// (GLOSSARY.md -> "Verified read"). The comments Apply reads and the night's earlier hand-overs are read
+// through it (#1694). It names nothing of this script but run and parallel, which every script here has,
+// so another script that reads text it cannot read itself can take it whole.
 //   verifiedRead({ entries, ask, schema, budget, label, phase }) -> { texts, extras, unread }
 // - entries: [{ key, bytes, tail, head, ...fields }] as an index's jq printed them: the text's UTF-8 bytes,
 //   how many newlines it ends in, and its first VERIFIED_HEAD characters ('' when the index carries none).

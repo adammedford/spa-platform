@@ -2778,9 +2778,15 @@ try {
       if (/Apply: dry, no Confirm comment/.test(r.result.handover.text) || Object.keys(r.result.apply.answers).length) fail(`${label}: the hand-over reads an unread issue as one with no Confirm comment`)
       if (served.indexEntry && r.labels.some((l) => l.startsWith('comments-batch:'))) fail(`${label}: bodies were read against an index already refused: ${r.labels.join(', ')}`)
     }
-    // The tail's edges: 0 and a body that is nothing but newlines are both counts the jq prints, so neither is refused.
-    const onlyNewlines = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([...QUESTIONS, CONFIRM, comment(98, '\n\n', '2026-10-21T08:00:00Z')]) })
-    if (onlyNewlines.result.refusals.some((x) => /comments index/.test(x))) fail(`a body of newlines alone, or a tail of 0: refused: ${JSON.stringify(onlyNewlines.result.refusals)}`)
+    // The tail's edges: 0 and a body that is nothing but newlines are both counts the jq prints, so neither is
+    // refused. The verified read's range check sees only the comments pickedOf picks, so the body of newlines
+    // is HEAD_CHARS long or more: its head is undecidable, it is picked, and its tail equals its bytes.
+    const NEWLINES = `${URL(ISSUE)}#issuecomment-98`
+    const onlyNewlines = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([...QUESTIONS, CONFIRM, comment(98, '\n'.repeat(250), '2026-10-21T08:00:00Z')]) })
+    const NEWLINES_AT = String(QUESTIONS.length + 1)
+    const batchAt = (c) => ((/\.comments\[([\d,]+)\]/.exec(String(c.prompt)) || [])[1] || '').split(',')
+    if (!onlyNewlines.calls.some((c) => c.label.startsWith('comments-batch:') && batchAt(c).includes(NEWLINES_AT))) fail(`a body of newlines alone: no body reader read it, so its tail was never held to its bytes: ${onlyNewlines.labels.join(', ')}`)
+    if (onlyNewlines.result.refusals.some((x) => x.includes(NEWLINES) || /its index entry has tail/.test(x))) fail(`a body of newlines alone, or a tail of 0: refused: ${JSON.stringify(onlyNewlines.result.refusals)}`)
     // The reader's schema says the same, so a reader is told before the script has to refuse it.
     const entry = stopped.calls.find((c) => c.label === 'comments').schema.properties.issue.properties.comments.items
     const sound = { author: 'a', createdAt: 'b', url: 'u', bytes: 1, head: 'h' }
