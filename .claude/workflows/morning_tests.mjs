@@ -406,7 +406,13 @@ const jsonAfter = (prompt, marker) => {
 //           filerDrops: [title], filerUnreachable,
 //           replay: {pending, renamed, stoppedAt, reason}, the Replay agent's own fields as it returned them,
 //           rewrite: [issue], after: {...}, refresh: the description writer's return (#300), nothingFrom: [label], the agents that return nothing,
-//           as a failed agent does }
+//           as a failed agent does,
+//           readFault: { <label>: knob }, one reader of a verified read bent on that one read (#1694): 'throw',
+//           'error', 'empty' (no item and no error), 'standin' (each text a pointer to a file, error ''),
+//           'stranger' (an item under a key not asked for beside those asked for), 'leftout' (the last item
+//           returned under a key not asked for), 'short' or 'long' (each text a character short or long before
+//           its trailing newlines), 'tail' (each text's trailing newlines dropped), 'trim' (each text's
+//           trailing whitespace dropped), 'author' (each item under another account) }
 function stub(env, scriptArgs, served) {
   const calls = []
   const inFlight = {}
@@ -414,6 +420,25 @@ function stub(env, scriptArgs, served) {
   globalThis.phase = () => {}
   globalThis.log = (m) => { env.logs = env.logs || []; env.logs.push(String(m)) }
   globalThis.parallel = (fns) => Promise.all(fns.map((f) => f().catch((e) => { env.thrown.push(e); return null })))
+  // A verified read's return (#1694): its comments as items keyed by URL, bent by served.readFault[label].
+  const itemsOf = (label, comments) => {
+    const items = comments.map((c) => ({ key: c.url, text: c.body, author: c.author, createdAt: c.createdAt }))
+    const knob = (served.readFault || {})[label] || ''
+    const each = (f) => items.map((i) => ({ ...i, text: f(i.text) }))
+    if (knob === 'throw') throw new Error('the reader session ended before it returned')
+    if (knob === 'error') return { items: [], error: 'HTTP 502 from gh' }
+    if (knob === 'empty') return { items: [], error: '' }
+    if (knob === 'standin') return { items: each(() => 'FILE: the comment is written to /tmp/reader-output.json'), error: '' }
+    if (knob === 'stranger') return { items: [...items, { ...items[0], key: `${items[0].key}-stranger` }], error: '' }
+    if (knob === 'leftout') return { items: [...items.slice(0, -1), { ...items[items.length - 1], key: `${items[items.length - 1].key}-stranger` }], error: '' }
+    if (knob === 'short') return { items: each((t) => t.replace(/[^\n](\n*)$/, '$1')), error: '' }
+    if (knob === 'long') return { items: each((t) => t.replace(/(\n*)$/, 'x$1')), error: '' }
+    if (knob === 'tail') return { items: each((t) => t.replace(/\n+$/, '')), error: '' }
+    if (knob === 'trim') return { items: each((t) => t.trimEnd()), error: '' }
+    if (knob === 'author') return { items: items.map((i) => ({ ...i, author: 'someone-else' })), error: '' }
+    if (knob) throw new Error(`readFault: no knob ${knob}`)
+    return { items, error: '' }
+  }
   globalThis.agent = async (prompt, opts) => {
     const label = opts.label
     const cls = label.startsWith('apply:commit') ? 'commit' : label.startsWith('apply:tracker') ? 'tracker' : 'other'
@@ -447,7 +472,7 @@ function stub(env, scriptArgs, served) {
         const issue = served.issue === undefined ? issueWith([...QUESTIONS, CONFIRM]) : served.issue
         const indexed = [...(issue ? issue.comments : []), ...(env.fuPosted || [])].map((c) => ({ author: c.author, createdAt: c.createdAt, url: c.url, bytes: Buffer.byteLength(c.body), tail: /\n*$/.exec(c.body)[0].length, head: c.body.slice(0, 200) })).map((c) => (served.indexEntry && c.url.endsWith('#issuecomment-1') ? served.indexEntry(c) : c))
         out = { issue: { number: served.commentsIssue || (issue ? issue.number : 0), comments: indexed }, error: served.commentsError || '' }
-      } else if (/^handover-read(-retry\d+)?$/.test(label)) {
+      } else if (/^handover-read:\d+(-retry\d+)?$/.test(label)) {
         // The earlier hand-overs' reader (#969): the comments its prompt's jq names, verbatim.
         // served.handoverMangle: a reader that drops each body's last character, as a changed read would;
         // 'newline': one that drops one trailing newline and nothing else (#1084); 'reread-newline': one
@@ -463,10 +488,10 @@ function stub(env, scriptArgs, served) {
           : served.handoverMangle === 'reread-newline' ? { ...c, body: '=' + c.body.slice(1) }
             : served.handoverMangle ? { ...c, body: c.body.slice(0, -1) } : c
         const all = [...(issue ? issue.comments : []), ...(env.fuPosted || [])]
-        out = { comments: at.map((i) => all[i]).map(bend), error: '' }
+        out = itemsOf(label, at.map((i) => all[i]).map(bend))
       } else if (label.startsWith('comments-batch:')) {
         // A batch reader: the comments its prompt's jq names, verbatim. served.batchSwap: a reader
-        // that returns another comment than the one named.
+        // that returns, at each place, the comment after the one named there.
         const issue = served.issue === undefined ? issueWith([...QUESTIONS, CONFIRM]) : served.issue
         const at = /\.comments\[([\d,]+)\]/.exec(prompt)[1].split(',').map(Number)
         // served.mangle: 'first' drops the **Q<n>.** marker from every question body the batch reader
@@ -485,7 +510,7 @@ function stub(env, scriptArgs, served) {
           : c.url.endsWith('#issuecomment-1') && served.mangle === 'cut-newline' ? { ...c, body: c.body.replace(/[^\n](\n*)\n$/, '$1') }
           : c.url.endsWith('#issuecomment-1') && served.mangle === 'refill' ? { ...c, body: c.body.replace(/[^\n](\n*)$/, '$1\n') }
           : served.mangle === 'newline' || (served.mangle === 'reread-newline' && retried) ? { ...c, body: c.body.replace(/\n$/, '') } : marker(c)
-        out = { comments: at.map((i) => mangled(issue.comments[served.batchSwap ? (i + 1) % issue.comments.length : i])), error: '' }
+        out = itemsOf(label, at.map((i) => mangled(issue.comments[served.batchSwap ? (i + 1) % issue.comments.length : i])))
       } else if (label === 'verify') {
         const v = served.verify || {}
         // The report's tickets (#971), read as the prompt says, by the real tools/retro_record.py on the
@@ -739,7 +764,11 @@ function stub(env, scriptArgs, served) {
         // Posts the After comment and closes the issue only when its prompt says CLOSE: true.
         // served.afterHanded: fields of its return, as a hand-over agent that closed anyway would.
         out = { url: `${URL(ISSUE)}#issuecomment-98`, posted: jsonAfter(prompt, 'POST') !== false, closed: jsonAfter(prompt, 'CLOSE') === true, reason: '', ...(served.afterHanded || {}) }
-      } else throw new Error(`unexpected agent label ${label}`)
+      } else {
+        // Recorded before it is thrown: a verified read catches a reader's throw as a fault to read again.
+        env.schemaFailures.push(`unexpected agent label ${label}`)
+        throw new Error(`unexpected agent label ${label}`)
+      }
       // The harness's return limit (#1649): a courier whose return is over RETURN_BYTES returns as the two
       // readers on 2026-12-10 did, an error and no record. That return is still what the schema asks for.
       const overflowed = OVERFLOWING(label) && Buffer.byteLength(JSON.stringify(out)) > RETURN_BYTES
@@ -749,7 +778,7 @@ function stub(env, scriptArgs, served) {
       }
       const dropped = label === 'verify' ? (served.verifyDrop || []).map((f) => `$.${f}: missing`) : []
       // served.indexEntry bends the index past its schema on purpose; the script's own guard is what answers it (#1098).
-      const bad = validate(opts.schema, out).filter((b) => !dropped.includes(b) && !(label === 'comments' && served.indexEntry && /\.tail: /.test(b)))
+      const bad = validate(opts.schema, out).filter((b) => !dropped.includes(b) && !(label === 'comments' && served.indexEntry && /\.(tail|bytes): /.test(b)))
       if (bad.length) env.schemaFailures.push(`${label}: ${bad.slice(0, 3).join('; ')}`)
       for (const x of prompt.matchAll(/^OUTPUT FILE: (\S+)$/gm)) {
         fs.mkdirSync(path.dirname(x[1]), { recursive: true })
@@ -2686,14 +2715,14 @@ try {
     if (!first.labels.some((l) => /^comments-batch:\d+-retry1$/.test(l))) fail(`a changed body: no re-read: ${first.labels.join(', ')}`)
     if (first.result.refusals.length || !first.result.apply.answers[4]) fail(`a changed body, faithful on re-read: not read: ${JSON.stringify(first.result.refusals)}`)
     const always = await execute(newRepo(), AFTER_ARGS, { mangle: 'always' })
-    if (!always.result.refusals.some((x) => x.includes(`${URL(ISSUE)}#issuecomment-1 was not returned as the index shows it after 2 re-reads`))) fail(`a body changed on every read: not refused by its URL: ${JSON.stringify(always.result.refusals)}`)
+    if (!always.result.refusals.some((x) => x.includes(`${URL(ISSUE)}#issuecomment-1: `) && x.includes(', on the last of 3 reads'))) fail(`a body changed on every read: not refused by its URL: ${JSON.stringify(always.result.refusals)}`)
     if (!always.labels.includes('comments-batch:1-retry2') || always.labels.some((l) => /-retry3$/.test(l))) fail(`a body changed on every read: not re-read exactly twice: ${always.labels.join(', ')}`)
     // Each of the index's two fields is checked on its own: a body of the same bytes with another head, and
     // one with the same head and another length, are each refused.
     const head = await execute(newRepo(), AFTER_ARGS, { mangle: 'head' })
-    if (!head.result.refusals.some((x) => /#issuecomment-1 was not returned .*: its first characters differ from the index/.test(x))) fail(`a body with the same bytes and another head: not refused: ${JSON.stringify(head.result.refusals)}`)
+    if (!head.result.refusals.some((x) => /#issuecomment-1: its first characters differ from the index, on the last of 3 reads/.test(x))) fail(`a body with the same bytes and another head: not refused: ${JSON.stringify(head.result.refusals)}`)
     const tail = await execute(newRepo(), AFTER_ARGS, { mangle: 'tail' })
-    if (!tail.result.refusals.some((x) => /#issuecomment-1 was not returned .*: \d+ bytes returned, \d+ in the index/.test(x))) fail(`a body with the same head and another length: not refused: ${JSON.stringify(tail.result.refusals)}`)
+    if (!tail.result.refusals.some((x) => /#issuecomment-1: \d+ bytes returned, \d+ in the index, on the last of 3 reads/.test(x))) fail(`a body with the same head and another length: not refused: ${JSON.stringify(tail.result.refusals)}`)
     // The refusal's first count is what the reader returned, not what the restore made of it (#1097; #1084's
     // diagnosis rested on that number). 260 returned of 262 with tail 2 restores to 261; a return of 262 that
     // restores to 261 would otherwise read as 262 against 262. A fault no restore touched keeps the two-count
@@ -2703,12 +2732,13 @@ try {
     if (Buffer.byteLength(sized.body) !== 262 || !sized.body.endsWith('x\n\n')) fail(`#1097: the fixture is ${Buffer.byteLength(sized.body)} bytes, not 262 ending in two newlines`)
     const sizedIssue = issueWith([sized, ...QUESTIONS.slice(1), CONFIRM])
     for (const [why, served, count] of [
-      ['a re-read that returns 260 of 262', { mangle: 'cut-newline' }, `: 260 bytes returned, 261 with its trailing newlines set to the index\'s 2, 262 in the index`],
-      ['a first read that returns 260 of 262', { mangle: 'cut-newline', nothingFrom: ['comments-batch:1-retry1', 'comments-batch:1-retry2'] }, `: 260 bytes returned, 261 with its trailing newlines set to the index\'s 2, 262 in the index`],
-      ['a read that returns 262 of 262 and restores to 261', { mangle: 'refill' }, `: 262 bytes returned, 261 with its trailing newlines set to the index\'s 2, 262 in the index`],
+      ['a re-read that returns 260 of 262', { mangle: 'cut-newline' }, `: 260 bytes returned, 261 with its trailing newlines set to the index\'s 2, 262 in the index, on the last of 3 reads`],
+      // The last read's fault is the one named (#1694): re-reads that return nothing name that.
+      ['a first read that returns 260 of 262, and re-reads that return nothing', { mangle: 'cut-newline', nothingFrom: ['comments-batch:1-retry1', 'comments-batch:1-retry2'] }, ': returned nothing, on the last of 3 reads'],
+      ['a read that returns 262 of 262 and restores to 261', { mangle: 'refill' }, `: 262 bytes returned, 261 with its trailing newlines set to the index\'s 2, 262 in the index, on the last of 3 reads`],
     ]) {
       const r = await execute(newRepo(), AFTER_ARGS, { issue: sizedIssue, ...served })
-      if (!r.result.refusals.some((x) => x.includes(`${URL(ISSUE)}#issuecomment-1 was not returned`) && x.includes(count))) fail(`#1097: ${why}: the refusal does not read "${count}": ${JSON.stringify(r.result.refusals)}`)
+      if (!r.result.refusals.some((x) => x.includes(`${URL(ISSUE)}#issuecomment-1${count}`))) fail(`#1097: ${why}: the refusal does not read "${count}": ${JSON.stringify(r.result.refusals)}`)
     }
     // A reader that drops one trailing newline (#1071, #1084): the index counts the newlines a body ends in
     // and the script gives the body them back, with no re-read. A body that differs elsewhere is still refused.
@@ -2730,13 +2760,17 @@ try {
       ['a reader that returns nothing', { nothingFrom: ['comments'] }, /the comments reader returned nothing/],
       ['a reader that reports an error', { commentsError: 'HTTP 502' }, /could not read the comments of #226: HTTP 502/],
       ['a reader that read another issue', { commentsIssue: 98 }, /read the comments of #98, not #226/],
-      // An index whose tail the restore cannot use names the field and the comment, and no body is read (#1098).
-      ['an index with no tail', { indexEntry: ({ tail: _, ...c }) => c }, /comments index of #226 .*#issuecomment-1 has no tail/],
-      ['an index with a negative tail', { indexEntry: (c) => ({ ...c, tail: -1 }) }, /comments index of #226 .*#issuecomment-1 has tail -1/],
-      ['an index with a fractional tail', { indexEntry: (c) => ({ ...c, tail: 1.5 }) }, /comments index of #226 .*#issuecomment-1 has tail 1\.5/],
-      ['an index with a tail past its bytes', { indexEntry: (c) => ({ ...c, tail: c.bytes + 1 }) }, /comments index of #226 .*#issuecomment-1 has tail \d+/],
-      ['a body reader that returns nothing', { nothingFrom: ['comments-batch:1'] }, /were not all read: batch 1 \(.*\) returned nothing/],
-      ['a body reader that returns another comment', { batchSwap: true }, /were not all read: batch 1 returned .*, not /],
+      // An index entry whose bytes or tail the restore cannot use names the field and the comment, and the
+      // verified read reads no body (#1098, #1694).
+      ['an index with no tail', { indexEntry: ({ tail: _, ...c }) => c }, /#issuecomment-1: its index entry has no tail, so nothing was read/],
+      ['an index with a negative tail', { indexEntry: (c) => ({ ...c, tail: -1 }) }, /#issuecomment-1: its index entry has tail -1, so nothing was read/],
+      ['an index with a fractional tail', { indexEntry: (c) => ({ ...c, tail: 1.5 }) }, /#issuecomment-1: its index entry has tail 1\.5, so nothing was read/],
+      ['an index with a tail past its bytes', { indexEntry: (c) => ({ ...c, tail: c.bytes + 1 }) }, /#issuecomment-1: its index entry has tail \d+, so nothing was read/],
+      ['an index with no bytes', { indexEntry: ({ bytes: _, ...c }) => c }, /#issuecomment-1: its index entry has no bytes, so nothing was read/],
+      ['an index with negative bytes', { indexEntry: (c) => ({ ...c, bytes: -1 }) }, /#issuecomment-1: its index entry has bytes -1, so nothing was read/],
+      ['an index with fractional bytes', { indexEntry: (c) => ({ ...c, bytes: 2.5 }) }, /#issuecomment-1: its index entry has bytes 2\.5, so nothing was read/],
+      // A comment the read never returns under its key, every read, is named as left out (#1694).
+      ['a body reader that returns another comment', { batchSwap: true }, /#issuecomment-9: was left out of the return, on the last of 3 reads/],
     ]) {
       const r = await execute(newRepo(), AFTER_ARGS, served)
       if (!r.result.refusals.some((x) => named.test(x)) || !named.test(r.result.handover.text)) fail(`${label}: not named in the refusals and the hand-over: ${JSON.stringify(r.result.refusals)}`)
@@ -2744,15 +2778,110 @@ try {
       if (/Apply: dry, no Confirm comment/.test(r.result.handover.text) || Object.keys(r.result.apply.answers).length) fail(`${label}: the hand-over reads an unread issue as one with no Confirm comment`)
       if (served.indexEntry && r.labels.some((l) => l.startsWith('comments-batch:'))) fail(`${label}: bodies were read against an index already refused: ${r.labels.join(', ')}`)
     }
-    // The tail's edges: 0 and a body that is nothing but newlines are both counts the jq prints, so neither is refused.
-    const onlyNewlines = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([...QUESTIONS, CONFIRM, comment(98, '\n\n', '2026-10-21T08:00:00Z')]) })
-    if (onlyNewlines.result.refusals.some((x) => /comments index/.test(x))) fail(`a body of newlines alone, or a tail of 0: refused: ${JSON.stringify(onlyNewlines.result.refusals)}`)
+    // The tail's edges: 0 and a body that is nothing but newlines are both counts the jq prints, so neither is
+    // refused. The verified read's range check sees only the comments pickedOf picks, so the body of newlines
+    // is HEAD_CHARS long or more: its head is undecidable, it is picked, and its tail equals its bytes.
+    const NEWLINES = `${URL(ISSUE)}#issuecomment-98`
+    const onlyNewlines = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([...QUESTIONS, CONFIRM, comment(98, '\n'.repeat(250), '2026-10-21T08:00:00Z')]) })
+    const NEWLINES_AT = String(QUESTIONS.length + 1)
+    const batchAt = (c) => ((/\.comments\[([\d,]+)\]/.exec(String(c.prompt)) || [])[1] || '').split(',')
+    if (!onlyNewlines.calls.some((c) => c.label.startsWith('comments-batch:') && batchAt(c).includes(NEWLINES_AT))) fail(`a body of newlines alone: no body reader read it, so its tail was never held to its bytes: ${onlyNewlines.labels.join(', ')}`)
+    if (onlyNewlines.result.refusals.some((x) => x.includes(NEWLINES) || /its index entry has tail/.test(x))) fail(`a body of newlines alone, or a tail of 0: refused: ${JSON.stringify(onlyNewlines.result.refusals)}`)
     // The reader's schema says the same, so a reader is told before the script has to refuse it.
     const entry = stopped.calls.find((c) => c.label === 'comments').schema.properties.issue.properties.comments.items
     const sound = { author: 'a', createdAt: 'b', url: 'u', bytes: 1, head: 'h' }
     if (validate(entry, { ...sound, tail: 0 }).length) fail(`the index schema refuses a tail of 0: ${JSON.stringify(validate(entry, { ...sound, tail: 0 }))}`)
     if (!validate(entry, sound).length) fail('the index schema does not require tail')
     if (!validate(entry, { ...sound, tail: -1 }).length) fail('the index schema allows a negative tail')
+  }
+
+  // 19aa. The verified read's fault table (#1694), played through whole after-pass runs for both of its
+  //       callers there: Apply's read of the questions and Confirm comments (comments-batch) and the read of
+  //       the night's earlier After comment (handover-read). Each row bends the first read of both and leaves
+  //       the second whole: Apply sorts the comments and the After comment goes out as a delta. The same row
+  //       on every read names each comment with its last fault, and both callers fail closed: Apply sorts
+  //       nothing and the After comment is posted whole. The Confirm comment and the earlier After comment
+  //       end in a space before their newline, so a reader that drops trailing whitespace is caught.
+  checks++
+  {
+    const AT_CONFIRM = `${URL(ISSUE)}#issuecomment-95`
+    const AT_AFTER = `${URL(ISSUE)}#issuecomment-97`
+    const A1 = afterText(await afterRun({ after: { ci: 'red' } }))
+    const spaced = (c) => ({ ...c, body: c.body.replace(/\n*$/, '') + ' \n' })
+    const night = issueWith([...AFTER_NIGHT.comments.map((c) => (c.url === AT_CONFIRM ? spaced(c) : c)), spaced(comment(97, `${A1}\n`, '2026-10-22T09:00:00Z'))])
+    if (!night.comments.some((c) => c.url === AT_CONFIRM && c.body.endsWith(' \n')) || !night.comments.some((c) => c.url === AT_AFTER && c.body.endsWith(' \n'))) fail('#1694: the fault table\'s fixture holds no comment ending in a space')
+    const READS = ['', '-retry1', '-retry2']
+    const knobs = (knob, reads) => (knob === 'nothing'
+      ? { nothingFrom: reads.flatMap((r) => [`comments-batch:1${r}`, `handover-read:1${r}`]) }
+      : { readFault: Object.fromEntries(reads.flatMap((r) => [[`comments-batch:1${r}`, knob], [`handover-read:1${r}`, knob]])) })
+    // CI is green here and was red under the earlier After comment, so a delta is due.
+    const run = (served) => afterRun({ issue: night, ...served })
+    const applyRefusal = (r) => r.result.refusals.find((x) => /were not all read/.test(x)) || ''
+    const hoRefusal = (r) => r.result.refusals.find((x) => /earlier hand-over/.test(x)) || ''
+    const COUNT = /: \d+ bytes returned, (\d+ with its trailing newlines set to the index's \d+, )?\d+ in the index, on the last of 3 reads/
+    // [row, knob, the last fault named on every read: a pattern for the Confirm comment and the After comment, or null for no fault]
+    for (const [row, knob, named] of [
+      ['nothing', 'nothing', /: returned nothing, on the last of 3 reads/],
+      ['a throw', 'throw', /: threw: the reader session ended before it returned, on the last of 3 reads/],
+      ['an error', 'error', /: returned an error: HTTP 502 from gh, on the last of 3 reads/],
+      ['empty but well-formed', 'empty', /: returned no item and no error, on the last of 3 reads/],
+      ['a key left out', 'leftout', /: was left out of the return, on the last of 3 reads/],
+      ['a stand-in for the text', 'standin', COUNT],
+      ['a short text', 'short', COUNT],
+      ['a long text', 'long', COUNT],
+      ['a dropped trailing space', 'trim', COUNT],
+      ['a key not asked for', 'stranger', null],
+      ['a short tail', 'tail', null],
+    ]) {
+      const once = await run(knobs(knob, ['']))
+      const retried = once.labels.filter((l) => /-retry\d+$/.test(l))
+      if (applyRefusal(once) || !Object.keys(once.result.apply.answers).length || !once.labels.includes('classify')) fail(`#1694 ${row}, on the first read: Apply did not sort the comments the second read returned whole: ${applyRefusal(once)} ${once.labels.join(', ')}`)
+      if (hoRefusal(once) || once.result.handover.mode !== 'delta') fail(`#1694 ${row}, on the first read: the After comment went out ${once.result.handover.mode}, not as a delta: ${hoRefusal(once)}`)
+      if (named && !(retried.includes('comments-batch:1-retry1') && retried.includes('handover-read:1-retry1') && retried.length === 2)) fail(`#1694 ${row}, on the first read: not read again exactly once for each caller: ${once.labels.join(', ')}`)
+      if (!named && retried.length) fail(`#1694 ${row}: read again, though it is no fault: ${once.labels.join(', ')}`)
+      if (!named) continue
+      const always = await run(knobs(knob, READS))
+      const ar = applyRefusal(always)
+      const hr = hoRefusal(always)
+      const at = (x, url) => { const i = x.indexOf(`${url}: `); return i < 0 ? '' : x.slice(i + url.length).split(/; (?=https:)/)[0] }
+      if (!named.test(at(ar, AT_CONFIRM))) fail(`#1694 ${row}, on every read: Apply's refusal does not name ${AT_CONFIRM} with its last fault: ${ar}`)
+      if (Object.keys(always.result.apply.answers).length || always.labels.includes('classify') || APPLIERS(always.labels).length) fail(`#1694 ${row}, on every read: Apply sorted or applied: ${always.labels.join(', ')}`)
+      if (!named.test(at(hr, AT_AFTER)) || always.result.handover.mode !== 'whole' || afterText(always) !== always.result.handover.text) fail(`#1694 ${row}, on every read: the After comment went out ${always.result.handover.mode}, or the refusal does not name ${AT_AFTER} with its last fault: ${hr}`)
+      // The budget (box 7): each reader starts VERIFIED_READS times in all, and the return counts them.
+      const readers = (p) => always.labels.filter((l) => l.startsWith(p)).length
+      if (readers('comments-batch:') !== 3 || readers('handover-read:') !== 3 || always.labels.filter((l) => !/^(comments-batch|handover-read):/.test(l)).length > 7 || always.result.agents !== always.labels.length) fail(`#1694 ${row}, on every read: the after pass started ${always.labels.join(', ')}, and counts ${always.result.agents}`)
+    }
+    // The header's agent budget states the bound the runs above count: each reader of a verified read, in the
+    // morning, after and follow-ups passes, started VERIFIED_READS times at most, and VERIFIED_READS is 3.
+    const src = fs.readFileSync(scriptPath, 'utf8')
+    const budgetText = (/^\/\/ Agent budget:([\s\S]*?)\n\/\/\n/m.exec(src) || [])[1] || ''
+    if ((/^const VERIFIED_READS = (\d+)$/m.exec(src) || [])[1] !== '3' || (budgetText.match(/VERIFIED_READS/g) || []).length !== 3) fail(`#1694: the header's agent budget does not name VERIFIED_READS for the hand-over, body and follow-ups readers, or VERIFIED_READS is not the 3 reads counted: ${budgetText.slice(0, 200)}`)
+    // A read again asks only for what is still missing, packed by the same budget: a key left out on the
+    // first read of a two-batch night is read again alone, and the batch that came back whole is not.
+    const big = (n, kb) => comment(20 + n, `## Questions: ${cite(300 + n)}, issue-${300 + n}, Big ticket ${n}\n\n**Q${n}.** Big?\nRecommended: Yes.\n${PRE}\n${'x'.repeat(kb * 1000)}\n`, `2026-10-21T06:00:0${n}Z`)
+    const two = await execute(newRepo(), AFTER_ARGS, { issue: issueWith([big(1, 10), big(2, 10), big(3, 30), CONFIRM]), readFault: { 'comments-batch:1': 'leftout' } })
+    const again = two.labels.filter((l) => /^comments-batch:\d+-retry\d+$/.test(l))
+    if (again.join() !== 'comments-batch:1-retry1' || (/\.comments\[([\d,]+)\]/.exec(two.prompt('comments-batch:1-retry1')) || [])[1] !== '1' || applyRefusal(two)) fail(`#1694: a key left out of one batch of three was not read again alone: ${two.labels.join(', ')}; ${two.prompt('comments-batch:1-retry1').match(/\.comments\[[^\]]*\]/)}; ${applyRefusal(two)}`)
+    // The re-read is told what the last read returned.
+    if (!two.prompt('comments-batch:1-retry1').includes(`${URL(ISSUE)}#issuecomment-22: was left out of the return`)) fail('#1694: the read again is not told what the last read returned')
+    // The batch prompt's jq, run on gh's own shape, prints the items the verified read holds: each comment's
+    // URL as its key and its body as its text, byte for byte, with its author and time.
+    const jqOf = /--jq '([^']*)'/.exec(two.prompt('comments-batch:1'))
+    const fromGh = JSON.stringify({ comments: [
+      { author: { login: 'adammedford' }, createdAt: 'a', url: 'u1', body: 'Confirm Q1. \n\n' },
+      { author: { login: 'adammedford' }, createdAt: 'b', url: 'u2', body: '## Questions: é\r\n' },
+    ] })
+    const jr = jqOf ? spawnSync('jq', ['-c', jqOf[1]], { input: fromGh, encoding: 'utf8' }) : null
+    if (!jr || jr.error || jr.status !== 0) fail(`#1694: the batch prompt's jq did not run: ${jr ? (jr.error ? jr.error.message : jr.stderr) : 'no --jq'}`)
+    else {
+      const items = JSON.parse(jr.stdout)
+      const schema = two.calls.find((c) => c.label === 'comments-batch:1').schema.properties.items
+      if (validate(schema, items).length || JSON.stringify(items) !== JSON.stringify([{ key: 'u1', text: 'Confirm Q1. \n\n', author: 'adammedford', createdAt: 'a' }, { key: 'u2', text: '## Questions: é\r\n', author: 'adammedford', createdAt: 'b' }])) fail(`#1694: the batch prompt's jq prints ${jr.stdout}`)
+    }
+    // A field the item carries that its entry carries too must equal it: a body returned under its own URL
+    // with another comment's author is read again, and named when it never comes back right.
+    const forged = await execute(newRepo(), AFTER_ARGS, { readFault: { 'comments-batch:1': 'author', 'comments-batch:1-retry1': 'author', 'comments-batch:1-retry2': 'author' } })
+    if (!/#issuecomment-9: its author is "someone-else", not the index's "adammedford", on the last of 3 reads/.test(applyRefusal(forged))) fail(`#1694: an item whose author differs from its entry's was not named: ${applyRefusal(forged)}`)
   }
 
   // 19b. Replay checks for the pending-writes file before any replay step (#319). On 2026-10-22 it
@@ -3902,7 +4031,7 @@ try {
     const first = await execute(envFirst, { date: DATE })
     const W1 = first.result.handover.text
     const into = (env, text, from = envFirst) => text.split(from.repo).join(env.repo)
-    if (posted(first, 'handover') !== W1 || first.result.handover.mode !== 'whole' || first.labels.includes('handover-read')) fail(`#969: a night with no earlier hand-over did not post the whole one: mode ${first.result.handover.mode}, ${first.labels.join(', ')}`)
+    if (posted(first, 'handover') !== W1 || first.result.handover.mode !== 'whole' || first.labels.some((l) => l.startsWith('handover-read'))) fail(`#969: a night with no earlier hand-over did not post the whole one: mode ${first.result.handover.mode}, ${first.labels.join(', ')}`)
     const at97 = `${URL(ISSUE)}#issuecomment-97`
     const withEarlier = (...cs) => issueWith([...QUESTIONS, CONFIRM, ...cs])
     const RED = { verify: { ci: 'red', failingJobs: ['.NET build and test'] } }
@@ -3914,7 +4043,7 @@ try {
     if (!/^### Replay \(unchanged\)$/m.test(D2) || /^- comment 0 applied/m.test(D2)) fail(`#969: the unchanged Replay section is carried whole in the delta:\n${D2}`)
     if (!/^### Landing$/m.test(D2) || !/CI on c{40}: red/.test(D2)) fail(`#969: the changed Landing section is not in the delta:\n${D2}`)
     if (second.result.handover.mode !== 'delta' || second.result.handover.extends !== at97 || second.result.handover.posts !== D2 || !second.result.handover.posted) fail(`#969: the delta run returns ${JSON.stringify({ ...second.result.handover, text: undefined, posts: undefined })}`)
-    if (second.labels[second.labels.length - 1] !== 'handover' || second.labels.indexOf('handover-read') < 0) fail(`#969: the earlier hand-over was not read before the post: ${second.labels.join(', ')}`)
+    if (second.labels[second.labels.length - 1] !== 'handover' || second.labels.indexOf('handover-read:1') < 0) fail(`#969: the earlier hand-over was not read before the post: ${second.labels.join(', ')}`)
     // The same hand-over again: nothing is posted, and the pass says so.
     const envAgain = newRepo()
     const again = await execute(envAgain, { date: DATE }, { issue: withEarlier(comment(97, into(envAgain, W1), '2026-10-21T09:00:00Z')) })
@@ -3942,7 +4071,7 @@ try {
     {
       const env = newRepo()
       const r = await execute(env, { date: DATE }, { issue: withEarlier(comment(97, into(env, W1), '2026-10-21T09:00:00Z'), comment(98, into(env, W1).replace(`## Morning ${DATE}`, `## Morning ${DATE} (delta) draft`), '2026-10-21T10:00:00Z')) })
-      if (r.result.handover.mode !== 'identical' || r.result.handover.url !== at97 || !/\.comments\[5\]/.test(r.prompt('handover-read'))) fail(`#969: a comment headed longer than "## Morning ${DATE} (delta)" was read as the latest hand-over: mode ${r.result.handover.mode}, url ${r.result.handover.url}`)
+      if (r.result.handover.mode !== 'identical' || r.result.handover.url !== at97 || !/\.comments\[5\]/.test(r.prompt('handover-read:1'))) fail(`#969: a comment headed longer than "## Morning ${DATE} (delta)" was read as the latest hand-over: mode ${r.result.handover.mode}, url ${r.result.handover.url}`)
     }
     // A section the earlier hand-over had and this one has not is named removed.
     const envGone = newRepo()
@@ -3987,25 +4116,25 @@ try {
     if (bent.result.handover.mode !== 'whole' || posted(bent, 'handover') !== bent.result.handover.text) fail(`#969: a changed read of the earlier hand-over was diffed against: mode ${bent.result.handover.mode}`)
     if (!bent.result.refusals.some((x) => /earlier hand-over/.test(x) && /posted whole/.test(x))) fail(`#969: a failed read of the earlier hand-over is not named: ${JSON.stringify(bent.result.refusals)}`)
     if (!bent.result.handover.text.includes('the earlier hand-over was not read as the index shows it')) fail('#969: the hand-over does not name the failed read of the earlier hand-over')
-    if (!bent.labels.includes('handover-read-retry2') || bent.labels.includes('handover-read-retry3')) fail(`#969: a changed read of the earlier hand-over was not re-read exactly twice: ${bent.labels.join(', ')}`)
+    if (!bent.labels.includes('handover-read:1-retry2') || bent.labels.includes('handover-read:1-retry3')) fail(`#969: a changed read of the earlier hand-over was not re-read exactly twice: ${bent.labels.join(', ')}`)
     // A reader that drops one trailing newline is given it back, as Apply's are (#1084): no re-read, no refusal.
     const lostLine = await execute(newRepo(), { date: DATE }, { issue: withEarlier(comment(97, W1 + '\n', '2026-10-21T09:00:00Z')), ...RED, handoverMangle: 'newline' })
-    if (lostLine.result.handover.mode === 'whole' || lostLine.result.refusals.some((x) => /earlier hand-over/.test(x)) || lostLine.labels.some((l) => /^handover-read-retry/.test(l))) fail(`#969: a reader that drops a trailing newline of the earlier hand-over was refused or re-read: mode ${lostLine.result.handover.mode}, ${lostLine.labels.join(', ')}`)
+    if (lostLine.result.handover.mode === 'whole' || lostLine.result.refusals.some((x) => /earlier hand-over/.test(x)) || lostLine.labels.some((l) => /^handover-read:\d+-retry/.test(l))) fail(`#969: a reader that drops a trailing newline of the earlier hand-over was refused or re-read: mode ${lostLine.result.handover.mode}, ${lostLine.labels.join(', ')}`)
     // The refusal counts what the reader returned, at both read sites here too (#1097).
     const tailed = W1.replace(/\n*$/, '') + '\n\n'
     const tailedBytes = Buffer.byteLength(tailed)
-    for (const [why, served] of [
-      ['a re-read', {}],
-      ['a first read', { nothingFrom: ['handover-read-retry1', 'handover-read-retry2'] }],
+    // The last read's fault is the one named (#1694): re-reads that return nothing name that, not the first read's count.
+    for (const [why, served, count] of [
+      ['a re-read', {}, `: ${tailedBytes - 2} bytes returned, ${tailedBytes - 1} with its trailing newlines set to the index's 2, ${tailedBytes} in the index, on the last of 3 reads`],
+      ['a first read', { nothingFrom: ['handover-read:1-retry1', 'handover-read:1-retry2'] }, ': returned nothing, on the last of 3 reads'],
     ]) {
       const r = await execute(newRepo(), { date: DATE }, { issue: withEarlier(comment(97, tailed, '2026-10-21T09:00:00Z')), ...RED, handoverMangle: 'cut-newline', ...served })
-      const count = `: ${tailedBytes - 2} bytes returned, ${tailedBytes - 1} with its trailing newlines set to the index's 2, ${tailedBytes} in the index`
       if (!r.result.refusals.some((x) => /earlier hand-over/.test(x) && x.includes(count))) fail(`#1097: ${why} of the earlier hand-over: the refusal does not read "${count}": ${JSON.stringify(r.result.refusals)}`)
     }
     // The re-read's own restore (#1096): a first read with another fault, and a re-read that drops a trailing newline.
     const relostLine = await execute(newRepo(), { date: DATE }, { issue: withEarlier(comment(97, W1 + '\n', '2026-10-21T09:00:00Z')), ...RED, handoverMangle: 'reread-newline' })
-    if (!relostLine.labels.includes('handover-read-retry1')) fail(`#969: the first read's fault sent the earlier hand-over to no re-read: ${relostLine.labels.join(', ')}`)
-    if (relostLine.result.handover.mode === 'whole' || relostLine.result.refusals.some((x) => /earlier hand-over/.test(x)) || relostLine.labels.includes('handover-read-retry2')) fail(`#969: a re-read that drops a trailing newline of the earlier hand-over was refused or re-read again: mode ${relostLine.result.handover.mode}, ${relostLine.labels.join(', ')}`)
+    if (!relostLine.labels.includes('handover-read:1-retry1')) fail(`#969: the first read's fault sent the earlier hand-over to no re-read: ${relostLine.labels.join(', ')}`)
+    if (relostLine.result.handover.mode === 'whole' || relostLine.result.refusals.some((x) => /earlier hand-over/.test(x)) || relostLine.labels.includes('handover-read:1-retry2')) fail(`#969: a re-read that drops a trailing newline of the earlier hand-over was refused or re-read again: mode ${relostLine.result.handover.mode}, ${relostLine.labels.join(', ')}`)
 
     // 28b. The After pass, against an earlier "## After <date>": the same rules.
     const a1 = await afterRun({ after: { ci: 'red' } })
@@ -4036,7 +4165,7 @@ try {
     if (a4.result.close !== false || a4.result.issueClosed || jsonAfter(a4.prompt('after-handover'), 'CLOSE') === true) fail(`#969 After: a failed read of the earlier After comment still closed the issue: ${JSON.stringify({ close: a4.result.close, issueClosed: a4.result.issueClosed })}`)
     if (!afterText(a4).includes('the earlier hand-over was not read as the index shows it') || /refused nothing/.test(afterText(a4))) fail(`#969 After: the After comment does not name the failed read:\n${afterText(a4)}`)
     // The Morning comment of the same night is not an earlier After comment.
-    if (!AFTER_NIGHT.comments.some((c) => c.body.startsWith(`## Morning ${DATE}`)) || a1.labels.includes('handover-read')) fail(`#969 After: the night's Morning comment was read as an earlier After comment: ${a1.labels.join(', ')}`)
+    if (!AFTER_NIGHT.comments.some((c) => c.body.startsWith(`## Morning ${DATE}`)) || a1.labels.some((l) => l.startsWith('handover-read'))) fail(`#969 After: the night's Morning comment was read as an earlier After comment: ${a1.labels.join(', ')}`)
     // The cleanup reads its rows through a Morning delta to the whole comment it extends.
     // Every delta is taken against the whole comment, so an older delta's copy of a section is stale.
     if (!a1.prompt('after').includes('read only the latest delta: a section it gives whole from it, a section it names unchanged from that comment, and none it names removed')) fail('#969: the cleanup is not told to read only the latest delta')
@@ -4138,7 +4267,7 @@ try {
     if (r3.result.followUps.window.advanced || r3.result.comment.mode !== 'delta' || !r3.labels.includes('followups-post')) fail(`#1082 Q10: a pass that kept the checkpoint with a changed comment did not post a delta: advanced ${r3.result.followUps.window.advanced}, ${r3.result.comment.mode}`)
     if (r4.result.followUps.window.startedAt === r3.result.followUps.window.startedAt) fail('#1082 Q10: the fourth pass read the same clock as the third, so the mask is not what kept it from posting')
     if (r4.result.comment.mode !== 'identical' || r4.labels.includes('followups-post') || !/only in the discovery clock/.test(r4.result.comment.note)) fail(`#1082 Q10: a kept pass that differs only in the clock posted: ${r4.result.comment.mode}, ${r4.labels.join(', ')}`)
-    if (!r4.labels.includes('handover-read')) fail(`#1082 Q10: the fourth pass read no earlier follow-ups comment: ${r4.labels.join(', ')}`)
+    if (!r4.labels.includes('handover-read:1')) fail(`#1082 Q10: the fourth pass read no earlier follow-ups comment: ${r4.labels.join(', ')}`)
 
     // Q16: the follow-ups comment is neither a questions comment nor a Confirm to Apply's index, though it
     // quotes lines in their shape: the index fetches no body of it, and the answers read are the night's.

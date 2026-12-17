@@ -5,10 +5,10 @@ export const meta = {
   phases: [
     { title: 'Replay', detail: 'the morning pass: one agent finds the one open Overnight <date> issue, checks for the pending-writes file first, then applies it in order, recording each line, and renames it when every line is applied; it returns no comment' },
     { title: 'Verify', detail: 'the morning pass: one agent, first the merged-PR check (#661): a landing pull request already merged is reported as such, and none of the steps below runs; otherwise eight steps each a stop: the main checkout, the base, the lane worktrees, the check, the push with the hook, one pull request, CI on the exact head, a review record naming it; then, when the open pull request\'s description names an older head, one agent writes the description the script refreshed' },
-    { title: 'Hand-over', detail: 'the morning pass: one index of the Overnight issue\'s comments and one reader of the earlier hand-overs of the night when it shows one (#969); then one agent posts the hand-over the script wrote as ## Morning <date> on the Overnight issue: whole the first time, as ## Morning <date> (delta) with only the changed sections on a later pass, and not at all when identical to the latest. It applies nothing and files no follow-up: it names the after pass\'s and the follow-ups pass\'s launches (#1082). The after pass\'s own Hand-over posts ## After <date> by the same rule' },
+    { title: 'Hand-over', detail: 'the morning pass: one index of the Overnight issue\'s comments and one reader of the earlier hand-overs of the night when it shows one (#969), through the verified read, up to three reads in all, a hand-over it could not hold being posted whole (#1694); then one agent posts the hand-over the script wrote as ## Morning <date> on the Overnight issue: whole the first time, as ## Morning <date> (delta) with only the changed sections on a later pass, and not at all when identical to the latest. It applies nothing and files no follow-up: it names the after pass\'s and the follow-ups pass\'s launches (#1082). The after pass\'s own Hand-over posts ## After <date> by the same rule' },
     { title: 'Check', detail: 'confirmFile only, one read agent: returns the issue\'s comments and the draft Confirm; the script sorts the questions with Apply\'s own code, prints the counts and lists, and stops (#302)' },
     { title: 'After', detail: 'after: true only (#635): one agent refuses a closed Overnight issue, and refuses until the merged landing pull request\'s head, matched to the head the morning verified, is in a fresh origin/main; then it closes, unassigns and removes worktrees whose tips are on origin/main, the integration worktree last, and prunes; then it runs tools/scratch_sweep.py --apply and reports its exit and last line, which fail nothing (#943). Apply follows, gated on the landed head\'s review record and CI, then one agent posts ## After <date>, a delta of it or nothing by the Hand-over rule (#969), and closes the issue once every question is settled and the pass refused nothing' },
-    { title: 'Apply', detail: 'the after pass: one index of the Overnight issue\'s comments, one body reader per batch of the questions and Confirm comments, one classifier, then at most maxParallel appliers: the chain (commit appliers on integrator/morning-<date>, and those that edit a ticket body another may write) one at a time, tracker-only appliers in parallel; follow-ups an answer asks for are filed, edits to other tickets applied; nothing is classified with no Confirm comment' },
+    { title: 'Apply', detail: 'the after pass: one index of the Overnight issue\'s comments, one body reader per batch of the questions and Confirm comments, through the verified read, which reads again, up to three reads in all, only what a return did not hold and refuses Apply naming each comment it could not hold (#1694), one classifier, then at most maxParallel appliers: the chain (commit appliers on integrator/morning-<date>, and those that edit a ticket body another may write) one at a time, tracker-only appliers in parallel; follow-ups an answer asks for are filed, edits to other tickets applied; nothing is classified with no Confirm comment' },
     { title: 'Follow-ups', detail: 'followups: true only (#1082): one courier runs tools/follow_ups_reader.py window and returns its record (#1714): the Overnight <date> issue, open or closed, the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded, judged on disk; it is asked again, up to COURIER_READS reads, on a return the script cannot hold, and the pass halts naming the reader and its command when none holds; then one courier per page runs tools/follow_ups_reader.py discovery (#1716), which reads the window record on disk and the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint), judges their latest records through tools/review_record.py, and prints the counts, what went unread, the open Apply tickets of every night, OWNERSHIP.md and one page of its fetch index; each page is held to the window record, its counts and the pages before it, asked again on a fault and on a record that says running, up to COURIER_RUNNING running answers; one record reader per batch returns the latest records\' bodies and the follow-ups already filed; the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
   ],
 }
@@ -65,39 +65,41 @@ export const meta = {
 // verify agent and writes nothing. It fails only on a question number no questions comment yields; a
 // leading "no" is a normal override, listed and never a failure.
 //
-// Agent budget: seven in #78 -> "Agent budget"; #292 added the follow-ups reader and filer (nine),
-// #319 the comments index (ten), #514 the window reader (eleven); #1082 then split that budget by
-// pass. The morning pass (#1082): Replay 1, Verify 1, and Hand-over 1 comments index (#969) and 1
-// poster, or none when the hand-over is identical to the latest earlier
-// one: four, besides the one reader of the night's earlier hand-overs when there is one and its
-// re-reads, at most READ_RETRIES for each comment a reader returned changed (#724). The issue lookup
-// is the Replay agent's first step, not an agent of its own. A re-run whose open pull request's
-// description names an older head than the branch's adds one, the description writer (#300). A
-// morning whose landing pull request is already merged (#661) takes the same four at most: Verify
-// reports the merge in place of steps 1 to 8, and no description writer runs. The after pass (#635
-// Q27): 1 cleanup agent, whose first step is the lookup, then Apply's 1 comments index, the body
-// readers, 1 classifier and at most maxParallel appliers in the bounded grouping, and 1 agent for the
-// After comment and the close, none when the comment is identical and the issue stays open: seven at
-// the default, besides the body readers and their re-reads, and the reader of the night's earlier
-// After comments and its re-reads when there are any (#969). The body readers' cost rule (#661 Q24):
-// the questions and Confirm comments are packed in order toward a 24,000-byte body budget
-// (BATCH_BYTES), one reader per batch, and a comment larger than that is read alone; no total cap on
-// the readers is imposed here. That is a packing target, not a hard bound on a return's size, and not
-// an exact one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
+// Agent budget: seven in #78 -> "Agent budget"; #292 added the follow-ups reader and filer (nine), #319
+// the comments index (ten), #514 the window reader (eleven); #1082 then split that budget by pass. The
+// morning pass (#1082): Replay 1, Verify 1, and Hand-over 1 comments index (#969) and 1 poster, or none
+// when the hand-over is identical to the latest earlier one: four, besides the one reader of the night's
+// earlier hand-overs when there is one, started at most VERIFIED_READS times in all, since the verified
+// read reads again only what a return did not hold (#1694). The issue lookup is the Replay agent's first
+// step, not an agent of its own. A re-run whose open pull request's description names an older head than
+// the branch's adds one, the description writer (#300). A morning whose landing pull request is already
+// merged (#661) takes the same four at most: Verify reports the merge in place of steps 1 to 8, and no
+// description writer runs. The after pass (#635 Q27): 1 cleanup agent, whose first step is the lookup,
+// then Apply's 1 comments index, the body readers, 1 classifier and at most maxParallel appliers in the
+// bounded grouping, and 1 agent for the After comment and the close, none when the comment is identical
+// and the issue stays open: seven at the default, besides the body readers, and the reader of the
+// night's earlier After comments when there are any (#969), each read through the verified read:
+// VERIFIED_READS reads in all, so at most three times the first read's readers, and a read again starts
+// readers only for the comments still missing, packed afresh. The body readers' cost rule (#661 Q24):
+// the questions and Confirm comments are packed in order toward a 24,000-byte body budget (BATCH_BYTES),
+// one reader per batch, and a comment larger than that is read alone; no total cap on the readers is
+// imposed here. That is a packing target, not a hard bound on a return's size, and not an exact
+// one-reader-per-24-KB formula. The follow-ups pass (#1082): 1 window courier, which runs
 // tools/follow_ups_reader.py's window step, whose first step is the lookup (#514, #1714), and its
 // re-asks, at most COURIER_READS - 1 more when a return is not held; 1 discovery courier per page of the
-// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running answers,
-// set from the 322-pull-request backfill extrapolated from measured gh reads (see the constant); one
-// record reader per batch of the latest records it indexed, at most 1 filer (#292), then 1 comments index,
-// and 1 poster, or none when the follow-ups comment is identical with the discovery clock masked: six,
-// besides the couriers' re-asks, the pages past the first, the record readers and the one reader of the
-// night's earlier follow-ups comments when there is one, and its re-reads. A page holds whole entries
-// within 16,000 bytes, about eighty, so a night reads one page and one batch of records or none, and a
-// backfill, with no checkpoint, a few pages (2026-12-10: 322 pull requests, 271 of them with a table, four
-// pages of at most 18 KB a record in the reader's companion) where it started about fifteen part readers before #1716, and about
-// twenty batches (#514: 455 KB of latest records with a table on 2026-10-31). A window record that says
-// the read failed runs no discovery (#1649), and a window courier whose return is never held halts the
-// pass after it (#1714).
+// fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running
+// answers, set from the 322-pull-request backfill extrapolated from measured gh reads (see the
+// constant); one record reader per batch of the latest records it indexed, at most 1 filer (#292), then
+// 1 comments index, and 1 poster, or none when the follow-ups comment is identical with the discovery
+// clock masked: six, besides the couriers' re-asks, the pages past the first, the record readers and the
+// one reader of the night's earlier follow-ups comments when there is one, started at most
+// VERIFIED_READS times. A page holds whole entries within 16,000 bytes, about eighty, so a night reads
+// one page and one batch of records or none, and a backfill, with no checkpoint, a few pages
+// (2026-12-10: 322 pull requests, 271 of them with a table, four pages of at most 18 KB a record in the
+// reader's companion) where it started about fifteen part readers before #1716, and about twenty batches
+// (#514: 455 KB of latest records with a table on 2026-10-31). A window record that says the read failed
+// runs no discovery (#1649), and a window courier whose return is never held halts the pass after it
+// (#1714).
 //
 // A second hand-over on one night (#969). A pass run twice posted its whole hand-over twice: #799
 // carries a "## Morning 2026-11-04" of 46 KB and a second of 42 KB, and 15 comments across the tracker
@@ -383,6 +385,101 @@ const courierRead = async ({ command, subject, lists, hold, reader, label, phase
   }
 }
 
+// ---------------------------------------------------------------- the verified read (#1694)
+// A verified read holds each text a reader session returns to an index the script read separately
+// (GLOSSARY.md -> "Verified read"). The comments Apply reads and the night's earlier hand-overs are read
+// through it (#1694). It names nothing of this script but run and parallel, which every script here has,
+// so another script that reads text it cannot read itself can take it whole.
+//   verifiedRead({ entries, ask, schema, budget, label, phase }) -> { texts, extras, unread }
+// - entries: [{ key, bytes, tail, head, ...fields }] as an index's jq printed them: the text's UTF-8 bytes,
+//   how many newlines it ends in, and its first VERIFIED_HEAD characters ('' when the index carries none).
+// - ask(keys, read, missed) -> one reader's prompt for those keys. read counts from 1; missed is '' on the
+//   first read, and after it names, for each key, what the last read returned.
+// - A reader returns { items: [{ key, text, ...fields }], error, ...the caller's fields of the read }, as
+//   schema, the caller's, says.
+// - budget: the bytes one reader is given, the caller's argument, stated with its evidence. Entries are
+//   packed in order, and a text larger than the budget is read alone.
+// - texts: key -> { text, fields }, each held; extras: [{ keys, fields }], the caller's own fields of each
+//   well-formed return, untouched; unread: [{ key, fault }], one for every entry not held, naming its fault.
+// The hold. A returned text's trailing newlines are set to the index's tail (#1084: a reader drops a final
+// newline, and trailing newlines carry nothing); then its bytes and its first VERIFIED_HEAD characters must
+// equal the entry's (#724), an empty head skipping the second, and a field the item carries that the entry
+// carries too must equal it. The tail counts newlines only, so a dropped trailing space, tab or carriage
+// return is a fault (#1694 Q1). A rewrite past the head that keeps the byte count is not caught.
+// The faults. Nothing, a throw (#1076), an error, an empty return, a key left out, a stand-in for the text
+// and a text short or long are each read again; a key not asked for is ignored. Each entry is read at most
+// VERIFIED_READS times in all, the morning's two re-reads and review-queue's three reads (#1694), and a read
+// again asks only for the entries still missing, packed by the same budget. An entry whose bytes or tail is
+// not a count from 0 to its bytes is named before any reader runs, and then nothing is read (#1098).
+// Labels: the first read's k-th reader is <label>:<k>, and read r's is <label>:<k>-retry<r - 1>.
+const VERIFIED_READS = 3
+const VERIFIED_HEAD = 200
+const utf8Bytes = (s) => { let n = 0; for (const ch of String(s)) { const cp = ch.codePointAt(0); n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4 } return n }
+const verifiedCount = (n) => Number.isInteger(n) && n >= 0
+const verifiedEntryFault = (e) => (!verifiedCount(e.bytes) ? `its index entry has ${'bytes' in e ? `bytes ${JSON.stringify(e.bytes)}` : 'no bytes'}`
+  : !(verifiedCount(e.tail) && e.tail <= e.bytes) ? `its index entry has ${'tail' in e ? `tail ${JSON.stringify(e.tail)}` : 'no tail'}` : '')
+const verifiedPack = (entries, budget) => {
+  const out = []
+  let cur = null
+  for (const e of entries) {
+    if (!cur || cur.bytes + e.bytes > budget) { cur = { entries: [], bytes: 0 }; out.push(cur) }
+    cur.entries.push(e); cur.bytes += e.bytes
+  }
+  return out.map((b) => b.entries)
+}
+// The text held, or the fault. A count names what the reader returned as well as what the restore made of
+// it (#1097): a diagnosis reads that number (#1084), and 262 returned that restores to 261 is no "262, 262".
+const verifiedHold = (item, e) => {
+  if (typeof item.text !== 'string') return { fault: 'returned no text' }
+  const text = item.text.replace(/\n+$/, '') + '\n'.repeat(e.tail)
+  const bytes = utf8Bytes(text)
+  if (bytes !== e.bytes) {
+    const got = utf8Bytes(item.text)
+    return { fault: `${got} bytes returned, ${got === bytes ? '' : `${bytes} with its trailing newlines set to the index's ${e.tail}, `}${e.bytes} in the index` }
+  }
+  if (e.head && Array.from(text).slice(0, VERIFIED_HEAD).join('') !== e.head) return { fault: 'its first characters differ from the index' }
+  for (const [k, v] of Object.entries(item)) {
+    if (k !== 'key' && k !== 'text' && k in e && JSON.stringify(v) !== JSON.stringify(e[k])) return { fault: `its ${k} is ${JSON.stringify(v)}, not the index's ${JSON.stringify(e[k])}` }
+  }
+  return { fault: '', text }
+}
+const verifiedRead = async ({ entries, ask, schema, budget, label, phase: phaseName }) => {
+  const bent = new Map(entries.map((e) => [e.key, verifiedEntryFault(e)]).filter(([, f]) => f))
+  if (bent.size) {
+    const named = [...bent.keys()].join(', ')
+    return { texts: {}, extras: [], unread: entries.map((e) => ({ key: e.key, fault: bent.has(e.key) ? `${bent.get(e.key)}, so nothing was read` : `not read, since the index entry of ${named} is bent` })) }
+  }
+  const texts = {}
+  const extras = []
+  const last = new Map()
+  let missing = entries
+  for (let read = 1; read <= VERIFIED_READS && missing.length; read++) {
+    const batches = verifiedPack(missing, budget)
+    const missed = (b) => (read === 1 ? '' : b.map((e) => `${e.key}: ${last.get(e.key)}`).join('; '))
+    const got = await parallel(batches.map((b, k) => () => run(ask(b.map((e) => e.key), read, missed(b)), { label: read === 1 ? `${label}:${k + 1}` : `${label}:${k + 1}-retry${read - 1}`, phase: phaseName, schema })
+      .then((r) => ({ r }), (x) => ({ threw: x && x.message ? x.message : String(x) }))))
+    batches.forEach((b, k) => {
+      const g = got[k] || {}
+      const r = g.r
+      const whole = g.threw ? `threw: ${g.threw}` : !r ? 'returned nothing'
+        : r.error ? `returned an error: ${r.error}`
+          : !Array.isArray(r.items) || !r.items.length ? 'returned no item and no error' : ''
+      if (!whole) { const { items: _items, error: _error, ...fields } = r; extras.push({ keys: b.map((e) => e.key), fields }) }
+      for (const e of b) {
+        if (whole) { last.set(e.key, whole); continue }
+        const mine = r.items.find((i) => i && i.key === e.key)
+        if (!mine) { last.set(e.key, 'was left out of the return'); continue }
+        const held = verifiedHold(mine, e)
+        if (held.fault) { last.set(e.key, held.fault); continue }
+        const { key: _key, text: _text, ...fields } = mine
+        texts[e.key] = { text: held.text, fields }
+      }
+    })
+    missing = missing.filter((e) => !Object.hasOwn(texts, e.key))
+  }
+  return { texts, extras, unread: missing.map((e) => ({ key: e.key, fault: `${last.get(e.key)}, on the last of ${VERIFIED_READS} reads` })) }
+}
+
 // ---------------------------------------------------------------- schemas
 const COUNTS = { type: 'object', properties: { applied: { type: 'integer' }, skipped: { type: 'integer' }, failed: { type: 'integer' } }, required: ['applied', 'skipped', 'failed'] }
 // The pending-writes file's verbs, each counted. create is a change request the overnight run could
@@ -422,10 +519,12 @@ const COMMENTS_INDEX = {
   },
   required: ['issue', 'error'],
 }
+// A batch of comments, in the verified read's shape: each item's key is the comment's URL and its text the body.
+const COMMENT_READ = { type: 'object', properties: { key: { type: 'string' }, text: { type: 'string' }, author: { type: 'string' }, createdAt: { type: 'string' } }, required: ['key', 'text', 'author', 'createdAt'] }
 const COMMENTS_BATCH = {
   type: 'object',
-  properties: { comments: { type: 'array', items: COMMENT }, error: { type: 'string' } },
-  required: ['comments', 'error'],
+  properties: { items: { type: 'array', items: COMMENT_READ }, error: { type: 'string' } },
+  required: ['items', 'error'],
 }
 const VERIFY = {
   type: 'object',
@@ -983,7 +1082,7 @@ const preAcceptedOf = (text) => {
   })
   return { rest: keep.join('\n'), rows, unnumbered }
 }
-// What makes a comment one the readers read, said once: batchesOf picks the comments to fetch with
+// What makes a comment one the readers read, said once: pickedOf picks the comments to fetch with
 // these functions, on the head of each body, so it cannot pick a narrower set than the readers do.
 // Both kinds count only from Adam's account (CODING_STANDARDS.md -> "An authorisation is read from its
 // author"): a Confirm names numbers, and the questions comment says what they mean, so an outsider's
@@ -1497,7 +1596,7 @@ Return every field: lanes from the issue's rows (issue, task, outcome, complete,
 // Its agent writes nothing anywhere and keeps no phase file, since a rerun must read the comments as
 // they are then, so it carries these rules rather than the house rules (as the draft check's does).
 // The head of each comment's body the index carries: enough to run the readers' predicates on.
-const HEAD_CHARS = 200
+const HEAD_CHARS = VERIFIED_HEAD
 const COMMENTS_RULES = `Rules (a comments read; you write nothing anywhere):
 - Write no file, anywhere, and post, edit, file or close nothing on GitHub: use only \`gh issue view\`, with \`cd ${REPO} &&\` in front so it resolves this repository.
 - Never commit, checkout, switch, stash, reset or build in ${REPO}, and make no worktree.`
@@ -1509,22 +1608,24 @@ ${COMMENTS_RULES}
 1. \`cd ${REPO} && gh issue view ${issue} --json number,comments --jq '{number, comments: [.comments[] | {author: .author.login, createdAt, url, bytes: (.body|utf8bytelength), tail: (.body|capture("(?<t>\\n*)\\\\z").t|length), head: .body[0:${HEAD_CHARS}]}]}'\`. issue is its output as printed: its number, and every comment, in order, as {author, createdAt, url, bytes, tail, head}. head is the first ${HEAD_CHARS} characters of the comment, whatever they are; return nothing more of any comment.
 2. If GitHub cannot be reached or the read fails, error says why and comments is []. error is "" when nothing stopped you.
 Return issue and error.`
-const batchPrompt = (issue, at, purpose = 'for Apply (#319). You read; the script reads the questions and the Confirm comments from them.') => `Comments: return ${at.length === 1 ? 'one comment' : `${at.length} comments`} of the Overnight issue verbatim ${purpose}
+// A batch of comments for the verified read (#1694). missed is what the last read of them returned, '' on the first.
+const batchPrompt = (issue, at, purpose = 'for Apply (#319). You read; the script reads the questions and the Confirm comments from them.', missed = '') => `Comments: return ${at.length === 1 ? 'one comment' : `${at.length} comments`} of the Overnight issue verbatim ${purpose}
 
 ${COMMENTS_RULES}
 - Never quote a secret, token, cookie, code or state value in anything you return but the comments, verbatim.
 
-1. \`cd ${REPO} && gh issue view ${issue} --json comments --jq '[.comments[${at.join(',')}] | {author: .author.login, createdAt, url, body}]'\`. comments is its output: ${at.length} comment(s), in that order, each as {author, createdAt, url, body}, each body verbatim, byte for byte.
-2. If GitHub cannot be reached or the read fails, error says why and comments is []. error is "" when nothing stopped you.
-Return comments and error.`
+1. \`cd ${REPO} && gh issue view ${issue} --json comments --jq '[.comments[${at.join(',')}] | {key: .url, text: .body, author: .author.login, createdAt}]'\`. items is its output: ${at.length} comment(s), in that order, each as {key, text, author, createdAt}, each text verbatim, byte for byte: never a summary, a placeholder or a pointer to a file.
+2. If GitHub cannot be reached or the read fails, error says why and items is []. error is "" when nothing stopped you.${missed ? `
+3. A previous read of ${at.length === 1 ? 'this comment' : 'these comments'} did not come back as gh prints ${at.length === 1 ? 'it' : 'them'}: ${missed}. Return each text exactly as gh printed it: every character, every \`**\` and \`Q<n>.\` marker, nothing summarised, reworded or cleaned up.` : ''}
+Return items and error.`
 // The bodies a batch reader carries back are kept to this many bytes, so no one return is large:
 // #659's comments were about 75 KB, its Confirm comment 18 KB. A comment larger than this is a batch alone.
 // This is a precaution, not a known limit: what stopped the one reader on 2026-10-31 was a safety
 // classifier (see the header), and nothing on #659 shows size is what trips it.
 const BATCH_BYTES = 24000
 // The comments Apply reads (readQuestions, readConfirmations), picked from the index in order by
-// the readers' own predicates (isQuestions, isConfirm) run on each comment's head, and packed into
-// batches of at most BATCH_BYTES. A head the readers' pattern cannot be judged on is not skipped: the
+// the readers' own predicates (isQuestions, isConfirm) run on each comment's head, and read through the
+// verified read, packed toward BATCH_BYTES. A head the readers' pattern cannot be judged on is not skipped: the
 // comment is read whole and the readers decide, so a comment they would read is never dropped unread.
 // Two heads cannot be judged. One is full length with less than MIN_VISIBLE characters of it after
 // its leading whitespace: the cut may have fallen before the pattern could show. The other is full
@@ -1537,51 +1638,21 @@ const MIN_VISIBLE = 40
 const HEADING_CUT = /^## Questions: #\d*(?:, [^,]*,?)?$/
 const undecidableHead = (head) => head.length >= HEAD_CHARS &&
   (head.trim().length < MIN_VISIBLE || (!head.includes('\n') && HEADING_CUT.test(head.trim())))
-// A body the reader returned must be the one the index describes: the same length in bytes and the same
-// first HEAD_CHARS characters (jq slices by character). A reader that drops or adds a byte anywhere, or
-// rewrites any of the first HEAD_CHARS characters, is caught here, whatever the markup, and the comment is
-// read again alone, READ_RETRIES times. A rewrite past them that keeps the byte count is not caught: the
-// index holds only a head, and the fault seen, a dropped marker, changes the count.
-const READ_RETRIES = 2
-const RETRY_NOTE = `\n3. A previous read of this comment came back changed. Return its body exactly as gh printed it: every character, every \`**\` and \`Q<n>.\` marker, nothing summarised, reworded or cleaned up.`
-const utf8Bytes = (s) => { let n = 0; for (const ch of String(s)) { const cp = ch.codePointAt(0); n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4 } return n }
-// A reader drops a body's last newline (2026-11-05, #1071: 9867 bytes returned, 9868 in the index, on a
-// Confirm comment ending in two; #1084). Trailing newlines carry nothing, so the index records how many
-// the body ends in (tail) and the body is given exactly that many; every other byte is still held.
-const restoreTail = (c, ix) => c && ix && typeof c.body === 'string'
-  ? { ...c, body: c.body.replace(/\n+$/, '') + '\n'.repeat(ix.tail) } : c
-// The index's entries whose tail the restore cannot use, each named (#1098). The jq prints a count from 0 to
-// the body's bytes, so anything else is a reader's own; Apply refuses it before reading a body, where it would
-// otherwise read as a count fault with nothing naming the field, or throw out of String.repeat.
-const tailFaults = (comments) => comments
-  .filter((c) => !(Number.isInteger(c.tail) && c.tail >= 0 && c.tail <= c.bytes))
-  .map((c) => `${c.url} has ${'tail' in c ? `tail ${JSON.stringify(c.tail)}` : 'no tail'}`)
-// The body held to the index is the restored one, and a count in the refusal names what the reader returned
-// (#1097): a diagnosis reads that number (#1084), and 262 returned that restores to 261 is no "262, 262".
-const bodyFault = (c, ix, returned) => {
-  if (!c || !ix) return 'the index has no such comment'
-  const body = String(c.body || '')
-  const bytes = utf8Bytes(body)
-  if (bytes !== ix.bytes) {
-    const got = utf8Bytes(String(returned.body || ''))
-    return `${got} bytes returned, ${got === bytes ? '' : `${bytes} with its trailing newlines set to the index's ${ix.tail}, `}${ix.bytes} in the index`
-  }
-  if (Array.from(body).slice(0, HEAD_CHARS).join('') !== String(ix.head || '')) return 'its first characters differ from the index'
-  return ''
-}
-const batchesOf = (indexed) => {
-  const out = []
-  let cur = null
+// The index's comments Apply reads, by position, in order.
+const pickedOf = (indexed) => {
+  const at = []
   indexed.forEach((c, i) => {
     const head = String(c.head || '')
     // Neither reader reads another account's comment, whatever its head (#1078), so none is fetched.
     if (c.author !== ADAM) return
     if (!undecidableHead(head) && !isQuestions(c.author, head) && !isConfirm(c.author, head)) return
-    if (!cur || cur.bytes + (c.bytes || 0) > BATCH_BYTES) { cur = { at: [], urls: [], bytes: 0 }; out.push(cur) }
-    cur.at.push(i); cur.urls.push(c.url); cur.bytes += c.bytes || 0
+    at.push(i)
   })
-  return out
+  return at
 }
+// An index entry as the verified read takes it: the comment's URL is its key, and its author and time are
+// fields the reader's item must carry unchanged.
+const entryOf = (c) => { const { url, ...rest } = c; return { key: url, ...rest } }
 
 const classifyPrompt = (date, issue, questions, phaseKey) => {
   const p = paths(date)
@@ -2143,12 +2214,15 @@ const handoverPost = (text, earlier) => {
   if (latestIsWhole ? !changed : sameText(earlier.latest.body, body)) return identical
   return { mode: 'delta', body, extends: earlier.whole.url, url: '', note: '' }
 }
+// The earlier hand-overs' packing budget: both in one reader, whatever their size, as #969 read them. A
+// whole hand-over has run to 46 KB (#799), so BATCH_BYTES would split the two into two readers, a second
+// agent on a morning pass whose budget is four besides this reader.
+const HANDOVER_READ_BYTES = Infinity
 // The night's earlier hand-overs, found in the pass's index of the comments (index: null when it was not
 // read): Adam's comments whose first line is heading exactly, or heading with " (delta)" (CODING_STANDARDS.md
 // -> "An authorisation is read from its author"). The latest whole one, and the latest delta when one
-// follows it, are read by one reader and checked against the index as Apply's readers' bodies are: a
-// body's trailing newlines given back, and one still changed read again alone, READ_RETRIES times.
-// Returns {earlier, failed, note}: failed names a read that did not come back as the index shows it.
+// follows it, are read by one reader through the verified read, held to the index as Apply's readers'
+// bodies are. Returns {earlier, failed, note}: failed names each comment the read could not hold.
 const earlierHandovers = async (issue, index, heading, phase = 'Hand-over') => {
   if (!index) return { earlier: null, failed: 'the index of the comments was not read', note: '' }
   const firstLine = (c) => String((c && c.head) || '').replace(/\r\n/g, '\n').split('\n')[0]
@@ -2160,28 +2234,14 @@ const earlierHandovers = async (issue, index, heading, phase = 'Hand-over') => {
   const w = wholes[wholes.length - 1]
   const last = at[at.length - 1]
   const read = last === w ? [w] : [w, last]
-  const urls = read.map((i) => index[i].url)
-  const r = await run(batchPrompt(issue, read, 'for the hand-over (#969). You read; the script compares this pass\'s hand-over with them.'), { label: 'handover-read', phase, schema: COMMENTS_BATCH })
-  const got = r && !r.error ? r.comments || [] : []
-  const why = !r ? 'the reader returned nothing'
-    : r.error ? r.error
-      : got.map((c) => c.url).join(' ') !== urls.join(' ') ? `the reader returned ${got.map((c) => c.url).join(', ') || 'no comment'}`
-        : ''
-  if (why) return { earlier: null, failed: `${urls.join(' and ')}: ${why}`, note: '' }
-  const bodies = []
-  const bad = []
-  for (let j = 0; j < read.length; j++) {
-    let c = restoreTail(got[j], index[read[j]])
-    let fault = bodyFault(c, index[read[j]], got[j])
-    for (let tries = 1; fault && tries <= READ_RETRIES; tries++) {
-      const again = await run(batchPrompt(issue, [read[j]], 'for the hand-over (#969). You read; the script compares this pass\'s hand-over with them.') + RETRY_NOTE, { label: `handover-read-retry${tries}`, phase, schema: COMMENTS_BATCH })
-      const rc = again && !again.error && (again.comments || []).length === 1 && again.comments[0].url === urls[j] ? again.comments[0] : null
-      if (rc) { c = restoreTail(rc, index[read[j]]); fault = bodyFault(c, index[read[j]], rc) }
-    }
-    if (fault) bad.push(`${urls[j]} after ${READ_RETRIES} re-reads: ${fault}`)
-    bodies.push(c)
-  }
-  if (bad.length) return { earlier: null, failed: bad.join('; '), note: '' }
+  const posOf = new Map(read.map((i) => [index[i].url, i]))
+  const vr = await verifiedRead({
+    entries: read.map((i) => entryOf(index[i])),
+    ask: (keys, _read, missed) => batchPrompt(issue, keys.map((k) => posOf.get(k)), 'for the hand-over (#969). You read; the script compares this pass\'s hand-over with them.', missed),
+    schema: COMMENTS_BATCH, budget: HANDOVER_READ_BYTES, label: 'handover-read', phase,
+  })
+  if (vr.unread.length) return { earlier: null, failed: vr.unread.map((u) => `${u.key}: ${u.fault}`).join('; '), note: '' }
+  const bodies = read.map((i) => ({ url: index[i].url, body: vr.texts[index[i].url].text }))
   return { earlier: { whole: bodies[0], latest: bodies[bodies.length - 1] }, failed: '', note: '' }
 }
 // The earlier hand-overs read, for either pass: before the pass judges its close and writes its text, so
@@ -2222,10 +2282,7 @@ const readIndex = async (issue, phase, consequence) => {
     : cr.error ? `the comments reader could not read the comments of #${issue}: ${cr.error}; ${consequence}`
       : cr.issue.number !== issue ? `the comments reader read the comments of #${cr.issue.number}, not #${issue}; ${consequence}`
         : ''
-  if (!refusal) {
-    const faults = tailFaults(cr.issue.comments || [])
-    if (faults.length) refusal = `the comments index of #${issue} gives no count of a body's trailing newlines to restore: ${faults.join('; ')}; ${consequence}`
-  }
+  // An entry whose bytes or tail no jq prints is named by the verified read that would read it (#1098).
   return { index: refusal ? null : cr.issue.comments || [], refusal }
 }
 // Apply (#78 -> "Apply"), run by the after pass behind the landing's evidence (#635), and by no other
@@ -2241,40 +2298,21 @@ const applyAnswers = async ({ date, issue, gate, refusals, reuse }) => {
   let commentsRefusal = ix.refusal
   // The index, kept for the hand-over, which finds the night's earlier hand-overs in it (#969).
   const index = ix.index
-  // Every batch is read whole or the read fails: a body missing, or one from another comment than the
-  // index named there, is named, and nothing is sorted from a partial read.
+  // Every comment picked is read through the verified read (#1694), held to the index the jq printed: a
+  // reader is a model, and it has returned a comment with a character or a line changed (2026-11-02:
+  // "**Q46.** Source:" came back as "Source:", then as "From", on two runs; #724). A comment the read could
+  // not hold is named, and nothing is sorted from a partial read.
   let comments = []
   if (!commentsRefusal) {
-    const batches = batchesOf(index)
-    const got = await parallel(batches.map((b, k) => () => run(batchPrompt(issue, b.at), { label: `comments-batch:${k + 1}`, phase: 'Apply', schema: COMMENTS_BATCH })))
-    const bad = []
-    for (let k = 0; k < batches.length; k++) {
-      const b = batches[k]
-      const g = got[k]
-      const urls = g && !g.error ? (g.comments || []).map((c) => c.url) : []
-      if (!g) { bad.push(`batch ${k + 1} (${b.urls.join(', ')}) returned nothing`); continue }
-      if (g.error) { bad.push(`batch ${k + 1} (${b.urls.join(', ')}): ${g.error}`); continue }
-      if (urls.join(' ') !== b.urls.join(' ')) { bad.push(`batch ${k + 1} returned ${urls.join(', ') || 'no comment'}, not ${b.urls.join(', ')}`); continue }
-      // A reader is a model, and it has returned a comment with a character or a line changed (2026-11-02:
-      // "**Q46.** Source:" came back as "Source:", then as "From", on two runs; #724). Each body is checked
-      // against the index, which the jq printed; a comment that differs is read again alone, and one that
-      // still differs is named, never sorted.
-      for (let j = 0; j < b.at.length; j++) {
-        let c = restoreTail(g.comments[j], index[b.at[j]])
-        let why = bodyFault(c, index[b.at[j]], g.comments[j])
-        for (let tries = 1; why && tries <= READ_RETRIES; tries++) {
-          const r = await run(batchPrompt(issue, [b.at[j]]) + RETRY_NOTE, { label: `comments-batch:${k + 1}-retry${tries}`, phase: 'Apply', schema: COMMENTS_BATCH })
-          const rc = r && !r.error && (r.comments || []).length === 1 && r.comments[0].url === b.urls[j] ? r.comments[0] : null
-          if (rc) { c = restoreTail(rc, index[b.at[j]]); why = bodyFault(c, index[b.at[j]], rc) }
-        }
-        if (why) bad.push(`${b.urls[j]} was not returned as the index shows it after ${READ_RETRIES} re-reads: ${why}`)
-        else comments.push(c)
-      }
-    }
-    if (bad.length) {
-      commentsRefusal = `the comments of #${issue} were not all read: ${bad.join('; ')}; nothing was sorted or applied; relaunch to apply`
-      comments = []
-    }
+    const at = pickedOf(index)
+    const posOf = new Map(at.map((i) => [index[i].url, i]))
+    const vr = await verifiedRead({
+      entries: at.map((i) => entryOf(index[i])),
+      ask: (keys, _read, missed) => batchPrompt(issue, keys.map((k) => posOf.get(k)), undefined, missed),
+      schema: COMMENTS_BATCH, budget: BATCH_BYTES, label: 'comments-batch', phase: 'Apply',
+    })
+    if (vr.unread.length) commentsRefusal = `the comments of #${issue} were not all read as the index shows them: ${vr.unread.map((u) => `${u.key}: ${u.fault}`).join('; ')}; nothing was sorted or applied; relaunch to apply`
+    else comments = at.map((i) => ({ author: index[i].author, createdAt: index[i].createdAt, url: index[i].url, body: vr.texts[index[i].url].text }))
   }
   if (commentsRefusal) refusals.push(commentsRefusal)
   const read = readQuestions(comments)
