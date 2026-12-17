@@ -653,13 +653,16 @@ fi
 #
 # What an adopter may take is answered by one table, README.md's path table, with the list in
 # contracts/README.md for the files under contracts/ (#1335). A path added with no value, or with
-# two, would leave that answer wrong without anything noticing. tools/mode_split.py gives every
-# tracked path its one value from the table and the list, and says what it reads and why (#1344). It
-# reads the tree, not the diff, so it is never skipped; its exit 2, a table or a list it could not
+# two, would leave that answer wrong without anything noticing, and a reference or a unit contract
+# that names the proof cell, the plan or a fixture could not be copied without them.
+# tools/mode_split.py gives every tracked path its one value from the table and the list (#1344),
+# then holds A-06: the cell module, the reference scripts, the reference notes and the unit
+# contracts name nothing their mode forbids (#1360). It says what it reads and why. It reads the
+# tree, not the diff, so it is never skipped; its exit 2, a table, a list or a file it could not
 # read, fails here as a finding does.
 if command -v python3 > /dev/null; then
   python3 -I tools/mode_split.py \
-    || fail "a tracked path has no one value of README.md's path table, or breaks its clauses, or none was judged."
+    || fail "a tracked path has no one value of README.md's path table, a part names what its mode forbids, or none was judged."
   elapsed "the mode split"
 else
   missing python3 "the mode split"

@@ -19,7 +19,7 @@ first lived (ADR-0016 decision 7). This file never freezes.
 lands between gates as prose, under [`README.md`](README.md)'s rule, except that a row whose check
 waits for a gate (one needing a new rule id, say) lands in that gate's integrator commit.
 
-**Numbering.** A new id continues its prefix's sequence: F-49, N-49, P-09 and A-06 are next. A number
+**Numbering.** A new id continues its prefix's sequence: F-49, N-49, P-09 and A-07 are next. A number
 is given only when the row's change request is decided, is never reused and never takes a letter
 suffix. A dropped check keeps its row, its Tier cell reading `retired` and its Recorded by cell
 gaining the decision that retired it, so old merge bodies, tags and review records stay true. An
@@ -111,8 +111,7 @@ credential. This row is the one to edit from now on; ADR-0016 keeps decision 7 a
 
 | ID | Check | Expect | Tier | Recorded by |
 | --- | --- | --- | --- | --- |
-
-None yet.
+| A-06 | The three modes' split | The guard `tools/mode_split.py` fails, each assertion with its own message, on any of these. **The tree:** a tracked path with no row, or with two, in the README's path table; a file of `contracts/` the list in `contracts/README.md` does not name; a path under a directory named `poc` whose value is not the proof cell; anything an adopter takes or copies under `fixtures/`. **The cell module:** a `fixtures/`, `infra/envs/` or `docs/plan/` path, or a task id, under `infra/modules/cell`. **The reference scripts:** a `fixtures/` or `infra/envs/` path, a fixture app id, `mock-api` or `cognito` in a reference script, in `client/` or in `tools/spactl`. **The reference notes:** any of those names, a `docs/plan/` path, a task id or a ticket number in `docs/runbooks/` outside `poc/`. **The unit contracts:** a workstream, a script name, a task id, or an `infra/`, `fixtures/` or `docs/plan/` path in a unit contract other than an example. The guard reads the README's table and the contracts list and holds no path list of its own. Files named `*_tests.py` or `*-tests.py`, and `tools/scripts/cell_doubles.py`, are exempt. Run by `tools/check.sh` in both modes and by CI, and proved by the guard's companion | H | change request #1339; #1335 |
 
 ## Tiers of the export's untiered rows
 
@@ -136,7 +135,6 @@ numbers, tiers and moves each into its table in the commit the request names.
 | --- | --- | --- |
 | Functional: a logout token ends the subject's sessions on its app | `changes/p2-6-pingfederate-profile.md`, item 7's decision | G7's integrator commit |
 | Negative: each refused logout token is a 400 under `auth.backchannel`, including a token missing `iat`, one missing `jti` and one whose `iat` is in the future | `changes/p2-6-pingfederate-profile.md`, item 7's decision | G7's integrator commit |
-| Architecture: the guard that holds the three modes' split. Every tracked path has exactly one value in the README's path table, every file of `contracts/` is in the list in `contracts/README.md`, and a directory named `poc` holds only the proof cell's own; and the four text assertions over the cell module, the reference scripts, the reference notes and the unit contracts, with nothing an adopter takes or copies under `fixtures/` | change request #1339; #1335, "The check" | #1360's commit |
 | Functional: each row of the "Audit events" table in `contracts/telemetry.md` appears once per state change, with exactly the "Audit event fields" and the formatter's own fields as that section names them, and no other; and is written with the configured default log level above Information as well as at it; across a logout whose token sets' revocation outcomes differ, and across both session-removal outcomes | #1275's decision | The integrator commit that lands it |
 | Functional: one instance's `seq` runs without a gap across a suite run | #1275's decision | The integrator commit that lands it |
 | Deployed: on a durable two-task cell that ran an older build with different `src/` and then the current one, with sessions signed in on the current build, `rollback.sh` back to the older build gives no 401, no 5xx and no `SessionFormatUnknown` line, and each session answers 200 on the older build | #1678's decision | The integrator commit that lands its driver, a `ContinuityTests` row in `tests/e2e/Deployed/ContinuityTests.cs` beside F-22 |
