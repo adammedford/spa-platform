@@ -12,7 +12,7 @@ not "service".
 | Sent upstream | Method, query and body unchanged. Path with `/api/{name}` removed, or `/fragments/{fragmentId}/api/{name}` on a fragment's route. `Authorization: Bearer` with the access token of the token set the route belongs to: the shell's on a shell route, the fragment's on that fragment's route. `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` set by the gateway. `traceparent`. |
 | Never sent upstream | `Cookie`. Any `Authorization` the browser sent. `X-CSRF-TOKEN`. Forwarding headers the browser supplied: `Forwarded`, `Via`, `X-Real-IP`, and every `X-Forwarded-*` and `X-Original-*`. A list of names is never complete, so an API trusts only the three headers the gateway sets. |
 | Checked by the API | Signature against the issuer's keys. `iss`. `exp`. For Cognito, `token_use` is `access`. `client_id` is on the API's own allowlist. The scope the route needs. `aud` equals the API's identifier when resource binding is on. |
-| Returned to the browser | Status, headers and body from the upstream, minus `Set-Cookie` and `Access-Control-*`, whatever the upstream's status. The gateway's security headers replace the upstream's. Redirects are passed through, never followed. |
+| Returned to the browser | Status, headers and body from the upstream, minus `Set-Cookie`, `Access-Control-*`, `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` and `Report-To`, whatever the upstream's status. The gateway's security headers replace the upstream's. Redirects are passed through, never followed. |
 
 The gateway is not the only check. Assumption A5 is that upstream APIs accept a bearer token and
 validate it themselves, and criterion 7 rules out the gateway being the only one that does.
