@@ -1,0 +1,271 @@
+run: issuer container started from quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+setup: realm workstation; scope https://orders.spa-poc.test/read; user alice
+setup: client app1-gateway: confidential, code grant, PKCE S256, redirect https://app1.spa-poc.test:8443/signin-oidc
+setup: client orders-tooling: public, code grant, PKCE S256, redirect http://127.0.0.1/callback, device grant on
+setup: no protocol mapper added to either client
+discovery: issuer http://127.0.0.1:8080/realms/workstation
+discovery: jwks_uri http://127.0.0.1:8080/realms/workstation/protocol/openid-connect/certs
+discovery: device_authorization_endpoint http://127.0.0.1:8080/realms/workstation/protocol/openid-connect/auth/device
+discovery: grant_types_supported ['authorization_code', 'client_credentials', 'implicit', 'password', 'refresh_token', 'urn:ietf:params:oauth:grant-type:device_code', 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'urn:ietf:params:oauth:grant-type:token-exchange', 'urn:ietf:params:oauth:grant-type:uma-ticket', 'urn:openid:params:grant-type:ciba']
+discovery: code_challenge_methods_supported ['plain', 'S256']
+
+== 1. The app's own client, admitted; one mapper at a time ==
+run: mock API started: App1Client=app1-gateway App2Client=app2-placeholder FragmentClients=(unset)
+run:   mock API says: orders listening on http://127.0.0.1:5080/, audience https://orders.spa-poc.test, clients app1-gateway
+run:   mock API says: reports listening on http://127.0.0.1:5081/, audience (none), clients app2-placeholder
+ladder: no token at all
+ladder none: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+ladder none:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+ladder stock: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+ladder stock: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'typ']
+ladder stock:   iss = "http://127.0.0.1:8080/realms/workstation"
+ladder stock:   aud = "account"
+ladder stock:   azp = "app1-gateway"
+ladder stock:   client_id = (absent)
+ladder stock:   scope = "openid email https://orders.spa-poc.test/read profile"
+ladder stock:   token_use = (absent)
+ladder stock:   typ = "Bearer"
+ladder stock:   lifetime 300 s
+ladder stock: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+ladder stock:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+ladder + aud: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+ladder + aud: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'typ']
+ladder + aud:   iss = "http://127.0.0.1:8080/realms/workstation"
+ladder + aud:   aud = ["https://orders.spa-poc.test", "account"]
+ladder + aud:   azp = "app1-gateway"
+ladder + aud:   client_id = (absent)
+ladder + aud:   scope = "openid email https://orders.spa-poc.test/read profile"
+ladder + aud:   token_use = (absent)
+ladder + aud:   typ = "Bearer"
+ladder + aud:   lifetime 300 s
+ladder + aud: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+ladder + aud:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+ladder + token_use: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+ladder + token_use: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+ladder + token_use:   iss = "http://127.0.0.1:8080/realms/workstation"
+ladder + token_use:   aud = ["https://orders.spa-poc.test", "account"]
+ladder + token_use:   azp = "app1-gateway"
+ladder + token_use:   client_id = (absent)
+ladder + token_use:   scope = "openid email https://orders.spa-poc.test/read profile"
+ladder + token_use:   token_use = "access"
+ladder + token_use:   typ = "Bearer"
+ladder + token_use:   lifetime 300 s
+ladder + token_use: GET /whoami on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+ladder + token_use:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+ladder + client_id: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+ladder + client_id: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+ladder + client_id:   iss = "http://127.0.0.1:8080/realms/workstation"
+ladder + client_id:   aud = ["https://orders.spa-poc.test", "account"]
+ladder + client_id:   azp = "app1-gateway"
+ladder + client_id:   client_id = "app1-gateway"
+ladder + client_id:   scope = "openid email https://orders.spa-poc.test/read profile"
+ladder + client_id:   token_use = "access"
+ladder + client_id:   typ = "Bearer"
+ladder + client_id:   lifetime 300 s
+ladder + client_id: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+ladder + client_id:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+   1 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+   1 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+
+== 2. Before admission: the listener admits the app's client only ==
+before app-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+before app-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+before app-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+before app-client:   aud = ["https://orders.spa-poc.test", "account"]
+before app-client:   azp = "app1-gateway"
+before app-client:   client_id = "app1-gateway"
+before app-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+before app-client:   token_use = "access"
+before app-client:   typ = "Bearer"
+before app-client:   lifetime 300 s
+before tooling-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+before tooling-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+before tooling-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+before tooling-client:   aud = ["https://orders.spa-poc.test", "account"]
+before tooling-client:   azp = "orders-tooling"
+before tooling-client:   client_id = "orders-tooling"
+before tooling-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+before tooling-client:   token_use = "access"
+before tooling-client:   typ = "Bearer"
+before tooling-client:   lifetime 300 s
+before: claim names whose values differ between the two tokens ['allowed-origins', 'azp', 'client_id', 'jti', 'sid']
+before: claim names in one token only []
+before app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before app-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
+before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
+before app-client: GET /admin on :5080 -> 403 {"api":"orders","error":"insufficient_scope"}
+before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before app-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
+before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before tooling-client: GET /whoami on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+before tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before tooling-client: GET /pad?bytes=1 on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+before tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before tooling-client: GET /admin on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+before tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before tooling-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
+before tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before: POST /echo with the tooling client's token, to read what arrived
+before:   -> 403 {"api":"orders","error":"client_not_admitted"}
+before: an ID token as the bearer, and a token with one character of its signature changed
+before tooling id-token: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+before tooling id-token:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+before tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+before tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+   3 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+   3 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+
+== 3. The tooling client admitted on /pad only, beside the app's (MockApi:FragmentClients) ==
+run: mock API started: App1Client=app1-gateway App2Client=app2-placeholder FragmentClients=orders-tooling
+run:   mock API says: orders listening on http://127.0.0.1:5080/, audience https://orders.spa-poc.test, clients app1-gateway
+run:   mock API says: reports listening on http://127.0.0.1:5081/, audience (none), clients app2-placeholder
+pad-only app-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+pad-only app-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+pad-only app-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+pad-only app-client:   aud = ["https://orders.spa-poc.test", "account"]
+pad-only app-client:   azp = "app1-gateway"
+pad-only app-client:   client_id = "app1-gateway"
+pad-only app-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+pad-only app-client:   token_use = "access"
+pad-only app-client:   typ = "Bearer"
+pad-only app-client:   lifetime 300 s
+pad-only tooling-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+pad-only tooling-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+pad-only tooling-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+pad-only tooling-client:   aud = ["https://orders.spa-poc.test", "account"]
+pad-only tooling-client:   azp = "orders-tooling"
+pad-only tooling-client:   client_id = "orders-tooling"
+pad-only tooling-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+pad-only tooling-client:   token_use = "access"
+pad-only tooling-client:   typ = "Bearer"
+pad-only tooling-client:   lifetime 300 s
+pad-only: claim names whose values differ between the two tokens ['allowed-origins', 'azp', 'client_id', 'jti', 'sid']
+pad-only: claim names in one token only []
+pad-only app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only app-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
+pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
+pad-only app-client: GET /admin on :5080 -> 403 {"api":"orders","error":"insufficient_scope"}
+pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only app-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
+pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only tooling-client: GET /whoami on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+pad-only tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only tooling-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
+pad-only tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
+pad-only tooling-client: GET /admin on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+pad-only tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only tooling-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
+pad-only tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only: POST /echo with the tooling client's token, to read what arrived
+pad-only:   -> 403 {"api":"orders","error":"client_not_admitted"}
+pad-only: an ID token as the bearer, and a token with one character of its signature changed
+pad-only tooling id-token: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+pad-only tooling id-token:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+pad-only tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+pad-only tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+   6 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+   6 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+
+== 4. After admission: the listeners admit the tooling client (MockApi:App1Client, App2Client) ==
+run: mock API started: App1Client=orders-tooling App2Client=orders-tooling FragmentClients=(unset)
+run:   mock API says: orders listening on http://127.0.0.1:5080/, audience https://orders.spa-poc.test, clients orders-tooling
+run:   mock API says: reports listening on http://127.0.0.1:5081/, audience (none), clients orders-tooling
+after app-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+after app-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+after app-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+after app-client:   aud = ["https://orders.spa-poc.test", "account"]
+after app-client:   azp = "app1-gateway"
+after app-client:   client_id = "app1-gateway"
+after app-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+after app-client:   token_use = "access"
+after app-client:   typ = "Bearer"
+after app-client:   lifetime 300 s
+after tooling-client: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+after tooling-client: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+after tooling-client:   iss = "http://127.0.0.1:8080/realms/workstation"
+after tooling-client:   aud = ["https://orders.spa-poc.test", "account"]
+after tooling-client:   azp = "orders-tooling"
+after tooling-client:   client_id = "orders-tooling"
+after tooling-client:   scope = "openid email https://orders.spa-poc.test/read profile"
+after tooling-client:   token_use = "access"
+after tooling-client:   typ = "Bearer"
+after tooling-client:   lifetime 300 s
+after: claim names whose values differ between the two tokens ['allowed-origins', 'azp', 'client_id', 'jti', 'sid']
+after: claim names in one token only []
+after app-client: GET /whoami on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after app-client: GET /pad?bytes=1 on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after app-client: GET /admin on :5080 -> 403 {"api":"orders","error":"client_not_admitted"}
+after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after app-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
+after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after tooling-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after tooling-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
+after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
+after tooling-client: GET /admin on :5080 -> 403 {"api":"orders","error":"insufficient_scope"}
+after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after tooling-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"insufficient_scope"}
+after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after: POST /echo with the tooling client's token, to read what arrived
+after:   -> 200 method POST path /echo query ?page=2 body {"probe":true}
+after:   arrived Accept: ['application/json']
+after:   arrived Authorization: ['(redacted)']
+after:   arrived Connection: ['close']
+after:   arrived Content-Length: ['14']
+after:   arrived Content-Type: ['application/json']
+after:   arrived Host: ['127.0.0.1:5080']
+after:   arrived X-Forwarded-For: ['203.0.113.7']
+after:   arrived X-Forwarded-Host: ['app1.spa-poc.test:8443']
+after:   arrived X-Forwarded-Proto: ['https']
+after:   arrived traceparent: ['(a trace context)']
+after: an ID token as the bearer, and a token with one character of its signature changed
+after tooling id-token: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+after tooling id-token:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+after tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+after tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+   9 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+   9 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+
+== 5. The device authorization grant through the tooling client ==
+device: device authorization with no PKCE -> 400 invalid_request: Missing parameter: code_challenge_method
+device: device authorization -> 200, fields ['device_code', 'expires_in', 'interval', 'user_code', 'verification_uri', 'verification_uri_complete']
+device: verification_uri http://127.0.0.1:8080/realms/workstation/device; interval 5 s; expires_in 600 s
+device: token poll before the user approves -> 400 authorization_pending
+device: the browser was shown the sign-in page and signed in
+device: the browser was shown the grant page and accepted
+device: the browser's last page -> 200: Sign in to workstation
+device: token response fields ['access_token', 'expires_in', 'id_token', 'not-before-policy', 'refresh_expires_in', 'refresh_token', 'scope', 'session_state', 'status', 'token_type']
+device: access token claim names ['acr', 'allowed-origins', 'aud', 'auth_time', 'azp', 'client_id', 'email_verified', 'exp', 'family_name', 'given_name', 'iat', 'iss', 'jti', 'name', 'preferred_username', 'realm_access', 'resource_access', 'scope', 'sid', 'sub', 'token_use', 'typ']
+device:   iss = "http://127.0.0.1:8080/realms/workstation"
+device:   aud = ["https://orders.spa-poc.test", "account"]
+device:   azp = "orders-tooling"
+device:   client_id = "orders-tooling"
+device:   scope = "openid email https://orders.spa-poc.test/read profile"
+device:   token_use = "access"
+device:   typ = "Bearer"
+device:   lifetime 300 s
+device: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+device:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+   9 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+   9 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
+
+== 6. Redirects and the app's client without its secret ==
+loopback: another port (http://127.0.0.1:40123/callback) -> a token
+loopback: no port, as registered (http://127.0.0.1/callback) -> a token
+loopback: another path (http://127.0.0.1:53682/elsewhere) -> {"page": "fox = true; workstation We are sorry... Invalid parameter: redirect_uri", "refused_at": "authorize", "status": 400}
+loopback: localhost by name (http://localhost:53682/callback) -> {"page": "fox = true; workstation We are sorry... Invalid parameter: redirect_uri", "refused_at": "authorize", "status": 400}
+loopback: the app's client, code exchange with no secret -> 401 unauthorized_client
+loopback: the app's client, a loopback redirect it never registered -> {"page": "fox = true; workstation We are sorry... Invalid parameter: redirect_uri", "refused_at": "authorize", "status": 400}
+
+run: containers this run started that are still running, by image:
+run:   quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+run:   research-1885-mockapi:probe
