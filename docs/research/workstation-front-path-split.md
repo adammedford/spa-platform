@@ -12,8 +12,8 @@
   `docs/research/workstation-front-path-split/` beside this file. The browsers are Playwright
   1.63.0's own builds, already installed: Chromium 153.0.8010.12, Firefox 155.0 and WebKit 26.6, all
   headless, each reaching the app host through the suite's routing proxy and never through request
-  interception. The front is a bundler's dev server (Vite 8.4.4, whose proxy is `http-proxy-3`) and,
-  as a second shape, nginx in a container ahead of it. Sections 9 and 10 separate what was executed
+  interception. The front is a bundler's dev server (Vite 8.4.4, whose dev-server proxy is
+  `http-proxy-3`) and, as a second shape, nginx in a container ahead of it. Sections 9 and 10 separate what was executed
   from what was read. **Not done, and why:** no AWS call, no credential step, no Terraform command
   and no read of the deployed cell (the `aws-mcp` connector failed to connect, and the map rules
   them out); nothing against PingFederate; no edit of the system keychain, the hosts file or any
@@ -55,10 +55,11 @@
    plays no part in it (section 4).
 6. **What the front must keep is short, and each way of breaking it has its own answer.** `Host`
    with its port, `Origin`, the three `Sec-Fetch-*` headers, the `Cookie` header once and every
-   `Set-Cookie` untouched. Thirteen misconfigurations were run; they end in `404 not_found`, `403
-   origin_rejected`, `400` with the sign-in failure page, `400 invalid_request`, or a `502` the
-   front itself writes. `origin_rejected` covered three different faults, told apart only by the
-   rule id on the gateway's request line; forwarded headers a front adds or forges changed nothing
+   `Set-Cookie` untouched. Twenty-two ways of getting a front wrong were run across two front
+   shapes; they end in `404 not_found`, `403 origin_rejected`, `400` with the sign-in failure
+   page, `400 invalid_request`, a `502` or `403` the front or the dev server writes itself, or no
+   refusal at all. `origin_rejected` covered different faults, told apart only by the rule id on
+   the gateway's request line; forwarded headers a front adds or forges changed nothing
    (section 5).
 7. **A `traceparent` the page sends survives the front.** A sampled one sent on an answered request
    and on a refused one each became the `trace_id` of that request's line, which is the only join
@@ -80,8 +81,19 @@
 11. **The rig changed nothing the cell is made of.** One new entry point keeps the hermetic cell up
     outside a test; ports, the `:8443` authority, the fixtures and the headless literal are as they
     were. Section 1 is the exact list.
-12. **The second front shape and the copied-cookie variant:** see sections 1 and 7 for what was
-    run of each.
+12. **A separate reverse proxy ahead of the dev server behaved the same when it kept `Host`, and
+    its defaults do not keep it.** nginx in a container, ending TLS as the app's host, ran the
+    whole flow to the same answers. Left at its default it sends the target's name as `Host`, and
+    with the common `$host` it drops the port: both are `404 not_found` under `host.unknown`. On
+    this shape the dev server's own host check and the upgrade headers also have to be set
+    (section 5).
+13. **The copied-cookie variant was answered, once three headers were set.** A page on
+    `http://localhost:<port>`, its dev-server proxy sending `/bff` and `/api` to the cell: with
+    `Host`, the lifted cookie pair and `Origin` set by that proxy, a session read, a `GET` and
+    an unsafe call were each 200. The browser's own `Sec-Fetch-Site: same-origin`, which is about
+    `localhost`, needed no forging. Sign-in from that page cannot complete, and trying it ended
+    the session for the browser it was copied from; a logout in that browser ended it for the
+    copy (section 7).
 
 ## 1. The rig, and every change it took
 
@@ -154,7 +166,11 @@ not a fixture.**
   provider signs every authorization in at once and shows no page; all of it is one process and
   in memory, so a stop loses sessions, registry and releases.
 
-**The second front shape.** See the end of section 5.
+**The second front shape** is at the end of section 5: nginx 1.30.7 in a container (an image
+already on the workstation, so nothing was pulled), published on a loopback port, ahead of the same
+dev server on plain http. It took no change to the tree either: a configuration file
+(`shapeb.mjs` writes it) and a copy of the front's key readable by the container's user, both in
+the scratch directory.
 
 ## 2. The path table
 
@@ -279,7 +295,7 @@ ahead), and a wait of 303 seconds.
 | The same, session ended by its five-minute lifetime | `403 csrf_failed` | `csrf.token` | As the row above. The hot-reload socket had stayed open across the five minutes and an edit at two minutes applied |
 | `POST` by plain `fetch`, no token, session removed | `403 csrf_failed` | `csrf.token` | Nothing navigated |
 | `BffClient.session()`, session removed | resolves `null` (`401 unauthenticated`) | `auth.session` | Nothing navigated: the caller decides, as the client's comment says |
-| Reload, session removed | The dev server's document, 200; then `GET /bff/session` `401 unauthenticated` | `auth.session` | The SPA is back at "no session", on the same URL |
+| Reload, session removed | The dev server's document, 200; then `GET /bff/session` `401 unauthenticated` | not read for this row | The SPA is back at "no session", on the same URL |
 
 What this shows, beyond the front:
 
@@ -402,8 +418,22 @@ Read off that table:
   `tests/Gateway.IntegrationTests/Functional/InboundTraceContextTests.cs` pins the gateway's half;
   this run adds only that the dev-server proxy passed the header on.
 
-**The second front shape: a separate reverse proxy ahead of the dev server.** Not run in this
-commit; see "Not done" in section 9.
+**The second front shape: a separate reverse proxy ahead of the dev server** (Chromium;
+`shapeb.mjs`). nginx ends TLS as the app's host with the front's certificate. One `location`
+matches the reserved paths and sends them to the cell by address; `location /` sends everything
+else, the upgrade included, to the dev server on plain http. With `Host` kept, the flow of
+section 3 ran to the same answers: `401 unauthenticated` first, sign-in landing on path, query and
+fragment, the pair stored, a `GET` and an unsafe call at 200, a hot update with the page instance
+kept, logout resting on `/` with no cookie. What the shape adds:
+
+| Setting | What reached the cell or the dev server | Result |
+| --- | --- | --- |
+| `proxy_set_header Host $http_host`; the app's name as the TLS server name | `Host: app1.spa-poc.test:8443` | as section 3 |
+| No `Host` line: nginx's default | `Host: host.docker.internal:<port>`, the target's own | `404 not_found` on every reserved path, rule `host.unknown`; the page's first read fails with 404 |
+| `proxy_set_header Host $host` | `Host: app1.spa-poc.test`, the port dropped | the same `404 not_found`, `host.unknown` |
+| No TLS server name sent to the cell | `Host` kept | as section 3: the rig's stand-in holds one certificate and reads no name. A load balancer that picks a certificate by name was not run |
+| The dev server's `allowedHosts` left empty | the document request, `Host` kept | `403` from the dev server, "Blocked request. This host ... is not allowed". On plain http the dev server checks the host; behind its own https it did not (section 1) |
+| `Upgrade` and `Connection` not passed in `location /` | the socket's handshake as a plain `GET` | The page loads and signs in. The handshake is answered 200, not 101; the dev server's client then tries the dev server's own address with `wss`, which a plain-http listener cannot answer; no hot update applies. The console names the socket failure |
 
 ## 6. The hot-reload socket
 
@@ -435,7 +465,42 @@ commit; see "Not done" in section 9.
 
 ## 7. The copied-cookie variant
 
-Not run in this commit; see "Not done" in section 9.
+Run once, in Chromium (`step7.mjs`). A source browser signed in through the front of section 3.
+Its cookie pair was read into the driver's memory and handed, in memory, to a second dev server on
+plain http whose page is `http://localhost:<port>` and whose proxy table sends `/bff` and `/api` to
+the cell. The pair was never printed or written. The page's browser used no routing proxy; the
+app's host was mapped to the front by a resolver rule, as the suite's own Chromium maps it.
+
+**Every header the dev-server proxy had to set or fix**, in the order the refusals showed them:
+
+| The dev-server proxy sets | Session read | `GET /api/orders/whoami` | Unsafe call through the reference client | Rule on the request line |
+| --- | --- | --- | --- | --- |
+| Nothing but the target | 500 from the rig's stand-in, which sends `Host: localhost:<port>` straight on; a rig artefact, as in section 5 | 500 | fails with the read | no line |
+| `Host`, the app's with its port | `401 unauthenticated` | `401 unauthenticated` | `403 origin_rejected` | `gate.origin` on the unsafe call |
+| and `Cookie`, the lifted pair | 200 | 200 | `403 origin_rejected`: the browser's `Origin` is `http://localhost:<port>` | `gate.origin` |
+| and `Origin`, the app's, on every request | 200 | 200 | 200, with the `X-CSRF-TOKEN` the page read from the session | none |
+
+- **Three headers, not four.** `Sec-Fetch-Site`, `-Mode` and `-Dest` arrived as the browser wrote
+  them. A fetch from the `localhost` page to its own dev server is `same-origin` to the browser,
+  and the gateway reads that value as being about the app's origin.
+- **The page received the session body**, `csrfToken` included, on an origin that is not the
+  app's. The page's browser stored no platform cookie: no answer in those four stages set one.
+- **Sign-in from the copied page cannot complete, and it costs the source its session.**
+  `BffClient.login` navigated to `/bff/login` on `localhost`; the cell answered 302 to the
+  provider, discarding the live session as it does on any `/bff/login`; the provider redirected to
+  the registered callback, which is on the app's host, where the browser had no login-state
+  cookie: `400`, "Sign-in could not be completed". Afterwards the copied page and the source
+  browser both got `401 unauthenticated`. The reference client makes that navigation by itself on
+  a `401 unauthenticated`.
+- **A logout in the source browser ends the copy.** After the source signed in again, the pair was
+  lifted again and the copy answered 200, the source's `POST /bff/logout` left the copied page with
+  `401 unauthenticated` on a `GET` and on a session read (`auth.session`) and `403 csrf_failed` on
+  an unsafe call (`csrf.token`). Expiry was not run for the copy.
+- **Not run:** a logout made from the copied page; the same variant in Firefox or WebKit; a dev-server proxy
+  that sets `Origin` only on unsafe methods.
+
+This is the control run the map's cookie ruling waits for. It states what was answered; whether the
+project calls the variant supported is that ticket's (#1887).
 
 ## 8. What a test would have to hold
 
@@ -479,18 +544,20 @@ only. Scripts are in `docs/research/workstation-front-path-split/`.
 | What | With | Result |
 | --- | --- | --- |
 | `dotnet build tests/e2e` in the throwaway worktree, before and after `front-cell.patch` | .NET SDK 10.0.401 | 0 errors |
-| The cell kept up through the `front-cell` entry point | `front-cell.patch` | six loopback listeners and a control listener; stopped by signal |
+| The cell kept up through the `front-cell` entry point | `front-cell.patch` | answered on its control listener for every run below; stopped by signal |
 | Step 3, front shape A | `step3.mjs`, Chromium, Firefox, WebKit | section 3; no phase failed in any engine |
 | Step 4, session removed | `step4.mjs removed`, Chromium | section 4 |
 | Step 4, `lifetimeMinutes: 5` waited out | `step4.mjs lifetime`, Chromium | section 4 |
 | Step 5, nineteen fronts | `step5.mjs`, Chromium | section 5's refusal table, section 2's probes |
 | Step 5, server name and `Host` at re-origination; step 6, the upgrade at the gateway | `step6.mjs` | sections 5 and 6 |
 | The dev server's host check and the negotiated protocol; which response headers cross | `extras.mjs`, `headers.mjs` | sections 1 and 3 |
+| The second front shape, six settings | `shapeb.mjs`, Chromium, nginx 1.30.7 in a container | section 5 |
+| Step 7, the copied-cookie variant | `step7.mjs`, Chromium | section 7 |
 
 **Not done.**
 
-- The second front shape (a separate reverse proxy ahead of the dev server) and step 7 (the
-  copied-cookie variant): the two steps the ticket drops first. Not run in this commit.
+- Nothing the ticket lists was dropped. Steps 4 to 7 and the second front shape ran in Chromium
+  only, as the ticket asks; the second shape and step 7 ran once each.
 - A person's own browser, a name that resolves without a routing proxy, a trusted certificate and
   the effect of `Strict-Transport-Security`: #1883.
 - webpack, the content security policy against a dev-served document, source maps, a base path and
@@ -523,6 +590,6 @@ Read on 2026-12-18 at `ff37cff6`, not executed unless section 9 says so:
 - `docs/research/development-run-what-exists.md` on `research/development-run-what-exists`
   (2026-11-17), sections 2 and 8.
 - The map #1881 and the ticket #1882, on 2026-12-18.
-- Of the dev server: its bundled proxy's behaviour was observed, not read from its documentation;
+- Of the dev server: the dev-server proxy's behaviour was observed, not read from its documentation;
   the option names used (`server.https`, `server.proxy`, `server.allowedHosts`, `changeOrigin`,
   `secure`, `xfwd`, `headers`, `cookiePathRewrite`, `configure`) are in `lib.mjs` and `step5.mjs`.

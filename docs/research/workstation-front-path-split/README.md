@@ -9,8 +9,11 @@ made with it proves nothing.
   listener. It is kept as a patch so that this branch changes no file the build reads.
 - `lib.mjs`: the driver's library: the dev server as the front, the engines through the cell's
   routing proxy, and observation that keeps header names and outcomes.
-- `step3.mjs`, `step4.mjs`, `step5.mjs`, `step6.mjs`, `extras.mjs`, `headers.mjs`: one script per
-  step of the ticket; each file's header says what it runs.
+- `step3.mjs`, `step4.mjs`, `step5.mjs`, `step6.mjs`, `step7.mjs`, `extras.mjs`, `headers.mjs`: one
+  script per step of the ticket; each file's header says what it runs.
+- `shapeb.mjs`: the second front shape, nginx in a container ahead of the dev server. It writes
+  its `nginx.conf` into the directory `RIG_NGINX_DIR` names, which also holds the front's
+  certificate and key as `front.crt` and `front.key`.
 - `spa/`: the page the dev server serves. `public/bff-client.js` is not here: copy
   `client/bff-client.js` to `spa/public/` before a run.
 
