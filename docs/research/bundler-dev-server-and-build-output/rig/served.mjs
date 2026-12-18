@@ -10,13 +10,19 @@ const FX = path.join(SCRATCH, 'fx');
 const WORK = path.join(SCRATCH, 'build-served');
 const GRANTS = "style-src='unsafe-inline';img-src=data:;font-src=data:;script-src=blob:,'wasm-unsafe-eval'";
 
+const { cspHashes } = await import(path.join(SCRATCH, 'node_modules/@vitejs/plugin-legacy/dist/index.js')).catch(() => ({ cspHashes: [] }));
+const LEGACY_HASHES = cspHashes.map((hash) => `'sha256-${hash}'`).join(',');
+
 const vite = (env = {}) => ({ bundler: 'vite', env, out: 'dist' });
 const webpack = (variant, env = {}) => ({ bundler: 'webpack', env: { RIG_WEBPACK: variant, ...env }, out: 'dist-webpack' });
 const SCENARIOS = {
   'vite-enforced': { build: vite(), standin: ['--gateway', 'enforce'] },
   'vite-report-only': { build: vite(), standin: ['--gateway', 'report-only'] },
   'vite-enforced-granted': { build: vite(), standin: ['--gateway', 'enforce', '--csp-add', GRANTS] },
+  'vite-legacy-report-only': { build: vite({ RIG_LEGACY: '1' }), standin: ['--gateway', 'report-only'] },
   'vite-legacy-enforced': { build: vite({ RIG_LEGACY: '1' }), standin: ['--gateway', 'enforce'] },
+  // The plugin's own published hashes for its inline scripts, read from the installed package.
+  'vite-legacy-enforced-hashes': { build: vite({ RIG_LEGACY: '1' }), standin: ['--gateway', 'enforce', '--csp-add', `script-src=${LEGACY_HASHES}`] },
   'vite-map-enforced': { build: vite({ RIG_SOURCEMAP: 'true' }), standin: ['--gateway', 'enforce'], fetchMap: true },
   'vite-deep-link': { build: vite(), standin: ['--gateway', 'enforce'], path: '/orders/42' },
   'vite-relative-base-deep-link': { build: vite({ RIG_BASE: './' }), standin: ['--gateway', 'enforce'], path: '/orders/42' },

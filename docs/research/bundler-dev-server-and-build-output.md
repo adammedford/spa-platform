@@ -23,12 +23,16 @@
   store; a control run showed each engine a secure context under the name with a `wss` socket
   open, before anything was measured. Nothing was intercepted in a page (no `page.route`, no
   `bypassCSP`); the one thing added to a page was a listener for `securitypolicyviolation` events.
-  Request headers were read at the servers, never in the browser. Playwright's Firefox build
-  started only with `CFFIXED_USER_HOME` pointed at a scratch directory. Read, not run: the
-  repository files cited, the installed packages' sources and READMEs, and the bundlers' own
-  documentation pages listed in the last section. **Not done:** no AWS call, no credential step,
+  Request headers were read at the servers, never in the browser. `curl` was not used: in this
+  sandbox it is proxied and answered on the `Host` header, so every request whose `Host` mattered
+  came from a browser or from node's own client. Playwright's Firefox build started only with
+  `CFFIXED_USER_HOME` pointed at a scratch directory. Read, not run: the repository files cited,
+  the installed packages' sources and READMEs, and the bundlers' own documentation pages listed in
+  the last section, which were read through a fetch tool that summarises a page, so a quotation
+  from them is that tool's and was checked against the installed source where the last section
+  says so. **Not done:** no AWS call, no credential step,
   no `terraform` command and no read of the deployed cell (the `aws-mcp` connector failed to
-  connect); no container was started, though Docker is present; no `spactl` command ran, because
+  connect); no container was started, though Docker 29.9.1 is present; no `spactl` command ran, because
   every verb that reads a release needs the bucket, so what a publish would refuse is read from
   the contract; nothing ran against the hermetic cell; no hosts file, keychain or trust store was
   touched; PingFederate is not involved. No session exists anywhere in the rig: sign-in is the
@@ -54,10 +58,11 @@
    `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Mode: websocket`. All three sent both `__Host-`
    cookies the document had set, the `SameSite=Strict` one included. This is handed to the
    upstream-streams decision as an observation and decides nothing there.
-4. **Neither dev server sends any header of the gateway's set, and each sends some the gateway
-   never would.** Vite echoes `Access-Control-Allow-Origin` to any loopback origin and answers a
-   preflight from any origin; webpack-dev-server sends `X-Powered-By` and no `Access-Control-*`
-   header. At its defaults webpack-dev-server also listens beyond loopback.
+4. **Neither dev server sends the gateway's header set, and each sends some the gateway never
+   would.** Vite echoes `Access-Control-Allow-Origin` to any loopback origin; webpack-dev-server
+   sends `X-Powered-By`, no `Access-Control-*` header, and on some responses a
+   `Cross-Origin-Resource-Policy` of its own. At its defaults webpack-dev-server also listens
+   beyond loopback.
 5. **Under the enforced baseline policy, Vite's dev mode needs inline style and nothing else;
    webpack's needs `eval` until one setting changes.** Vite injects every imported stylesheet as a
    `<style>` element, so a page has no CSS until `style-src` gains `'unsafe-inline'`, which the
@@ -65,11 +70,13 @@
    no registry `csp` can grant it; with `devtool: 'source-map'` the need is gone. In both, the
    hot-reload socket on the page's own origin is inside `connect-src 'self'` in all three
    engines.
-6. **Two things observed can run under no policy the registry admits.** webpack's `eval` dev
-   `devtool`, and a production build made with `@vitejs/plugin-legacy`, whose modern entry begins
-   with a static `import 'data:text/javascript,...'`. `@vitejs/plugin-react` injects an inline
-   script in dev that the baseline blocks; a hash source would be admissible, `'unsafe-inline'`
-   never.
+6. **One thing observed can run under no policy the registry admits, and two more need a source
+   the baseline lacks.** webpack's `eval` dev `devtool` needs `'unsafe-eval'`. A build made with
+   `@vitejs/plugin-legacy` does not run at all under the bare baseline; with the plugin's four
+   published hashes in `script-src` it ran in all three engines, but on its legacy chunks, because
+   its modern entry begins with a static `import 'data:text/javascript,...'` and `data:` is
+   rejected in `script-src`. `@vitejs/plugin-react` injects an inline script in dev that the
+   baseline blocks; a hash source would be admissible (not run), `'unsafe-inline'` never.
 7. **A stock Vite build fits the release layout with no setting; webpack fits once told where to
    put things.** `index.html` at the root, everything the bundler emits under `assets/` with a
    content hash, files from the copied directory unhashed at the root. webpack with no
@@ -86,7 +93,7 @@
     is served and its relative asset paths answer `404 not_found`. An absolute base names keys
     the release does not hold, unless it is a fragment's `/fragments/{fragmentId}/`.
 11. **Under the gateway's headers a stock build of either bundler ran in all three engines, less
-    three things.** Small assets the bundler inlines as `data:` are blocked by `img-src` and
+    three things.** Small assets the bundler inlines as `data:` are refused by `img-src` and
     `font-src` (grantable, and the bundler can be told not to); a `<style>` element or `style`
     attribute written by script is blocked (`el.style`, a constructable stylesheet and an emitted
     CSS file are not); a `blob:` worker is blocked, by `script-src` standing in for the absent
@@ -101,7 +108,7 @@
     Vite's dev server serves a classic script from the sources that its build then leaves out.
 14. **A stock dev-server proxy table passes the browser's `Cookie`, `Authorization`,
     `Sec-Fetch-*` and (on an unsafe method) `Origin` to the target unchanged, keeps the prefix,
-    and prints no request header at its default or most verbose level.** The `Origin` it passes
+    and printed no request header at its default level or at the verbose settings tried.** The `Origin` it passes
     is the dev server's own. The target's `Set-Cookie` and `Access-Control-*` headers reach the
     browser; Chromium and Firefox stored a `Secure` `__Host-` cookie set that way on
     `http://localhost`, and WebKit did not.
@@ -131,9 +138,11 @@ Read, from the installed sources and the documentation:
   `client.webSocketURL.hostname`.
 - Vite's client builds the address from the page's host and port unless a port is configured, and
   when that socket fails with no port configured it falls back to the dev server's own address,
-  past any reverse proxy. Vite 8's documentation moves the connection settings from `server.hmr`
-  to `server.ws`; the old names still worked here.
-- Vite's socket carries a `token` query parameter. Its value was never recorded.
+  past any reverse proxy. Vite 8 deprecates the connection settings under `server.hmr` in favour
+  of `server.ws` (its own deprecation message, in the installed source); the old names still
+  worked here.
+- Vite's socket carries a `token` query parameter. Its value is in neither this finding nor the
+  rig: the front's log keeps a query string's keys only.
 
 **The handshake, per engine**, as the front received it. The same headers arrived for Vite's
 socket, for webpack-dev-server's, and for a bare `new WebSocket` in the control run.
@@ -162,10 +171,10 @@ request for the `Origin` cases:
 | | Vite | webpack-dev-server |
 | --- | --- | --- |
 | On every response | `Cache-Control: no-cache`, `ETag`, `Vary: Origin`, `Content-Type`; `Last-Modified` on files | `X-Powered-By`, `Accept-Ranges`, `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type`; `Cross-Origin-Resource-Policy: same-origin` on some |
-| Any header of the gateway's set (`contracts/http-contract.md:218-226`) | none | none, the `Cross-Origin-Resource-Policy` above aside |
+| Any header of the gateway's set (`contracts/http-contract.md:218-226`) | none | none but that `Cross-Origin-Resource-Policy`, seen with stock settings and the host rewritten, and not with the host listed |
 | A request naming a loopback `Origin` | `Access-Control-Allow-Origin` echoing it | no `Access-Control-*` |
 | A request naming another `Origin`, the app's included | no `Access-Control-*` | no `Access-Control-*` |
-| A preflight from any `Origin` | `204` with `Access-Control-Allow-Methods` | `204`, no `Access-Control-*` |
+| A preflight from an `Origin` that is not loopback | `204` with `Access-Control-Allow-Methods` and no `Access-Control-Allow-Origin` | `204`, no `Access-Control-*` |
 | Content types | a stylesheet or an asset imported by a module is served as `text/javascript` | bundled into scripts |
 
 Two more facts from the dev servers' own output. webpack-dev-server at its defaults printed an "On
@@ -182,9 +191,9 @@ here: this table is what the bundler's own dev mode asks for.
 
 | Need | Vite dev | webpack dev | Could a registry `csp` grant it (`contracts/registry.schema.json:213-243`) |
 | --- | --- | --- | --- |
-| `eval` | none | **yes, at the default `devtool` (`eval`)**: enforced, the page never starts, in all three engines; as Report-Only, 46 reports on one load. None with `devtool: 'source-map'` | **never**: `'unsafe-eval'` is rejected in every directive |
+| `eval` | none | **yes, at the default `devtool` (`eval`)**: enforced, the page never starts, in all three engines; as Report-Only, 46 reports on one load in Chromium and in Firefox (WebKit raised none). None with `devtool: 'source-map'` | **never**: `'unsafe-eval'` is rejected in every directive |
 | Inline script | none from Vite. **`@vitejs/plugin-react` adds one** in dev: blocked, the page throws "can't detect preamble" and renders nothing, in all three | none | `'unsafe-inline'` **never** in `script-src`; a hash source is admissible for a shell (not run) |
-| Inline style | **yes**: each imported stylesheet is a `<style>` element. Enforced: no CSS at all, a stylesheet edit never reaches the page, and the error overlay's own styles are refused | **yes with `style-loader`**; none with CSS extracted to files (`mini-css-extract-plugin`) | yes: `'unsafe-inline'` is rejected only in `script-src`. Run: with it in `style-src`, CSS and hot reload worked in both |
+| Inline style | **yes**: each imported stylesheet is a `<style>` element. Enforced: no CSS at all and a stylesheet edit never reaches the page; the error overlay's element appears, with more inline-style refusals counted as it does, so its own styles are taken to be refused (inferred from the count, not looked at) | **yes with `style-loader`**; none with CSS extracted to files (`mini-css-extract-plugin`) | yes: `'unsafe-inline'` is rejected only in `script-src`. Run: with it in `style-src`, CSS and hot reload worked in both |
 | Hot-reload socket | on the page's origin: inside `connect-src 'self'` in all three engines, WebKit included | at the default address (another port): outside `'self'`, reported as `connect-src`. On the page's origin with the setting of section 1: inside | a socket elsewhere needs its origin in `connect-src`; a source such as `ws://localhost:5173` is admissible (not run) |
 | `data:` assets | none in dev: assets keep their URLs | yes, as in the build (section 4) | yes, outside `script-src` |
 
@@ -215,7 +224,7 @@ them under `public/assets/`.
 | `index.html` at the root | yes | **none emitted** | yes, from `html-webpack-plugin` |
 | Emitted by the bundler | `assets/{name}-{hash}.{ext}`: entry, chunks, stylesheets, worker, the large image and font | `main.js`, `480.js` at the root, **no hash** | `assets/{name}.{contenthash}.{ext}` once `output.filename`, `chunkFilename`, `assetModuleFilename` and the CSS plugin's names say so |
 | Copied in | `public/**` to the same path, unhashed: `bff-client.js`, `favicon.svg`, `robots.txt` at the root, **`assets/logo.svg` under `assets/`** | n/a | the same, through `copy-webpack-plugin` |
-| Small image and font | inlined as `data:` under 4096 bytes (`build.assetsInlineLimit`) | n/a | inlined as `data:` under 8 KiB with `type: 'asset'` |
+| Small image and font | inlined as `data:` under 4096 bytes (`build.assetsInlineLimit`, the default in the installed source) | n/a | inlined as `data:` under 8096 bytes with `type: 'asset'` (the default in the installed source) |
 
 **Builds compared**, file by file by SHA-256 (`rig/builds.mjs`), for both bundlers with the same
 result:
@@ -250,7 +259,8 @@ an ordinary release.
 
 **Content types.** The gateway derives the type from the extension with ASP.NET Core's
 `FileExtensionContentTypeProvider` and nothing else (`Assets.cs:82`, `:276`;
-`s3-layout.md:85-86`). The same class, run here on runtime 10.0.12 (`ctypes/`), gave:
+`s3-layout.md:85-86`). The same class, run here on runtime 10.0.12 by a scratch program of four
+lines that the rig's README holds, gave:
 
 | Extension | Type | Extension | Type |
 | --- | --- | --- | --- |
@@ -264,8 +274,10 @@ an ordinary release.
 | `.cjs`, `.br`, `.vtt`, `.jsonld`, `.glb`, `.tsx`, `.vue`, `.yaml` | `application/octet-stream` (unknown) | `.ts`, `.jsx` | `video/vnd.dlna.mpeg-tts`, `text/jscript` |
 
 Everything either build emitted was served by the stand-in under these types with `nosniff` and
-accepted by all three engines as a document, a script, a module, a worker, a stylesheet, an image
-and a font. No type carries a charset; a non-ASCII string literal in the source arrived intact
+accepted by all three engines as a document, a script, a module, a worker, a stylesheet and an
+image. The fixture's two font files are not fonts (random bytes under a `.woff2` name), so for a
+font only this was seen: the large one was requested and served as `font/woff2` with no
+violation, and no engine could decode it. No type carries a charset; a non-ASCII string literal in the source arrived intact
 from both builds in all three engines. Whether the gateway image's runtime has this same table was
 not checked.
 
@@ -279,8 +291,8 @@ Chromium, Firefox and WebKit unless a row says otherwise.
 | Mechanism | Baseline, enforced | Directive in the violation | With an admissible grant |
 | --- | --- | --- | --- |
 | The bundler's entry, chunks and stylesheets | run. Neither bundler put an inline script or style in `index.html` | none | none needed |
-| `@vitejs/plugin-legacy` at its defaults | **nothing runs.** `index.html` gains four inline scripts, and the two a current engine evaluates are blocked; the modern entry's static `import 'data:text/javascript,...'` is blocked, so the entry module never evaluates | `script-src-elem` (inline; `data`) | hashes for the inline scripts are admissible, and the plugin publishes them; **`data:` in `script-src` is rejected by the schema**, so no entry can admit the import |
-| An asset inlined as `data:`, from script or from CSS | image not loaded, font not loaded | `img-src`, `font-src` | `data:` in `img-src` and `font-src`: loads. Or the bundler told not to inline (`build.assetsInlineLimit: 0`; `asset/resource`), not run |
+| `@vitejs/plugin-legacy` at its defaults | **nothing runs.** `index.html` gains four inline scripts, and the two a current engine evaluates are refused; the modern entry's static `import 'data:text/javascript,...'` is refused, so the entry module never evaluates. As Report-Only the same build ran whole, on its modern chunks | `script-src-elem` (inline; `data`) | With the plugin's four published hashes in `script-src` (admissible): **it ran in all three engines, on the legacy chunks.** The `data:` import was still refused, the plugin's inline fallback then loaded its polyfills and SystemJS entry, and the lazy chunk's stylesheet was no longer applied (more inline-style refusals). `data:` in `script-src` is rejected by the schema; a nonce source and `'strict-dynamic'` are not, and neither was tried |
+| An asset inlined as `data:`, from script or from CSS | image not loaded; the font's `data:` URL refused | `img-src`, `font-src` | `data:` in `img-src` and `font-src`: the image loads and the font's URL raises no violation (the fixture's font is not a font, so none was ever decoded). Or the bundler told not to inline (`build.assetsInlineLimit: 0`; `asset/resource`), not run |
 | A `<style>` element written by script | not applied | `style-src-elem` | `'unsafe-inline'` in `style-src`: applied |
 | A `style` attribute written by script (`setAttribute`) | not applied | `style-src-attr` | the same grant |
 | `element.style.x = ...` | applied | none | none needed |
@@ -384,7 +396,7 @@ front, and called `/api/echo/items` with `fetch`, having a cookie of its own and
 | Target unreachable, as the page sees it | `502`, `text/plain`, empty body | `504`, body "Error occurred while trying to proxy: localhost:8080/api/echo/items" |
 | Target unreachable, in the dev server's terminal | "http proxy error: /api/echo/items" and the connection error | "[HPM] Error occurred while proxying request ..." |
 | Canary in the dev server's output, default level | absent | absent |
-| Canary in the output at the most verbose level (`--debug`, `DEBUG=*`, verbose infrastructure logging) | absent; the proxy table's target is printed | absent; the request line is printed |
+| Canary in the output at the verbose settings tried (`--debug` and `DEBUG=*`; `DEBUG=*` and `infrastructureLogging.level: 'verbose'`) | absent; the proxy table's target is printed | absent; the request line is printed |
 
 **What the browser did with the target's `Set-Cookie`** (one `__Host-` cookie with `Secure`,
 `HttpOnly`, `SameSite=Lax`, `Path=/`, and one plain cookie), on `http://localhost`:
@@ -490,16 +502,19 @@ scripts in `docs/research/bundler-dev-server-and-build-output/rig/`:
   with CSS extracted and with `style-loader`. Stock-settings refusals were run in Chromium only.
 - The builds: each bundler built repeatedly in two directories and compared by SHA-256; three
   source-map settings each; three base paths each; webpack with no configuration file
-  (`builds.mjs`).
+  (`builds.mjs`). Run twice, the second time from the script as committed, with the same
+  outcomes.
 - The builds under the stand-in, in three engines (`served.mjs`): Vite and webpack enforced, as
-  Report-Only and enforced with grants; Vite with `@vitejs/plugin-legacy`; Vite with maps; webpack
+  Report-Only and enforced with grants; Vite with `@vitejs/plugin-legacy` enforced, as Report-Only
+  and enforced with the plugin's hashes; Vite with maps; webpack
   with `style-loader`; a deep link with the default base, with Vite's relative base and with
   webpack's `publicPath: 'auto'`.
 - The reference client six ways, in dev and in the build, in Chromium (`client.mjs`).
 - A stock proxy table for each bundler in three engines, the target stopped once, the dev server
-  restarted at its most verbose level, and the table's own rewrite (`proxy.mjs`); the dev servers'
+  restarted with its verbose settings, and the table's own rewrite (`proxy.mjs`); the dev servers'
   answers to requests naming an `Origin`, by direct request.
-- `FileExtensionContentTypeProvider` on the extensions of section 3's table (`ctypes/`).
+- `FileExtensionContentTypeProvider` on the extensions of section 3's table, by the scratch
+  program in the rig's README.
 
 **Executed with a caveat:** the socket that goes round the front (section 1) travelled through the
 rig's forward proxy. The stand-in and the front reproduce the gateway's headers and the asset
@@ -520,10 +535,12 @@ doing any of it.
   the form.
 - Installed sources: `vite@8.4.4` `dist/node/chunks/node.js` (the host check and its https
   exemption, the default CORS origin pattern, the default inline limit) and `dist/client/client.mjs`
-  (the socket address and its fallback); `webpack-dev-server@6.4.1` `lib/Server.js` (the default
-  `allowedHosts`, `Invalid Host header`, `Cross-Origin-Resource-Policy`);
+  (the socket address and its fallback), and its `server.hmr` deprecation message;
+  `webpack-dev-server@6.4.1` `lib/Server.js` (the default `allowedHosts`, `Invalid Host header`,
+  `Cross-Origin-Resource-Policy`); `webpack@5.114.1` `lib/asset/AssetModulesPlugin.js` (the 8096
+  byte limit) and `lib/config/defaults.js` (the dev `devtool`);
   `@vitejs/plugin-legacy@8.2.5` `README.md`, "Content Security Policy".
-- Documentation: `https://vite.dev/config/server-options` (`server.allowedHosts`, `server.cors`,
+- Documentation, each through a summarising fetch: `https://vite.dev/config/server-options` (`server.allowedHosts`, `server.cors`,
   `server.ws`, `server.proxy`); `https://vite.dev/guide/features` (the content security policy
   section, inline workers); `https://webpack.js.org/configuration/dev-server/` (`allowedHosts`,
   `client.webSocketURL`, `proxy`); `https://webpack.js.org/configuration/devtool/` (the defaults,
@@ -534,6 +551,7 @@ doing any of it.
 
 **Not done:** anything through a gateway, a session or a cell; any `spactl` command; a browser
 with no forward proxy; a person's own browser; `build.assetsInlineLimit: 0` and `asset/resource`;
-a hash source for the `@vitejs/plugin-react` inline script; a `connect-src` grant for a socket
+a hash source for the `@vitejs/plugin-react` inline script; a nonce source or `'strict-dynamic'`
+for the `@vitejs/plugin-legacy` build; a real font file; a `connect-src` grant for a socket
 elsewhere; a fragment's build mounted under `/fragments/{fragmentId}/`; any bundler but Vite and
 webpack; any earlier major version of either.

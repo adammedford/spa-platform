@@ -1,6 +1,6 @@
 # The rig behind `bundler-dev-server-and-build-output`
 
-Everything the finding beside this directory executed, as it was run. Nothing here is a test: a
+Everything the finding beside this directory executed, as the scripts stood at their last run. Nothing here is a test: a
 run by hand proves nothing, and the finding says which observations a test would have to hold.
 
 It holds no dependency tree, no build output, no certificate and no key. To run it, copy this
@@ -42,7 +42,7 @@ cp "$REPO/client/bff-client.js" fx-client/src/bff-client.js
 | `RIG_PROXY_PORT=9082 node rig/served.mjs <scenario>` | A build under the stand-in, in three engines | 3, 4, 5 |
 | `RIG_PROXY_PORT=9082 node rig/client.mjs build`, `node rig/client.mjs dev` | The reference client, six ways | 6 |
 | `node rig/proxy.mjs vite`, `node rig/proxy.mjs webpack` | A stock proxy table in front of the echo server | 7 |
-| `cd ctypes && dotnet run -c Release -- a.js a.map ...` | The content type ASP.NET Core derives from an extension | 3 |
+| the content-type program below | The content type ASP.NET Core derives from an extension | 3 |
 
 `dev.mjs` and `served.mjs` print their scenario names when given none. Each run starts its own
 processes on loopback ports 5173, 8080, 8443, 8444, 9080 to 9082 and stops them when it ends.
@@ -53,6 +53,17 @@ that answers as `src/Platform.Hosting/Assets.cs` does; `rig/echo.mjs` is the ech
 hosts-file line; `rig/gateway-headers.mjs` holds the response headers of
 `contracts/http-contract.md`; `fx/` is the fixture both bundlers build, `fx-react/` adds
 `@vitejs/plugin-react`, and `fx-client/` takes the reference client six ways.
+
+The content-type table (`rig/content-types.json`) came from a scratch console project that
+references the `Microsoft.AspNetCore.App` framework and holds this program, run with file names as
+its arguments:
+
+```csharp
+using Microsoft.AspNetCore.StaticFiles;
+var p = new FileExtensionContentTypeProvider();
+foreach (var name in args)
+    Console.WriteLine($"{name}\t{(p.TryGetContentType(name, out var t) ? t : "application/octet-stream (unknown extension)")}");
+```
 
 With Playwright's Firefox build the rig sets `CFFIXED_USER_HOME` to a scratch directory
 (`rig/lib.mjs`): on the workstation the finding ran on, that build would not start against the

@@ -30,8 +30,8 @@ export function policy(additions = {}) {
 export function parseAdditions(text) {
   const out = {};
   for (const part of (text || '').split(';').map((p) => p.trim()).filter(Boolean)) {
-    const [directive, list] = part.split('=');
-    out[directive] = list.split(',');
+    const at = part.indexOf('=');
+    out[part.slice(0, at)] = part.slice(at + 1).split(',');
   }
   return out;
 }
