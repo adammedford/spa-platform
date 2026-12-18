@@ -13,14 +13,14 @@
   1.63.0's own builds, already installed: Chromium 153.0.8010.12, Firefox 155.0 and WebKit 26.6, all
   headless, each reaching the app host through the suite's routing proxy and never through request
   interception. The front is a bundler's dev server (Vite 8.4.4, whose dev-server proxy is
-  `http-proxy-3`) and, as a second shape, nginx in a container ahead of it. Sections 9 and 10 separate what was executed
-  from what was read. **Not done, and why:** no AWS call, no credential step, no Terraform command
-  and no read of the deployed cell (the `aws-mcp` connector failed to connect, and the map rules
-  them out); nothing against PingFederate; no edit of the system keychain, the hosts file or any
-  trust store, so every browser context ignored certificate errors and no person's browser was
-  used; webpack, the content security policy on a dev-served document and the build output are
-  another ticket's. Every observation records header names, cookie names and outcomes, never a
-  cookie, token, code or state value.
+  `http-proxy-3`) and, as a second shape, nginx in a container ahead of it. Sections 9 and 10
+  separate what was executed from what was read. **Not done, and why:** no AWS call, no credential
+  step, no Terraform command and no read of the deployed cell (the `aws-mcp` connector failed to
+  connect, and the map rules them out); nothing against PingFederate; no edit of the system
+  keychain, the hosts file or any trust store, so every browser context ignored certificate errors
+  and no person's browser was used; webpack, the content security policy on a dev-served document
+  and the build output are another ticket's. Every observation records header names, cookie names
+  and outcomes, never a cookie, token, code or state value.
 - **A run made this way proves nothing.** No gate, test id or review record may cite it. Section 8
   names the observations a test would have to hold.
 
@@ -129,7 +129,7 @@ never signs in by itself.
 | Reaching the app host from three engines | The suite's `RoutingProxy` (`tests/e2e/Stack/FragmentsBrowsers.cs:345`), started by the control listener, one per front | No: the public class, reused |
 | The headless literal (`tests/e2e/Stack/Chromium.cs:38`) | Not touched and not used: the rig launches its own browsers through node Playwright 1.63.0, also headless | No |
 | The dev server's host check | Nothing. With `server.https` set and `allowedHosts` empty the dev server still answered the app host (executed) | n/a |
-| Firefox | Playwright's Firefox would not start beside the workstation's own Firefox data ("Could not find profile folder"). It started with its Core Foundation home pointed at a scratch directory, so it read and wrote nothing of the user's | n/a |
+| Firefox | Playwright's Firefox did not start as launched by default ("Could not find profile folder"), the message `docs/dependencies.md` records for the suite's own drives (#1411). It started when launched with `CFFIXED_USER_HOME` naming an empty scratch directory, and so read and wrote nothing under the user's home. Why the default launch fails was not found | n/a |
 
 No fixture, no harness file, no gateway file and no contract was edited. The cell ran in the
 `Production` environment with the harness's settings as they stand (`GatewayHarness.cs:268-287`),
@@ -496,8 +496,8 @@ app's host was mapped to the front by a resolver rule, as the suite's own Chromi
   lifted again and the copy answered 200, the source's `POST /bff/logout` left the copied page with
   `401 unauthenticated` on a `GET` and on a session read (`auth.session`) and `403 csrf_failed` on
   an unsafe call (`csrf.token`). Expiry was not run for the copy.
-- **Not run:** a logout made from the copied page; the same variant in Firefox or WebKit; a dev-server proxy
-  that sets `Origin` only on unsafe methods.
+- **Not run:** a logout made from the copied page; the same variant in Firefox or WebKit; a
+  dev-server proxy that sets `Origin` only on unsafe methods.
 
 This is the control run the map's cookie ruling waits for. It states what was answered; whether the
 project calls the variant supported is that ticket's (#1887).
@@ -526,15 +526,15 @@ with:
 7. A sampled `traceparent` sent by the page through the front is the request line's `trace_id`.
 8. No request with an `Upgrade` header reaches the cell while a module is hot-updated; an upgrade
    on a non-API path sent to the gateway is answered as the same `GET` without one.
-9. Rows 1 to 4 in Firefox and WebKit as well as Chromium, which today only the deployed fragments
-   drives launch (`docs/dependencies.md`); `contracts/support-statement.md` records those two
-   engines as owed, and this run does not pay that.
+9. Rows 1 to 4 in Firefox and WebKit as well as Chromium. Today only the deployed fragments drives
+   install those two engines (`docs/dependencies.md`), and `contracts/support-statement.md` records
+   them as owed; this run does not pay that.
 
 What carries over to an unattended run, as the map's "an app team's end-to-end tests" asks: the
 routing proxy and the ignore-certificate-errors context need no machine state; the test provider
 needs no form to fill; a real listener, not request interception, is required for the reason
-`tests/e2e/Stack/TlsLoadBalancer.cs:20-24` records; Firefox needed a home directory of its own on
-this workstation.
+`tests/e2e/Stack/TlsLoadBalancer.cs:20-24` records; Firefox started on this workstation only with
+a home directory of its own (section 1).
 
 ## 9. What was executed, and what was not done
 
@@ -553,6 +553,9 @@ only. Scripts are in `docs/research/workstation-front-path-split/`.
 | The dev server's host check and the negotiated protocol; which response headers cross | `extras.mjs`, `headers.mjs` | sections 1 and 3 |
 | The second front shape, six settings | `shapeb.mjs`, Chromium, nginx 1.30.7 in a container | section 5 |
 | Step 7, the copied-cookie variant | `step7.mjs`, Chromium | section 7 |
+
+**The ticket's closing condition** (sign-in, the cookie pair and logout through a front in three
+engines, plus expiry mid-edit in Chromium) was run in full: sections 3 and 4.
 
 **Not done.**
 
@@ -585,6 +588,8 @@ Read on 2026-12-18 at `ff37cff6`, not executed unless section 9 says so:
   `SwitchableSessionStore`), `tests/Gateway.IntegrationTests/Functional/InboundTraceContextTests.cs`,
   `tests/Platform.Security.Tests/AntiforgeryTests.cs` (lines 80-81), `fixtures/apps/app1.json`,
   `fixtures/spa/app1/index.html`.
+- `docs/dependencies.md` (the Playwright browsers row) and `contracts/support-statement.md` (the
+  Browsers row).
 - `tools/scripts/tunnel.sh` and `tools/scripts/poc/certs.sh` (headers and the `verify` command), as
   precedent only: neither was run.
 - `docs/research/development-run-what-exists.md` on `research/development-run-what-exists`
