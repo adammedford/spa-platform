@@ -40,7 +40,7 @@
   `docs/research/bundler-dev-server-and-build-output/`, with what it takes to run it. A run by
   hand proves nothing; section 10 lists the observations a test would have to hold.
 - **Limits:** Playwright's builds are not the browsers a person installs. Its Chromium is a
-  Chromium build and not Chrome, its Firefox is a patched build, and its WebKit is not Safari; all
+  Chromium build and not Chrome, its Firefox is not the shipped Firefox, and its WebKit is not Safari; all
   ran headless, on one macOS workstation, on one day. `contracts/support-statement.md:27` records
   Firefox and WebKit as owed, and nothing here changes that line.
 - **Checked:** a second agent, which did not write the finding, re-ran the rig from its scratch
@@ -49,8 +49,8 @@
   scenarios, `client.mjs` in both modes, `proxy.mjs` for both bundlers and the content-type
   program. Every outcome re-run matched. It added what is marked "second pass" below: the handshake
   with no forward proxy (`rig/ws-direct.mjs`), six more changes of one file each to the builds
-  (`rig/builds-more.mjs`), the cache header webpack-dev-server sends on hashed files, and the
-  documentation re-read from its source files.
+  (`rig/builds-more.mjs`), the cache header webpack-dev-server sends on files webpack marks
+  immutable, and the documentation re-read from its source files.
 
 ## Answer in brief
 
@@ -75,8 +75,9 @@
 4. **Neither dev server sends the gateway's header set, and each sends some the gateway never
    would.** Vite echoes `Access-Control-Allow-Origin` to any loopback origin; webpack-dev-server
    sends `X-Powered-By`, no `Access-Control-*` header, and
-   `Cache-Control: public, max-age=31536000, immutable` on every file with a hash in its name,
-   its hot-update files included. It sent a `Cross-Origin-Resource-Policy` of its own on every
+   `Cache-Control: public, max-age=31536000, immutable` on the files webpack marks immutable: the
+   emitted image and font, and most of its hot-update files. It sent a
+   `Cross-Origin-Resource-Policy` of its own on every
    response when the front rewrote `Host`, and on none when the host was listed. At its defaults
    webpack-dev-server also listens beyond loopback.
 5. **Under the enforced baseline policy, Vite's dev mode needs inline style and nothing else;
@@ -106,8 +107,9 @@
    copied in unhashed under `assets/`, when it changes; and a source map, after a change that
    minification removes (a comment, or white space): the chunk keeps its name, so
    `assets/{chunk}.js.map` keeps its name with other bytes. The write-once claim
-   (`contracts/s3-layout.md:60-76`) refuses a release in both cases, as read; no publish ran. Six
-   other kinds of change tried gave no third case.
+   (`contracts/s3-layout.md:60-76`) refuses a release in both cases, as read; no publish ran. A
+   changed module of the entry, and five further kinds of change in the second pass, gave no third
+   case.
 10. **A base path other than `/` breaks under the document fallback.** A relative base (`./`, or
     webpack's `publicPath: 'auto'`) loads at `/` and fails at any deep link, where the document
     is served and its relative asset paths answer `404 not_found`. An absolute base names keys
@@ -200,7 +202,7 @@ request for the `Origin` cases:
 | | Vite | webpack-dev-server |
 | --- | --- | --- |
 | On every response | `Cache-Control: no-cache`, `ETag`, `Vary: Origin`, `Content-Type`; `Last-Modified` on files | `X-Powered-By`, `Accept-Ranges`, `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type` |
-| A cache header | `no-cache` on everything | none on the document, `main.js` and the chunks; **`public, max-age=31536000, immutable`** on every file with a hash in its name: the emitted image and font, and the `*.hot-update.json` and `*.hot-update.js` files of each edit. Second pass, from the front's log; the rule is in the installed `webpack-dev-middleware` 8.9.1 (`dist/middleware.js:963-964`) |
+| A cache header | `no-cache` on everything | none on the document, `main.js` and the chunks; **`public, max-age=31536000, immutable`** on the emitted image and font, whose names are content hashes, and on the `*.hot-update.json` and `*.hot-update.js` files of three of the four rounds of edits in each of the two logs read (the third round, in order, carried none). Second pass, from the front's log. The rule is in the installed `webpack-dev-middleware` 8.9.1 (`dist/middleware.js:963-964`): it sends the header for an asset webpack's own asset information marks `immutable`, not for a name that looks hashed |
 | Any header of the gateway's set (`contracts/http-contract.md:218-226`) | none | `Cross-Origin-Resource-Policy: same-origin` on every response in the one run where the front rewrote `Host` at stock settings (8 of 8), and on none in the runs with the host listed |
 | A request naming a loopback `Origin` | `Access-Control-Allow-Origin` echoing it | no `Access-Control-*` |
 | A request naming another `Origin`, the app's included | no `Access-Control-*` | no `Access-Control-*` |
@@ -211,7 +213,7 @@ Two more facts from the dev servers' own output. webpack-dev-server at its defau
 Your Network" address: it listens beyond loopback. Vite printed "Network: use --host to expose".
 Vite 8 also writes the page's console errors to the dev server's terminal.
 
-Read beside the cache header: the gateway's own are `private` on every response
+Read beside the cache header: the asset endpoint's own are `private` on every response
 (`src/Platform.Hosting/Assets.cs:62-74`). A front that passes webpack-dev-server's headers through
 sends the browser a `public`, year-long cache header under the app's origin, at paths such as
 `/{hash}.png`. Whether an engine kept such an entry, and whether a later page from the gateway
@@ -425,10 +427,10 @@ in Chromium (what a bundler emits does not depend on the engine):
 In every row where the global was set it was frozen and held `session`, `api`, `login`,
 `fragmentLogin` and `logout`, and the baseline raised no violation.
 
-`rig/client.mjs` keeps a successful build's standard output only, and Vite writes that warning to
-standard error, so the warning is not in the script's record. Second pass: the same variant built
-directly with both streams kept printed it, and webpack's build of the named import printed no
-warning on either stream.
+`rig/client.mjs` keeps a successful build's standard output only, so that warning is not in the
+script's record. Second pass: the same variant built directly, with the two streams kept apart,
+printed it on standard error and not on standard output, and webpack's build of the named import
+printed nothing on standard error and no warning on standard output.
 
 ## 7. A stock dev-server proxy table
 
@@ -445,7 +447,7 @@ front, and called `/api/echo/items` with `fetch`, having a cookie of its own and
 | Another header the page set (`X-CSRF-TOKEN`, a placeholder value) | reached the target | the same |
 | `Sec-Fetch-Site` / `-Mode` / `-Dest` | `same-origin` / `cors` / `empty`, from all three engines | the same |
 | `Origin` | not sent on `GET`; on `POST` it reached the target as the dev server's origin, `http://localhost:5173` | the same, `http://localhost:8080` |
-| `Host` at the target | the target's own, `127.0.0.1:9081` | the dev server's, `localhost:8080` |
+| `Host` at the target | the target's own, `127.0.0.1:9081`. The table's string form sets `changeOrigin: true` (installed source, `dist/node/chunks/node.js:21539-21541`); an object entry without it was not run | the dev server's, `localhost:8080`: the entry is an object with no `changeOrigin` |
 | `X-Forwarded-*`, `Forwarded`, `Via` | none added | none added |
 | The prefix | kept: the target saw `/api/echo/items?x=1`. Removed only by `rewrite` | kept. Removed only by `pathRewrite` |
 | The target's `Access-Control-*` headers | reached the page | the same |
@@ -598,9 +600,9 @@ through the registry validator or a registry write.
   `src/Platform.Abstractions/ContentSecurityPolicy.cs`;
   `src/Platform.Registry/RegistryValidator.cs:357-360`; `tools/spactl/SpactlApp.cs:18-112`;
   `tools/spactl/Commands.cs:166-190`, `:246-281` (the publish loop, which filters no file),
-  `:398-406`, `:820-880`, `:1112-1115`; `client/bff-client.js`;
-  `docs/runbooks/onboarding.md:155-175`. The second pass opened each range again and found each
-  citation to say what the finding says of it.
+  `:398-406`, `:828-880`, `:1112-1115`; `client/bff-client.js`;
+  `docs/runbooks/onboarding.md:155-175`. The second pass opened each of these ranges, and of the
+  files named whole the lines a section cites, and found each to say what the finding says of it.
 - Earlier findings: `research/runtime-composition-same-origin` sections 9 and 10;
   `research/upstream-streams`, the answer in brief; `research/development-run-what-exists`, for
   the form.
@@ -631,7 +633,7 @@ through the registry validator or a registry write.
   each request, and "Do not allow `data:` for `script-src`"; webpack's `eval` default in
   development, its two warnings on deploying a map, `allowedHosts: 'auto'` and
   `webSocketURL: 'auto://0.0.0.0:0/ws'`; Rspack's `cheap-module-source-map` default and its
-  `http-proxy-middleware` proxy table; Parcel's port, its `.proxyrc` and its listening on all
+  `http-proxy-middleware` proxy table and `allowedHosts` default; Parcel's port, its `.proxyrc` and its listening on all
   interfaces; esbuild's `EventSource` on `/esbuild`, its `cors` origin option and its listening on
   all IPv4 interfaces.
 
