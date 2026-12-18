@@ -42,6 +42,8 @@ cp "$REPO/client/bff-client.js" fx-client/src/bff-client.js
 | `RIG_PROXY_PORT=9082 node rig/served.mjs <scenario>` | A build under the stand-in, in three engines | 3, 4, 5 |
 | `RIG_PROXY_PORT=9082 node rig/client.mjs build`, `node rig/client.mjs dev` | The reference client, six ways | 6 |
 | `node rig/proxy.mjs vite`, `node rig/proxy.mjs webpack` | A stock proxy table in front of the echo server | 7 |
+| `node rig/ws-direct.mjs` | The second pass: a bare WebSocket per engine with no forward proxy, Chromium as headless shell and as full build | 1 |
+| `node rig/builds-more.mjs` | The second pass: six more changes of one file each, built and compared | 3 |
 | the content-type program below | The content type ASP.NET Core derives from an extension | 3 |
 
 `dev.mjs` and `served.mjs` print their scenario names when given none. Each run starts its own

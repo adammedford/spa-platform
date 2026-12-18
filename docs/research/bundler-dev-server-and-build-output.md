@@ -39,6 +39,18 @@
   front's research and tokens are the token research. The rig is in
   `docs/research/bundler-dev-server-and-build-output/`, with what it takes to run it. A run by
   hand proves nothing; section 10 lists the observations a test would have to hold.
+- **Limits:** Playwright's builds are not the browsers a person installs. Its Chromium is a
+  Chromium build and not Chrome, its Firefox is a patched build, and its WebKit is not Safari; all
+  ran headless, on one macOS workstation, on one day. `contracts/support-statement.md:27` records
+  Firefox and WebKit as owed, and nothing here changes that line.
+- **Checked:** a second agent, which did not write the finding, re-ran the rig from its scratch
+  copy on 2026-12-18 and compared the outcomes with the tables below: the control, thirteen of
+  the `dev.mjs` scenarios (ten of them in all three engines), `builds.mjs`, eight `served.mjs`
+  scenarios, `client.mjs` in both modes, `proxy.mjs` for both bundlers and the content-type
+  program. Every outcome re-run matched. It added what is marked "second pass" below: the handshake
+  with no forward proxy (`rig/ws-direct.mjs`), six more changes of one file each to the builds
+  (`rig/builds-more.mjs`), the cache header webpack-dev-server sends on hashed files, and the
+  documentation re-read from its source files.
 
 ## Answer in brief
 
@@ -56,13 +68,17 @@
 3. **The hot-reload handshake carries `Origin` in all three engines and `Sec-Fetch-Site` in two.**
    Chromium 153 sent no `Sec-Fetch-*` header on the upgrade. Firefox 155 and WebKit 26.6 sent
    `Sec-Fetch-Site: same-origin` and `Sec-Fetch-Mode: websocket`. All three sent both `__Host-`
-   cookies the document had set, the `SameSite=Strict` one included. This is handed to the
-   upstream-streams decision as an observation and decides nothing there.
+   cookies the document had set, the `SameSite=Strict` one included. The same was seen with no
+   forward proxy, and with Playwright's full Chromium build in its new headless mode as with its
+   headless shell. This is handed to the upstream-streams decision as an observation of these
+   builds, not of Chrome or Safari, and decides nothing there.
 4. **Neither dev server sends the gateway's header set, and each sends some the gateway never
    would.** Vite echoes `Access-Control-Allow-Origin` to any loopback origin; webpack-dev-server
-   sends `X-Powered-By`, no `Access-Control-*` header, and on some responses a
-   `Cross-Origin-Resource-Policy` of its own. At its defaults webpack-dev-server also listens
-   beyond loopback.
+   sends `X-Powered-By`, no `Access-Control-*` header, and
+   `Cache-Control: public, max-age=31536000, immutable` on every file with a hash in its name,
+   its hot-update files included. It sent a `Cross-Origin-Resource-Policy` of its own on every
+   response when the front rewrote `Host`, and on none when the host was listed. At its defaults
+   webpack-dev-server also listens beyond loopback.
 5. **Under the enforced baseline policy, Vite's dev mode needs inline style and nothing else;
    webpack's needs `eval` until one setting changes.** Vite injects every imported stylesheet as a
    `<style>` element, so a page has no CSS until `style-src` gains `'unsafe-inline'`, which the
@@ -75,23 +91,28 @@
    `@vitejs/plugin-legacy` does not run at all under the bare baseline; with the plugin's four
    published hashes in `script-src` it ran in all three engines, but on its legacy chunks, because
    its modern entry begins with a static `import 'data:text/javascript,...'` and `data:` is
-   rejected in `script-src`. `@vitejs/plugin-react` injects an inline script in dev that the
+   rejected in `script-src`. The plugin's README says its hashes can change between minor
+   versions. `@vitejs/plugin-react` injects an inline script in dev that the
    baseline blocks; a hash source would be admissible (not run), `'unsafe-inline'` never.
 7. **A stock Vite build fits the release layout with no setting; webpack fits once told where to
    put things.** `index.html` at the root, everything the bundler emits under `assets/` with a
    content hash, files from the copied directory unhashed at the root. webpack with no
    configuration emits `main.js` and no `index.html`.
 8. **Two builds of the same source were byte-identical, in the same directory and in another.**
-   A changed module gave a new name and left every other `assets/` path with the same bytes.
+   A changed module gave a new name and left every other `assets/` path with the same bytes. Both
+   builds ran on this workstation from one set of installed packages; another machine, operating
+   system or lock file was not tried.
 9. **Two cases put other bytes behind an `assets/` path the earlier build also holds.** A file
    copied in unhashed under `assets/`, when it changes; and a source map, after a change that
-   minification removes (a comment): the chunk keeps its name, so `assets/{chunk}.js.map` keeps
-   its name with other bytes. The write-once claim (`contracts/s3-layout.md:60-76`) refuses a
-   release in both cases, as read; no publish ran.
+   minification removes (a comment, or white space): the chunk keeps its name, so
+   `assets/{chunk}.js.map` keeps its name with other bytes. The write-once claim
+   (`contracts/s3-layout.md:60-76`) refuses a release in both cases, as read; no publish ran. Six
+   other kinds of change tried gave no third case.
 10. **A base path other than `/` breaks under the document fallback.** A relative base (`./`, or
     webpack's `publicPath: 'auto'`) loads at `/` and fails at any deep link, where the document
     is served and its relative asset paths answer `404 not_found`. An absolute base names keys
-    the release does not hold, unless it is a fragment's `/fragments/{fragmentId}/`.
+    the release does not hold, unless it is a fragment's `/fragments/{fragmentId}/`; that
+    sentence is read from the layout and from the built files, and no absolute base was served.
 11. **Under the gateway's headers a stock build of either bundler ran in all three engines, less
     three things.** Small assets the bundler inlines as `data:` are refused by `img-src` and
     `font-src` (grantable, and the bundler can be told not to); a `<style>` element or `style`
@@ -143,9 +164,16 @@ Read, from the installed sources and the documentation:
   worked here.
 - Vite's socket carries a `token` query parameter. Its value is in neither this finding nor the
   rig: the front's log keeps a query string's keys only.
+- webpack-dev-server's default address, `wss://app1.spa-rig.test:8080/ws`, never left the
+  browser's side of the rig: the forward proxy maps the name on port 443 only and refused the
+  tunnel. What a browser whose resolver gives the name a loopback address would meet on that port
+  (a TLS handshake against the dev server's plain listener) was not seen.
 
 **The handshake, per engine**, as the front received it. The same headers arrived for Vite's
-socket, for webpack-dev-server's, and for a bare `new WebSocket` in the control run.
+socket, for webpack-dev-server's, and for a bare `new WebSocket` in the control run. Second pass
+(`rig/ws-direct.mjs`): the bare socket again from a page on `https://localhost:8443` with no
+forward proxy, and in Chromium twice, as Playwright's headless shell and as its full build in the
+new headless mode. The table was the same, with `Origin` the page's own.
 
 | Engine | `Origin` | `Sec-Fetch-Site` | `Sec-Fetch-Mode` | `Sec-Fetch-Dest` | Cookies sent |
 | --- | --- | --- | --- | --- | --- |
@@ -162,16 +190,18 @@ no loop sends one through the gateway.
 
 **A socket that goes round the front.** With Vite told to open `ws://localhost:5173` from the
 https page, Chromium and Firefox opened it and hot reload worked; WebKit opened no socket and no
-edit reached the page. In this rig that socket also travelled through the forward proxy, which
-passes loopback names on; a browser with no forward proxy was not run.
+edit reached the page, and its console called the address insecure content that it blocked. In
+this rig that socket also travelled through the forward proxy, which passes loopback names on; a
+browser with no forward proxy was not run for this case.
 
 **What the dev servers send of their own**, as header names seen at the front, and by direct
 request for the `Origin` cases:
 
 | | Vite | webpack-dev-server |
 | --- | --- | --- |
-| On every response | `Cache-Control: no-cache`, `ETag`, `Vary: Origin`, `Content-Type`; `Last-Modified` on files | `X-Powered-By`, `Accept-Ranges`, `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type`; `Cross-Origin-Resource-Policy: same-origin` on some |
-| Any header of the gateway's set (`contracts/http-contract.md:218-226`) | none | none but that `Cross-Origin-Resource-Policy`, seen with stock settings and the host rewritten, and not with the host listed |
+| On every response | `Cache-Control: no-cache`, `ETag`, `Vary: Origin`, `Content-Type`; `Last-Modified` on files | `X-Powered-By`, `Accept-Ranges`, `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type` |
+| A cache header | `no-cache` on everything | none on the document, `main.js` and the chunks; **`public, max-age=31536000, immutable`** on every file with a hash in its name: the emitted image and font, and the `*.hot-update.json` and `*.hot-update.js` files of each edit. Second pass, from the front's log; the rule is in the installed `webpack-dev-middleware` 8.9.1 (`dist/middleware.js:963-964`) |
+| Any header of the gateway's set (`contracts/http-contract.md:218-226`) | none | `Cross-Origin-Resource-Policy: same-origin` on every response in the one run where the front rewrote `Host` at stock settings (8 of 8), and on none in the runs with the host listed |
 | A request naming a loopback `Origin` | `Access-Control-Allow-Origin` echoing it | no `Access-Control-*` |
 | A request naming another `Origin`, the app's included | no `Access-Control-*` | no `Access-Control-*` |
 | A preflight from an `Origin` that is not loopback | `204` with `Access-Control-Allow-Methods` and no `Access-Control-Allow-Origin` | `204`, no `Access-Control-*` |
@@ -181,13 +211,24 @@ Two more facts from the dev servers' own output. webpack-dev-server at its defau
 Your Network" address: it listens beyond loopback. Vite printed "Network: use --host to expose".
 Vite 8 also writes the page's console errors to the dev server's terminal.
 
+Read beside the cache header: the gateway's own are `private` on every response
+(`src/Platform.Hosting/Assets.cs:62-74`). A front that passes webpack-dev-server's headers through
+sends the browser a `public`, year-long cache header under the app's origin, at paths such as
+`/{hash}.png`. Whether an engine kept such an entry, and whether a later page from the gateway
+would ask for such a path, was not run.
+
 ## 2. The bundler's dev mode under the baseline policy
 
 The front laid the gateway's response headers over every dev-server response, as the gateway lays
 them over an upstream's (`src/Platform.Security/SecurityHeaders.cs:48-66`), enforced and then as
 `Content-Security-Policy-Report-Only`. The fixture's own probes (an `eval`, a WebAssembly
 instantiation, a `blob:` worker, a script-written `<style>`) are section 4's and are left out
-here: this table is what the bundler's own dev mode asks for.
+here: this table is what the bundler's own dev mode asks for. "Admissible" and "could grant", here
+and in section 4, mean that `contracts/registry.schema.json` does not reject the source. The
+schema is the only place a source is checked: `src/Platform.Registry/RegistryValidator.cs:357-360`
+reads `csp` once the schema has passed and adds no rule, and
+`ContentSecurityPolicy.Merge` drops only a source that carries `;`, `,`, white space or a control
+character. No registry write was made here.
 
 | Need | Vite dev | webpack dev | Could a registry `csp` grant it (`contracts/registry.schema.json:213-243`) |
 | --- | --- | --- | --- |
@@ -238,6 +279,16 @@ result:
 | Source maps on, a comment added to one module | **`assets/{chunk}.js.map`** (section 5) | none |
 
 No emitted file, map or not, held an absolute path of the build directory.
+
+Second pass (`rig/builds-more.mjs`), six more changes of one file each, for both bundlers,
+without maps and with hidden maps: a lazy chunk's stylesheet, the entry's stylesheet, a lazy
+module, the worker, the large image, and white space alone in a module, each built and compared
+with the first build in the same way. The first five gave no `assets/` path other bytes, with
+maps or without: each changed file took a new name, and so did each file that names it. White
+space alone changed nothing without maps, and with maps it is the comment case again: the chunk's
+`.js.map` kept its name with other bytes. "The same source" in the
+first two rows means the same files, the same installed packages and the same node on this
+workstation; the builds were not repeated on another machine or operating system.
 
 Read against the contract: an `assets/` URL "names the same bytes in its namespace, across every
 release", and `spactl` holds it with a claim per `assets/` key whose digest must match, or the
@@ -291,7 +342,7 @@ Chromium, Firefox and WebKit unless a row says otherwise.
 | Mechanism | Baseline, enforced | Directive in the violation | With an admissible grant |
 | --- | --- | --- | --- |
 | The bundler's entry, chunks and stylesheets | run. Neither bundler put an inline script or style in `index.html` | none | none needed |
-| `@vitejs/plugin-legacy` at its defaults | **nothing runs.** `index.html` gains four inline scripts, and the two a current engine evaluates are refused; the modern entry's static `import 'data:text/javascript,...'` is refused, so the entry module never evaluates. As Report-Only the same build ran whole, on its modern chunks | `script-src-elem` (inline; `data`) | With the plugin's four published hashes in `script-src` (admissible): **it ran in all three engines, on the legacy chunks.** The `data:` import was still refused, the plugin's inline fallback then loaded its polyfills and SystemJS entry, and the lazy chunk's stylesheet was no longer applied (more inline-style refusals). `data:` in `script-src` is rejected by the schema; a nonce source and `'strict-dynamic'` are not, and neither was tried |
+| `@vitejs/plugin-legacy` at its defaults | **nothing runs.** `index.html` gains four inline scripts, and the two a current engine evaluates are refused; the modern entry's static `import 'data:text/javascript,...'` is refused, so the entry module never evaluates. As Report-Only the same build ran whole, on its modern chunks | `script-src-elem` (inline; `data`) | With the plugin's four published hashes in `script-src` (admissible): **it ran in all three engines, on the legacy chunks.** The `data:` import was still refused, the plugin's inline fallback then loaded its polyfills and SystemJS entry, and the lazy chunk's stylesheet was no longer applied (more inline-style refusals). `data:` in `script-src` is rejected by the schema; a nonce source and `'strict-dynamic'` are not, and neither was tried. The plugin's README says the hash values "could change between minor versions", so an entry that lists them follows the plugin's version (read) |
 | An asset inlined as `data:`, from script or from CSS | image not loaded; the font's `data:` URL refused | `img-src`, `font-src` | `data:` in `img-src` and `font-src`: the image loads and the font's URL raises no violation (the fixture's font is not a font, so none was ever decoded). Or the bundler told not to inline (`build.assetsInlineLimit: 0`; `asset/resource`), not run |
 | A `<style>` element written by script | not applied | `style-src-elem` | `'unsafe-inline'` in `style-src`: applied |
 | A `style` attribute written by script (`setAttribute`) | not applied | `style-src-attr` | the same grant |
@@ -374,6 +425,11 @@ in Chromium (what a bundler emits does not depend on the engine):
 In every row where the global was set it was frozen and held `session`, `api`, `login`,
 `fragmentLogin` and `logout`, and the baseline raised no violation.
 
+`rig/client.mjs` keeps a successful build's standard output only, and Vite writes that warning to
+standard error, so the warning is not in the script's record. Second pass: the same variant built
+directly with both streams kept printed it, and webpack's build of the named import printed no
+warning on either stream.
+
 ## 7. A stock dev-server proxy table
 
 The table was one line, `'/api'` to the echo server, with nothing else set: Vite's `server.proxy`
@@ -386,6 +442,7 @@ front, and called `/api/echo/items` with `fetch`, having a cookie of its own and
 | --- | --- | --- |
 | `Cookie` | reached the target, canary included | the same |
 | `Authorization` set by the page | reached the target, canary included | the same |
+| Another header the page set (`X-CSRF-TOKEN`, a placeholder value) | reached the target | the same |
 | `Sec-Fetch-Site` / `-Mode` / `-Dest` | `same-origin` / `cors` / `empty`, from all three engines | the same |
 | `Origin` | not sent on `GET`; on `POST` it reached the target as the dev server's origin, `http://localhost:5173` | the same, `http://localhost:8080` |
 | `Host` at the target | the target's own, `127.0.0.1:9081` | the dev server's, `localhost:8080` |
@@ -447,15 +504,18 @@ added. The other five headers are constants (`SecurityHeaders.cs:48-66`).
 None of these was run.
 
 - **Rspack**: its dev server is `@rspack/dev-server`, with `allowedHosts` defaulting to `'auto'`,
-  `client.webSocketURL` and an `http-proxy-middleware` proxy, as webpack-dev-server's. Its
+  `client.webSocketURL` and a proxy table built on `http-proxy-middleware`, as
+  webpack-dev-server's. Its
   documented dev default for `devtool` is `cheap-module-source-map`, which is not an `eval`
   value. Rsbuild has a dev server of its own.
-- **Parcel**: a dev server on port 1234, hot reload through `module.hot`, and an API proxy in a
-  `.proxyrc` file that also uses `http-proxy-middleware`. The page read says nothing of a host
-  check, the socket's address or a content security policy.
+- **Parcel**: a dev server on port 1234 that by default "accepts connections on all interfaces",
+  hot reload through `module.hot`, and a proxy table in a `.proxyrc` file that also uses
+  `http-proxy-middleware`. The page read says nothing of a host check, the socket's address or a
+  content security policy.
 - **esbuild**: a serve mode with live reload over server-sent events (`EventSource` on
   `/esbuild`), not a WebSocket; no hot module replacement for scripts; an `Access-Control-Allow-Origin`
-  only when its `cors` origin option matches.
+  only when its `cors` origin option matches; and by default a server "available on all IPv4
+  network interfaces".
 - **Rolldown** is what Vite 8 builds with, so section 3 to 5's Vite rows are its output through
   Vite's configuration. Rollup alone, Turbopack and the framework dev servers built on these were
   not read.
@@ -515,11 +575,19 @@ scripts in `docs/research/bundler-dev-server-and-build-output/rig/`:
   answers to requests naming an `Origin`, by direct request.
 - `FileExtensionContentTypeProvider` on the extensions of section 3's table, by the scratch
   program in the rig's README.
+- The second pass, by another agent on the same day and workstation: the re-runs the Checked line
+  of the header lists, each from the rig's scratch copy; a bare WebSocket per engine with no
+  forward proxy, Chromium as headless shell and as full build (`ws-direct.mjs`); six more changes
+  of one file each, built and compared (`builds-more.mjs`); and the classic-script-tag variant of
+  section 6 built directly, with standard error kept.
 
 **Executed with a caveat:** the socket that goes round the front (section 1) travelled through the
 rig's forward proxy. The stand-in and the front reproduce the gateway's headers and the asset
 endpoint's rules from reading them; they are not the gateway, and nothing here shows the gateway
-doing any of it.
+doing any of it. The engines are Playwright's headless builds and not the browsers a person
+installs, so an engine row says what that build did on this workstation on this day. Every
+"admissible" grant was laid over the stand-in's or the front's header by the rig; none went
+through the registry validator or a registry write.
 
 **Only read**, all on 2026-12-18:
 
@@ -527,9 +595,12 @@ doing any of it.
   `contracts/registry.schema.json:179-243`; `contracts/app-definition.schema.json:31-52`;
   `contracts/request-gate.md:20-75`; `contracts/support-statement.md:27`;
   `src/Platform.Hosting/Assets.cs`; `src/Platform.Security/SecurityHeaders.cs`;
-  `src/Platform.Abstractions/ContentSecurityPolicy.cs`; `tools/spactl/SpactlApp.cs:18-112`;
-  `tools/spactl/Commands.cs:166-190`, `:398-406`, `:820-880`, `:1112-1115`; `client/bff-client.js`;
-  `docs/runbooks/onboarding.md:155-175`.
+  `src/Platform.Abstractions/ContentSecurityPolicy.cs`;
+  `src/Platform.Registry/RegistryValidator.cs:357-360`; `tools/spactl/SpactlApp.cs:18-112`;
+  `tools/spactl/Commands.cs:166-190`, `:246-281` (the publish loop, which filters no file),
+  `:398-406`, `:820-880`, `:1112-1115`; `client/bff-client.js`;
+  `docs/runbooks/onboarding.md:155-175`. The second pass opened each range again and found each
+  citation to say what the finding says of it.
 - Earlier findings: `research/runtime-composition-same-origin` sections 9 and 10;
   `research/upstream-streams`, the answer in brief; `research/development-run-what-exists`, for
   the form.
@@ -539,7 +610,8 @@ doing any of it.
   `webpack-dev-server@6.4.1` `lib/Server.js` (the default `allowedHosts`, `Invalid Host header`,
   `Cross-Origin-Resource-Policy`); `webpack@5.114.1` `lib/asset/AssetModulesPlugin.js` (the 8096
   byte limit) and `lib/config/defaults.js` (the dev `devtool`);
-  `@vitejs/plugin-legacy@8.2.5` `README.md`, "Content Security Policy".
+  `webpack-dev-middleware@8.9.1` `dist/middleware.js` (the cache header on a file with a hash in
+  its name); `@vitejs/plugin-legacy@8.2.5` `README.md`, "Content Security Policy".
 - Documentation, each through a summarising fetch: `https://vite.dev/config/server-options` (`server.allowedHosts`, `server.cors`,
   `server.ws`, `server.proxy`); `https://vite.dev/guide/features` (the content security policy
   section, inline workers); `https://webpack.js.org/configuration/dev-server/` (`allowedHosts`,
@@ -548,9 +620,25 @@ doing any of it.
   `https://rspack.rs/config/devtool`; `https://parceljs.org/features/development/`;
   `https://esbuild.github.io/api/` (serve and live reload, the first 100,000 characters of the
   page).
+- The same documentation from its source, by the second pass, with no summarising step: the files
+  `docs/guide/features.md` and `docs/config/server-options.md` of `vitejs/vite`,
+  `src/content/configuration/devtool.mdx` and `dev-server.mdx` of `webpack/webpack.js.org`,
+  `website/docs/en/config/devtool.mdx` and `dev-server.mdx` of `web-infra-dev/rspack`, and
+  `src/features/development.md` of `parcel-bundler/website`, each as GitHub served it raw from
+  the `main` branch (`v2` for Parcel's); and the whole of `https://esbuild.github.io/api/` as HTML, searched as text. Every
+  statement this finding takes from those pages is in those files: Vite's host default and its
+  https exemption, the `server.hmr` options deprecated for `server.ws`, the nonce to replace on
+  each request, and "Do not allow `data:` for `script-src`"; webpack's `eval` default in
+  development, its two warnings on deploying a map, `allowedHosts: 'auto'` and
+  `webSocketURL: 'auto://0.0.0.0:0/ws'`; Rspack's `cheap-module-source-map` default and its
+  `http-proxy-middleware` proxy table; Parcel's port, its `.proxyrc` and its listening on all
+  interfaces; esbuild's `EventSource` on `/esbuild`, its `cors` origin option and its listening on
+  all IPv4 interfaces.
 
-**Not done:** anything through a gateway, a session or a cell; any `spactl` command; a browser
-with no forward proxy; a person's own browser; `build.assetsInlineLimit: 0` and `asset/resource`;
+**Not done:** anything through a gateway, a session or a cell; any `spactl` command; a registry
+write or a run of the registry validator on any grant; a browser with no forward proxy, but for
+the bare socket of the second pass; a person's own browser, and so Chrome and Safari themselves;
+a build on another machine or operating system; `build.assetsInlineLimit: 0` and `asset/resource`;
 a hash source for the `@vitejs/plugin-react` inline script; a nonce source or `'strict-dynamic'`
 for the `@vitejs/plugin-legacy` build; a real font file; a `connect-src` grant for a socket
 elsewhere; a fragment's build mounted under `/fragments/{fragmentId}/`; any bundler but Vite and
