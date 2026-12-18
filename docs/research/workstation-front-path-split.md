@@ -12,15 +12,21 @@
   `docs/research/workstation-front-path-split/` beside this file. The browsers are Playwright
   1.63.0's own builds, already installed: Chromium 153.0.8010.12, Firefox 155.0 and WebKit 26.6, all
   headless, each reaching the app host through the suite's routing proxy and never through request
-  interception. The front is a bundler's dev server (Vite 8.4.4, whose dev-server proxy is
-  `http-proxy-3`) and, as a second shape, nginx in a container ahead of it. Sections 9 and 10
-  separate what was executed from what was read. **Not done, and why:** no AWS call, no credential
-  step, no Terraform command and no read of the deployed cell (the `aws-mcp` connector failed to
-  connect, and the map rules them out); nothing against PingFederate; no edit of the system
-  keychain, the hosts file or any trust store, so every browser context ignored certificate errors
-  and no person's browser was used; webpack, the content security policy on a dev-served document
-  and the build output are another ticket's. Every observation records header names, cookie names
-  and outcomes, never a cookie, token, code or state value.
+  interception (two Chromium launches mapped the host by a resolver rule instead, as the suite's
+  own Chromium does: the front without TLS in section 5 and the copied page in section 7). The
+  front is a bundler's dev server (Vite 8.4.4, whose dev-server proxy is `http-proxy-3`) and, as a
+  second shape, nginx in a container ahead of it. Sections 9 and 10 separate what was executed
+  from what was read. **Limits:** one workstation and one run of each step by each of two
+  sessions; Playwright's builds are not the Chrome, Firefox or Safari a person installs, and they
+  ran headless; the identity provider is the test one, which shows no page. **Checked by a second
+  session** on the same day (section 9): the patch was applied to a clean worktree of `ff37cff6`,
+  every script was run again, and two scripts were added. **Not done, and why:** no AWS call, no
+  credential step, no Terraform command and no read of the deployed cell (the `aws-mcp` connector
+  failed to connect, and the map rules them out); nothing against PingFederate; no edit of the
+  system keychain, the hosts file or any trust store, so every browser context ignored
+  certificate errors and no person's browser was used; webpack, the content security policy on a
+  dev-served document and the build output are another ticket's. Every observation records header
+  names, cookie names and outcomes, never a cookie, token, code or state value.
 - **A run made this way proves nothing.** No gate, test id or review record may cite it. Section 8
   names the observations a test would have to hold.
 
@@ -29,17 +35,24 @@
 1. **The browser contract held through a front, in all three engines, with nothing copied.** With
    the dev server answering as `https://app1.spa-poc.test:8443` and sending the reserved paths on
    to the cell unchanged, a cold load, sign-in through `/bff/login` to a deep `returnUrl`, the
-   cookie pair, a `GET` and an unsafe call on `/api`, and `POST /bff/logout` each ended as they end
-   against the cell directly, in Chromium, Firefox and WebKit. The cell's configuration was not
-   changed, and nothing in it names the front (sections 3 and 5).
-2. **A front does not meet the session-before-any-asset rule, and cannot.** The document, the
-   modules and the reference client come from the dev server with status 200 and no session. The
-   first thing the SPA learns of the gateway is `401 unauthenticated` from `GET /bff/session`; the
-   sign-in is the SPA's own call to `BffClient.login`. The dev-served document carries none of the
-   gateway's response headers: no content security policy among them (section 3).
-3. **The front sees both cookies.** It ends TLS as the app's host, so every module request to the
-   dev server carries `__Host-spa-session`, and the cookie pair crosses the front in the clear on
-   every gateway path. That is inherent in the shape, not a misconfiguration (section 3).
+   cookie pair, a `GET` and an unsafe call on `/api`, and `POST /bff/logout` each ended as
+   `contracts/http-contract.md` says they end, in Chromium, Firefox and WebKit. The same flow was
+   not also run against the cell with no front, so the comparison is with the contract as read,
+   not with a control run. The cell's configuration was not changed, and nothing in it names the
+   front (sections 3 and 5).
+2. **A front does not meet the session-before-any-asset rule.** The document, the modules and the
+   reference client came from the dev server with status 200 and no session, and the cell saw no
+   request for any of them. The first thing the SPA learned of the gateway was
+   `401 unauthenticated` from `GET /bff/session`; the sign-in was the SPA's own call to
+   `BffClient.login`. The dev-served document carried none of the gateway's response headers: no
+   content security policy among them. This follows from the shape, in which the front answers
+   for the document without asking the cell; no variant of the shape that asks first was tried
+   (section 3).
+3. **The front sees both cookies.** Read at the dev server itself, in all three engines: after
+   sign-in the document request and every module request carried `__Host-spa-session`, and once
+   `__Host-spa-csrf` existed the module requests carried both. The cookie pair also crosses the
+   front, decrypted, on every gateway path. This follows from the shape, in which the front ends
+   TLS as the app's host; it is not a misconfiguration (section 3).
 4. **The engines differ on the `SameSite=Strict` cookie at the callback, and it changes nothing.**
    On a second sign-in Chromium sent `__Host-spa-csrf` on the callback request; Firefox and WebKit
    left it off, Firefox with a console warning. In all three the first same-origin fetch after the
@@ -51,33 +64,38 @@
    at once. An unsafe call got `403 csrf_failed` under rule `csrf.token`, with the session gone by
    removal or by a five-minute lifetime running out: the reference client starts no sign-in on that
    code, the page and its state stay, and every later unsafe call gets the same answer until
-   something makes a safe call. That order is the gateway's own and a unit test pins it; the front
-   plays no part in it (section 4).
+   something makes a safe call. An unsafe call started in the same tick as the safe call was
+   answered `403 csrf_failed` before the navigation and was not made again after the return. That
+   order is the gateway's own and a unit test pins it; the front plays no part in it. An unsafe
+   request held at an upstream while the session ends was not run (section 4).
 6. **What the front must keep is short, and each way of breaking it has its own answer.** `Host`
    with its port, `Origin`, the three `Sec-Fetch-*` headers, the `Cookie` header once and every
-   `Set-Cookie` untouched. Twenty-two ways of getting a front wrong were run across two front
-   shapes; they end in `404 not_found`, `403 origin_rejected`, `400` with the sign-in failure
-   page, `400 invalid_request`, a `502` or `403` the front or the dev server writes itself, or no
-   refusal at all. `origin_rejected` covered different faults, told apart only by the rule id on
-   the gateway's request line; forwarded headers a front adds or forges changed nothing
-   (section 5).
+   `Set-Cookie` untouched. Twenty-two ways of getting a front wrong were run, seventeen on the
+   dev server's own proxy table and five on the second shape; they end in `404 not_found`,
+   `403 origin_rejected`, `400` with the sign-in failure page, `400 invalid_request`, a `502` or
+   `403` the front or the dev server writes itself, or no refusal at all. `origin_rejected`
+   covered different faults, told apart only by the rule id on the gateway's request line;
+   forwarded headers a front adds or forges changed nothing (section 5).
 7. **A `traceparent` the page sends survives the front.** A sampled one sent on an answered request
    and on a refused one each became the `trace_id` of that request's line, which is the only join
    from a refusal the developer sees to its rule id: the line carries no path (section 5).
 8. **The contract's list of reserved paths is the whole path table, but a prefix match on it
    breaks the reference client.** A dev-server proxy keyed on the prefix `/bff` sent
    `/bff-client.js`, the reference client's own file, to the cell, which answered 401; the page
-   then had no client. Keys that end at a segment boundary had no collision with the dev server's
-   own paths (section 2).
+   then had no client. A key that does not start with `^` is a plain prefix match in this dev
+   server (read from its source). Keys that end at a segment boundary had no collision with the
+   dev server's own paths (section 2).
 9. **The hot-reload socket never reached the cell.** It was `wss` on the app's host, at `/` with a
    query, served by the dev server through the front, in all three engines. An upgrade request sent
    to the gateway on four paths that are not API routes was answered as an ordinary `GET`: 401
    with no session, the release's document or asset with one, never a `101` (section 6).
-10. **TLS to the cell needs an address, the app's name and a trust decision.** With the target
-    given by address and `Host` kept, the dev-server proxy sent the app's name as the TLS server
-    name; with the host rewritten it sent none. Checking the cell's certificate failed closed with
-    a `502` until the cell's certificate was given as a trust root, and then passed against the
-    app's name (section 5).
+10. **TLS to the cell took an address and a trust decision; whether it needs the app's name as the
+    server name was not shown.** With the target given by address and `Host` kept, the dev-server
+    proxy sent the app's name as the TLS server name; with the host rewritten it sent none.
+    Checking the cell's certificate failed closed with a `502` until the cell's certificate was
+    given as a trust root, and then passed against the app's name. A front that sent no server
+    name was answered all the same, because the rig's stand-in holds one certificate and reads no
+    name: a load balancer that selects a certificate by name was not run (section 5).
 11. **The rig changed nothing the cell is made of.** One new entry point keeps the hermetic cell up
     outside a test; ports, the `:8443` authority, the fixtures and the headless literal are as they
     were. Section 1 is the exact list.
@@ -91,9 +109,9 @@
     `http://localhost:<port>`, its dev-server proxy sending `/bff` and `/api` to the cell: with
     `Host`, the lifted cookie pair and `Origin` set by that proxy, a session read, a `GET` and
     an unsafe call were each 200. The browser's own `Sec-Fetch-Site: same-origin`, which is about
-    `localhost`, needed no forging. Sign-in from that page cannot complete, and trying it ended
+    `localhost`, needed no forging. Sign-in from that page did not complete, and trying it ended
     the session for the browser it was copied from; a logout in that browser ended it for the
-    copy (section 7).
+    copy. One engine, run once by each of two sessions (section 7).
 
 ## 1. The rig, and every change it took
 
@@ -132,14 +150,17 @@ never signs in by itself.
 | Firefox | Playwright's Firefox did not start as launched by default ("Could not find profile folder"), the message `docs/dependencies.md` records for the suite's own drives (#1411). It started when launched with `CFFIXED_USER_HOME` naming an empty scratch directory, and so read and wrote nothing under the user's home. Why the default launch fails was not found | n/a |
 
 No fixture, no harness file, no gateway file and no contract was edited. The cell ran in the
-`Production` environment with the harness's settings as they stand (`GatewayHarness.cs:268-287`),
-`ForwardedHeaders:TrustedNetworks` included.
+`Production` environment with the harness's settings as they stand (`GatewayHarness.cs:269-292`),
+`ForwardedHeaders:TrustedNetworks` included. `git apply --check` of `front-cell.patch` against a
+clean worktree of `ff37cff6` passed, and `dotnet build tests/e2e` after it had 0 warnings and 0
+errors (second session).
 
 **What a person's browser would still lack** is the earlier finding's list
 (`research/development-run-what-exists`, sections 2 and 8) less the entry point and the printed
 address, which the rig's control listener supplies: a name that resolves to the workstation, a
 listener on the port the registry host names, and a certificate the browser trusts. Those are the
-ticket "The app's host on a workstation" (#1883), and were not attempted.
+ticket "The app's host on a workstation: what Chromium, Firefox and WebKit do with its name, its
+certificate, the platform cookies and a year of HSTS" (#1883), and were not attempted.
 
 **Read, not changed: what stands between the harness and a build directory or an upstream that is
 not a fixture.**
@@ -212,9 +233,10 @@ With it, from a signed-in page (Chromium):
   `/src/...`, `/@fs/...` and its hot-reload socket at `/` with a `token` query. None is under a
   reserved path.
 - *With the reference client's file name: one, under prefix keys.* A table keyed on plain prefixes
-  (`/bff`, `/api`, `/signin-oidc`, `/signout-callback-oidc`), which is the dev server's default
-  matching for a key that does not start with `^`, sent `/bff-client.js` to the cell. The cell
-  answered `401 unauthenticated` as it answers any asset with no session; Chromium's console said
+  (`/bff`, `/api`, `/signin-oidc`, `/signout-callback-oidc`), which is the dev server's matching
+  for a key that does not start with `^` (read: `createProxyContextMatcher` in Vite 8.4.4's
+  `dist/node/chunks/node.js` tests `url.startsWith(key)`), sent `/bff-client.js` to the cell. The
+  cell answered `401 unauthenticated` as it answers any asset with no session; Chromium's console said
   the script was refused for its MIME type (`application/problem+json`), `window.BffClient` was
   undefined, and the page could not sign in. `fixtures/spa/shell/` serves the client under that
   very name at the root. The same table sent `/bffoo`, `/apiary` and `/signin-oidcx` to the cell
@@ -265,18 +287,25 @@ Further, executed in Chromium and visible in every run:
 
 - **`/bff/login` over a live session discards it.** The second sign-in's `/bff/login` answer deleted
   `__Host-spa-session` before redirecting, and the callback set a new one.
-- **The dev server receives the cookies.** After sign-in, every request for a module
-  (`/@vite/client`, `/src/main.js`, ...) carried `__Host-spa-session`, and same-origin ones carried
-  both. The front holds the key for the app's host, so both cookies are readable in the front's
-  process on every request it serves or sends on.
-- **Which response headers cross.** A `/bff/session` answer reached the browser's side with every
-  header the gateway set: `Content-Security-Policy`, `Cross-Origin-Opener-Policy`,
+- **The dev server receives the cookies.** Read at the dev server by a middleware that keeps the
+  path and the cookie names (`modules.mjs`), in Chromium, Firefox and WebKit: on the landing after
+  the callback, the document request and every module request (`/@vite/client`,
+  `/bff-client.js`, `/src/main.js`, `/src/label.js`, an `/@fs/` path) carried
+  `__Host-spa-session`; on a reload after the first session read, every module request carried
+  both cookies, and so did the document request in Chromium and Firefox (WebKit's carried the
+  session cookie only). Before sign-in none carried any. The front holds the key for the app's
+  host, so both cookies are readable in the front's process on every request it serves or sends
+  on.
+- **Which response headers cross.** Read by a raw socket on the front's browser-facing side
+  (`headers.mjs`), on a `GET /bff/session` answered 401: the answer carried every header the
+  gateway set, `Content-Security-Policy`, `Cross-Origin-Opener-Policy`,
   `Cross-Origin-Resource-Policy`, `Referrer-Policy`, `Strict-Transport-Security`,
-  `X-Content-Type-Options`, `Cache-Control`. The dev server added `Vary`. The dev-served document
-  had `Cache-Control`, `Content-Type`, `ETag`, `Vary` and none of those: the gateway's policy
-  governs the gateway's own answers on a front, and nothing the dev server serves. The year of
-  `Strict-Transport-Security` reaches the browser on the first gateway-path answer; what the browser
-  does with it is #1883's.
+  `X-Content-Type-Options`, `Cache-Control`. `Vary` and `Server` were added on the way. The
+  dev-served document had `Cache-Control`, `Content-Type`, `ETag`, `Vary` and none of those: the
+  gateway's policy governs the gateway's own answers on a front, and nothing the dev server
+  serves. The year of `Strict-Transport-Security` reaches the browser on the first gateway-path
+  answer; what the browser does with it is the ticket on the app's host on a workstation's
+  (#1883).
 - **Protocol.** The browser spoke HTTP/2 to the dev server with the proxy table set, and the socket
   still connected.
 
@@ -296,6 +325,7 @@ ahead), and a wait of 303 seconds.
 | `POST` by plain `fetch`, no token, session removed | `403 csrf_failed` | `csrf.token` | Nothing navigated |
 | `BffClient.session()`, session removed | resolves `null` (`401 unauthenticated`) | `auth.session` | Nothing navigated: the caller decides, as the client's comment says |
 | Reload, session removed | The dev server's document, 200; then `GET /bff/session` `401 unauthenticated` | not read for this row | The SPA is back at "no session", on the same URL |
+| A `POST` and a `GET` through the reference client, started in one tick, session removed (`step4b.mjs`, either order of the two calls) | `GET`: `401 unauthenticated`; `POST`, with the token: `403 csrf_failed` | `auth.session`; `csrf.token` | Both answers reached the page's code before the navigation; the cell received the `GET` first in both orders. The client navigated on the 401 and returned to the same path, query and fragment as a new page instance. The `POST` never reached the upstream and nothing made it again after the return |
 
 What this shows, beyond the front:
 
@@ -311,9 +341,21 @@ What this shows, beyond the front:
   (`client/bff-client.js`, `LOGIN_CODES`). So a developer who presses Save on an expired session
   sees a refused request whose code names the token, keeps the page, and is not signed in again
   until something makes a safe call or reads the session. `contracts/http-contract.md`'s Errors
-  table gives `csrf_failed` as "the antiforgery token was missing or wrong" and says of an evicted
-  session that its "next request is `401 unauthenticated`", which this run saw only for a safe
-  request.
+  table gives `csrf_failed` as "The antiforgery token was missing or wrong" and `unauthenticated`
+  as "No session"; its table of dependency cases says of a session ended at
+  `Session:MaxSessions` that "that session's next request is `401` `unauthenticated`", which this
+  run saw only for a safe request. The contract has no row for an unsafe request made after a
+  session's lifetime ran out.
+- **The reference client with no token ends the same way.** After a session read that got 401 the
+  client holds no token (`client/bff-client.js`, `session()` and `token()`, read). Its next unsafe
+  call was answered `403 csrf_failed` with no navigation (the call that closes the
+  `BffClient.session()` row). What that call sends was seen at the cell in section 5's "callback
+  path not sent on" front, where the page also has no session: a `GET /bff/session` answered 401,
+  then the `POST` with no `X-CSRF-TOKEN`, answered `403 csrf_failed` under `csrf.token`.
+- **An unsafe request already at an upstream when the session ends was not run.** No route that
+  holds a request open was found in the fixtures' upstreams, and adding one would have meant a
+  change to the harness. The table's last row is the nearest case run: an unsafe call beside the
+  safe call that starts the sign-in.
 - **The dead cookies stay in the browser.** Both are session cookies with no expiry, and no answer
   after the session ended deleted them, until `/bff/login` did.
 - **Nothing tells the page.** Until its next request, a page whose session has ended shows no
@@ -380,7 +422,7 @@ that names a cause, in every row.
 | --- | --- | --- | --- | --- |
 | None (baseline) | all as sent | as section 3 | signs in, calls, logs out | none; `auth.session` and `csrf.token` only where section 4 says |
 | Host rewritten to another name | `Host: cell.estate.example` | `404 not_found` | fetch 404; navigation shows the problem body as text | `host.unknown`, no `app_id` |
-| Host rewritten to the target's address (`changeOrigin`) | `Host: 127.0.0.1:<port>` | `500` from the rig's stand-in, which sends an address straight on; the gateway saw nothing | fetch 500, empty | no line. A rig artefact: a load balancer would pass it and the gateway answer as the row above |
+| Host rewritten to the target's address (`changeOrigin`) | `Host: 127.0.0.1:<port>` | `500` from the rig's stand-in, whose transport sends a request for an address or `localhost` to that address and not to the gateway (`LoadBalancerTransport.IsGatewayUrl`, read); the gateway saw nothing | fetch 500, empty | no line. A rig artefact: what a load balancer and the gateway answer to an address as `Host` was not run. The row above is the same fault with a name |
 | Wrong port: the browser on `https://app1.spa-poc.test:<front port>` | `Host` with that port | `404 not_found` | as the first row | `host.unknown` |
 | Front without TLS (`http://app1.spa-poc.test:8443`) | no `Sec-Fetch-*` at all | `403 origin_rejected` | fetch 403; navigation shows the problem body | `gate.fetch-site` |
 | `Sec-Fetch-*` dropped by the front | none of the three | `403 origin_rejected` | the same | `gate.fetch-site` |
@@ -475,7 +517,7 @@ app's host was mapped to the front by a resolver rule, as the suite's own Chromi
 
 | The dev-server proxy sets | Session read | `GET /api/orders/whoami` | Unsafe call through the reference client | Rule on the request line |
 | --- | --- | --- | --- | --- |
-| Nothing but the target | 500 from the rig's stand-in, which sends `Host: localhost:<port>` straight on; a rig artefact, as in section 5 | 500 | fails with the read | no line |
+| Nothing but the target | 500 from the rig's stand-in, which the page's own `Host: localhost:<port>` reached unchanged; a rig artefact, as in section 5 | 500 | fails with the read | no line |
 | `Host`, the app's with its port | `401 unauthenticated` | `401 unauthenticated` | `403 origin_rejected` | `gate.origin` on the unsafe call |
 | and `Cookie`, the lifted pair | 200 | 200 | `403 origin_rejected`: the browser's `Origin` is `http://localhost:<port>` | `gate.origin` |
 | and `Origin`, the app's, on every request | 200 | 200 | 200, with the `X-CSRF-TOKEN` the page read from the session | none |
@@ -494,13 +536,17 @@ app's host was mapped to the front by a resolver rule, as the suite's own Chromi
   a `401 unauthenticated`.
 - **A logout in the source browser ends the copy.** After the source signed in again, the pair was
   lifted again and the copy answered 200, the source's `POST /bff/logout` left the copied page with
-  `401 unauthenticated` on a `GET` and on a session read (`auth.session`) and `403 csrf_failed` on
-  an unsafe call (`csrf.token`). Expiry was not run for the copy.
+  `401 unauthenticated` on a `GET` and on a session read (`auth.session`). An unsafe call made
+  then was `403 csrf_failed` (`csrf.token`), but that call was a plain `fetch` with no
+  `X-CSRF-TOKEN`, which is refused the same way while a session lives, so it shows nothing of the
+  logout by itself. Expiry was not run for the copy: of the ticket's "a logout or expiry in the
+  source browser", the logout is the half that ran.
 - **Not run:** a logout made from the copied page; the same variant in Firefox or WebKit; a
   dev-server proxy that sets `Origin` only on unsafe methods.
 
 This is the control run the map's cookie ruling waits for. It states what was answered; whether the
-project calls the variant supported is that ticket's (#1887).
+project calls the variant supported is the ticket "A session cookie taken from a browser: the
+dev-server proxy and the tool call through a cell, ruled supported or not" (#1887).
 
 ## 8. What a test would have to hold
 
@@ -521,7 +567,8 @@ with:
    browser rests on `/`.
 5. With the session removed: a safe call is `401 unauthenticated` and the reference client's
    navigation returns to the same path, query and fragment; an unsafe call is `403 csrf_failed`
-   under `csrf.token` and starts no navigation.
+   under `csrf.token`, starts no navigation, and reaches no upstream, alone or beside the safe
+   call.
 6. Each row of the refusal table: the status, the code and the rule id on the request line.
 7. A sampled `traceparent` sent by the page through the front is the request line's `trace_id`.
 8. No request with an `Upgrade` header reaches the cell while a module is hot-updated; an upgrade
@@ -553,20 +600,41 @@ only. Scripts are in `docs/research/workstation-front-path-split/`.
 | The dev server's host check and the negotiated protocol; which response headers cross | `extras.mjs`, `headers.mjs` | sections 1 and 3 |
 | The second front shape, six settings | `shapeb.mjs`, Chromium, nginx 1.30.7 in a container | section 5 |
 | Step 7, the copied-cookie variant | `step7.mjs`, Chromium | section 7 |
+| Step 4, an unsafe call beside the safe call that starts the sign-in (second session only) | `step4b.mjs unsafe-first` and `safe-first`, Chromium | section 4 |
+| The cookie names the dev server receives on what it serves (second session only) | `modules.mjs`, Chromium, Firefox, WebKit | section 3 |
+
+**Run twice.** A second session checked this finding on 2026-12-18 on the same workstation. It
+applied `front-cell.patch` to a clean worktree of `ff37cff6` (`git apply --check` passed), built
+`tests/e2e`, started its own cell, made its own key and self-signed certificate, and ran every
+script in the table again. With loopback ports, times, trace ids and the dev server's own socket
+token set aside, each saved result of the second run equalled the first run's, value for value:
+`step3.mjs` in three engines, `step4.mjs removed`, `step4.mjs lifetime` (298 seconds to expiry
+where the first run had 299), `step5.mjs` (all nineteen fronts), `step6.mjs`, `step7.mjs` and
+`shapeb.mjs` (all six settings). `extras.mjs` and `headers.mjs` were compared by reading. The two
+scripts the second session added ran once each. Two runs by hand are still no proof.
 
 **The ticket's closing condition** (sign-in, the cookie pair and logout through a front in three
 engines, plus expiry mid-edit in Chromium) was run in full: sections 3 and 4.
 
 **Not done.**
 
-- Nothing the ticket lists was dropped. Steps 4 to 7 and the second front shape ran in Chromium
-  only, as the ticket asks; the second shape and step 7 ran once each.
+- Of what the ticket lists: an unsafe request held at an upstream while the session ends (step 4's
+  "an unsafe request in flight": the fixtures' upstreams answer at once; section 4 has the nearest
+  case run); expiry seen from the copied-cookie page (step 7 asks for "a logout or expiry"; the
+  logout ran); and the `gate.navigation` rule, which no front in the table provoked. Steps 4 to 7
+  and the second front shape ran in Chromium only, as the ticket asks.
+- The same flow against the cell with no front, as a control beside section 3.
 - A person's own browser, a name that resolves without a routing proxy, a trusted certificate and
-  the effect of `Strict-Transport-Security`: #1883.
+  the effect of `Strict-Transport-Security`: the ticket on the app's host on a workstation
+  (#1883).
 - webpack, the content security policy against a dev-served document, source maps, a base path and
-  the build output: #1884.
+  the build output: the ticket "A bundler's dev server and build output: what Vite and webpack do
+  behind another host, under the baseline policy and against the release layout" (#1884).
 - A front for an app with fragments, and an upgrade on an `/api` route.
-- A front that reaches a gateway with no load balancer between them.
+- A front that reaches a gateway with no load balancer between them, and a load balancer that
+  selects its certificate by TLS server name.
+- In the copied-cookie variant: a logout made from the copied page, Firefox or WebKit, and a
+  dev-server proxy that sets `Origin` only on unsafe methods.
 - Anything against a cell in AWS, and anything against PingFederate.
 
 ## 10. What was read
@@ -594,7 +662,17 @@ Read on 2026-12-18 at `ff37cff6`, not executed unless section 9 says so:
   precedent only: neither was run.
 - `docs/research/development-run-what-exists.md` on `research/development-run-what-exists`
   (2026-11-17), sections 2 and 8.
+- `src/Platform.Identity/ShellGate.cs` (the paths it leaves ungated, `/api` among them) and
+  `contracts/pipeline.md` stages 8 to 10, for the order behind section 4's `403 csrf_failed`
+  (second session).
 - The map #1881 and the ticket #1882, on 2026-12-18.
 - Of the dev server: the dev-server proxy's behaviour was observed, not read from its documentation;
   the option names used (`server.https`, `server.proxy`, `server.allowedHosts`, `changeOrigin`,
   `secure`, `xfwd`, `headers`, `cookiePathRewrite`, `configure`) are in `lib.mjs` and `step5.mjs`.
+  Two points were read in the installed package, Vite 8.4.4, on 2026-12-18 (second session):
+  `createProxyContextMatcher` in `dist/node/chunks/node.js` (a key starting with `^` is a regular
+  expression, any other a `startsWith` test), and the comment on `allowedHosts` in
+  `dist/node/index.d.ts` ("When using HTTPS, this check is skipped"), which is what section 1 and
+  the second front shape saw.
+- nginx's documentation was not read: that its default `Host` to a target is the target's own
+  name, and that `$host` carries no port, are as observed in section 5.
