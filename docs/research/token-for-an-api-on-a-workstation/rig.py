@@ -12,6 +12,8 @@ mock API's own JSON answers, whose /echo redacts Authorization itself.
 
 Phases (argv[1]):
   setup    the realm, the scope, the two clients and the user, with no protocol mapper
+  isolation whether this network namespace has a route out (run.sh uses an internal network)
+  notoken  one request with no Authorization header, before any token reached the listener
   ladder   the app's own client against a listener that admits it: the stock token, then one
            mapper at a time, calling GET /whoami after each
   calls    both clients' tokens against whatever the mock API admits right now (argv[2] labels it)
@@ -360,6 +362,23 @@ def call(label, port, path, token, method="GET"):
     return status, body
 
 
+def isolation():
+    """Whether anything in this network namespace can reach outside it. run.sh puts the issuer on
+    an internal Docker network and the mock API shares the issuer's namespace, so what holds for
+    this process holds for the mock API."""
+    for label, host in (("a public address", "1.1.1.1"), ("a public name", "example.com")):
+        try:
+            socket.create_connection((host, 80), timeout=5).close()
+            say(f"isolation: {label}, port 80 -> CONNECTED; the namespace has a route out")
+        except OSError as error:
+            say(f"isolation: {label}, port 80 -> no connection ({type(error).__name__})")
+
+
+def notoken():
+    """One request with no Authorization header, before any token has been sent to the listener."""
+    call("notoken", 5080, "/whoami", None)
+
+
 def ladder():
     """The app's own client against a listener that admits it. A stock token first, then one
     mapper at a time: what the mock API needs of a token beyond what this issuer sends."""
@@ -513,6 +532,10 @@ if __name__ == "__main__":
     phase = sys.argv[1]
     if phase == "setup":
         setup()
+    elif phase == "isolation":
+        isolation()
+    elif phase == "notoken":
+        notoken()
     elif phase == "ladder":
         ladder()
     elif phase == "calls":

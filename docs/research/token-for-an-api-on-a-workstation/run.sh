@@ -3,7 +3,8 @@
 #
 #     docs/research/token-for-an-api-on-a-workstation/run.sh
 #
-# Three containers share one network namespace and publish no port to the host:
+# Three containers share one network namespace, on an internal Docker network with no route out
+# of it, and publish no port to the host:
 #   - the stand-in issuer (Keycloak, pinned by digest below);
 #   - fixtures/MockApi, built from this checkout by its own Dockerfile, which binds 127.0.0.1 and
 #     so can be reached only from inside its own namespace;
@@ -11,6 +12,9 @@
 #     the gateway's request by hand over a socket.
 # No gateway runs. Every password and the app client's secret are generated here, live in shell
 # variables and container environments for the length of the run, and are written nowhere.
+# Everything the run starts (the containers and the network) is removed at exit, by id.
+# The two images it needs (the issuer's and python:3.12-slim) must already be present or be
+# pulled by Docker on first use; the mock API's image is built here.
 set -euo pipefail
 
 ISSUER_IMAGE="quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
@@ -24,16 +28,24 @@ USER_PASSWORD="$(openssl rand -hex 24)"
 APP_CLIENT_SECRET="$(openssl rand -hex 24)"
 
 started=()
+network=""
 stop_all() {
   for id in "${started[@]:-}"; do
     [ -n "$id" ] && docker rm -f "$id" >/dev/null 2>&1 || true
   done
+  [ -n "$network" ] && docker network rm "$network" >/dev/null 2>&1 || true
 }
 trap stop_all EXIT
 
 docker build -q -f fixtures/MockApi/Dockerfile -t "$API_IMAGE" . >/dev/null
 
-issuer="$(docker run -d \
+# An internal network: Docker gives it no route to the host's networks or beyond, so nothing in
+# the shared namespace can reach anything but the two other containers. The image is built first,
+# on the builder's own network, because the build restores packages.
+network="$(docker network create --internal "r1885-$$")"
+echo "run: internal network created (no route out of it)"
+
+issuer="$(docker run -d --network "$network" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=rig-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
   -e KC_HTTP_ACCESS_LOG_ENABLED=true -e KC_HTTP_ACCESS_LOG_PATTERN=combined \
   "$ISSUER_IMAGE" start-dev)"
@@ -65,15 +77,26 @@ start_api() {  # start_api <App1Client> <App2Client> [FragmentClients]
 # did not send (the rig names itself in User-Agent). Method, path and status only.
 api_requests() {
   echo "run: issuer requests not sent by the rig, since the issuer started:"
-  docker logs "$issuer" 2>&1 | grep 'http.access-log' | grep -v 'r1885-rig' \
+  # Counted three ways so the filter can be checked: the lines the rig sent and the lines it did
+  # not must add up to every line of the access log. Nothing of the log is written to a file.
+  all_lines="$(docker logs "$issuer" 2>&1 | grep -c 'http.access-log' || true)"
+  rig_lines="$(docker logs "$issuer" 2>&1 | grep 'http.access-log' | grep -c 'r1885-rig' || true)"
+  other_lines="$(docker logs "$issuer" 2>&1 | grep 'http.access-log' | grep -vc 'r1885-rig' || true)"
+  echo "run:   access-log lines: $all_lines in all, $rig_lines sent by the rig, $other_lines not"
+  docker logs "$issuer" 2>&1 | grep 'http.access-log' | { grep -v 'r1885-rig' || true; } \
     | sed -E 's/.*"(GET|POST|PUT|DELETE|HEAD|OPTIONS) ([^ ?"]*)[^"]*" ([0-9]{3}).*"([^"]*)"$/run:   \1 \2 -> \3, User-Agent "\4"/' \
     | sort | uniq -c
 }
 
 rig setup
+rig isolation
 
 echo; echo "== 1. The app's own client, admitted; one mapper at a time =="
 start_api app1-gateway app2-placeholder
+echo "run: before any request reached the mock API:"
+api_requests
+rig notoken
+api_requests
 rig ladder
 api_requests
 

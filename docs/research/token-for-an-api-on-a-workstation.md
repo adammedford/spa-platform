@@ -7,13 +7,19 @@
 - **Date:** 2026-12-18.
 - **Branch:** `research/token-for-an-api-on-a-workstation`, pushed and never merged, as the map
   rules.
-- **Method:** three things, kept apart in section 10.
-  - *Executed*, on one macOS workstation (Darwin, Apple silicon; Docker Desktop, engine 29.9.1;
-    .NET SDK 10; node 22 and Playwright's browsers are present and were not used): a rig of three
-    containers that publish no port (a stand-in issuer, `fixtures/MockApi` built from this
-    checkout, and a script that signs in, mints tokens and sends the gateway's request over a
-    socket), and a hermetic probe through the composed gateway of `tests/Gateway.TestHarness`.
-    The rig and the probe's source are in `docs/research/token-for-an-api-on-a-workstation/`.
+- **Method:** three things, kept apart in section 10. One agent wrote the finding and a second
+  checked it the same day: it re-ran the rig and the probe, opened every repository line cited and
+  checked every quoted phrase against its page (section 10, "Checked").
+  - *Executed*, on one macOS workstation (Darwin, arm64; Docker Desktop, engine 29.9.1; .NET SDK
+    10): a rig of three containers on an internal Docker network, with no route out of it and no
+    port published (a stand-in issuer, `fixtures/MockApi` built from this checkout, and a script
+    that signs in, mints tokens and sends the gateway's request over a socket), and a hermetic
+    probe through the composed gateway of `tests/Gateway.TestHarness`, read with the harness's
+    scripted browser (`TestBrowser`, an HTTP client that keeps cookies and sends Fetch Metadata
+    headers; it is no browser engine). The rig and the probe's source are in
+    `docs/research/token-for-an-api-on-a-workstation/`.
+  - *Present and not used:* node 22 and npm 10, and Playwright's Chromium, Firefox and WebKit
+    builds, which are not the shipped browsers. No browser of any kind was driven.
   - *Read in the repository* at commit `ff37cff6` (origin/main on 2026-12-18, fetched at the start
     of the session). Line numbers are at that commit.
   - *Read outside:* the public documentation of Amazon Cognito, Microsoft Entra ID, Okta, Auth0
@@ -26,18 +32,21 @@
     cell (the `aws-mcp` connector failed to connect, and the map rules all of it out). The proof
     cell's Cognito clients and their one direct flow are read from Terraform and never exercised.
     Nothing ran against PingFederate, and no behaviour of that product is recorded here
-    (`AGENTS.md`, #1269). No real identity provider but the stand-in was contacted. No route from
-    a gateway to a workstation was made (section 7 is reading). No browser was driven: the
-    stand-in's sign-in pages were answered by a script. A run by hand is not evidence; section 9
-    says which observations a test would have to hold.
+    (`AGENTS.md`; the ticket "[PingFederate results in a public repository: which agreement
+    governs the evaluation licence, and what may be published][t-ping]"). No real identity
+    provider but the stand-in was contacted. No route from a gateway to a workstation was made
+    (section 7 is reading). No browser was driven: the stand-in's sign-in pages were answered by
+    a script. A run by hand is not evidence; section 9 says which observations a test would have
+    to hold.
 
 ## Answer in brief
 
 1. **The contracts fix what a token must carry and nothing about how an API owner gets one.**
    `contracts/upstream-contract.md:14` lists what the API checks: signature, `iss`, `exp`, for
    Cognito `token_use`, `client_id` on the API's own allowlist, the route's scope, and `aud` when
-   resource binding is on. `contracts/identity-provider-contract.md:9` says every client it
-   describes is the gateway's, confidential, with one callback on the app's host. The onboarding
+   resource binding is on. `contracts/identity-provider-contract.md` says every client it
+   describes is the gateway's (`:9`), confidential (`:38`), with one callback on the app's host
+   (`:42`). The onboarding
    runbook hands the team the client id and the audience and "never" the client secret
    (`docs/runbooks/onboarding.md:176`, `:184`). No document names a second client, a developer's
    token, or a stand-in issuer (section 1).
@@ -52,40 +61,48 @@
 3. **A token from a second client differs from the one the gateway forwards in the claim that
    names the client, and in nothing else that the upstream contract checks, provided the second
    client is given the same scope and audience.** Executed on the stand-in: of 22 claims, five
-   differed between the two tokens: `azp`, `client_id`, `allowed-origins` (a claim of that
-   issuer's whose values the rig did not print), `jti` and `sid`. Which claim names the
-   client is the provider's: `client_id` at Cognito, `azp` at Keycloak and in Auth0's default
-   profile, `cid` at Okta, `appid` or `azp` at Entra ID by token version, `client_id` in RFC
-   9068. Scope is `scope` or `scp`, a string or an array. Only Cognito has `token_use` (section 3).
+   differed between the two tokens: `azp`, `client_id` (there a claim the rig had the issuer
+   add, section 4.2), `allowed-origins` (a claim of that issuer's whose values the rig did not
+   print), `jti` and `sid`. Which claim names the client is the provider's: `client_id` at
+   Cognito and, by its documentation, at PingFederate; `azp` at Keycloak and in Auth0's default
+   profile; `cid` at Okta; `appid` or `azp` at Entra ID by token version; `client_id` in RFC
+   9068. Scope is `scope` or `scp`, a string or an array. Of the providers read, only Cognito has
+   `token_use` (section 3).
 4. **Executed: the mock API, pointed at a stand-in issuer by `MockApi:Issuer` and
    `MockApi:MetadataAddress`, answered the gateway's request sent by hand.** A token minted
    through the second client got `403` `client_not_admitted` while the listener admitted the
    app's client only, and `200` after the listener was reconfigured to admit the second client.
-   The same held for a token from the device grant. This shows the shape of the hop and is no
-   statement about any product (sections 4.3 to 4.5).
-5. **Executed: the mock API asked the issuer for two documents and nothing else, and no gateway
-   existed.** The issuer's access log shows only `GET` of the discovery document and of the
-   keys from the mock API, fetched when the first bearer token arrived. The upstream contract's
-   hop is therefore reproducible with an issuer, an upstream and a sender (section 4.6).
-6. **Executed: the mock API's validation is Cognito-shaped in three places, and a stock token
-   from another issuer is refused until the issuer is configured to match.** It reads the client
-   only from `client_id`, it fails every token without `token_use` `access` although the contract
-   row says "For Cognito", and it reads `scope` as a space-delimited string. On the stand-in, a
-   stock token got `401`; adding `aud` still `401`; adding `token_use` moved it to `403`
-   `client_not_admitted` for the app's own admitted client; adding `client_id` gave `200`
-   (section 4.2). An adopter does not take the mock API, so this is a fact about a fixture and
-   about what "a worked example" would carry with it.
+   A token from the device grant, sent after admission, also got `200`. This shows the shape of
+   the hop and is no statement about any product (sections 4.3 to 4.5).
+5. **Executed: the mock API asked the issuer for two documents and nothing else, on a network
+   with no route out, and no gateway existed.** The issuer's access log shows only `GET` of the
+   discovery document and of the keys from the mock API: none at start-up, none after a request
+   with no token, and one of each when a listener's first bearer token arrived. The upstream
+   contract's hop is therefore reproducible with an issuer, an upstream and a sender
+   (section 4.6).
+6. **The mock API's validation is Cognito-shaped in three places, two of them executed, and a
+   stock token from another issuer is refused until the issuer is configured to match.** It reads
+   the client only from `client_id` (executed), it fails every token without `token_use` `access`
+   although the contract row says "For Cognito" (executed), and it reads `scope` as one
+   space-delimited string (read in `fixtures/MockApi/Routes.cs:189-191`; not executed, because
+   the stand-in's `scope` is such a string). On the stand-in, a stock token got `401`; adding the
+   API's identifier to `aud`, which is the contract's own check and no Cognito shape, still
+   `401`; adding `token_use` moved it to `403` `client_not_admitted` for the app's own admitted
+   client; adding `client_id` gave `200` (section 4.2). An adopter does not take the mock API, so
+   this is a fact about a fixture and about what "a worked example" would carry with it.
 7. **Admission in the mock API is by start-up configuration, one client per listener.**
    `MockApi:App1Client` and `MockApi:App2Client` each admit one client on every route of one
    listener; `MockApi:FragmentClients` admits further clients on `/pad` only. Admitting a second
    client beside the app's on `/whoami` is not expressible in configuration, and the in-process
-   `ClientAdmission.Admit` is reachable only from a test. Executed: all three shapes (section 4.3).
-8. **Executed, hermetic: today the proxy removes `Set-Cookie` and `Access-Control-*` and does not
-   remove `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` or `Report-To`.** A probe through the
-   composed gateway saw all four reach the browser as the upstream wrote them, on a `200` and on a
-   `500`. The contract row reserves them (`contracts/upstream-contract.md:15`); the code that
-   removes them is the open ticket "Strip upstream browser-control headers on every proxy
-   response" (section 5).
+   `ClientAdmission.Admit` is called only by tests and the test harness. Executed: all three
+   shapes (section 4.3).
+8. **Executed, hermetic: today the gateway's proxy removes `Set-Cookie` and `Access-Control-*`
+   and does not remove `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` or `Report-To`.** A
+   probe through the composed gateway saw all four reach the harness's scripted browser as the
+   upstream wrote them, on a `200` and on a `500`; no browser engine was involved. The contract
+   row reserves them (`contracts/upstream-contract.md:15`); the code that removes them is the
+   open ticket "[Strip upstream browser-control headers on every proxy response][t-strip]"
+   (section 5).
 9. **A direct call cannot show what the gateway does to the response or to a failure.** It shows
    the API's own headers and status, not the removed and overwritten response headers, the idle
    timeout's `504` and `502`, a redirect passed through to a browser, `404` `unknown_api`, the
@@ -140,7 +157,10 @@ And: "A `403` with `client_not_admitted` is expected at first ... Take the clien
 owner".
 
 **What is left open.** Nothing in `contracts/`, `docs/runbooks/` or `docs/adr/` says how an API
-owner obtains a token to send to an API under development. The API owner is given a client id to
+owner obtains a token to send to an API they are still writing. A search of the tracked files
+there for a second client, a tooling client, the device grant, a loopback redirect and a stand-in
+issuer finds one line, `contracts/test-ids.md:63`, where "a second client" is a fragment's, which
+is the gateway's own. The API owner is given a client id to
 admit and an audience to check, and the only party that can obtain a token for that client is the
 gateway. Three things follow from the text alone:
 
@@ -162,7 +182,7 @@ against any of them.
 | Provider | A second, public client with a loopback redirect | The device authorization grant | Where it is written |
 | --- | --- | --- | --- |
 | Amazon Cognito | Yes. A public client "does not have a client secret". "Amazon Cognito requires `HTTPS` over `HTTP` except for `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for testing purposes only", and "For loopback hosts, Amazon Cognito accepts any port at runtime". Whether a client has a secret cannot be changed after it is created: "To change this configuration, create a new app client." | Not documented. The token endpoint's `grant_type` "Must be `authorization_code` or `refresh_token` or `client_credentials`". | [app clients][cog-clients], [token endpoint][cog-token] |
-| Microsoft Entra ID | Yes, on the "Mobile and desktop applications" platform. For localhost redirects "`http` URI schemes are acceptable" and "the port component ... is ignored for the purposes of matching a localhost redirect URI"; the page says to prefer `127.0.0.1`, that the IPv6 loopback "isn't currently supported", and to keep development redirects out of the production app "by having separate app registrations for development and production". | Yes: `/devicecode`, then the token endpoint with `urn:ietf:params:oauth:grant-type:device_code`. It needs no redirect URI. | [redirect URIs][entra-reply], [device code][entra-device] |
+| Microsoft Entra ID | Yes, on the "Mobile and desktop applications" platform. For localhost redirects "`http` URI schemes are acceptable" and "the port component ... is ignored for the purposes of matching a localhost redirect URI"; the page says to prefer `127.0.0.1`, that the IPv6 loopback "isn't currently supported", and to keep development redirects out of the production app "by having separate app registrations for development and production". | Yes: `/devicecode`, then the token endpoint with `urn:ietf:params:oauth:grant-type:device_code`. The page's request carries `client_id` and `scope`, and the page nowhere names a redirect URI. | [redirect URIs][entra-reply], [device code][entra-device] |
 | Okta | A native application type. Not read further. | Yes: "Device Authorization is only supported for use with a native application", and "Both org and custom authorization servers support Device Authorization". | [device grant][okta-device] |
 | Auth0 | Not read. | Yes, "For use with native apps". | [device flow][auth0-device] |
 | Keycloak | Yes. For `http://127.0.0.1`: "This redirect URI is useful for native applications" and "allows any port"; the page says `localhost` "is not recommended". Executed in section 4.4. | Yes: "It can be invoked by confidential or public clients." Executed in section 4.4. | [OIDC layers][kc-oidc] |
@@ -230,7 +250,7 @@ matters, with the audience, the scope and any token-use marker beside it.
 | Okta | `cid`: "Client ID of the client that requested the access token." | `scp`: "Array of scopes that are granted to this access token." | An API URL in the page's example; the page does not describe it for access tokens | None; `ver` | Read: [OAuth overview][okta-overview] |
 | Auth0 | `azp` in the default "Auth0 token profile"; `client_id` in the "RFC 9068 token profile" | `scope`, both profiles; the page's sample is one space-delimited string | `aud`, both profiles | The header type: `JWT` or `at+jwt` by profile | Read: [token profiles][auth0-profiles] |
 | Keycloak 26.8.3 | `azp` in a stock token; no `client_id` | `scope`, one space-delimited string | `account` in a stock token; the API's identifier only after an audience mapper was added | A `typ` claim of `Bearer`; no `token_use` | Executed (section 4.2) |
-| PingFederate (documentation only) | The JSON Web Token access token manager writes `client_id` "under configurable names defaulting to" that | `scope`, "a JSON array unless 'Space Delimit Scope Values' is selected" | Written from a static "Audience Claim Value" field, "omitted" when blank | Not on the pages read | Read, from `research/pingfederate-test-users-and-claims` (answer 2 and section 2.6), not re-read today |
+| PingFederate (documentation only) | For the JSON Web Token access token manager, "Client ID Claim Name": "The name of a JWT claim used to represent the OAuth client ID. The default value is `client_id`." | "Scope Claim Name": "The default value is `scope`." "Space Delimit Scope Values": "When selected, indicates scope strings will be delimited by spaces rather than represented as a JSON array. This checkbox is not selected by default." | "Audience Claim Value": "The value of the Audience claim (`aud`) in the JWT. If left blank, this field is omitted." | Not on the pages read | Read: [access token management instance][pf-atm], Ping's own sentences, found through `research/pingfederate-test-users-and-claims` (section 2.6) and read again on the page today |
 | RFC 9068 | `client_id`: "REQUIRED" | `scope`: "SHOULD include a 'scope' claim" | `aud`: "REQUIRED" | Header `typ`: "SHOULD be 'at+jwt'" | Read: [RFC 9068][rfc9068] |
 
 What follows from the table, as facts:
@@ -239,10 +259,12 @@ What follows from the table, as facts:
   token differs in the client claim and in per-token and per-session identifiers.** Executed on the
   stand-in (section 4.3): `azp`, `client_id`, `allowed-origins`, `jti`, `sid`.
   `research/testidp-n-clients-one-host` section 4 found the same shape at the test identity
-  provider and, from the G0 run, at Cognito.
+  provider by reading its code, and records the claim set the G0 run saw from Cognito for two
+  apps; it did not compare two Cognito clients given the same scope and audience, and nor does
+  this finding.
 - **One provider marks how the client authenticated.** Entra ID's `azpacr` separates a public
   client from one that presented a secret, so an API there can tell a tooling client's token by
-  kind as well as by id. No other provider read documents such a claim.
+  kind as well as by id. No other page read documents such a claim.
 - **`client_id` is the contract's word, RFC 9068's, and the default at two of the six providers
   read:** Cognito, and PingFederate by its documentation. An API owner on Entra ID, Okta, Keycloak
   or Auth0's default profile reads another claim, or has the provider add one.
@@ -257,7 +279,9 @@ evidence for a gate.
 ### 4.1 The rig
 
 `docs/research/token-for-an-api-on-a-workstation/run.sh` starts three containers that share one
-network namespace and publish no port to the host:
+network namespace, on an internal Docker network, and publish no port to the host. From inside
+that namespace the rig's attempts to reach a public address and a public name both failed, so
+neither the issuer nor the mock API had a route to anything but each other:
 
 - **The stand-in issuer:** Keycloak 26.8.3, `quay.io/keycloak/keycloak`, pinned by digest in the
   script, started with `start-dev`. Its licence is Apache License 2.0 (its `LICENSE.txt` at tag
@@ -286,7 +310,11 @@ Two clients were registered at the stand-in:
 Every password and the app client's secret were generated at run time, lived in shell variables and
 container environments, and were written nowhere. The script prints claim names, the values of
 seven claims that name no person (`iss`, `aud`, `azp`, `client_id`, `scope`, `token_use`, `typ`),
-header names and status codes; `transcript.txt` beside it is the run's output.
+header names, status codes, the mock API's own JSON answers and a few words of the issuer's error
+pages; `transcript.txt` beside it is the run's output. Through `/whoami`'s answer the transcript
+also holds the `sub` of the stand-in's one user, an identifier the issuer generated for a user
+that existed only for the length of the run. It holds no token, code, state value, cookie,
+secret or password.
 
 ### 4.2 What the mock API needed of the token
 
@@ -308,10 +336,16 @@ Read against the code, the three steps are `ValidAudiences` (`MockApiHost.cs:136
 and no `WWW-Authenticate` header, so which check refused a token cannot be told from the response:
 the attribution above is the order of the steps plus the code.
 
-So a stock token from this issuer was refused by the fixture for three reasons that are the
-fixture's and Cognito's, not the upstream contract's: the contract makes `token_use` conditional on
-Cognito, and names `client_id` without saying what an API does where the provider names the client
-otherwise.
+So a stock token from this issuer was refused by the fixture for three reasons, and they are not
+of one kind. The audience is the upstream contract's own check ("`aud` equals the API's identifier
+when resource binding is on"), and meeting it was configuration at the issuer. The other two are
+the fixture's and Cognito's: the contract makes `token_use` conditional on Cognito and the fixture
+does not, and the contract names `client_id` without saying what an API does where the provider
+names the client otherwise.
+
+A third Cognito shape was read and not executed: `ScopesOf` splits one `scope` string on spaces
+(`Routes.cs:189-191`). The stand-in's `scope` is such a string, so no step of the ladder turned on
+it; a provider whose scope is an array (section 3) was not tried.
 
 ### 4.3 Before and after admission
 
@@ -341,8 +375,9 @@ Facts about admission in the fixture:
 - **Admission is checked before scope.** An unadmitted client learns nothing of the route's scope
   (`Routes.cs:156-173`): the second client's `/admin` call was `client_not_admitted` before
   admission and `insufficient_scope` after.
-- **The proof cell sets these three keys from Terraform outputs**
-  (`infra/envs/poc/platform/main.tf:138-144`), so a second client there is a platform deployment.
+- **The proof cell sets the three admission keys from the apps root's state**
+  (`infra/envs/poc/platform/main.tf:137-145`, beside `MockApi__Issuer`), so a second client there
+  is a platform deployment. Read only.
 
 ### 4.4 The second client's two grants, and what the app's client refuses
 
@@ -410,26 +445,34 @@ Three things the hand-made request shows, and one it cannot:
 ### 4.6 What the API needed from outside itself
 
 The issuer logged every request with its `User-Agent`; the rig named itself, so every other request
-came from the mock API. Over the whole run those were:
+came from the mock API. At each stage the script counts the log three ways, and the lines the rig
+sent and the lines it did not add up to every line (at the end, 68 and 18 of 86). Over the whole
+run the lines the rig did not send were:
 
 ```text
 GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 GET /realms/workstation/protocol/openid-connect/certs    -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 ```
 
-Nine of each, across three mock API containers. After the first stage, in which only the `orders`
-listener had been sent a token, the count was one of each: a listener fetches when its first bearer
-token arrives, not at start-up, and a request with no token fetched nothing that the log can
-separate from it. The count is consistent with one fetch per listener that was sent a token and one
-further fetch per container after the token with a changed signature; that last attribution is an
-inference from the counts, not something the log states.
+Nine of each, across three mock API containers. When they were fetched:
 
-No gateway ran: the only containers were the issuer, the mock API and the rig, and the mock API
-references no `Platform.*` project (check A-02; `fixtures/MockApi/MockApi.csproj`). The API's whole
-dependency on the outside was reach to the issuer's discovery document and keys, under the exact
-`iss` its tokens carry.
+- none after the mock API had started and before any request reached it;
+- none after one request with no `Authorization` header (`401`);
+- one of each after the first stage, in which only the `orders` listener had been sent a token.
 
-## 5. The hermetic run: which response headers the proxy removes today
+So a listener fetches when its first bearer token arrives, not at start-up and not for a request
+that carries no token. The total is consistent with one fetch per listener that was sent a token
+and one further fetch per container after the token with a changed signature; that last attribution
+is an inference from the counts, not something the log states.
+
+No gateway ran, and nothing else was in reach: the only containers were the issuer, the mock API
+and the rig, on a network with no route out (section 4.1), and the mock API references no
+`Platform.*` project (check A-02; `fixtures/MockApi/MockApi.csproj`). The API's whole dependency
+on anything outside itself was reach to the issuer's discovery document and keys, under the exact
+`iss` its tokens carry. The log shows what the mock API asked of the issuer; that it asked nothing
+of anyone else rests on the network having no other party on it, not on a capture of its traffic.
+
+## 5. The hermetic run: which response headers the gateway's proxy removes today
 
 `ReservedHeaderProbe.cs` in the rig directory is a throwaway xUnit class, modelled on
 `tests/Gateway.SecurityTests/Negative/UpstreamResponseTests.cs` and its `HostileUpstream`. It was
@@ -437,27 +480,34 @@ copied into `tests/Gateway.SecurityTests/Negative/`, run with `dotnet test --pro
 tests/Gateway.SecurityTests --filter-class "*ReservedHeaderProbe"`, and deleted; it is committed
 only as text beside this finding and is in no project. It starts the composed gateway of the
 hermetic cell with an upstream on a bare socket that sends every header the contract row names,
-signs a browser in, calls the API route, and reads the response the browser received. It first
-reads the upstream with no gateway in the way and holds it to sending all of them.
+signs the harness's scripted browser in, calls the API route, and reads the response that client
+received. It first reads the upstream with no gateway in the way and holds it to sending all of
+them.
+
+"The browser" in this section is `tests/Gateway.TestHarness/TestBrowser.cs`: an HTTP client that
+keeps cookies per host and sends the Fetch Metadata headers a browser would. It runs no script and
+acts on no header, so the run shows which headers the gateway's response carried, not what a
+browser then does with `Clear-Site-Data` or the other three.
 
 Both cases passed, and the observation was the same on a `200` and on a `500`:
 
-| Header the upstream sent | At the browser, through the gateway |
+| Header the upstream sent | In the gateway's response to the scripted browser |
 | --- | --- |
 | `Set-Cookie` | removed |
 | `Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials` | removed |
-| `Clear-Site-Data` | **reached the browser** |
-| `Service-Worker-Allowed` | **reached the browser** |
-| `NEL` | **reached the browser** |
-| `Report-To` | **reached the browser** |
-| `X-Upstream-Marker` (a control) | reached the browser |
+| `Clear-Site-Data` | **present, as the upstream wrote it** |
+| `Service-Worker-Allowed` | **present, as the upstream wrote it** |
+| `NEL` | **present, as the upstream wrote it** |
+| `Report-To` | **present, as the upstream wrote it** |
+| `X-Upstream-Marker` (a control) | present |
 
 This matches the code: `UpstreamHeaders.cs:63` removes `Set-Cookie` on every status and `:69-78`
-removes the `Access-Control-` prefix; no file under `src/`, `tests/` or `fixtures/` names any of
-the other four. The contract row has listed all six since the ticket "Reserve site-data clearing,
-worker scope and origin reporting to the gateway" (#1680) landed; removing the four in code is the
-open ticket "Strip upstream browser-control headers on every proxy response" (#1681). Until it
-lands, the contract row describes more than the gateway does.
+removes the `Access-Control-` prefix; no tracked file under `src/`, `tests/`, `fixtures/` or
+`client/` names any of the other four (`git grep`). The contract row has listed all six since the
+ticket "[Reserve site-data clearing, worker scope and origin reporting to the gateway][t-reserve]"
+landed; removing the four in code is the open ticket "[Strip upstream browser-control headers on
+every proxy response][t-strip]". Until it lands, the contract row describes more than the gateway
+does.
 
 The existing tests for the two that are removed were also run and passed: `UpstreamResponseTests`
 (5 cases) and `tests/Platform.Proxy.Tests` `ResponseHeaderTests` and `RequestHeaderTests` (26).
@@ -470,7 +520,7 @@ workstation shows the API's own answer. A call through a gateway differs in thes
 | What the gateway does | Where it is written | Seen in a direct call |
 | --- | --- | --- |
 | Removes `Set-Cookie` and `Access-Control-*` from the response, on any status | `contracts/upstream-contract.md:15`; `UpstreamHeaders.cs:63-78`; executed in section 5 | No: the API's own headers arrive. An API that sets a cookie or a CORS header appears to work |
-| Is to remove `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` and `Report-To`; does not yet | `upstream-contract.md:15`; #1681; executed in section 5 | No |
+| Is to remove `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` and `Report-To`; does not yet | `upstream-contract.md:15`; the ticket "[Strip upstream browser-control headers on every proxy response][t-strip]"; executed in section 5 | No |
 | Overwrites `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and `Strict-Transport-Security` with its own | `contracts/http-contract.md:216-226` | No: the API's own values, or none, arrive |
 | Answers `504` `upstream_timeout` when the API stays silent past `timeoutSeconds` before its response headers, and `502` `upstream_unavailable` when it cannot be reached or goes silent after the headers and before the first body byte | `upstream-contract.md:52-63`; `registry.schema.json:170-174` | No: a direct caller waits as long as its own client does |
 | Passes a redirect through to the browser and never follows it | `upstream-contract.md:15`; ADR-0006 | Partly: the `3xx` is visible, but not what a browser on the app's origin then does with it under the app's policy |
@@ -508,14 +558,15 @@ Reading only. Nothing here was executed, and no cell was read.
 - **Real users' tokens delivered there.** The route carries "the access token of the token set the
   route belongs to" (`upstream-contract.md:12`), for whoever is signed in. "One token per app"
   (`:22-30`) means that token is also good at the app's other upstreams.
-- **And, until #1681 lands,** an upstream on that route can set the four reserved response headers
-  for the app's origin (section 5).
+- **And, until "[Strip upstream browser-control headers on every proxy response][t-strip]"
+  lands,** an upstream on that route can set the four reserved response headers for the app's
+  origin (section 5).
 
 ## 8. The options these facts leave
 
-This finding decides nothing. For the ticket "The upstream loop: where an API owner's token comes
-from, the gateway's request by hand, and whether a cell may route to a workstation", the facts
-above leave these, each with what it rests on:
+This finding decides nothing. For the ticket "[The upstream loop: where an API owner's token comes
+from, the gateway's request by hand, and whether a cell may route to a workstation][t-loop]", the
+facts above leave these, each with what it rests on:
 
 - **A second client at the estate's provider.** A public client with a loopback redirect is
   documented for Cognito, Entra ID and Keycloak, and the device grant for every provider read but
@@ -531,13 +582,23 @@ above leave these, each with what it rests on:
 - **Saying nothing.** The contracts as written give an API owner a client id and an audience, and
   no way to exercise either before a gateway routes to the API (section 1).
 - **The gateway's request by hand** is eleven lines (section 4.5); what it leaves out is section 6.
-- **The mock API as a worked example** carries three Cognito-shaped checks and a one-client-per-
-  listener admission (sections 4.2 and 4.3).
+- **The mock API as a worked example** carries three Cognito shapes (the client read only from
+  `client_id` and `token_use` required of every token, both executed; `scope` read as one string,
+  read only) and a one-client-per-listener admission (sections 4.2 and 4.3).
 - **A route from a cell to a workstation** is section 7's list.
 
 ## 9. What a test would have to hold
 
-Nothing in sections 4 and 5 is held by a test in the repository. If a decision makes any of it a
+The runs in sections 4 and 5 were by hand, and no test holds them. Tests in the repository already
+hold part of what they showed, against the test identity provider and no other issuer:
+`fixtures/Fixtures.Tests/MockApiTests.cs` holds the mock API's refusals (no token, an ID token as
+the bearer, a token signed with an unpublished key, an expired token, another issuer's token, an
+unadmitted client, a missing scope) and admission while it runs, and
+`tests/Gateway.SecurityTests/Negative/UpstreamResponseTests.cs` holds the removal of `Set-Cookie`
+and `Access-Control-*` on any status. No test holds an upstream validating against an issuer that
+is not the test identity provider, two clients' tokens compared for one user, scope and audience,
+what an upstream fetches from its issuer, or the presence of the four reserved headers, which is
+today's behaviour and the opposite of what the contract row says. If a decision makes any of it a
 promise, these are the observations a test would assert:
 
 - An upstream configured with an issuer and an allowlist, and nothing from a gateway, answers
@@ -545,12 +606,14 @@ promise, these are the observations a test would assert:
   on the allowlist; and `403` `client_not_admitted` to the same request with a token from another
   client of the same issuer, for the same user, scope and audience.
 - The two tokens differ in the client claim and not in `iss`, `aud` or the scope.
-- The upstream fetches the issuer's discovery document and keys and makes no other outbound call.
+- The upstream fetches the issuer's discovery document and keys and makes no other outbound call,
+  and it answers with no route to anything but its issuer.
 - An ID token, a token with a changed signature, an expired token and a token from another issuer
   are each `401`. (Expiry and another issuer were not run here; `fixtures/Fixtures.Tests/
   MockApiTests.cs` holds them against the test identity provider.)
-- For section 5: the four reserved headers do not reach the browser, on any status. That is #1681's
-  test and the probe's four "arrives" assertions turned round.
+- For section 5: the four reserved headers do not reach the browser, on any status. That is the
+  test of "[Strip upstream browser-control headers on every proxy response][t-strip]", and the
+  probe's four "arrives" assertions turned round.
 
 What a hermetic test cannot show: that a provider refuses a second client a scope it was not
 granted. The test identity provider copies the request's scope into the token
@@ -560,34 +623,68 @@ granted. The test identity provider copies the request's scope into the token
 
 **Executed**, all on 2026-12-18, on this workstation, from a worktree of `ff37cff6`:
 
-- `docs/research/token-for-an-api-on-a-workstation/run.sh`, three times; the third run's output is
+- `docs/research/token-for-an-api-on-a-workstation/run.sh`, four times; the fourth run's output is
   `transcript.txt`. The first run created each client with an explicit scope list, which replaced
   the realm's default scopes and produced a token with no `sub`; the second corrected that and
-  showed the device grant's PKCE refusal; the third is the one reported. It covers: the realm and
-  two clients at Keycloak 26.8.3; the code grant with PKCE through both clients; the device grant
-  through the second; the loopback redirect cases; the app's client without its secret; the mapper
-  ladder; the three admission configurations of `fixtures/MockApi`; the hand-made requests,
-  `/echo` included; and the issuer's access log.
+  showed the device grant's PKCE refusal; the third was the writer's reported run, on Docker's
+  default network. The fourth was the checker's, with three additions to the script: an internal
+  network and a check from inside it that nothing outside answers, one request with no token
+  before any other, and a count of the issuer's access log beside each filtered listing. Its
+  outcomes equal the third run's line for line, the generated id of the stand-in's user apart.
+  The run covers: the realm and two clients at Keycloak 26.8.3; the code grant with PKCE through
+  both clients; the device grant through the second; the loopback redirect cases; the app's
+  client without its secret; the mapper ladder; the three admission configurations of
+  `fixtures/MockApi`; the hand-made requests, `/echo` included; and the issuer's access log.
 - `docker build -f fixtures/MockApi/Dockerfile`, from the worktree.
-- `ReservedHeaderProbe` through `tests/Gateway.SecurityTests` (2 cases, passed), then deleted from
-  `tests/`.
+- `ReservedHeaderProbe` through `tests/Gateway.SecurityTests` (2 cases, passed), twice: by the
+  writer and again by the checker, with the same table each time. The copy under `tests/` was
+  deleted after each run.
 - `dotnet test` on `UpstreamResponseTests` (5, passed), on `tests/Platform.Proxy.Tests`
   `ResponseHeaderTests` and `RequestHeaderTests` (26, passed), and on
-  `tests/Gateway.IntegrationTests` `InboundTraceContextTests` and `ApiTelemetryTests` (9, passed).
-- Every container the run started was removed by the script's exit trap, by id. No host port was
-  published, no system file or trust store was touched, and no process the run did not start was
-  stopped.
+  `tests/Gateway.IntegrationTests` `InboundTraceContextTests` and `ApiTelemetryTests` (9, passed),
+  by the writer and again by the checker.
+- Every container and the network a run started were removed by the script's exit trap, by id. No
+  host port was published, no system file or trust store was touched, and no process a run did
+  not start was stopped.
+
+**Checked**, 2026-12-18, by a second agent that did not write the finding:
+
+- Every repository line the finding cites was opened at `ff37cff6`.
+- Every phrase quoted from an outside page was searched for in that page's text, fetched with
+  `curl` and stripped of markup. All were found; three only once the spaces a page puts round its
+  code words were allowed for.
+- The rig and the probe were re-run as above, and the existing tests cited.
+- What the check changed is the branch's third commit: answer 6 and section 4.2 no longer count
+  the audience as a Cognito shape or the scope format as executed; "the browser" of section 5 is
+  named as the harness's HTTP client; the PingFederate row of section 3 quotes Ping's sentences
+  and not an earlier finding's summary of them; one sentence about Entra ID's device grant, one
+  about the G0 run and one about what tests hold were narrowed to what their sources say.
+
+**The limits of what was executed:**
+
+- One macOS workstation, and runs by hand, the reported ones made twice. None of it is held by a
+  test, and none of it is evidence for a gate.
+- One stand-in issuer, configured by the rig. Its behaviour is that issuer's at that version and
+  says nothing of Cognito, Entra ID, Okta, Auth0 or PingFederate.
+- No browser engine. The stand-in's sign-in pages were answered by a script, and the hermetic
+  probe read the gateway's response with an HTTP client. Playwright's builds, which are not the
+  shipped browsers, were present and not used.
+- The mock API is a fixture. What it accepts and refuses is not what an adopter's API does.
 
 **Not executed, and why:**
 
 - Anything against AWS, Cognito or the deployed cell: ruled out by the map, and the connector
   failed.
-- Anything against PingFederate: the repository's rule (#1269).
+- Anything against PingFederate: the repository's rule (`AGENTS.md`, and the ticket
+  "[PingFederate results in a public repository: which agreement governs the evaluation licence,
+  and what may be published][t-ping]").
 - Entra ID, Okta and Auth0: no tenant; documentation only.
 - A route from a gateway to a workstation: the ticket asks for reading only.
 - A browser: the sign-in forms were answered by a script. A provider that requires a second factor
   or a script-resistant page was not modelled.
 - Token expiry, and a token from a second issuer, against the mock API.
+- A provider whose `scope` claim is an array, against the mock API.
+- Two clients of one Cognito pool compared for the same user, scope and audience.
 - The providers' own command-line tools: none was run. A token command's page was read for the
   Azure CLI and the Auth0 CLI, and none for Cognito, Okta, Keycloak or PingFederate.
 - A public client and a loopback redirect at Okta and Auth0: not read.
@@ -600,21 +697,27 @@ granted. The test identity provider copies the request's scope into the token
 gets back"); ADR-0006 (context and decision); `fixtures/MockApi` (every file);
 `src/Platform.Proxy/UpstreamHeaders.cs`; `src/Platform.Registry/RegistryValidator.cs` (the two
 lines cited); `infra/envs/poc/apps/main.tf:60-160` and the fragment client's lines;
-`infra/envs/poc/platform/main.tf:124-144`; `infra/modules/idp-cognito/main.tf` (resource list and
+`infra/envs/poc/platform/main.tf:124-145`; `infra/modules/idp-cognito/main.tf` (resource list and
 the test-user lines); `tests/Platform.Proxy.Tests/RequestHeaderTests.cs`, `ResponseHeaderTests.cs`,
 `PlantingUpstream.cs`; `tests/Gateway.SecurityTests/Negative/UpstreamResponseTests.cs`,
 `HostileUpstream.cs`; `tests/Gateway.IntegrationTests/Functional/ApiTelemetryTests.cs` (the lines
-cited); `docs/dependencies.md` (headings and licence rows); `docs/plan/04-tests.md` (F-07).
+cited); `tests/Gateway.TestHarness/TestBrowser.cs` (its summary);
+`fixtures/Fixtures.Tests/MockApiTests.cs` (the test names); `contracts/test-ids.md:63`;
+`docs/dependencies.md` (headings and licence rows); `docs/plan/04-tests.md` (F-07).
 
-**Read on the tracker**, 2026-12-18: this ticket, the map #1881, the decision ticket #1893, and the
-state of #1681 (open).
+**Read on the tracker**, 2026-12-18: this ticket; its map; the decision ticket "[The upstream
+loop: where an API owner's token comes from, the gateway's request by hand, and whether a cell may
+route to a workstation][t-loop]"; and the state of "[Strip upstream browser-control headers on
+every proxy response][t-strip]" (open) and of "[Reserve site-data clearing, worker scope and
+origin reporting to the gateway][t-reserve]" (closed).
 
 **Read from earlier research branches**, 2026-12-18, and cited instead of redone:
 `research/testidp-n-clients-one-host` (section 4, the claim table per client and the G0 Cognito
 claim set); `research/onboarding-client-requirements` (answer in brief, "Scopes and audience",
 "Ping's documentation"); `research/development-run-what-exists` (section 6, the mock API run by
-hand); `research/pingfederate-test-users-and-claims` (answer 2 and its headings, for the access
-token manager's claims). The headings of `research/local-tier-stack-for-an-external-issuer` and
+hand); `research/pingfederate-test-users-and-claims` (its Method, answer 2 and section 2.6, for
+the access token manager's claims; that finding is from Ping's documentation only, and it says
+so). The headings of `research/local-tier-stack-for-an-external-issuer` and
 `research/cognito-app-clients-one-pool` were read and neither was used.
 
 **Read outside**, 2026-12-18. The Cognito and Entra ID pages were returned as the page's text.
@@ -636,8 +739,9 @@ with `curl` and stripped of markup, and each was found there word for word.
   of `github.com/keycloak/keycloak`; the tag list of `quay.io/keycloak/keycloak`.
 - [RFC 9068][rfc9068], sections 2.1 to 2.2.3 (summary).
 - PingFederate, documentation only: [Configuring OAuth clients][pf-clients], 13.1 (summary);
-  [Grant types][pf-grants], 13.1 (summary); and a search of `docs.pingidentity.com` that found
-  them. No product behaviour is recorded.
+  [Grant types][pf-grants], 13.1 (summary); [Configuring an access token management
+  instance][pf-atm], 13.1 (four field descriptions, from the page's text); and a search of
+  `docs.pingidentity.com` that found the first two. No product behaviour is recorded.
 
 [cog-at]: https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html
 [cog-clients]: https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html
@@ -656,3 +760,8 @@ with `curl` and stripped of markup, and each was found there word for word.
 [rfc9068]: https://www.rfc-editor.org/rfc/rfc9068.html
 [pf-clients]: https://docs.pingidentity.com/pingfederate/13.1/administrators_reference_guide/pf_configuring_oauth_clients.html
 [pf-grants]: https://docs.pingidentity.com/pingfederate/13.1/introduction_to_pingfederate/pf_grant_types.html
+[pf-atm]: https://docs.pingidentity.com/pingfederate/13.1/administrators_reference_guide/pf_configuring_access_token_management_instance.html
+[t-ping]: https://github.com/adammedford/spa-platform/issues/1269
+[t-reserve]: https://github.com/adammedford/spa-platform/issues/1680
+[t-strip]: https://github.com/adammedford/spa-platform/issues/1681
+[t-loop]: https://github.com/adammedford/spa-platform/issues/1893

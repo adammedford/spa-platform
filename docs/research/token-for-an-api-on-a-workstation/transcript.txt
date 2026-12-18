@@ -1,3 +1,4 @@
+run: internal network created (no route out of it)
 run: issuer container started from quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
 setup: realm workstation; scope https://orders.spa-poc.test/read; user alice
 setup: client app1-gateway: confidential, code grant, PKCE S256, redirect https://app1.spa-poc.test:8443/signin-oidc
@@ -8,11 +9,20 @@ discovery: jwks_uri http://127.0.0.1:8080/realms/workstation/protocol/openid-con
 discovery: device_authorization_endpoint http://127.0.0.1:8080/realms/workstation/protocol/openid-connect/auth/device
 discovery: grant_types_supported ['authorization_code', 'client_credentials', 'implicit', 'password', 'refresh_token', 'urn:ietf:params:oauth:grant-type:device_code', 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'urn:ietf:params:oauth:grant-type:token-exchange', 'urn:ietf:params:oauth:grant-type:uma-ticket', 'urn:openid:params:grant-type:ciba']
 discovery: code_challenge_methods_supported ['plain', 'S256']
+isolation: a public address, port 80 -> no connection (OSError)
+isolation: a public name, port 80 -> no connection (gaierror)
 
 == 1. The app's own client, admitted; one mapper at a time ==
 run: mock API started: App1Client=app1-gateway App2Client=app2-placeholder FragmentClients=(unset)
 run:   mock API says: orders listening on http://127.0.0.1:5080/, audience https://orders.spa-poc.test, clients app1-gateway
 run:   mock API says: reports listening on http://127.0.0.1:5081/, audience (none), clients app2-placeholder
+run: before any request reached the mock API:
+run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 15 in all, 15 sent by the rig, 0 not
+notoken: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
+notoken:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
+run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 15 in all, 15 sent by the rig, 0 not
 ladder: no token at all
 ladder none: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
 ladder none:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
@@ -62,9 +72,10 @@ ladder + client_id:   scope = "openid email https://orders.spa-poc.test/read pro
 ladder + client_id:   token_use = "access"
 ladder + client_id:   typ = "Bearer"
 ladder + client_id:   lifetime 300 s
-ladder + client_id: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+ladder + client_id: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"b0db414f-4ba6-408c-bbe7-b1fc790af5a1","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
 ladder + client_id:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 42 in all, 40 sent by the rig, 2 not
    1 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
    1 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 
@@ -91,7 +102,7 @@ before tooling-client:   typ = "Bearer"
 before tooling-client:   lifetime 300 s
 before: claim names whose values differ between the two tokens ['allowed-origins', 'azp', 'client_id', 'jti', 'sid']
 before: claim names in one token only []
-before app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+before app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"b0db414f-4ba6-408c-bbe7-b1fc790af5a1","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
 before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 before app-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
 before app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
@@ -115,6 +126,7 @@ before tooling id-token:   response header names ['Connection', 'Content-Type', 
 before tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
 before tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 52 in all, 46 sent by the rig, 6 not
    3 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
    3 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 
@@ -144,7 +156,7 @@ pad-only tooling-client:   typ = "Bearer"
 pad-only tooling-client:   lifetime 300 s
 pad-only: claim names whose values differ between the two tokens ['allowed-origins', 'azp', 'client_id', 'jti', 'sid']
 pad-only: claim names in one token only []
-pad-only app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+pad-only app-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"app1-gateway","subject":"b0db414f-4ba6-408c-bbe7-b1fc790af5a1","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
 pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 pad-only app-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
 pad-only app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
@@ -168,6 +180,7 @@ pad-only tooling id-token:   response header names ['Connection', 'Content-Type'
 pad-only tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
 pad-only tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 64 in all, 52 sent by the rig, 12 not
    6 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
    6 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 
@@ -205,7 +218,7 @@ after app-client: GET /admin on :5080 -> 403 {"api":"orders","error":"client_not
 after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 after app-client: GET /whoami on :5081 -> 403 {"api":"reports","error":"client_not_admitted"}
 after app-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
-after tooling-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+after tooling-client: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"b0db414f-4ba6-408c-bbe7-b1fc790af5a1","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
 after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 after tooling-client: GET /pad?bytes=1 on :5080 -> 200 {"api":"orders","bytes":1,"count":1}
 after tooling-client:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding', 'X-Pad-1']
@@ -231,6 +244,7 @@ after tooling id-token:   response header names ['Connection', 'Content-Type', '
 after tooling broken-signature: GET /whoami on :5080 -> 401 {"api":"orders","error":"invalid_token"}
 after tooling broken-signature:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 76 in all, 58 sent by the rig, 18 not
    9 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
    9 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 
@@ -252,9 +266,10 @@ device:   scope = "openid email https://orders.spa-poc.test/read profile"
 device:   token_use = "access"
 device:   typ = "Bearer"
 device:   lifetime 300 s
-device: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"d7519801-88d0-42e1-892c-e24226a9e3b4","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
+device: GET /whoami on :5080 -> 200 {"api":"orders","clientId":"orders-tooling","subject":"b0db414f-4ba6-408c-bbe7-b1fc790af5a1","scopes":["openid","email","https://orders.spa-poc.test/read","profile"],"audience":"https://orders.spa-poc.test"}
 device:   response header names ['Connection', 'Content-Type', 'Date', 'Server', 'Transfer-Encoding']
 run: issuer requests not sent by the rig, since the issuer started:
+run:   access-log lines: 86 in all, 68 sent by the rig, 18 not
    9 run:   GET /realms/workstation/.well-known/openid-configuration -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
    9 run:   GET /realms/workstation/protocol/openid-connect/certs -> 200, User-Agent "Microsoft ASP.NET Core JwtBearer handler"
 
