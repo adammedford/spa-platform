@@ -77,9 +77,9 @@
 5. **Executed: the mock API asked the issuer for two documents and nothing else, on a network
    with no route out, and no gateway existed.** The issuer's access log shows only `GET` of the
    discovery document and of the keys from the mock API: none at start-up, none after a request
-   with no token, and one of each when a listener's first bearer token arrived. The upstream
-   contract's hop is therefore reproducible with an issuer, an upstream and a sender
-   (section 4.6).
+   with no token, and one of each over the first stage, in which four bearer tokens were sent to
+   one listener. The upstream contract's hop is therefore reproducible with an issuer, an
+   upstream and a sender (section 4.6).
 6. **The mock API's validation is Cognito-shaped in three places, two of them executed, and a
    stock token from another issuer is refused until the issuer is configured to match.** It reads
    the client only from `client_id` (executed), it fails every token without `token_use` `access`
@@ -458,12 +458,15 @@ Nine of each, across three mock API containers. When they were fetched:
 
 - none after the mock API had started and before any request reached it;
 - none after one request with no `Authorization` header (`401`);
-- one of each after the first stage, in which only the `orders` listener had been sent a token.
+- one of each after the first stage, in which the `orders` listener alone had been sent four
+  bearer tokens, one after another.
 
-So a listener fetches when its first bearer token arrives, not at start-up and not for a request
-that carries no token. The total is consistent with one fetch per listener that was sent a token
-and one further fetch per container after the token with a changed signature; that last attribution
-is an inference from the counts, not something the log states.
+So a listener fetches once it has been sent a bearer token, not at start-up and not for a request
+that carries no token, and it did not fetch again for the three tokens that followed. The count was
+taken at the end of the stage, so that the first of the four tokens caused the fetch is an
+inference. The total is consistent with one fetch per listener that was sent a token and one
+further fetch per container after the token with a changed signature; that attribution too is an
+inference from the counts, not something the log states.
 
 No gateway ran, and nothing else was in reach: the only containers were the issuer, the mock API
 and the rig, on a network with no route out (section 4.1), and the mock API references no
@@ -589,16 +592,22 @@ facts above leave these, each with what it rests on:
 
 ## 9. What a test would have to hold
 
-The runs in sections 4 and 5 were by hand, and no test holds them. Tests in the repository already
-hold part of what they showed, against the test identity provider and no other issuer:
-`fixtures/Fixtures.Tests/MockApiTests.cs` holds the mock API's refusals (no token, an ID token as
-the bearer, a token signed with an unpublished key, an expired token, another issuer's token, an
-unadmitted client, a missing scope) and admission while it runs, and
-`tests/Gateway.SecurityTests/Negative/UpstreamResponseTests.cs` holds the removal of `Set-Cookie`
-and `Access-Control-*` on any status. No test holds an upstream validating against an issuer that
-is not the test identity provider, two clients' tokens compared for one user, scope and audience,
-what an upstream fetches from its issuer, or the presence of the four reserved headers, which is
-today's behaviour and the opposite of what the contract row says. If a decision makes any of it a
+The runs in sections 4 and 5 were by hand, and no test holds them as run. Tests in the repository
+already hold part of what they showed:
+
+- In the hermetic tier, against the test identity provider, `fixtures/Fixtures.Tests/MockApiTests.cs`
+  holds the mock API's refusals (no token, an ID token as the bearer, a token signed with an
+  unpublished key, an expired token, a token whose `iss` is another issuer's, an unadmitted
+  client, a missing scope) and admission while it runs, and
+  `tests/Gateway.SecurityTests/Negative/UpstreamResponseTests.cs` holds the removal of `Set-Cookie`
+  and `Access-Control-*` on any status.
+- `tests/e2e` drives `/whoami` and the `client_not_admitted` refusal through a gateway, and its
+  deployed tier does so against Cognito. None of `tests/e2e` was run here.
+
+A search of the tracked files under `tests/` and `fixtures/Fixtures.Tests/` (the terms are in
+section 10) found no test that points the mock API at an issuer other than those two, none that compares two
+clients' tokens for one user, scope and audience, none that counts what an upstream fetches from
+its issuer, and none that names any of the four reserved headers. If a decision makes any of it a
 promise, these are the observations a test would assert:
 
 - An upstream configured with an issuer and an allowlist, and nothing from a gateway, answers
@@ -654,7 +663,7 @@ granted. The test identity provider copies the request's scope into the token
   `curl` and stripped of markup. All were found; three only once the spaces a page puts round its
   code words were allowed for.
 - The rig and the probe were re-run as above, and the existing tests cited.
-- What the check changed is the branch's third commit: answer 6 and section 4.2 no longer count
+- What the check changed: answer 6 and section 4.2 no longer count
   the audience as a Cognito shape or the scope format as executed; "the browser" of section 5 is
   named as the harness's HTTP client; the PingFederate row of section 3 quotes Ping's sentences
   and not an earlier finding's summary of them; one sentence about Entra ID's device grant, one
@@ -703,7 +712,23 @@ the test-user lines); `tests/Platform.Proxy.Tests/RequestHeaderTests.cs`, `Respo
 `HostileUpstream.cs`; `tests/Gateway.IntegrationTests/Functional/ApiTelemetryTests.cs` (the lines
 cited); `tests/Gateway.TestHarness/TestBrowser.cs` (its summary);
 `fixtures/Fixtures.Tests/MockApiTests.cs` (the test names); `contracts/test-ids.md:63`;
+the file names `git grep` gives under `tests/e2e` for `whoami` and `client_not_admitted`;
 `docs/dependencies.md` (headings and licence rows); `docs/plan/04-tests.md` (F-07).
+
+**Searched in the repository**, at `ff37cff6`, on 2026-12-18, with `git grep` over tracked files,
+case ignored. A search that finds nothing shows only that these words are absent:
+
+- under `src/`, `tests/`, `fixtures/` and `client/`: `Clear-Site-Data`, `Service-Worker-Allowed`,
+  `Report-To`, `NEL`. No hit.
+- under `src/`: `traceparent`. No hit.
+- under `contracts/`, `docs/runbooks/` and `docs/adr/`: "second client", "tooling client", "device
+  grant", "device authorization grant", "loopback redirect", "stand-in issuer", "developer's
+  token". One hit, `contracts/test-ids.md:63`.
+- under `tests/` and `fixtures/Fixtures.Tests/`: `keycloak`, "second issuer", "another issuer",
+  `IssuerOverride` (two hits, both a fault switch that changes a token's `iss` so that it is
+  refused); "two clients", "claims differ" (one hit, a comment on two apps' tokens); names for a
+  count of discovery or key requests (no hit).
+- callers of `.Admit(`: test projects and `tests/Gateway.TestHarness` only.
 
 **Read on the tracker**, 2026-12-18: this ticket; its map; the decision ticket "[The upstream
 loop: where an API owner's token comes from, the gateway's request by hand, and whether a cell may
