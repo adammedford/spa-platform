@@ -18,6 +18,10 @@
     of the session). Line numbers are at that commit.
   - *Read outside:* the public documentation of Amazon Cognito, Microsoft Entra ID, Okta, Auth0
     and Keycloak, RFC 9068, and PingFederate's documentation only.
+  - *An environment fact that shaped the rig:* in the agent sandbox, HTTP through `curl` is proxied
+    and answered on the `Host` header (`AGENTS.md`), so every request to the issuer and to the mock
+    API was written on a socket by `rig.py`, inside the containers' own network namespace, and
+    never sent with `curl`. `curl` was used only to fetch public documentation pages.
   - *Not done:* no AWS call, no credential step, no Terraform command and no read of the deployed
     cell (the `aws-mcp` connector failed to connect, and the map rules all of it out). The proof
     cell's Cognito clients and their one direct flow are read from Terraform and never exercised.
@@ -40,14 +44,16 @@
 2. **Without the app's client there are three sources of a user access token, and each is the
    estate's provider's to offer, not the gateway's:** a second client registered for tooling
    (public, the code grant with PKCE, a loopback redirect), the device authorization grant on
-   such a client, and the provider's own tools. Every provider read documents a public client and
-   a loopback redirect whose port is ignored; all but Cognito document the device grant.
-   Cognito's token endpoint names three grants and the device grant is not among them (section 2).
+   such a client, and the provider's own tools. Cognito, Entra ID and Keycloak document a public
+   client and a loopback redirect whose port is ignored; that was not read for Okta or Auth0 and
+   is not on the PingFederate page read. Every provider read but Cognito documents the device
+   grant: Cognito's token endpoint names three grants and the device grant is not among them.
+   A token command was read for two providers' own command-line tools (section 2).
 3. **A token from a second client differs from the one the gateway forwards in the claim that
    names the client, and in nothing else that the upstream contract checks, provided the second
    client is given the same scope and audience.** Executed on the stand-in: of 22 claims, five
-   differed between the two tokens: `azp`, `client_id`, `allowed-origins` (that issuer's list of
-   the client's own redirect origins), `jti` and `sid`. Which claim names the
+   differed between the two tokens: `azp`, `client_id`, `allowed-origins` (a claim of that
+   issuer's whose values the rig did not print), `jti` and `sid`. Which claim names the
    client is the provider's: `client_id` at Cognito, `azp` at Keycloak and in Auth0's default
    profile, `cid` at Okta, `appid` or `azp` at Entra ID by token version, `client_id` in RFC
    9068. Scope is `scope` or `scp`, a string or an array. Only Cognito has `token_use` (section 3).
@@ -102,9 +108,10 @@ unchanged; the path with `/api/{name}` removed (or `/fragments/{fragmentId}/api/
 `Authorization: Bearer` with the access token of the token set the route belongs to;
 `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` set by the gateway; `traceparent`.
 `src/Platform.Proxy/UpstreamHeaders.cs:47-56` removes the browser's forwarding headers and sets
-the three; no line in `src/` writes `traceparent`, which the runtime's HTTP client adds to the
-outgoing call and `tests/Gateway.IntegrationTests/Functional/ApiTelemetryTests.cs:87-108` asserts
-arrived.
+the three. No line in `src/` writes `traceparent` (grep); that it arrives is asserted by
+`tests/Gateway.IntegrationTests/Functional/ApiTelemetryTests.cs:87-108`. Which component writes it
+was not traced here; the likely one, the runtime's HTTP client propagating the current activity,
+is an inference.
 
 **What never reaches it** (`:13`): `Cookie`, any `Authorization` the browser sent, `X-CSRF-TOKEN`,
 `Forwarded`, `Via`, `X-Real-IP`, and every `X-Forwarded-*` and `X-Original-*` the browser sent.
@@ -159,10 +166,21 @@ against any of them.
 | Okta | A native application type. Not read further. | Yes: "Device Authorization is only supported for use with a native application", and "Both org and custom authorization servers support Device Authorization". | [device grant][okta-device] |
 | Auth0 | Not read. | Yes, "For use with native apps". | [device flow][auth0-device] |
 | Keycloak | Yes. For `http://127.0.0.1`: "This redirect URI is useful for native applications" and "allows any port"; the page says `localhost` "is not recommended". Executed in section 4.4. | Yes: "It can be invoked by confidential or public clients." Executed in section 4.4. | [OIDC layers][kc-oidc] |
-| PingFederate (documentation only) | The client form's Client Authentication offers "None": "Select this option if your use case doesn't require client authentication. This is the default selection." Redirect URIs: "Wildcards are allowed, but you should make the URL as restrictive as possible." Loopback hosts, ports and a PKCE requirement are not on the page read. | The documentation lists device authorization among the extension grant types. | [configuring OAuth clients][pf-clients], [grant types][pf-grants] |
+| PingFederate (documentation only) | The client form's Client Authentication offers "None": "Select this option if your use case doesn't require client authentication. This is the default selection." Redirect URIs: "Wildcards are allowed, but you should make the URL as restrictive as possible." Loopback hosts, ports and a PKCE requirement are not on the page read. | The documentation lists it among the grant types: "The client presents a device code and user code to the AS to identify the device-authorization session and obtain an access token." | [configuring OAuth clients][pf-clients], [grant types][pf-grants] |
 
-The provider's own tools (a command-line client that signs a user in and prints a token) were not
-read for any provider, and are marked not done in section 10.
+**The provider's own tools**, read for two providers and not for the others:
+
+- Entra ID: the Azure CLI's `az account get-access-token`, "Get a token for utilities to access
+  Azure", with `--scope`, "Space-separated scopes in Microsoft Entra v2.0. Default to Azure
+  Resource Manager" ([az account][az-account]). The page does not say which client the token is
+  issued to or whether an API of one's own can be named; neither was read elsewhere.
+- Auth0: the Auth0 CLI's `auth0 test token <client-id>`, "Request an access token for a given
+  application. Specify the API you want this token for with --identifier (API Identifier).
+  Additionally, you can also specify the --scopes to grant" ([auth0 test token][auth0-cli]). It
+  takes a client id, so the token is one of a registered application's; which grant it uses was
+  not read.
+- Cognito, Okta, Keycloak and PingFederate: no token command was read. For Cognito, the AWS CLI's
+  sign-in is the API sign-in of section 2.1.
 
 Three facts the reading leaves for whoever decides:
 
@@ -210,7 +228,7 @@ matters, with the audience, the scope and any token-use marker beside it.
 | Amazon Cognito | `client_id`: "The user pool app client that authenticated your user." | `scope`, one space-delimited string in the sample payload | "Present only if your application requested a resource binding" | `token_use`: "In an access token, its value is `access`." | Read: [access token][cog-at] |
 | Microsoft Entra ID | `appid` ("only present in v1.0 tokens") or `azp` ("only present in v2.0 tokens", "A replacement for `appid`"). `appidacr` or `azpacr` says how the client authenticated: "For a public client, the value is `0`. When you use the client ID and client secret, the value is `1`." | `scp`: "String, a space separated list of scopes"; "Only included for user tokens." | "In v2.0 tokens, this value is always the client ID of the API. In v1.0 tokens, it can be the client ID or the resource URI used in the request." | None; `ver` gives the token version | Read: [claims reference][entra-claims] |
 | Okta | `cid`: "Client ID of the client that requested the access token." | `scp`: "Array of scopes that are granted to this access token." | An API URL in the page's example; the page does not describe it for access tokens | None; `ver` | Read: [OAuth overview][okta-overview] |
-| Auth0 | `azp` in the default "Auth0 token profile"; `client_id` in the "RFC 9068 token profile" | `scope`, both profiles | `aud`, both profiles | The header type: `JWT` or `at+jwt` by profile | Read: [token profiles][auth0-profiles] |
+| Auth0 | `azp` in the default "Auth0 token profile"; `client_id` in the "RFC 9068 token profile" | `scope`, both profiles; the page's sample is one space-delimited string | `aud`, both profiles | The header type: `JWT` or `at+jwt` by profile | Read: [token profiles][auth0-profiles] |
 | Keycloak 26.8.3 | `azp` in a stock token; no `client_id` | `scope`, one space-delimited string | `account` in a stock token; the API's identifier only after an audience mapper was added | A `typ` claim of `Bearer`; no `token_use` | Executed (section 4.2) |
 | PingFederate (documentation only) | The JSON Web Token access token manager writes `client_id` "under configurable names defaulting to" that | `scope`, "a JSON array unless 'Space Delimit Scope Values' is selected" | Written from a static "Audience Claim Value" field, "omitted" when blank | Not on the pages read | Read, from `research/pingfederate-test-users-and-claims` (answer 2 and section 2.6), not re-read today |
 | RFC 9068 | `client_id`: "REQUIRED" | `scope`: "SHOULD include a 'scope' claim" | `aud`: "REQUIRED" | Header `typ`: "SHOULD be 'at+jwt'" | Read: [RFC 9068][rfc9068] |
@@ -225,11 +243,11 @@ What follows from the table, as facts:
 - **One provider marks how the client authenticated.** Entra ID's `azpacr` separates a public
   client from one that presented a secret, so an API there can tell a tooling client's token by
   kind as well as by id. No other provider read documents such a claim.
-- **`client_id` is the contract's word and three of the six providers' default.** An API owner on
-  Entra ID, Okta, Keycloak or Auth0's default profile reads another claim, or has the provider add
-  one.
-- **Scope format differs.** A space-delimited string at Cognito, Entra ID, Keycloak and Auth0; an
-  array at Okta and, by default, in PingFederate's documentation.
+- **`client_id` is the contract's word, RFC 9068's, and the default at two of the six providers
+  read:** Cognito, and PingFederate by its documentation. An API owner on Entra ID, Okta, Keycloak
+  or Auth0's default profile reads another claim, or has the provider add one.
+- **Scope format differs.** A space-delimited string at Cognito, Entra ID and Keycloak, and in
+  Auth0's sample; an array at Okta and, by default, in PingFederate's documentation.
 
 ## 4. The executed run: a stand-in issuer, the mock API, and the gateway's request by hand
 
@@ -471,8 +489,8 @@ three forwarding headers and `traceparent`.
 Reading only. Nothing here was executed, and no cell was read.
 
 - **A literal origin in `Policy:AllowedUpstreams`, by deployment.** An entry's upstream "is allowed
-  when its origin equals one of these, compared as origins" (`contracts/platform-config.schema.json:102-110`);
-  the validator refuses any other (`src/Platform.Registry/RegistryValidator.cs:171`, `:249`); Phase
+  when its origin equals one of these, compared as origins"
+  (`contracts/platform-config.schema.json:102-110`); the validator refuses any other (`src/Platform.Registry/RegistryValidator.cs:171`, `:249`); Phase
   1 holds literals, and patterns are a Phase 2 item (`contracts/registry.schema.json:168`). The
   setting is platform configuration, which the image reads as environment variables
   (`contracts/runtime-contract.md:19-22`), so a workstation's address is added by whoever deploys
@@ -499,8 +517,9 @@ This finding decides nothing. For the ticket "The upstream loop: where an API ow
 from, the gateway's request by hand, and whether a cell may route to a workstation", the facts
 above leave these, each with what it rests on:
 
-- **A second client at the estate's provider.** Documented by every provider read (section 2);
-  shown in shape in sections 4.3 and 4.4. It needs a registration by whoever runs the provider, a
+- **A second client at the estate's provider.** A public client with a loopback redirect is
+  documented for Cognito, Entra ID and Keycloak, and the device grant for every provider read but
+  Cognito (section 2); both are shown in shape in sections 4.3 and 4.4. It needs a registration by whoever runs the provider, a
   person signed in as one of the estate's users, and an API owner who admits that client id where
   they choose. Its token differs from the app's in the client claim (section 3). The device grant
   is not documented for Cognito.
@@ -569,7 +588,9 @@ granted. The test identity provider copies the request's scope into the token
 - A browser: the sign-in forms were answered by a script. A provider that requires a second factor
   or a script-resistant page was not modelled.
 - Token expiry, and a token from a second issuer, against the mock API.
-- The providers' own command-line tools: not read and not run.
+- The providers' own command-line tools: none was run. A token command's page was read for the
+  Azure CLI and the Auth0 CLI, and none for Cognito, Okta, Keycloak or PingFederate.
+- A public client and a loopback redirect at Okta and Auth0: not read.
 
 **Read in the repository**, at `ff37cff6`, on 2026-12-18: `contracts/upstream-contract.md`;
 `contracts/identity-provider-contract.md`; `contracts/http-contract.md` ("Response headers");
@@ -596,18 +617,21 @@ hand); `research/pingfederate-test-users-and-claims` (answer 2 and its headings,
 token manager's claims). The headings of `research/local-tier-stack-for-an-external-issuer` and
 `research/cognito-app-clients-one-pool` were read and neither was used.
 
-**Read outside**, 2026-12-18. Pages marked (summary) were read through a fetch tool that summarises
-a page, so their quotations are the summary's and may not be verbatim; the others were returned as
-the page's text.
+**Read outside**, 2026-12-18. The Cognito and Entra ID pages were returned as the page's text.
+Pages marked (summary) were first read through a fetch tool that summarises a page; each phrase
+quoted from them in this finding was then checked against the page's own text, fetched directly
+with `curl` and stripped of markup, and each was found there word for word.
 
 - Amazon Cognito: [Understanding the access token][cog-at]; [Application-specific settings with
   app clients][cog-clients]; [The token endpoint][cog-token]; [InitiateAuth][cog-init].
 - Microsoft Entra ID: [Access token claims reference][entra-claims]; [Redirect URI best practices
-  and limitations][entra-reply]; [OAuth 2.0 device authorization grant][entra-device].
+  and limitations][entra-reply]; [OAuth 2.0 device authorization grant][entra-device]; the Azure
+  CLI's [az account][az-account] (the `get-access-token` entry only, from the page's text).
 - Okta: [OAuth 2.0 and OpenID Connect overview][okta-overview] (summary); [Device authorization
   grant][okta-device] (summary).
 - Auth0: [Access token profiles][auth0-profiles] (summary); [Device authorization
-  flow][auth0-device] (summary).
+  flow][auth0-device] (summary); the Auth0 CLI's [auth0 test token][auth0-cli] (the description
+  and flags, from the page's text).
 - Keycloak: [Securing applications: OIDC layers][kc-oidc] (summary); `LICENSE.txt` at tag `26.8.3`
   of `github.com/keycloak/keycloak`; the tag list of `quay.io/keycloak/keycloak`.
 - [RFC 9068][rfc9068], sections 2.1 to 2.2.3 (summary).
@@ -626,6 +650,8 @@ the page's text.
 [okta-device]: https://developer.okta.com/docs/guides/device-authorization-grant/main/
 [auth0-profiles]: https://auth0.com/docs/secure/tokens/access-tokens/access-token-profiles
 [auth0-device]: https://auth0.com/docs/get-started/authentication-and-authorization-flow/device-authorization-flow
+[auth0-cli]: https://auth0.github.io/auth0-cli/auth0_test_token.html
+[az-account]: https://learn.microsoft.com/en-us/cli/azure/account
 [kc-oidc]: https://www.keycloak.org/securing-apps/oidc-layers
 [rfc9068]: https://www.rfc-editor.org/rfc/rfc9068.html
 [pf-clients]: https://docs.pingidentity.com/pingfederate/13.1/administrators_reference_guide/pf_configuring_oauth_clients.html
