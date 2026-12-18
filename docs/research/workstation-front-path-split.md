@@ -63,11 +63,13 @@
    loaded anew, so its in-memory state and an unsaved input were lost, and hot reload worked again
    at once. An unsafe call got `403 csrf_failed` under rule `csrf.token`, with the session gone by
    removal or by a five-minute lifetime running out: the reference client starts no sign-in on that
-   code, the page and its state stay, and every later unsafe call gets the same answer until
-   something makes a safe call. An unsafe call started in the same tick as the safe call was
-   answered `403 csrf_failed` before the navigation and was not made again after the return. That
-   order is the gateway's own and a unit test pins it; the front plays no part in it. An unsafe
-   request held at an upstream while the session ends was not run (section 4).
+   code, the page and its state stay, and every later unsafe call got the same answer. What
+   starts the sign-in is a safe call through `BffClient.api` that gets the 401, or the app calling
+   `BffClient.login` itself: a session read through `BffClient.session()` resolved `null` and
+   navigated nowhere. An unsafe call started in the same tick as the safe call was answered
+   `403 csrf_failed` before the navigation and was not made again after the return. That order is
+   the gateway's own and a unit test pins it; the front plays no part in it. An unsafe request
+   held at an upstream while the session ends was not run (section 4).
 6. **What the front must keep is short, and each way of breaking it has its own answer.** `Host`
    with its port, `Origin`, the three `Sec-Fetch-*` headers, the `Cookie` header once and every
    `Set-Cookie` untouched. Twenty-two ways of getting a front wrong were run, seventeen on the
@@ -236,8 +238,8 @@ With it, from a signed-in page (Chromium):
   (`/bff`, `/api`, `/signin-oidc`, `/signout-callback-oidc`), which is the dev server's matching
   for a key that does not start with `^` (read: `createProxyContextMatcher` in Vite 8.4.4's
   `dist/node/chunks/node.js` tests `url.startsWith(key)`), sent `/bff-client.js` to the cell. The
-  cell answered `401 unauthenticated` as it answers any asset with no session; Chromium's console said
-  the script was refused for its MIME type (`application/problem+json`), `window.BffClient` was
+  cell answered `401 unauthenticated` as it answers any asset with no session; Chromium's console
+  said the script was refused for its MIME type (`application/problem+json`), `window.BffClient` was
   undefined, and the page could not sign in. `fixtures/spa/shell/` serves the client under that
   very name at the root. The same table sent `/bffoo`, `/apiary` and `/signin-oidcx` to the cell
   (401 each) and, having no keys for them, kept `/healthz`, `/readyz` and `/signout-oidc` at the
@@ -340,7 +342,10 @@ What this shows, beyond the front:
   starts a sign-in on `401 unauthenticated` and `401 session_ended` only
   (`client/bff-client.js`, `LOGIN_CODES`). So a developer who presses Save on an expired session
   sees a refused request whose code names the token, keeps the page, and is not signed in again
-  until something makes a safe call or reads the session. `contracts/http-contract.md`'s Errors
+  until a safe call goes through `BffClient.api` and gets the 401, or the app calls
+  `BffClient.login` itself. A session read through `BffClient.session()` does not do it (the
+  table's fifth row: it resolves `null` and the caller decides), and neither does a plain `fetch`,
+  which the client never sees. `contracts/http-contract.md`'s Errors
   table gives `csrf_failed` as "The antiforgery token was missing or wrong" and `unauthenticated`
   as "No session"; its table of dependency cases says of a session ended at
   `Session:MaxSessions` that "that session's next request is `401` `unauthenticated`", which this
@@ -352,20 +357,21 @@ What this shows, beyond the front:
   `BffClient.session()` row). What that call sends was seen at the cell in section 5's "callback
   path not sent on" front, where the page also has no session: a `GET /bff/session` answered 401,
   then the `POST` with no `X-CSRF-TOKEN`, answered `403 csrf_failed` under `csrf.token`.
-- **An unsafe request already at an upstream when the session ends was not run.** No route that
-  holds a request open was found in the fixtures' upstreams, and adding one would have meant a
-  change to the harness. The table's last row is the nearest case run: an unsafe call beside the
-  safe call that starts the sign-in.
+- **An unsafe request already at an upstream when the session ends was not run.** The rig's
+  control listener has no way to hold an upstream's answer. The echo upstream has a hook a host
+  program can set (`Respond`, `src/Platform.Testing/EchoUpstream.cs`, read), so the case is within
+  reach of a changed rig; the patch was not extended for it. The table's last row is the nearest
+  case run: an unsafe call beside the safe call that starts the sign-in.
 - **The dead cookies stay in the browser.** Both are session cookies with no expiry, and no answer
   after the session ended deleted them, until `/bff/login` did.
 - **Nothing tells the page.** Until its next request, a page whose session has ended shows no
   change: the socket it holds is the dev server's.
 
 The facts leave these options for whoever decides, none weighed here: say in what an app team reads
-that Save after expiry answers `csrf_failed` and that the SPA re-reads the session on it; have the
-reference client read the session on a `403 csrf_failed` and sign in when it is gone; or change the
-order in the gateway, which is a change request to a frozen contract. The first two are
-reference-level.
+that Save after expiry answers `csrf_failed`, and that the SPA re-reads the session on it and calls
+`BffClient.login` when there is none; have the reference client read the session on a
+`403 csrf_failed` and sign in when it is gone; or change the order in the gateway, which is a
+change request to a frozen contract. The first two are reference-level.
 
 ## 5. What the front must keep exactly
 
@@ -619,10 +625,10 @@ engines, plus expiry mid-edit in Chromium) was run in full: sections 3 and 4.
 **Not done.**
 
 - Of what the ticket lists: an unsafe request held at an upstream while the session ends (step 4's
-  "an unsafe request in flight": the fixtures' upstreams answer at once; section 4 has the nearest
-  case run); expiry seen from the copied-cookie page (step 7 asks for "a logout or expiry"; the
-  logout ran); and the `gate.navigation` rule, which no front in the table provoked. Steps 4 to 7
-  and the second front shape ran in Chromium only, as the ticket asks.
+  "an unsafe request in flight": the rig has no way to hold an upstream's answer; section 4 has
+  the nearest case run); expiry seen from the copied-cookie page (step 7 asks for "a logout or
+  expiry"; the logout ran); and the `gate.navigation` rule, which no front in the table provoked.
+  Steps 4 to 7 and the second front shape ran in Chromium only, as the ticket asks.
 - The same flow against the cell with no front, as a control beside section 3.
 - A person's own browser, a name that resolves without a routing proxy, a trusted certificate and
   the effect of `Strict-Transport-Security`: the ticket on the app's host on a workstation
