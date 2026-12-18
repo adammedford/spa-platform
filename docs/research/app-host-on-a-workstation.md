@@ -17,8 +17,13 @@
   took part. Trust was real wherever the HSTS arm was read: the runs with trust happened in a Linux
   container (`mcr.microsoft.com/playwright:v1.63.0-noble`, linux/arm64) whose own stores held a
   throwaway authority made for the run. On the workstation itself only what needs no trust was run,
-  in Playwright's macOS builds of Chromium and WebKit. Section 10 separates what was executed from
-  what was read.
+  in Playwright's macOS builds of Chromium and WebKit. HTTP through `curl` in the agent's command
+  sandbox is proxied and answered on the `Host` header, so no observation kept here rests on
+  `curl`: the rig's requests came from the browser engines, and the verification's check of a
+  published container used a raw socket. Section 10 separates what was executed from what was read.
+  A second session verified the finding the same day: it re-ran the two central container runs and
+  the workstation checks, added two scenarios to the rig, opened the sources again, and corrected
+  the text (section 10, "Verification").
   **Not done:** no AWS call, no credential step, no terraform command and no read of the deployed
   cell (the `aws-mcp` connector failed to connect, and the map rules them out); nothing written to
   this workstation's keychain, hosts file or any system trust store, so no macOS engine ran with a
@@ -47,41 +52,50 @@ address before the rig asked for anything (section 1).
 2. **Each engine reads a different trust store, and none reads another's.** On Linux: WebKit trusted
    the authority only from the distribution's bundle, Chromium only from the user's shared NSS
    database, Firefox only from its own profile's certificate store. Without trust the navigation
-   fails in all three and nothing is stored: no cookie, no HSTS entry, and a `fetch` to that origin
-   fails. On macOS the stores are read from documentation only.
+   fails in all three, no HTTP request reaches the listener, the cookie jar stays empty, and a
+   `fetch` to that origin fails. On macOS the stores are read from documentation only.
 3. **Under a trusted certificate the four `__Host-` cookies behave the same under either name.** All
    three engines stored `__Host-spa-session`, `__Host-spa-csrf`, `__Host-spa-corr.*` and
    `__Host-spa-nonce.*` with the attributes sent, returned all four on a same-origin `fetch` and on a
    top-level navigation, showed none to script, and returned them to another https port of the same
-   name. The session and antiforgery cookies did not survive a browser restart.
-4. **The two names differ in what plain http gets.** Under `app1.localhost`, Chromium and Firefox
-   sent all four `Secure`, `__Host-` cookies to plain http on another port of the same name (a dev
-   server's own port), and stored the same four when a plain-http response on a `.localhost` name
-   set them. Linux WebKit did neither. Under the app's own host no engine sent or stored any of them
-   over plain http.
+   name. The session and antiforgery cookies did not survive a browser restart; a browser set to
+   restore its previous session was not run.
+4. **The two names differ in what plain http gets.** Under `app1.localhost`, with the cookies set
+   over https, a plain-http listener on another port of the same name (a dev server's own port)
+   received all four `Secure`, `__Host-` cookies from Chromium and Firefox on a navigation driven
+   from outside the page and on a same-origin `fetch` from a page that port served. Requests made
+   by the https page differed: Firefox sent all four on a `fetch`, an image and a followed link;
+   Chromium sent none on the `fetch` and the image, and the three `Lax` ones on the link. Both
+   stored the four when a plain-http response on a `.localhost` name set them. Linux WebKit sent
+   and stored none. Under the app's own host no engine sent or stored any of them over plain http.
 5. **The year of HSTS breaks plain http on every other port of the app's own host, in all three
    engines, after one https response.** A request to `http://app1.estate.test:5173` was rewritten to
    `https://…:5173` and failed against the plain listener; port 80 went to 443; the entry survived a
    browser restart. A name below it was not touched, as the header has no `includeSubDomains`; a
    sibling was run only under `.localhost`, and was not touched there.
 6. **Under `.localhost` the same header did nothing to plain http in Chromium and Firefox, and
-   everything in WebKit.** Chromium and Firefox follow the Fetch Standard's exemption for
-   `localhost` names; WebKit's matching bug is open, and Linux WebKit upgraded plain http on
-   `app1.localhost` exactly as on any other name.
-7. **After the entry exists, a certificate error on the app's own host cannot be clicked through in
-   Chromium or Firefox.** Chromium's interstitial reported itself not overridable and showed no
-   proceed link; Firefox's error page offered no exception button. Under `.localhost` Chromium still
-   offered to proceed, and Firefox did not: Firefox does not upgrade plain http on a `.localhost`
-   name but does hold the name to its certificate. Playwright's WebKit shows no error page of its
-   own.
-8. **One https response with `max-age=0` cleared the entry in all three.** Each browser's own
-   controls for clearing it are read, not run.
+   everything in WebKit.** What Chromium and Firefox did matches the Fetch Standard's exemption for
+   `localhost` names; Chromium's intent to ship says so, and no Mozilla page on it was read.
+   WebKit's matching bug is open, and Linux WebKit upgraded plain http on `app1.localhost` exactly
+   as on any other name.
+7. **After the entry exists, a certificate error on the app's own host offered no way on in
+   Chromium or Firefox.** Before the entry, on the same name, Chromium's interstitial reported
+   itself overridable and Firefox's error page showed an exception button. After it, Chromium's
+   reported itself not overridable and showed no proceed link, and Firefox's showed no exception
+   button. Under `.localhost` Chromium still offered to proceed, and Firefox did not: Firefox did
+   not upgrade plain http on a `.localhost` name but did hold the name to its certificate.
+   Playwright's WebKit shows no error page of its own.
+8. **One https response with `max-age=0` over a trusted connection cleared the entry wherever one
+   had taken effect:** in all three on the app's own host, and in WebKit under `.localhost`. The
+   gateway never sends that value. Each browser's own control for removing an entry was not run,
+   and no vendor page describing one was found.
 9. **An ordinary user on this macOS cannot bind 443 on `127.0.0.1` or `::1`, and can bind it on the
-   wildcard address.** A port from 1024 up binds on any address. A container published on
-   `127.0.0.1:443` answered.
+   wildcard address.** The refusal is `EACCES`, for every port under 1024. A port from 1024 up
+   binds on any address. A container published on `127.0.0.1:443` answered a raw socket.
 10. **Arm (i) makes one name mean two places, and the browser keeps everything by name.** Cookies
     and storage written while the name pointed at one listener were sent to and read at the other
-    after the switch. With a browser proxy setting the engines followed within 10 to 20 seconds;
+    after the switch. In every run the first navigation after the switch was still answered by
+    the first place. With a browser proxy setting the engines followed within 10 to 20 seconds;
     with a hosts-file rewrite inside the container Firefox followed after 60 seconds and Chromium
     and WebKit had not followed after 240, though a browser started afterwards did at once.
 11. **The registry validator's check, run through `spactl registry validate --offline`:**
@@ -124,8 +138,10 @@ this workstation and nothing was written there.
 **Docker Desktop passes the workstation's hosts entries into containers.** The first probe asked the
 container's resolver for `app1.spa-poc.test` with no entry of the container's own and got
 `127.0.0.1`: the workstation's hosts file has that line, for the proof cell's tunnel
-(`tools/scripts/poc/certs.sh:649`). A front or a test run in a container on a developer's machine
-inherits such lines.
+(`tools/scripts/poc/certs.sh:649`). The verification asked again with `getent hosts` in a fresh
+container: that name answered `127.0.0.1` with no line for it in the container's own hosts file,
+and `app1.estate.test` and `app1.localhost` were not found. A front or a test run in a container
+on a developer's machine inherits such lines.
 
 ## 2. Trust
 
@@ -150,10 +166,11 @@ runs for sections 3 to 6 used the bundle, the NSS database and the seeded profil
 **What a developer would change on macOS (read, nothing run).**
 
 - Chrome uses its own root store and verifier and "automatically consumes certificates added to" the
-  platform's stores on Windows and macOS (Chrome Root Store FAQ). Safari's trust is the system's;
-  no Apple page saying so was read in this session, and `FragmentsBrowsers.cs:149-150` records that
-  Playwright's engines here trust "what the workstation trusts". So for both the change is a
-  trusted authority in a keychain. `tools/scripts/poc/certs.sh` shows the two
+  platform's stores on Windows and macOS (Chrome Root Store FAQ). That Safari takes its trust from
+  the system's keychains is assumed here and not established: no Apple page saying so was read.
+  `FragmentsBrowsers.cs:148-149` records that Playwright's engines on this workstation trust "what
+  the workstation trusts". On that reading the change for both is a trusted authority in a
+  keychain. `tools/scripts/poc/certs.sh` shows the two
   forms (lines 455-467): the system keychain with `sudo security add-trusted-cert -d`, which the
   script says "needs administrator rights", or the login keychain with `security add-trusted-cert`
   and no `sudo`. Apple's page on changing a certificate's trust settings does not say whether the
@@ -168,9 +185,11 @@ runs for sections 3 to 6 used the bundle, the NSS database and the seeded profil
   precedent covers trust only.
 
 **What a certificate error does to the flow (executed, both systems).** With no trust, a navigation
-to the name failed in every engine, no request reached the listener, the cookie jar stayed empty,
+to the name failed in every engine, no HTTP request reached the listener (the rig records requests,
+not connections, so the TLS connection itself is not in the records), the cookie jar stayed empty,
 and a `fetch` to that origin from a page on `http://localhost` failed ("Failed to fetch",
-"NetworkError when attempting to fetch resource.", "Load failed"). Chromium's interstitial and
+"NetworkError when attempting to fetch resource.", "Load failed"). With no response received, no
+header was there to note. Chromium's interstitial and
 Firefox's error page each offered a way on while no HSTS entry existed (section 4). Playwright's
 WebKit, on Linux and on macOS, failed the navigation and showed no page of its own; the warning page
 a person sees in Safari is Safari's and was not run.
@@ -192,6 +211,12 @@ They follow `src/Platform.Identity/CookieOptionsSetup.cs:38-54`,
 The session and antiforgery cookies carry no expiry because no code sets `IsPersistent`. The
 `SameSite=None` form the `pingfederate` profile gives the login-state cookies was not emitted.
 
+The prefix rule, as read: a cookie whose name begins with `__Host-` "will have been set with a
+Secure attribute, a Path attribute with a value of /, and no Domain attribute", and "Ports are the
+only piece of the origin model that __Host- cookies continue to ignore"
+(draft-ietf-httpbis-rfc6265bis-22 section 4.1.3.2). All four lines meet it, and the port rows below
+are that second sentence observed.
+
 **Over https on the registry port, under a trusted workstation authority (executed, container).**
 The same in Chromium, Firefox and WebKit, under `app1.localhost:8443` and under
 `app1.estate.test:8443` (by hosts entry, by browser proxy setting and, for Chromium, by resolver
@@ -204,9 +229,12 @@ rules):
 | Returned on a top-level navigation | all four |
 | Visible in `document.cookie` | none |
 | Returned to https on port 443 of the same name (not run under the browser proxy setting) | all four: a cookie is scoped to the name, not to the port |
-| Left after the browser closed and started again on the same profile | the two login-state cookies only |
+| Left after the browser closed and started again on the same profile | the two login-state cookies only. A browser set to restore its previous session was not run. |
 
 **Where the two names part: plain http.**
+
+Each row is a navigation driven from outside the page (Playwright's `goto`, the nearest thing here
+to an address typed by a person), except where it names a response or a property.
 
 | Observation | Chromium | Firefox | WebKit (Linux) |
 | --- | --- | --- | --- |
@@ -217,10 +245,28 @@ rules):
 | The same on `http://app1.estate.test:5173` | none stored | none stored | none stored |
 | `window.isSecureContext` on the plain-http page | true on both `.localhost` forms, false on the other name | the same | the same |
 
-So under arm (ii), in Chromium and Firefox, a dev server listening in plain http on another port of
-`app1.localhost` receives the session cookie the front's https port set, and a front that answered
-in plain http on that name would have its `__Host-` cookies accepted. Under arm (i) neither happens
-in any engine. The reading behind it: the cookie draft leaves "secure" to the user agent
+**What the plain-http port receives from requests a page makes** (executed in the verification,
+container, trusted certificate, `results/v-localhost.jsonl` and `results/v-hosts.jsonl`). The four
+cookies were set over https on port 8443 of the name; the https page then made each request to
+port 5173 of the same name.
+
+| Request, under `app1.localhost` | Chromium | Firefox | WebKit (Linux) |
+| --- | --- | --- | --- |
+| `fetch` with credentials from the https page | arrived, no cookie | arrived, all four | did not arrive ("Load failed") |
+| An image the https page asked for | arrived, no cookie | arrived, all four | arrived, no cookie |
+| A link on the https page, followed by the page | the three `Lax` cookies, not `__Host-spa-csrf` | all four | no cookie |
+| Same-origin `fetch` from a page the plain port served | all four | all four | no cookie |
+
+Under `app1.estate.test` the `fetch` and the image from the https page did not arrive in any engine,
+the followed link arrived with no cookie, and the plain port's own page sent none.
+
+So under arm (ii) a dev server listening in plain http on another port of `app1.localhost` receives
+the session cookie the front's https port set: from Firefox on every request run, and from Chromium
+when a person or a link navigates to that port and on every request that port's own pages then
+make. A front that answered in plain http on that name would have its `__Host-` cookies accepted by
+both. Under arm (i) none of it happens in any engine. Which rule in Chromium withholds the cookies
+from the https page's `fetch` and image was not read. The reading behind the rest: the cookie draft
+leaves "secure" to the user agent
 ("where 'secure' is defined by the user agent", draft-ietf-httpbis-rfc6265bis-22 section 4.1.2.5),
 Secure Contexts makes a `.localhost` host potentially trustworthy where the user agent itself
 resolves such names to loopback, and MDN records that "the https:
@@ -235,9 +281,10 @@ WebKit ports disagree on that row.
 **Across sites.** A `fetch` with credentials from a page on `http://localhost:5173` to the https
 origin carried no cookie in Chromium and Firefox under either name, and none in WebKit under
 `app1.estate.test`. Linux WebKit sent all four, the `Strict` one included, from the `http://localhost`
-page to `https://app1.localhost:8443`: it treated `localhost` and `app1.localhost` as one site. macOS
-WebKit, with errors ignored, sent none on the same step. The mechanism was not established, and a
-sibling pair (`app1.localhost` to `app2.localhost`) was not run.
+page to `https://app1.localhost:8443`, as if `localhost` and `app1.localhost` were one site; the
+verification run repeated it. macOS WebKit, with errors ignored, sent none on the same step. The
+mechanism was not established, and a sibling pair (`app1.localhost` to `app2.localhost`) was not
+run.
 
 ## 4. HSTS
 
@@ -247,8 +294,9 @@ header unless "there are no underlying secure transport errors or warnings" (8.1
 URI "an explicit port component that is not equal to '80' … MUST be preserved" and port 80 becomes
 443 (8.3); "max-age=0" "signals the UA to cease regarding the host as a Known HSTS Host" (6.1.1); and
 on any transport error the user "should not be presented with a dialog giving her the option to
-proceed" (12.1). The Fetch Standard's main fetch, step 10, upgrades only when the host "is a domain"
-and its "public suffix is not 'localhost'".
+proceed" (12.1). The Fetch Standard's main fetch sets the scheme to https only when, among its
+conditions, the URL's host "is a domain" and that host's "public suffix is not 'localhost' or
+'localhost.'" (the step is cited by its words, since its number moves).
 
 **Executed, container, trusted certificate.** Each row starts from a fresh profile, one plain-http
 request to port 5173 of the name (reached, in every case), then one https response from port 8443
@@ -262,7 +310,7 @@ carrying the header.
 | Plain http to a name below it (`x.` + name) | reached | reached | reached |
 | Plain http to a sibling (`app2.localhost`) and to bare `localhost` | not applicable | reached | reached |
 | A certificate from an untrusted authority on another port of the name | see below | see below | navigation fails |
-| After one https response with `max-age=0` | plain http on 5173 reached again | reached | reached again |
+| After one https response with `max-age=0` | plain http on 5173 reached again | reached, which shows nothing: it was never rewritten | reached again |
 | The same profile after the browser closed and started again | still rewritten | reached | still rewritten |
 
 The three ways of pointing arm (i)'s name at the workstation gave the same rows, except that the
@@ -270,9 +318,11 @@ The three ways of pointing arm (i)'s name at the workstation gave the same rows,
 the `SameSite=Strict` one: the rewrite from http to https reached port 443 with the three `Lax`
 cookies only, where a direct https navigation to port 443 carried all four (section 3).
 
-**A later certificate error.** With no entry, on a name never seen, Chromium's interstitial reported
-`overridable: true` and showed its proceed link once the details were opened, and Firefox's error
-page showed an exception button in its advanced panel. After the entry:
+**A later certificate error.** With no entry, Chromium's interstitial reported `overridable: true`
+and showed its proceed link once the details were opened, and Firefox's error page showed an
+exception button in its advanced panel. The first runs took that baseline on `app2.localhost` only;
+the verification took it on each arm's own name in a fresh profile (`app1.estate.test` and
+`app1.localhost`, the `cert-base` scenario) with the same result. After the entry:
 
 | | Chromium | Firefox | WebKit |
 | --- | --- | --- | --- |
@@ -282,7 +332,8 @@ page showed an exception button in its advanced panel. After the entry:
 So Firefox notes the entry for a `.localhost` name and applies it to certificate errors while not
 rewriting plain http on that name; Chromium ignores the header on `.localhost` altogether (its
 intent to ship, milestone 132: "ignoring Strict-Transport-Security headers on responses from
-localhost URLs"). For the app's own host the consequence is one a developer meets when a throwaway
+localhost URLs"). Whether Firefox still marks the name after the `max-age=0` response was not
+checked. For the app's own host the consequence is one a developer meets when a throwaway
 authority is replaced or a leaf expires: the name stops loading in that profile with no way past the
 error until the certificate is right again or the entry is cleared.
 
@@ -290,8 +341,10 @@ error until the certificate is right again or the entry is cleared.
 `app1.estate.test` in place: Chromium rewrote and failed both a `fetch` to
 `http://app1.estate.test:5173` and a `WebSocket` to `ws://app1.estate.test:5173`; Firefox sent both
 in plain form and both arrived; WebKit sent the `fetch` in plain form and did not open the socket.
-Firefox partitions HSTS by top-level site (MDN, State Partitioning, since Firefox 85), which fits
-its result. This is not the workstation front's own shape, where the page and its hot-reload socket
+No run opened a socket in WebKit against this listener with no entry in place, so its socket row
+cannot be laid to HSTS. MDN lists HSTS among the network state Firefox partitions by top-level site
+(State Partitioning, network partitioning on since Firefox 85), which fits its result. This is not
+the workstation front's own shape, where the page and its hot-reload socket
 are on the app's host, and it is recorded because a dev server's page on another origin would meet
 it.
 
@@ -329,11 +382,13 @@ listens on the port the app's own host uses, or the authority it presents is not
 8443 itself was held on `127.0.0.1` by another session's process during the run, so the rig's own
 high ports stand in for it; one earlier attempt on `::1` port 18443 was refused as in use and bound
 on the repeat, unexplained. The table is the run made outside the agent's command sandbox; the run
-inside it gave the same refusals under 1024. A listener on the wildcard
+inside it gave the same refusals under 1024. The verification repeated the binds inside the
+sandbox with 1024 and 8443 added: every refusal was `EACCES`, and 1024, 8443, 18443 and 28443 bound
+on all four addresses, 8443 being free by then. A listener on the wildcard
 address answers on every interface of the workstation, not on loopback alone. A container started
 with its port published as `127.0.0.1:443` was reachable there: Docker Desktop made the binding with
-no prompt. Linux's default floor for unprivileged ports is not shown by the container, where Docker
-lowers it.
+no prompt, and in the verification a raw socket to `127.0.0.1:443` got the container's answer.
+Linux's default floor for unprivileged ports is not shown by the container, where Docker lowers it.
 
 **What follows from sections 3 and 4 for the port (executed):** cookies set on port 8443 of a name
 are returned to port 443 of it and the reverse, and an HSTS entry made on one port governs every
@@ -352,7 +407,7 @@ pointed at the second.
 
 | | Pointed by a browser proxy setting (the routing proxy's table) | Pointed by a hosts-file line (the container's own) |
 | --- | --- | --- |
-| The next navigation, at once | the first place answered, in all three: the connection already open was used | the same |
+| The next navigation, at once | the first place answered, in all three. A connection still open is the likely cause; the rig did not record connections. | the same |
 | Asked again every 10 seconds; the listeners close an idle connection after 4 | followed after 10 s (Chromium, Firefox), 20 s (WebKit) | followed after 60 s (Firefox); not within 240 s (Chromium, WebKit) |
 | Cookies sent to the second place once it answered | all four | all four (Firefox) |
 | `localStorage` written at the first, read at the second | present | present (Firefox) |
@@ -373,8 +428,10 @@ followed in every case.
   the browser may lag (executed, above).
 - *A browser proxy setting or profile that sends only the app's host to the front.* The system
   resolver is untouched, so the front resolves the app's host as any program does. Executed for all
-  three engines through Playwright's proxy option. Each engine rewrote plain http to https under
-  HSTS before handing the request to the routing proxy.
+  three engines through Playwright's proxy option. Under HSTS each engine's plain-http request
+  failed with a TLS error and never reached the plain listener, as without the setting; that the
+  rewrite happens before the request is handed to the routing proxy is inferred from that error,
+  since the kept records leave out what the routing proxy saw.
 - *Chromium's `--host-resolver-rules`.* One browser process, Chromium only (executed: reach, cookies
   and HSTS matched the hosts-file rows).
 - *A separate browser profile for the front.* A fresh profile started with no cookie and no HSTS
@@ -408,14 +465,17 @@ cut to its first app with only `host` changed; each configuration was
 | `.spa-poc.test:8443`, `.localhost:8443` | `app1.localhost:8443` | valid |
 | `.localhost` | `app1.localhost` | valid |
 
+The verification built `tools/spactl` again and re-ran rows 1 to 6 and 8 from files it derived
+itself from the two contract examples, with the same seven results.
+
 This is `HostPolicy.EndsWithSuffix` as written (`src/Platform.Registry/HostPolicy.cs:16-24`): a host
 equal to the suffix never passes, and an undotted suffix must meet the host at a label boundary. The
 schema's `host` pattern admits all eight hosts, and the suffix pattern admits all four suffixes
 (`contracts/platform-config.schema.json:91-100`). The suffix is the cell's: a registry entry under
 `.localhost:8443` exists only in a cell whose platform configuration lists it, and the validator's
 message says so ("a new host suffix is a cell change, made by an operator"). No existing test names
-a `.localhost` suffix (`tests/Platform.Registry.Tests/RegistryValidatorTests.cs:186-188` holds the
-rule with other names).
+a `.localhost` suffix (`Host_ends_with_an_allowed_suffix` and the test after it in
+`tests/Platform.Registry.Tests/RegistryValidatorTests.cs` hold the rule with other names).
 
 ## 8. The redirect URI at the provider (read)
 
@@ -429,7 +489,7 @@ documentation says of such a URI for a client with a secret:
 | Amazon Cognito | A callback URL must be absolute and pre-registered. "Amazon Cognito requires HTTPS over HTTP except for `http://localhost`, `http://127.0.0.1`, and `http://[::1]` for testing purposes only." For those three hosts it "accepts any port at runtime"; "Other hosts require an exact match". |
 | Microsoft Entra ID | "Redirect URIs must begin with the scheme `https`, with exceptions for some localhost redirect URIs"; `https://localhost` is valid; the port "is ignored for the purposes of matching a localhost redirect URI" and "in all other cases, the port component is not ignored"; the page prefers `127.0.0.1` to `localhost`. It suggests "separate app registrations for development and production". |
 | Okta | "The URIs must be absolute URIs"; a wildcard for subdomains exists and "is discouraged". The page read says nothing of https or of loopback names. |
-| Keycloak | Not read from its own page. A search of its documentation summarised it as exact string matching, a wildcard only at the end of a pattern, and `127.0.0.1` advised over `localhost` for native applications; that summary is not established here. |
+| Keycloak | Read from its own page in the verification. For a client's valid redirect URIs, "Exact (case sensitive) string matching is used to compare valid redirect URIs. You can use wildcards at the end of the URL pattern"; a full wildcard `*` exists with "Please do not use it in production environments". The paragraph says nothing of https or of loopback names. Elsewhere the guide lists a client-policy executor, "Secure Redirect URIs Enforcer", that can validate "IPv4 and IPv6 loopback addresses, HTTP scheme, wildcards". The first session's search summary also said `127.0.0.1` is advised over `localhost` for native applications; that sentence was not found in the paragraph read. |
 | PingFederate (documentation only) | The client's redirect URI field takes "a fully qualified URL"; "Wildcards are allowed, but you should make the URL as restrictive as possible"; the example is an https URL. The page read does not mention http or loopback names for this field. |
 
 None of the pages read speaks of a name under `.localhost`. Cognito's and Entra's exceptions are
@@ -457,9 +517,13 @@ page read, an https redirect URI on an ordinary host with an explicit port.
   directory, inside and outside the command sandbox. Firefox has no macOS observation here.
 - The rig's listeners are not the gateway. They send its cookie and HSTS lines and nothing else of
   its response, so nothing here shows the gateway's behaviour.
-- Every run was by hand, once or twice, on one machine, and none is evidence. In particular nothing
+- Every run was by hand, once or twice, on one machine, and none is evidence. The verification's
+  repeat of two runs is a second run by hand and changes nothing about that. In particular nothing
   here counts toward the lines `contracts/support-statement.md` records as owed for Firefox and
   WebKit.
+- Every browser run used a fresh or a single-purpose profile with default settings. A browser set
+  to restore its previous session, a profile with extensions or a managed policy, and private
+  windows were not run.
 
 **Observations a test would have to hold, if the spec comes to rest on them.** Each is stated as the
 assertion, with the precedent in the tree that could carry it.
@@ -470,12 +534,15 @@ assertion, with the precedent in the tree that could carry it.
    returned on same-origin requests and hidden from script, per engine. `PlaywrightEngines` and
    `RoutingProxy` in `tests/e2e/Stack/FragmentsBrowsers.cs` launch the three engines with
    `IgnoreHTTPSErrors = false` against the deployed stack only.
-3. Which engines send the `Secure` cookies to plain http on another port of a `.localhost` name, if
-   the spec says anything of a dev server's own port under arm (ii).
+3. Which engines send the `Secure` cookies to plain http on another port of a `.localhost` name, and
+   on which kinds of request (a navigation, a link, a `fetch` or a subresource from the https page,
+   a same-origin request from the plain port's own page), if the spec says anything of a dev
+   server's own port under arm (ii).
 4. After one https response from the name, plain http on another port of it is rewritten, for a
    name that is not under `.localhost`; and per engine whether a `.localhost` name is exempt. This
    needs real trust in the test, or the assertion passes falsely (section 4's control).
-5. After the entry, a certificate error on the name offers no way on, per engine.
+5. A certificate error on the name offers a way on before the entry and none after it, per engine,
+   on the same name.
 6. `app1.localhost:8443` passes the validator under `.localhost:8443` and bare `localhost:8443`
    never does: a row in `tests/Platform.Registry.Tests/RegistryValidatorTests.cs`, with no browser.
 
@@ -489,17 +556,19 @@ assertion, with the precedent in the tree that could carry it.
 - Arm (ii) needs no resolution help in any engine run and no administrator rights to bind 8443; it
   needs a cell whose configuration allows the suffix, a second entry and a callback registered for
   it, a certificate for a `.localhost` name trusted in each browser's own store, and it gives
-  Chromium and Firefox a name on which plain-http ports of the same name receive the session cookie
-  and on which HSTS does not rewrite plain http, while WebKit on Linux treats the name like any
-  other.
+  Chromium and Firefox a name on which a plain-http port of the same name receives the session
+  cookie (from Firefox on every request run, from Chromium on a navigation to that port and on its
+  own pages' requests) and on which HSTS does not rewrite plain http, while WebKit on Linux treats
+  the name like any other.
 - Who may hold either certificate or authority in an estate is the name decision's, not this
   finding's.
 
 ## 10. Executed and read
 
 **Executed on 2026-12-18.** The rig is `docs/research/app-host-on-a-workstation/`: `Dockerfile`,
-`make-certs.sh` (two throwaway authorities and leaves, written outside the repository and deleted
-with the scratch directory; the authorities' keys are deleted as soon as the leaves are signed),
+`make-certs.sh` (two throwaway authorities and leaves, written to a directory outside the
+repository that was deleted after the runs; the authorities' keys are deleted as soon as the leaves
+are signed),
 `entry.sh` (writes the authority into the container's own stores) and `rig.mjs`. The records each
 run printed are in `results/` beside it, one JSON object per observation, holding cookie names and
 attributes, header-derived outcomes and error text, and no value.
@@ -524,6 +593,24 @@ to `app1.estate.test` after the first probe (section 1), and every record kept i
 change. On the workstation the rig's ports were moved up by 10000 because other processes held 5173
 and 8443. Every container and process the rig started was stopped by name or exited by itself.
 
+**Verification, executed on 2026-12-18 by a second session.** New throwaway authorities and leaves
+were made for it in a scratch directory outside the repository and deleted afterwards.
+
+| Run | Where | Records |
+| --- | --- | --- |
+| Arm (ii) again: `cookies` and `hsts`, with the two added scenarios `cert-base` and `page-plain` | container, trusted | `results/v-localhost.jsonl` |
+| Arm (i) by a hosts line again: `cookies`, `hsts` and `persist`, with `cert-base` and `page-plain` | container, trusted | `results/v-hosts.jsonl` |
+| The system resolver for the four names; binds of 80, 443, 1023, 1024, 8443, 18443 and 28443 on four addresses, with the error name | this workstation | sections 1 and 5 |
+| A container published on `127.0.0.1:443`, asked by a raw socket and stopped by name | this workstation | section 5 |
+| `getent hosts` for three names in a fresh container | container | section 1 |
+| `spactl registry validate --offline`, seven of the eight cases, from files derived again | this workstation | section 7 |
+
+Every row the two repeated runs share with `results/a-localhost.jsonl` and `results/b-hosts.jsonl`
+came out the same in all three engines. Not repeated: the trust-store matrix, the browser proxy
+setting and resolver-rules arms, the switch, `persist` under `.localhost`, and every browser run on
+the workstation itself. Each quotation in this finding was checked against its source again, the
+Keycloak page was read for the first time, and the repository line references were opened.
+
 **Read on 2026-12-18, not run.**
 
 - Repository, at `ff37cff6`: `src/Platform.Identity/CookieOptionsSetup.cs`,
@@ -535,13 +622,15 @@ and 8443. Every container and process the rig started was stopped by name or exi
   `contracts/platform-config.schema.json`, `contracts/http-contract.md` (Cookies), and the map #1881.
 - RFC 6761, sections 6.2 and 6.3: https://www.rfc-editor.org/rfc/rfc6761.html
 - RFC 6797, sections 6.1.1, 6.1.2, 8.1 to 8.4 and 12.1: https://www.rfc-editor.org/rfc/rfc6797.html
-- Fetch Standard, main fetch step 10: https://fetch.spec.whatwg.org/
+- Fetch Standard, main fetch, the step that sets the scheme to https for a known HSTS host:
+  https://fetch.spec.whatwg.org/
 - Secure Contexts, W3C Candidate Recommendation Draft of 10 November 2023, section 3.1:
   https://www.w3.org/TR/secure-contexts/ ; and the draft it cites,
   draft-ietf-dnsop-let-localhost-be-localhost-02, expired:
   https://datatracker.ietf.org/doc/html/draft-ietf-dnsop-let-localhost-be-localhost
 - draft-ietf-httpbis-rfc6265bis-22, sections 4.1.2.5, 4.1.3 and 5.7 (the first 100,000 characters of
-  the page): https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis
+  the page; sections 4.1.2.5 and 4.1.3.2 again from the text form in the verification):
+  https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis
 - MDN, `Set-Cookie`: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie ;
   MDN, State Partitioning: https://developer.mozilla.org/en-US/docs/Web/Privacy/Guides/State_Partitioning
 - Chromium: "Intent to Ship: Ignore Strict-Transport-Security for localhost",
@@ -561,9 +650,12 @@ and 8443. Every container and process the rig started was stopped by name or exi
 - Microsoft Entra, redirect URI restrictions: https://learn.microsoft.com/en-us/entra/identity-platform/reply-url
 - Okta, OIDC app integration wizard:
   https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_oidc.htm
-- Keycloak, Server Administration Guide, through a search summary only; the page was opened at
-  three offsets and the setting's own description was not reached:
+- Keycloak, Server Administration Guide, "Valid Redirect URIs" under a client's access settings,
+  read in the verification (the first session reached only a search summary):
   https://www.keycloak.org/docs/latest/server_admin/index.html
+- ASP.NET Core's `OpenIdConnectOptions.cs` on its main branch, read in the verification for the
+  nonce cookie's lifetime (`NonceLifetime`, fifteen minutes, as the rig's line has it):
+  https://github.com/dotnet/aspnetcore/blob/main/src/Security/Authentication/OpenIdConnect/src/OpenIdConnectOptions.cs
 - PingFederate 13.1 documentation, "Configuring OAuth clients", documentation text only:
   https://docs.pingidentity.com/pingfederate/13.1/administrators_reference_guide/pf_configuring_oauth_clients.html
 
@@ -577,6 +669,12 @@ and 8443. Every container and process the rig started was stopped by name or exi
   not stated on the page read.
 - Each browser's own control for removing one HSTS entry: not run, and no vendor page describing it
   was found.
-- Keycloak's rule for a redirect URI: not read from its own page.
+- That Safari takes its trust from the system's keychains: assumed, no Apple page read.
+- A Mozilla page on why Firefox does not rewrite plain http on a `.localhost` name, and the rule by
+  which Chromium withholds the cookies from an https page's `fetch` and image to the plain port:
+  not read.
+- A socket opened in WebKit against the rig's listener with no HSTS entry, as a control for its
+  socket row; whether Firefox still marks a `.localhost` name after `max-age=0`.
+- A browser set to restore its previous session, for the restart row.
 - A sibling pair under `.localhost` for the cross-site cookie row; the `SameSite=None` login-state
   cookies of the `pingfederate` profile; the HTTP cache and service workers across the two places.

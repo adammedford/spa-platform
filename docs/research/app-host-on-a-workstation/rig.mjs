@@ -12,7 +12,8 @@
 // observations a test would have to hold.
 //
 //   RIG_CERTS     directory make-certs.sh wrote (outside the repository)
-//   RIG_SCEN      comma list: resolve, probe, certerror, cookies, hsts, persist, switch
+//   RIG_SCEN      comma list: resolve, probe, certerror, cookies, hsts, persist, cookies-http, switch,
+//                 and the two the verification added: cert-base, page-plain
 //   RIG_ENGINES   comma list of chromium, firefox, webkit
 //   RIG_NAMES     comma list of host names for cookies/hsts/persist (default app1.localhost)
 //   RIG_MODE      direct | proxy | rules   how the browser is told where a name is
@@ -353,6 +354,57 @@ async function persist(engine, name) {
   out({ scenario: 'persist', engine, mode: MODE, name, step: 'one profile directory, the browser closed and started again', set: set.ok, cookiesBeforeClose: before, cookiesAfterRestart: after, plainHttpAfterRestart: plain });
 }
 
+// Added in verification. The baseline step 7 of the hsts scenario is compared against: the same
+// certificate error on the same name, in a fresh profile, before any entry exists.
+async function certBase(engine, name) {
+  hstsMode = 'year';
+  await withContext(engine, {}, async (context, version) => {
+    const page = await context.newPage();
+    const first = await nav(page, `https://${name}:${P.bad}/page`);
+    out({ scenario: 'cert-base', engine, version, mode: MODE, name, step: 'a certificate error on the name in a fresh profile, before any entry', ...first, errorPage: await errorPage(page, engine) });
+  });
+}
+
+// Added in verification. The cookies scenario reaches the plain-http port only by a navigation
+// driven from outside the page. This one asks what that port receives from requests a page makes:
+// a fetch, an image and a followed link from the https page, and a same-origin fetch from a page
+// the plain port served itself.
+async function pagePlain(engine, name) {
+  hstsMode = 'none';
+  await withContext(engine, {}, async (context, version) => {
+    const page = await context.newPage();
+    const say = (step, more) => out({ scenario: 'page-plain', engine, version, mode: MODE, name, step, ...more });
+    const tlsBase = `https://${name}:${P.tls}`;
+    const plain = `http://${name}:${P.dev}`;
+    const set = await nav(page, `${tlsBase}/set`);
+    say('0 the four cookies set over https on the registry port', { ok: set.ok, error: set.error });
+    if (!set.ok) return;
+    await nav(page, `${tlsBase}/page`);
+    let from = mark();
+    say('1 fetch, credentials included, from the https page to plain http on the dev-server port', { result: await fetchIn(page, `${plain}/echo`), arrived: brief(since(from, '/echo')) });
+    from = mark();
+    const event = await page.evaluate((target) => new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve('load');
+      image.onerror = () => resolve('error'); // the rig answers with html, so an arrival still ends here
+      setTimeout(() => resolve('timeout'), 4000);
+      image.src = target;
+    }), `${plain}/img`);
+    say('2 an image the https page asks for on the plain port', { event, arrived: brief(since(from, '/img')) });
+    from = mark();
+    await Promise.all([
+      page.waitForURL(`${plain}/link`, { timeout: 8000 }).catch(() => {}),
+      page.evaluate((target) => { const link = document.createElement('a'); link.href = target; document.body.appendChild(link); link.click(); }, `${plain}/link`).catch(() => {}),
+    ]);
+    let landed = null;
+    try { landed = page.url().slice(0, 80); } catch { /* the page is gone */ }
+    say('3 a link on the https page, followed by the page, to the plain port', { landed, arrived: brief(since(from, '/link')) });
+    const own = await nav(page, `${plain}/page`);
+    from = mark();
+    say('4 same-origin fetch from a page the plain port served', { pageLoaded: own.ok, result: own.ok ? await fetchIn(page, '/echo') : null, arrived: brief(since(from, '/echo')) });
+  });
+}
+
 // Arm (i): one name, two places. "front" is 127.0.0.1 and "deployed" is 127.0.0.2, both with a
 // trusted certificate for the name. point() is the proxy's table under RIG_MODE=proxy and the
 // container's own hosts file otherwise.
@@ -426,6 +478,8 @@ async function main() {
     if (SCEN.includes('probe')) await run('probe', () => probe(engine));
     if (SCEN.includes('certerror')) await run('certerror', () => certerror(engine));
     for (const name of NAMES) {
+      if (SCEN.includes('cert-base')) await run('cert-base', () => certBase(engine, name));
+      if (SCEN.includes('page-plain')) await run('page-plain', () => pagePlain(engine, name));
       if (SCEN.includes('cookies')) await run('cookies', () => cookies(engine, name));
       if (SCEN.includes('hsts')) await run('hsts', () => hsts(engine, name));
       if (SCEN.includes('persist')) await run('persist', () => persist(engine, name));

@@ -34,6 +34,13 @@ run -e RIG_TRUST=system,nss,ffprofile -e RIG_FF=profile -e RIG_NAMES=app1.estate
 # results/d-rules.jsonl
 run -e RIG_TRUST=system,nss,ffprofile -e RIG_FF=profile -e RIG_NAMES=app1.estate.test -e RIG_MODE=rules \
     -e RIG_ENGINES=chromium -e RIG_SCEN=probe,cookies,hsts
+# results/v-localhost.jsonl and results/v-hosts.jsonl: the verification's repeat, with the two scenarios
+# it added (cert-base: the certificate error on the name before any entry; page-plain: what the
+# plain-http port receives from requests a page makes)
+run -e RIG_TRUST=system,nss,ffprofile -e RIG_FF=profile -e RIG_NAMES=app1.localhost \
+    -e RIG_SCEN=cert-base,page-plain,cookies,hsts
+run -e RIG_TRUST=system,nss,ffprofile -e RIG_FF=profile -e RIG_NAMES=app1.estate.test -e RIG_HOSTS=1 \
+    -e RIG_SCEN=cert-base,page-plain,cookies,hsts,persist
 ```
 
 On the workstation itself, beside an installed `playwright@1.63.0`, with nothing written to any
