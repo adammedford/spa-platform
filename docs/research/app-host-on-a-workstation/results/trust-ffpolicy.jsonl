@@ -1,0 +1,36 @@
+{"rig":"start","platform":"linux arm64","node":"v24.20.0","scen":["resolve","probe"],"mode":"direct","trust":"ffpolicy","ff":"prefs","native":false,"errorsIgnoredBySwitch":false}
+{"listener":"dev-http","address":"127.0.0.1","port":5173,"bound":true}
+{"listener":"dev-http","address":"::1","port":5173,"bound":true}
+{"listener":"other-http","address":"127.0.0.1","port":8080,"bound":true}
+{"listener":"front-tls","address":"127.0.0.1","port":8443,"bound":true}
+{"listener":"front-tls","address":"::1","port":8443,"bound":true}
+{"listener":"bad-tls","address":"127.0.0.1","port":9443,"bound":true}
+{"listener":"p80-http","address":"127.0.0.1","port":80,"bound":true}
+{"listener":"p443-tls","address":"127.0.0.1","port":443,"bound":true}
+{"listener":"deployed-tls","address":"127.0.0.2","port":8443,"bound":true}
+{"scenario":"resolve","by":"getaddrinfo (node dns.lookup)","name":"localhost","answer":["::1","127.0.0.1"]}
+{"scenario":"resolve","by":"getaddrinfo (node dns.lookup)","name":"app1.localhost","answer":{"error":"ENOTFOUND"}}
+{"scenario":"resolve","by":"getaddrinfo (node dns.lookup)","name":"x.app1.localhost","answer":{"error":"ENOTFOUND"}}
+{"scenario":"resolve","by":"getaddrinfo (node dns.lookup)","name":"app1.estate.test","answer":{"error":"ENOTFOUND"}}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"http://localhost:5173/echo","ok":true,"status":200,"landed":"http://localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"http://app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"http://x.app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://x.app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"x.app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"http://app1.estate.test:5173/echo","ok":false,"error":"page.goto: net::ERR_NAME_NOT_RESOLVED at http://app1.estate.test:5173/echo","landed":"chrome-error://chromewebdata/","arrived":[]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"http://app1.localhost:8080/echo","ok":true,"status":200,"landed":"http://app1.localhost:8080/echo","arrived":[{"tag":"other-http","tls":false,"host":"app1.localhost:8080","cookieNames":[],"local":"127.0.0.1"}]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"https://app1.localhost:8443/echo","ok":false,"error":"page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://app1.localhost:8443/echo","landed":"chrome-error://chromewebdata/","arrived":[]}
+{"scenario":"probe","engine":"chromium","version":"153.0.8010.12","mode":"direct","asked":"https://app1.estate.test:8443/echo","ok":false,"error":"page.goto: net::ERR_NAME_NOT_RESOLVED at https://app1.estate.test:8443/echo","landed":"chrome-error://chromewebdata/","arrived":[]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"http://localhost:5173/echo","ok":true,"status":200,"landed":"http://localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"http://app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"http://x.app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://x.app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"x.app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"http://app1.estate.test:5173/echo","ok":false,"error":"page.goto: NS_ERROR_UNKNOWN_HOST","landed":"http://app1.estate.test:5173/echo","arrived":[]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"http://app1.localhost:8080/echo","ok":true,"status":200,"landed":"http://app1.localhost:8080/echo","arrived":[{"tag":"other-http","tls":false,"host":"app1.localhost:8080","cookieNames":[],"local":"127.0.0.1"}]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"https://app1.localhost:8443/echo","ok":false,"error":"page.goto: SEC_ERROR_UNKNOWN_ISSUER","landed":"https://app1.localhost:8443/echo","arrived":[]}
+{"scenario":"probe","engine":"firefox","version":"155.0","mode":"direct","asked":"https://app1.estate.test:8443/echo","ok":false,"error":"page.goto: NS_ERROR_UNKNOWN_HOST","landed":"https://app1.estate.test:8443/echo","arrived":[]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"http://localhost:5173/echo","ok":true,"status":200,"landed":"http://localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"http://app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"http://x.app1.localhost:5173/echo","ok":true,"status":200,"landed":"http://x.app1.localhost:5173/echo","arrived":[{"tag":"dev-http","tls":false,"host":"x.app1.localhost:5173","cookieNames":[],"local":"::1"}]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"http://app1.estate.test:5173/echo","ok":false,"error":"page.goto: Error resolving “app1.estate.test”: Name or service not known","landed":"http://x.app1.localhost:5173/echo","arrived":[]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"http://app1.localhost:8080/echo","ok":true,"status":200,"landed":"http://app1.localhost:8080/echo","arrived":[{"tag":"other-http","tls":false,"host":"app1.localhost:8080","cookieNames":[],"local":"127.0.0.1"}]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"https://app1.localhost:8443/echo","ok":false,"error":"page.goto: Unacceptable TLS certificate","landed":"http://app1.localhost:8080/echo","arrived":[]}
+{"scenario":"probe","engine":"webkit","version":"26.6","mode":"direct","asked":"https://app1.estate.test:8443/echo","ok":false,"error":"page.goto: Error resolving “app1.estate.test”: Name or service not known","landed":"http://app1.localhost:8080/echo","arrived":[]}
+{"rig":"end"}
