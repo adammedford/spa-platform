@@ -75,7 +75,8 @@ address before the rig asked for anything (section 1).
    sibling was run only under `.localhost`, and was not touched there.
 6. **Under `.localhost` the same header did nothing to plain http in Chromium and Firefox, and
    everything in WebKit.** What Chromium and Firefox did matches the Fetch Standard's exemption for
-   `localhost` names; Chromium's intent to ship says so, and no Mozilla page on it was read.
+   `localhost` names. Chromium's intent to ship says it ignores the header on responses from
+   localhost URLs; no Mozilla page on it was read.
    WebKit's matching bug is open, and Linux WebKit upgraded plain http on `app1.localhost` exactly
    as on any other name.
 7. **After the entry exists, a certificate error on the app's own host offered no way on in
@@ -90,8 +91,9 @@ address before the rig asked for anything (section 1).
    gateway never sends that value. Each browser's own control for removing an entry was not run,
    and no vendor page describing one was found.
 9. **An ordinary user on this macOS cannot bind 443 on `127.0.0.1` or `::1`, and can bind it on the
-   wildcard address.** The refusal is `EACCES`, for every port under 1024. A port from 1024 up
-   binds on any address. A container published on `127.0.0.1:443` answered a raw socket.
+   wildcard address.** The refusal is `EACCES`, and 80 and 1023, the other two ports tried under
+   1024, were refused the same way. Each port tried from 1024 up bound on every address. A
+   container published on `127.0.0.1:443` answered a raw socket.
 10. **Arm (i) makes one name mean two places, and the browser keeps everything by name.** Cookies
     and storage written while the name pointed at one listener were sent to and read at the other
     after the switch. In every run the first navigation after the switch was still answered by
@@ -166,9 +168,10 @@ runs for sections 3 to 6 used the bundle, the NSS database and the seeded profil
 **What a developer would change on macOS (read, nothing run).**
 
 - Chrome uses its own root store and verifier and "automatically consumes certificates added to" the
-  platform's stores on Windows and macOS (Chrome Root Store FAQ). That Safari takes its trust from
+  platform's stores on Windows and macOS, on macOS the "Default and System Keychains" (Chrome Root
+  Store FAQ). That Safari takes its trust from
   the system's keychains is assumed here and not established: no Apple page saying so was read.
-  `FragmentsBrowsers.cs:148-149` records that Playwright's engines on this workstation trust "what
+  `FragmentsBrowsers.cs:149-150` records that Playwright's engines on this workstation trust "what
   the workstation trusts". On that reading the change for both is a trusted authority in a
   keychain. `tools/scripts/poc/certs.sh` shows the two
   forms (lines 455-467): the system keychain with `sudo security add-trusted-cert -d`, which the
@@ -258,7 +261,11 @@ port 5173 of the same name.
 | Same-origin `fetch` from a page the plain port served | all four | all four | no cookie |
 
 Under `app1.estate.test` the `fetch` and the image from the https page did not arrive in any engine,
-the followed link arrived with no cookie, and the plain port's own page sent none.
+the followed link arrived with no cookie, and the plain port's own page sent none. Why a request
+did not arrive (those two, and WebKit's `fetch` under `app1.localhost`) was not established: a
+request the engine blocked or upgraded says nothing about its cookie rules. A `WebSocket` from the
+https page to the plain port, the request a hot-reload client would make to a dev server directly,
+was not run.
 
 So under arm (ii) a dev server listening in plain http on another port of `app1.localhost` receives
 the session cookie the front's https port set: from Firefox on every request run, and from Chromium
@@ -382,8 +389,8 @@ listens on the port the app's own host uses, or the authority it presents is not
 8443 itself was held on `127.0.0.1` by another session's process during the run, so the rig's own
 high ports stand in for it; one earlier attempt on `::1` port 18443 was refused as in use and bound
 on the repeat, unexplained. The table is the run made outside the agent's command sandbox; the run
-inside it gave the same refusals under 1024. The verification repeated the binds inside the
-sandbox with 1024 and 8443 added: every refusal was `EACCES`, and 1024, 8443, 18443 and 28443 bound
+inside it gave the same refusals under 1024. The verification repeated the binds from its own
+shell with 1024 and 8443 added: every refusal was `EACCES`, and 1024, 8443, 18443 and 28443 bound
 on all four addresses, 8443 being free by then. A listener on the wildcard
 address answers on every interface of the workstation, not on loopback alone. A container started
 with its port published as `127.0.0.1:443` was reachable there: Docker Desktop made the binding with
@@ -605,11 +612,16 @@ were made for it in a scratch directory outside the repository and deleted after
 | `getent hosts` for three names in a fresh container | container | section 1 |
 | `spactl registry validate --offline`, seven of the eight cases, from files derived again | this workstation | section 7 |
 
-Every row the two repeated runs share with `results/a-localhost.jsonl` and `results/b-hosts.jsonl`
-came out the same in all three engines. Not repeated: the trust-store matrix, the browser proxy
-setting and resolver-rules arms, the switch, `persist` under `.localhost`, and every browser run on
-the workstation itself. Each quotation in this finding was checked against its source again, the
-Keycloak page was read for the first time, and the repository line references were opened.
+The records of the two repeated runs were compared with `results/a-localhost.jsonl` and
+`results/b-hosts.jsonl` by a script, keyed on scenario, engine, name and step: 54 and 51 shared
+rows, none differing. Not repeated: the trust-store matrix, the
+browser proxy setting and resolver-rules arms, the switch, `persist` under `.localhost`, and every
+browser run on the workstation itself, the failed launch of Firefox included. The quotations from
+the RFCs, the Fetch Standard, Secure Contexts, the cookie draft, MDN, Mozilla's policy templates,
+the Chrome Root Store FAQ, Chromium's HSTS page and intent to ship, the WebKit bug, and Cognito's,
+Entra's, Okta's and Ping's pages were each matched against the source again; Apple's page was
+opened and holds no statement on a password prompt; the Keycloak page was read for the first time;
+and the repository line references were opened.
 
 **Read on 2026-12-18, not run.**
 
@@ -676,5 +688,6 @@ Keycloak page was read for the first time, and the repository line references we
 - A socket opened in WebKit against the rig's listener with no HSTS entry, as a control for its
   socket row; whether Firefox still marks a `.localhost` name after `max-age=0`.
 - A browser set to restore its previous session, for the restart row.
+- A `WebSocket` from the https page to a plain-http port of the same name.
 - A sibling pair under `.localhost` for the cross-site cookie row; the `SameSite=None` login-state
   cookies of the `pingfederate` profile; the HTTP cache and service workers across the two places.
