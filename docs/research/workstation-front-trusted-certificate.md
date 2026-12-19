@@ -35,7 +35,8 @@
 ## Answer in brief
 
 Items 1 to 8 are the ticket's, in its order. Each is **shown**, in all three engines unless the
-entry says otherwise. None is marked not run.
+entry says otherwise. One part of item 8 was **not run**: the login-state cookies' values were not
+searched for, and the entry says why.
 
 1. **Certificate verification on both TLS connections: shown.** No certificate error was ignored
    on either. Each engine loaded `https://app1.spa-poc.test:8443` from the front only because a
@@ -47,9 +48,10 @@ entry says otherwise. None is marked not run.
    things the ticket asks to be recorded separately are in section 1.
 2. **Chromium, Firefox and WebKit: shown.** Every numbered item ran in each of the three,
    Playwright's Linux builds.
-3. **A cold load with no session, through sign-in, logout and a second sign-in: shown.** Each
-   step ended as `contracts/http-contract.md` says it ends, with the same statuses, codes, cookies
-   and `Set-Cookie` attributes in the three engines.
+3. **A cold load with no session, through sign-in, logout and a second sign-in: shown.** No
+   step failed, and the statuses, codes, cookies and `Set-Cookie` attributes at the cell were the
+   same in the three engines. The cookies carried the attributes `contracts/http-contract.md`
+   gives them (`:192-196`); the contract's other rows were not read against the run.
 4. **A safe call and an unsafe call on `/api`: shown.** `GET` 200; `POST` and `PUT` with the token
    200, reaching the cell with the app's `Origin`; a `POST` without the token `403 csrf_failed`.
    The same after the second sign-in.
@@ -73,10 +75,14 @@ entry says otherwise. None is marked not run.
    altering a request: how a sign-in was started changed `Sec-Fetch-Site` on the callback, and
    after logout the front rested signed out where the gateway alone signed in again (section 7).
 8. **The workstation side's logs: nothing found at the dev server's default logging; the
-   authorization code and the state value found with its debug logging on.** Searched for, while
+   authorization code and the state value found with its debug logging on; the login-state
+   cookies' values not run.** Searched for, while
    the driver still held them: the session and antiforgery cookie values, the antiforgery request
    token, the login-state cookie names' random tails, the authorization code, the state value and
-   every other parameter of the sign-in and sign-out redirects. At the default level none was in
+   every other parameter of the sign-in and sign-out redirects. **Not searched for: the values of
+   the login-state cookies.** The rig recorded one distinct value across all six cookies of each
+   kind, so a constant, and shorter than the eight characters below which the search matches by
+   chance; what varies in those cookies is the tail of the name, which was searched. At the default level none was in
    the dev server's log or in any other file the workstation side wrote. With `DEBUG=vite:*` the dev
    server's log held the code and the state of each callback and the state of each sign-out
    callback, on its `vite:proxy` and `vite:time` lines, and no cookie value or token. And at the
@@ -306,9 +312,9 @@ request was made over https to the front and answered by it.
 
 Read off it:
 
-- **The entry persisted across the restart in all three engines** (B2, B3), and it covers every
-  port of the name: plain http to another port was sent as https to that port and never reached
-  the plain listener.
+- **The entry persisted across the restart in all three engines** (B2, B3), and it reached
+  another port of the name: plain http to port 7080, the one other port tried, was sent as https to
+  that port and never reached the plain listener.
 - **The cookies did not persist**: both are session cookies, and a restarted engine held neither.
   The SPA author signs in again after a restart while the entry stays. A person's browser set to
   restore its session was not run.
@@ -382,8 +388,10 @@ What differed between the arms:
   `Content-Security-Policy` and `Strict-Transport-Security` among them. Through the front the
   document carried none of them (section 3), as the front finding recorded.
 
-So in this run the front changed nothing the cell received on the requests it sent on, beyond one
-hop header, and the cell's answers were the same. Nothing in the cell's configuration named the
+So in this run, on the ten requests compared and in the fields listed under "Same" above, what
+the cell received through the front differed from what it received with no front by one hop
+header, and its answers were the same. Header values other than those listed, bodies and the
+order of headers were not compared. Nothing in the cell's configuration named the
 front: `ForwardedHeaders:TrustedNetworks`, the allowed host suffix and the upstreams are the
 harness's own in both arms.
 
@@ -399,7 +407,7 @@ the engine's cookie jar and the session read's answer. Per run of three engines:
 | `__Host-spa-csrf` cookie value | 6 |
 | The antiforgery request token, from the session body and from the `X-CSRF-TOKEN` header | 21 and 12 |
 | The random tail of each `__Host-spa-corr.*` and `__Host-spa-nonce.*` cookie name | 6 and 6 |
-| The value of those two cookies | 1 each, the single character the framework writes; too short to search for, so not searched |
+| The value of those two cookies | **not searched**: 1 distinct value of each kind across the six cookies, shorter than the search's floor of eight characters. The rig did not record its length |
 | `code` and `state` on `/signin-oidc` | 6 and 6 |
 | `state`, `nonce` and `code_challenge` on the provider's authorize request | 6 each |
 | `id_token_hint` and `state` on the provider's end-session request, and `state` on `/signout-callback-oidc` | 6 each |
@@ -603,15 +611,22 @@ script of the last full run ended: each exited 0 and none printed a failed phase
 | The name pointed by a browser proxy setting, and by Chromium's resolver rule | `flow.mjs`, three engines and one | section 9 |
 | Item 7: no front | `control.mjs`, three engines; `compare.mjs` | section 7 |
 | Item 6: the entry, the restart, five certificates | `hsts.mjs`, three engines | section 6 |
-| No saved result is shaped like a credential; nothing turns certificate checking off | `check-results.sh` | nothing found |
+| No saved result is shaped like a credential or holds a value where a name belongs; nothing turns certificate checking off | `check-results.sh` | nothing found |
+| The image's three patched files are byte for byte what the committed patch makes of a clean export | `docker cp` from the running container, `cmp`, by hand | the same, all three |
 
-**Run more than once.** `all.sh` ran twice from containers made afresh (new authorities, new
-leaves, new stores, a new cell), and each script was also run alone while it was written. Between
-the two full runs three things changed: the control arm's phases were renamed for what they are,
-the key lines searched for were moved past the modulus (section 8), and the callback-shaped
-request was added to `tlshop.mjs`. Every outcome reported here was the same in both full runs,
-compared by reading and not value for value. The saved results are the second run's. Two runs by
-hand are still not a test.
+**Run more than once, and what that does not cover.** `all.sh` ran twice from containers made
+afresh (new authorities, new leaves, new stores, a new cell); every script exited 0 and printed no
+failed phase in both; each script was also run alone while it was written. The saved results are
+the second run's, and the first run's were overwritten, so the two were compared by reading the
+first's output at the time and not result for result. The scripts were still being corrected up to
+the second run. Corrected late, and so resting on the second full run and on runs of the one
+script alone: the key lines searched for, moved past the modulus (section 8); the login-state
+cookie names' tails in WebKit, now read from the engine's cookie jar; the control arm's phases,
+renamed for what they are, and with them the comparison's row for the second callback; and the
+callback-shaped request in `tlshop.mjs`. `check-results.sh` gained its second group of patterns
+(a value where a name belongs) after the second run and was run by hand over the same saved
+results; `results/run-order.txt` records the earlier form's exit. Two runs by hand are still not
+a test.
 
 **Read, not executed.** On 2026-12-18 unless marked:
 

@@ -47,7 +47,7 @@ but `control.mjs`, which moves the line to `127.0.0.2` (the cell) and back. A se
 | `control.mjs`, `compare.mjs` | Item 7: the same steps with no front, and the two arms side by side |
 | `hsts.mjs` | Item 6: the entry across a restart, and what a replaced certificate meets |
 | `versions.mjs` | What the container holds |
-| `check-results.sh` | On the workstation: no saved result is shaped like a credential, and nothing turns certificate checking off |
+| `check-results.sh` | On the workstation: no saved result is shaped like a credential or holds a value where a name belongs, and nothing turns certificate checking off |
 | `results/` | What each script saved: header names, cookie names with their random tail cut, statuses, codes and outcomes, never a value. `run-order.txt` says how each script ended |
 
 ## Running it
