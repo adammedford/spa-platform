@@ -1,0 +1,1496 @@
+{
+ "cellAnswerToOwnHead": {
+  "status": 401,
+  "names": [
+   "connection",
+   "content-security-policy",
+   "content-type",
+   "cross-origin-opener-policy",
+   "cross-origin-resource-policy",
+   "date",
+   "referrer-policy",
+   "server",
+   "strict-transport-security",
+   "x-content-type-options"
+  ],
+  "values": {
+   "content-type": "application/problem+json",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "strict-origin-when-cross-origin",
+   "cross-origin-opener-policy": "same-origin",
+   "cross-origin-resource-policy": "same-origin",
+   "strict-transport-security": "max-age=31536000"
+  },
+  "setCookieNames": []
+ },
+ "cellAnswersByKind": {
+  "GET /bff/session -> 401 unauthenticated": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {
+    "cache-control": "no-store"
+   },
+   "setCookie": [],
+   "names": [
+    "cache-control",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /bff/login -> 302": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {
+    "cache-control": "no-store, no-cache"
+   },
+   "setCookie": [
+    "__Host-spa-session",
+    "__Host-spa-nonce.*",
+    "__Host-spa-corr.*"
+   ],
+   "names": [
+    "cache-control",
+    "content-length",
+    "content-security-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "expires",
+    "location",
+    "pragma",
+    "referrer-policy",
+    "set-cookie",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /signin-oidc -> 302": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {
+    "cache-control": "no-store, no-cache"
+   },
+   "setCookie": [
+    "__Host-spa-corr.*",
+    "__Host-spa-nonce.*",
+    "__Host-spa-session"
+   ],
+   "names": [
+    "cache-control",
+    "content-length",
+    "content-security-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "expires",
+    "location",
+    "pragma",
+    "referrer-policy",
+    "set-cookie",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /bff/session -> 200": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {
+    "cache-control": "no-store, no-cache"
+   },
+   "setCookie": [
+    "__Host-spa-csrf"
+   ],
+   "names": [
+    "cache-control",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "pragma",
+    "referrer-policy",
+    "set-cookie",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /api/orders/whoami -> 200": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {},
+   "setCookie": [],
+   "names": [
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "POST /api/echo/anything -> 200": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {},
+   "setCookie": [],
+   "names": [
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "POST /api/echo/anything -> 403 csrf_failed": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {},
+   "setCookie": [],
+   "names": [
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /api/nothing/here -> 404 unknown_api": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {},
+   "setCookie": [],
+   "names": [
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "POST /bff/logout -> 302": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {
+    "cache-control": "no-store, no-cache"
+   },
+   "setCookie": [
+    "__Host-spa-csrf",
+    "__Host-spa-session"
+   ],
+   "names": [
+    "cache-control",
+    "content-length",
+    "content-security-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "expires",
+    "location",
+    "pragma",
+    "referrer-policy",
+    "set-cookie",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  },
+  "GET /signout-callback-oidc -> 302": {
+   "sameSixAsTheOwnHead": true,
+   "alsoSent": {},
+   "setCookie": [],
+   "names": [
+    "content-length",
+    "content-security-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "location",
+    "referrer-policy",
+    "strict-transport-security",
+    "x-content-type-options"
+   ]
+  }
+ },
+ "frontOverViteDev_reportOnly": {
+  "rows": {
+   "document GET /": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "etag",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options"
+    ],
+    "values": {
+     "vary": "Origin",
+     "content-type": "text/html",
+     "cache-control": "no-cache",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "module GET /src/main.vite.js": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "etag",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options"
+    ],
+    "values": {
+     "vary": "Origin",
+     "content-type": "text/javascript",
+     "cache-control": "no-cache",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "GET /@vite/client": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "etag",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options"
+    ],
+    "values": {
+     "vary": "Origin",
+     "content-type": "text/javascript",
+     "cache-control": "no-cache",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "module GET /src/hot.js with a loopback Origin": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "etag",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options"
+    ],
+    "values": {
+     "vary": "Origin",
+     "content-type": "text/javascript",
+     "cache-control": "no-cache",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "missing GET /nope.png": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "etag",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options"
+    ],
+    "values": {
+     "vary": "Origin",
+     "content-type": "text/html",
+     "cache-control": "no-cache",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "gateway path GET /bff/session (Sec-Fetch-Site written by this test client, as a browser would)": {
+    "status": 401,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "server",
+     "strict-transport-security",
+     "transfer-encoding",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "application/problem+json",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "gateway path GET /healthz": {
+    "status": 200,
+    "names": [
+     "connection",
+     "content-length",
+     "date",
+     "server"
+    ],
+    "values": {},
+    "laidEqualsCell": {
+     "content-security-policy": "not laid",
+     "x-content-type-options": "not laid",
+     "referrer-policy": "not laid",
+     "cross-origin-opener-policy": "not laid",
+     "cross-origin-resource-policy": "not laid",
+     "strict-transport-security": "not laid"
+    },
+    "setCookieNames": []
+   }
+  },
+  "whatTheDevServerSentOfItsOwn": {
+   "headerNames": [
+    "access-control-allow-origin",
+    "cache-control",
+    "connection",
+    "content-length",
+    "content-type",
+    "date",
+    "etag",
+    "vary"
+   ],
+   "ofInterest": {
+    "cache-control: no-cache": 5,
+    "access-control-allow-origin: http://localhost:5173": 1
+   }
+  },
+  "upgrades": []
+ },
+ "frontOverWebpackDevServer_reportOnly": {
+  "rows": {
+   "document GET /": {
+    "status": 200,
+    "names": [
+     "accept-ranges",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options",
+     "x-powered-by"
+    ],
+    "values": {
+     "x-powered-by": "Express",
+     "content-type": "text/html; charset=utf-8",
+     "vary": "Accept-Encoding",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "script GET /main.js": {
+    "status": 200,
+    "names": [
+     "accept-ranges",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options",
+     "x-powered-by"
+    ],
+    "values": {
+     "x-powered-by": "Express",
+     "content-type": "text/javascript; charset=utf-8",
+     "vary": "Accept-Encoding",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "script GET /main.js with a loopback Origin": {
+    "status": 200,
+    "names": [
+     "accept-ranges",
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options",
+     "x-powered-by"
+    ],
+    "values": {
+     "x-powered-by": "Express",
+     "content-type": "text/javascript; charset=utf-8",
+     "vary": "Accept-Encoding",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "missing GET /nope.png": {
+    "status": 404,
+    "names": [
+     "connection",
+     "content-length",
+     "content-security-policy-report-only",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "vary",
+     "x-content-type-options",
+     "x-powered-by"
+    ],
+    "values": {
+     "x-powered-by": "Express",
+     "x-content-type-options": "nosniff",
+     "content-type": "text/html; charset=utf-8",
+     "vary": "Accept-Encoding",
+     "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   }
+  },
+  "whatTheDevServerSentOfItsOwn": {
+   "headerNames": [
+    "accept-ranges",
+    "connection",
+    "content-length",
+    "content-security-policy",
+    "content-type",
+    "date",
+    "vary",
+    "x-content-type-options",
+    "x-powered-by"
+   ],
+   "ofInterest": {
+    "x-powered-by: Express": 4,
+    "content-security-policy: default-src 'none'": 1,
+    "x-content-type-options: nosniff": 1
+   }
+  },
+  "upgrades": []
+ },
+ "frontOverBuildDirectory_enforced": {
+  "rows": {
+   "document GET /": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "text/html",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "document fallback GET /orders/42": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "text/html",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "asset GET /assets/index-<hash>.js": {
+    "status": 200,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "text/javascript",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "missing GET /nope.png": {
+    "status": 404,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "strict-transport-security",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "text/plain",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   },
+   "gateway path GET /bff/session (Sec-Fetch-Site written by this test client, as a browser would)": {
+    "status": 401,
+    "names": [
+     "cache-control",
+     "connection",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "server",
+     "strict-transport-security",
+     "transfer-encoding",
+     "x-content-type-options"
+    ],
+    "values": {
+     "content-type": "application/problem+json",
+     "cache-control": "no-store",
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+     "x-content-type-options": "nosniff",
+     "referrer-policy": "strict-origin-when-cross-origin",
+     "cross-origin-opener-policy": "same-origin",
+     "cross-origin-resource-policy": "same-origin",
+     "strict-transport-security": "max-age=31536000"
+    },
+    "laidEqualsCell": {
+     "content-security-policy": true,
+     "x-content-type-options": true,
+     "referrer-policy": true,
+     "cross-origin-opener-policy": true,
+     "cross-origin-resource-policy": true,
+     "strict-transport-security": true
+    },
+    "setCookieNames": []
+   }
+  },
+  "whatTheDevServerSentOfItsOwn": {
+   "headerNames": [],
+   "ofInterest": {}
+  },
+  "upgrades": []
+ },
+ "upgradeThroughTheFront_vite": {
+  "firstLine": "HTTP/1.1 400 Bad Request",
+  "names": [
+   "connection",
+   "content-length",
+   "content-type"
+  ]
+ },
+ "viteDirect_loopbackOrigin": {
+  "status": 200,
+  "code": null,
+  "names": [
+   "access-control-allow-origin",
+   "cache-control",
+   "connection",
+   "content-length",
+   "content-type",
+   "date",
+   "etag",
+   "vary"
+  ],
+  "values": {
+   "access-control-allow-origin": "http://localhost:5173",
+   "vary": "Origin",
+   "content-type": "text/javascript",
+   "cache-control": "no-cache"
+  },
+  "setCookieNames": []
+ },
+ "webpackDirect": {
+  "status": 200,
+  "code": null,
+  "names": [
+   "accept-ranges",
+   "connection",
+   "content-length",
+   "content-type",
+   "cross-origin-resource-policy",
+   "date",
+   "vary",
+   "x-powered-by"
+  ],
+  "values": {
+   "x-powered-by": "Express",
+   "cross-origin-resource-policy": "same-origin",
+   "content-type": "text/javascript; charset=utf-8",
+   "vary": "Accept-Encoding"
+  },
+  "setCookieNames": []
+ },
+ "engines": {
+  "viteDev_reportOnly": {
+   "chromium": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/src/main.vite.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/src/worker.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   },
+   "firefox": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/src/main.vite.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/src/rig.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   },
+   "webkit": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/src/main.vite.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/src/rig.js",
+      "laid": [
+       "content-security-policy-report-only",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   }
+  },
+  "buildDirectory_enforced": {
+   "chromium": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "strict-transport-security",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.css",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   },
+   "firefox": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "strict-transport-security",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.css",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   },
+   "webkit": {
+    "document": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "strict-transport-security",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "equalsCell": {
+      "content-security-policy": true,
+      "x-content-type-options": true,
+      "referrer-policy": true,
+      "cross-origin-opener-policy": true,
+      "cross-origin-resource-policy": true,
+      "strict-transport-security": true
+     }
+    },
+    "subresources": [
+     {
+      "path": "/bff-client.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.js",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     },
+     {
+      "path": "/assets/index-<hash>.css",
+      "laid": [
+       "content-security-policy",
+       "x-content-type-options",
+       "referrer-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "strict-transport-security"
+      ],
+      "allEqualCell": true
+     }
+    ],
+    "gatewayAnswerSeenByThePage": {
+     "status": 401,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-security-policy",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "keep-alive",
+      "referrer-policy",
+      "server",
+      "strict-transport-security",
+      "transfer-encoding",
+      "x-content-type-options"
+     ],
+     "enforcedPolicyHeader": true,
+     "reportOnlyHeader": false,
+     "allEqualCell": true
+    }
+   }
+  }
+ },
+ "cellSet": {
+  "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+  "strict-transport-security": "max-age=31536000"
+ },
+ "valueScan": {
+  "collectedInMemory": 11,
+  "carriedAs": [
+   "cookie:__Host-spa-csrf",
+   "cookie:__Host-spa-session",
+   "query:code",
+   "query:code_challenge",
+   "query:id_token_hint",
+   "query:nonce",
+   "query:state",
+   "query:token",
+   "query:x-client-SKU",
+   "query:x-client-ver"
+  ],
+  "foundInThisFile": "none"
+ }
+}

@@ -1,0 +1,1772 @@
+{
+ "flow": {
+  "vite": {
+   "chromium": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "error event"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce)",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "script-src <- wasm-eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce) x2"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 1,
+      "text": "error @/orders/42:29: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/orders/42:29: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/orders/42:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 6,
+      "text": "error @/assets/index-<hash>.js:1: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "error @/nope.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/orders/42:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/api/echo/anything:0: Failed to load resource: the server responded with a status of 403 (Forbidden)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/nothing/here:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     }
+    ],
+    "pageErrors": []
+   },
+   "firefox": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "error event"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce) x2",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "script-src <- wasm-eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce) x2"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 3,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 3,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "warning: [JavaScript Warning: \"“127.0.0.1” has been classified as a bounce tracker. If it does not receive user activation within the next 3,600 seconds it will have its state purged.\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "pageErrors": []
+   },
+   "webkit": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "error event"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce) x2",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce) x2"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-corr.*,__Host-spa-nonce.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-csrf,__Host-spa-session]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 6,
+      "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 6,
+      "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 6,
+      "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 3,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "error @/nope.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/echo/anything:0: Failed to load resource: the server responded with a status of 403 (Forbidden)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/nothing/here:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     }
+    ],
+    "pageErrors": []
+   }
+  },
+  "webpack": {
+   "chromium": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/big.<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "not offered by stock webpack"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce)",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "script-src <- wasm-eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce)"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 2,
+      "text": "error @/orders/42:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:0: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+     },
+     {
+      "n": 3,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "error @/nope.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/echo/anything:0: Failed to load resource: the server responded with a status of 403 (Forbidden)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/nothing/here:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     }
+    ],
+    "pageErrors": []
+   },
+   "firefox": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/big.<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "not offered by stock webpack"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce) x2",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "script-src <- wasm-eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce)"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 3,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 3,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2\"]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42?tab=<v>\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "warning: [JavaScript Warning: \"“127.0.0.1” has been classified as a bounce tracker. If it does not receive user activation within the next 3,600 seconds it will have its state purged.\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "pageErrors": []
+   },
+   "webkit": {
+    "coldDeepLink": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "url": "/orders/42?tab=notes",
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "probesNotTrue": {
+      "styleElementByScript": false,
+      "styleAttributeByScript": false,
+      "newFunction": "threw EvalError",
+      "wasmInstantiate": "threw CompileError",
+      "smallImageUrlKind": "data:",
+      "smallImage": "error",
+      "bigImageUrlKind": "/assets/big.<hash>.png",
+      "bigImage": "loaded",
+      "blobWorker": "error event",
+      "fileWorker": "answered",
+      "bundlerInlineWorker": "not offered by stock webpack"
+     },
+     "violationEvents": [
+      "font-src <- data (enforce) x2",
+      "img-src <- data (enforce) x2",
+      "script-src <- eval (enforce)",
+      "style-src-attr <- inline (enforce)",
+      "style-src-elem <- inline (enforce)",
+      "worker-src <- blob (enforce)"
+     ],
+     "cellSaw": [
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ],
+     "frontServed": [
+      "/orders/42 -> 200 index.html"
+     ]
+    },
+    "pathsTheFrontAnswersItself": {
+     "missingWithExtension": {
+      "status": 404,
+      "code": null,
+      "type": "text/plain"
+     },
+     "pathWithoutExtension": {
+      "status": 200,
+      "code": null,
+      "type": "text/html"
+     }
+    },
+    "signIn": {
+     "landed": "/orders/42?tab=notes#line-3",
+     "spaSawFirst": [
+      {
+       "first": "session"
+      }
+     ],
+     "cookies": [
+      {
+       "name": "__Host-spa-session",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Lax",
+       "session": true
+      },
+      {
+       "name": "__Host-spa-csrf",
+       "path": "/",
+       "secure": true,
+       "httpOnly": true,
+       "sameSite": "Strict",
+       "session": true
+      }
+     ],
+     "cellSaw": [
+      "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-corr.*,__Host-spa-nonce.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]"
+     ]
+    },
+    "calls": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ]
+     },
+     "get": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "post": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "postWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "unknownApi": {
+      "status": 404,
+      "code": "unknown_api",
+      "type": "application/problem+json"
+     },
+     "cellSaw": [
+      "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /api/orders/whoami -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "POST /api/echo/anything -> 200  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "POST /api/echo/anything -> 403  code=csrf_failed  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /api/nothing/here -> 404  code=unknown_api  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]"
+     ]
+    },
+    "logout": {
+     "landed": "/",
+     "cookiesAfter": [],
+     "sessionAfter": null,
+     "cellSaw": [
+      "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-csrf,__Host-spa-session]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+      "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+      "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+     ]
+    },
+    "console": [
+     {
+      "n": 6,
+      "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 6,
+      "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 4,
+      "text": "error @/orders/42:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 3,
+      "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 3,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "error @/nope.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/echo/anything:0: Failed to load resource: the server responded with a status of 403 (Forbidden)"
+     },
+     {
+      "n": 1,
+      "text": "error @/api/nothing/here:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     }
+    ],
+    "pageErrors": []
+   }
+  }
+ },
+ "relativeBase": {
+  "vite base ./": {
+   "chromium": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/index-<hash>.css -> 200",
+      "/assets/index-<hash>.js -> 200",
+      "/assets/big-<hash>.png -> 200",
+      "/assets/big-<hash>.woff2 -> 200",
+      "/assets/worker-<hash>.js -> 200",
+      "/assets/lazy-<hash>.css -> 200",
+      "/assets/lazy-<hash>.js -> 200"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+      },
+      {
+       "n": 2,
+       "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+      },
+      {
+       "n": 2,
+       "text": "error @/assets/index-<hash>.js:1: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      },
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": false,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/orders/bff-client.js -> 404",
+      "/orders/assets/index-<hash>.css -> 404",
+      "/orders/assets/index-<hash>.js -> 404"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/bff-client.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: Refused to execute script from 'https://app1.spa-poc.test:8443/orders/bff-client.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled."
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:29: Refused to apply style from 'https://app1.spa-poc.test:8443/orders/assets/index-<hash>.css' because its MIME type ('text/plain') is not a supported stylesheet MIME type, and strict MIME checking is enabled."
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/assets/index-<hash>.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      }
+     ]
+    }
+   },
+   "firefox": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/index-<hash>.css -> 200",
+      "/assets/index-<hash>.js -> 200",
+      "/assets/big-<hash>.png -> 200",
+      "/assets/big-<hash>.woff2 -> 200",
+      "/assets/worker-<hash>.js -> 200",
+      "/favicon.svg -> 200",
+      "/assets/lazy-<hash>.css -> 200",
+      "/assets/lazy-<hash>.js -> 200"
+     ],
+     "console": [
+      {
+       "n": 2,
+       "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+      },
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": false,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/orders/bff-client.js -> 404",
+      "/orders/assets/index-<hash>.css -> 404",
+      "/orders/assets/index-<hash>.js -> 404",
+      "/orders/favicon.svg -> 404"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: [JavaScript Error: \"The resource from “https://app1.spa-poc.test:8443/orders/bff-client.js” was blocked due to MIME type (“text/plain”) mismatch (X-Content-Type-Options: nosniff).\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "warning @/orders/42:7: [JavaScript Warning: \"Loading failed for the <script> with source “https://app1.spa-poc.test:8443/orders/bff-client.js”.\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 7}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: [JavaScript Error: \"The resource from “https://app1.spa-poc.test:8443/orders/assets/index-<hash>.css” was blocked due to MIME type (“text/plain”) mismatch (X-Content-Type-Options: nosniff).\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: [JavaScript Error: \"Loading module from “https://app1.spa-poc.test:8443/orders/assets/index-<hash>.js” was blocked because of a disallowed MIME type (“text/plain”).\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "warning @/orders/42:8: [JavaScript Warning: \"Loading failed for the module with source “https://app1.spa-poc.test:8443/orders/assets/index-<hash>.js”.\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 8}]"
+      }
+     ]
+    }
+   },
+   "webkit": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/index-<hash>.js -> 200",
+      "/assets/index-<hash>.css -> 200",
+      "/assets/big-<hash>.png -> 200",
+      "/assets/big-<hash>.woff2 -> 200",
+      "/assets/worker-<hash>.js -> 200",
+      "/assets/lazy-<hash>.js -> 200",
+      "/assets/lazy-<hash>.css -> 200"
+     ],
+     "console": [
+      {
+       "n": 2,
+       "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+      },
+      {
+       "n": 2,
+       "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+      },
+      {
+       "n": 2,
+       "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+      },
+      {
+       "n": 2,
+       "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+      },
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": false,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/orders/bff-client.js -> 404",
+      "/orders/assets/index-<hash>.js -> 404",
+      "/orders/assets/index-<hash>.css -> 404"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/bff-client.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      },
+      {
+       "n": 1,
+       "text": "error: Refused to execute https://app1.spa-poc.test:8443/orders/bff-client.js as script because \"X-Content-Type-Options: nosniff\" was given and its Content-Type is not a script MIME type."
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/assets/index-<hash>.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/assets/index-<hash>.css:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      }
+     ]
+    }
+   }
+  },
+  "webpack publicPath auto": {
+   "chromium": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/main.<hash>.css -> 200",
+      "/assets/main.<hash>.js -> 200",
+      "/assets/big.<hash>.png -> 200",
+      "/assets/big.<hash>.woff2 -> 200",
+      "/assets/408.<hash>.js -> 200",
+      "/assets/480.<hash>.css -> 200",
+      "/assets/480.<hash>.js -> 200"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+      },
+      {
+       "n": 2,
+       "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:0: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      },
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/bff-client.js -> 200",
+      "/orders/assets/main.<hash>.css -> 404",
+      "/orders/assets/main.<hash>.js -> 404"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: Refused to apply style from 'https://app1.spa-poc.test:8443/orders/assets/main.<hash>.css' because its MIME type ('text/plain') is not a supported stylesheet MIME type, and strict MIME checking is enabled."
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/assets/main.<hash>.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: Refused to execute script from 'https://app1.spa-poc.test:8443/orders/assets/main.<hash>.js' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled."
+      }
+     ]
+    }
+   },
+   "firefox": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/main.<hash>.css -> 200",
+      "/assets/main.<hash>.js -> 200",
+      "/assets/big.<hash>.png -> 200",
+      "/assets/big.<hash>.woff2 -> 200",
+      "/assets/408.<hash>.js -> 200",
+      "/favicon.svg -> 200",
+      "/assets/480.<hash>.css -> 200",
+      "/assets/480.<hash>.js -> 200"
+     ],
+     "console": [
+      {
+       "n": 2,
+       "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+      },
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2\"]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/bff-client.js -> 200",
+      "/orders/assets/main.<hash>.js -> 404",
+      "/orders/assets/main.<hash>.css -> 404",
+      "/favicon.svg -> 200"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: [JavaScript Error: \"The resource from “https://app1.spa-poc.test:8443/orders/assets/main.<hash>.css” was blocked due to MIME type (“text/plain”) mismatch (X-Content-Type-Options: nosniff).\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/42:0: [JavaScript Error: \"The resource from “https://app1.spa-poc.test:8443/orders/assets/main.<hash>.js” was blocked due to MIME type (“text/plain”) mismatch (X-Content-Type-Options: nosniff).\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+      },
+      {
+       "n": 1,
+       "text": "warning @/orders/42:1: [JavaScript Warning: \"Loading failed for the <script> with source “https://app1.spa-poc.test:8443/orders/assets/main.<hash>.js”.\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 1}]"
+      }
+     ]
+    }
+   },
+   "webkit": {
+    "atTheRoot": {
+     "documentStatus": 200,
+     "fixtureRan": true,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/ -> 200",
+      "/bff-client.js -> 200",
+      "/assets/main.<hash>.js -> 200",
+      "/assets/main.<hash>.css -> 200",
+      "/assets/big.<hash>.png -> 200",
+      "/assets/big.<hash>.woff2 -> 200",
+      "/assets/408.<hash>.js -> 200",
+      "/assets/480.<hash>.css -> 200",
+      "/assets/480.<hash>.js -> 200"
+     ],
+     "console": [
+      {
+       "n": 2,
+       "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+      },
+      {
+       "n": 2,
+       "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+      },
+      {
+       "n": 2,
+       "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+      },
+      {
+       "n": 1,
+       "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+      },
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+      }
+     ]
+    },
+    "atADeepLink": {
+     "documentStatus": 200,
+     "fixtureRan": false,
+     "referenceClientOnThePage": true,
+     "frontAnswered": [
+      "/orders/42 -> 200",
+      "/bff-client.js -> 200",
+      "/orders/assets/main.<hash>.js -> 404",
+      "/orders/assets/main.<hash>.css -> 404"
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/orders/assets/main.<hash>.js:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      },
+      {
+       "n": 1,
+       "text": "error: Refused to execute https://app1.spa-poc.test:8443/orders/assets/main.<hash>.js as script because \"X-Content-Type-Options: nosniff\" was given and its Content-Type is not a script MIME type."
+      },
+      {
+       "n": 1,
+       "text": "error @/orders/assets/main.<hash>.css:0: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "computedWithoutProvider": {
+  "chromium": {
+   "signInThenLogout": {
+    "laid": {
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+    },
+    "signInLanded": "/orders/42",
+    "afterLogoutTheBrowserRestsOn": "/orders/42",
+    "cookiesAfter": [],
+    "cellSaw": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]"
+    ],
+    "consoleAtLogout": [
+     {
+      "n": 1,
+      "text": "error @/bff-client.js:191: Sending form data to 'https://app1.spa-poc.test:8443/bff/logout' violates the following Content Security Policy directive: \"form-action 'self'\". The request has been blocked.\n"
+     }
+    ],
+    "failedRequests": [
+     {
+      "method": "POST",
+      "url": "https://app1.spa-poc.test:8443/bff/logout",
+      "failure": "net::ERR_ABORTED"
+     }
+    ]
+   }
+  },
+  "firefox": {
+   "signInThenLogout": {
+    "laid": {
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+    },
+    "signInLanded": "/orders/42",
+    "afterLogoutTheBrowserRestsOn": "/",
+    "cookiesAfter": [],
+    "cellSaw": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "consoleAtLogout": [
+     {
+      "n": 1,
+      "text": "warning: [JavaScript Warning: \"“127.0.0.1” has been classified as a bounce tracker. If it does not receive user activation within the next 3,600 seconds it will have its state purged.\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "failedRequests": []
+   }
+  },
+  "webkit": {
+   "signInThenLogout": {
+    "laid": {
+     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+    },
+    "signInLanded": "/orders/42",
+    "afterLogoutTheBrowserRestsOn": "/orders/42",
+    "cookiesAfter": [],
+    "cellSaw": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-csrf,__Host-spa-session]  set-cookie=[__Host-spa-csrf,__Host-spa-session]"
+    ],
+    "consoleAtLogout": [
+     {
+      "n": 1,
+      "text": "error: Refused to load http://127.0.0.1:<port>/endsession?post_logout_redirect_uri=<v>&id_token_hint=<v>&state=<v>&x-client-SKU=<v>&x-client-ver=<v> because it does not appear in the form-action directive of the Content Security Policy."
+     }
+    ],
+    "failedRequests": [
+     {
+      "method": "GET",
+      "url": "https://app1.spa-poc.test:8443/bff/login ?[returnUrl]",
+      "failure": "Frame load interrupted"
+     },
+     {
+      "method": "POST",
+      "url": "https://app1.spa-poc.test:8443/bff/logout",
+      "failure": "cancelled"
+     }
+    ]
+   }
+  }
+ },
+ "valueScan": {
+  "collectedInMemory": 72,
+  "carriedAs": [
+   "console:id_token_hint",
+   "console:state",
+   "console:x-client-SKU",
+   "console:x-client-ver",
+   "cookie:__Host-spa-csrf",
+   "cookie:__Host-spa-session",
+   "query:code",
+   "query:code_challenge",
+   "query:id_token_hint",
+   "query:nonce",
+   "query:state"
+  ],
+  "foundInThisFile": "none"
+ }
+}

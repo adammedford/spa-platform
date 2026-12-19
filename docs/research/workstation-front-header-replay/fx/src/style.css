@@ -1,0 +1,7 @@
+.probe-css { color: rgb(1, 2, 3); }
+.probe-bg-small { background-image: url('./small.png'); }
+.probe-bg-big { background-image: url('./big.png'); }
+@font-face { font-family: RigSmall; src: url('./small.woff2') format('woff2'); }
+@font-face { font-family: RigBig; src: url('./big.woff2') format('woff2'); }
+.probe-font-small { font-family: RigSmall, serif; }
+.probe-font-big { font-family: RigBig, serif; }

@@ -1,0 +1,886 @@
+{
+ "unreachableAtStart": {
+  "refuse": {
+   "chromium": {
+    "whileUnreachable": {
+     "documentStatus": 503,
+     "laid": [],
+     "page": {
+      "title": "front: no header set",
+      "text": "The front holds no response-header set The cell did not answer, and the front serves nothing without the set it replays. Start the cell, or the tunnel to it, an",
+      "state": null
+     },
+     "spaSawFirst": null,
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/:0: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 17,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "503 for /: no header set is held",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   },
+   "firefox": {
+    "whileUnreachable": {
+     "documentStatus": 503,
+     "laid": [],
+     "page": {
+      "title": "front: no header set",
+      "text": "The front holds no response-header set The cell did not answer, and the front serves nothing without the set it replays. Start the cell, or the tunnel to it, an",
+      "state": null
+     },
+     "spaSawFirst": null,
+     "console": []
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 10,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "503 for /: no header set is held",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "503 for /favicon.ico: no header set is held",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   },
+   "webkit": {
+    "whileUnreachable": {
+     "documentStatus": 503,
+     "laid": [],
+     "page": {
+      "title": "front: no header set",
+      "text": "The front holds no response-header set The cell did not answer, and the front serves nothing without the set it replays. Start the cell, or the tunnel to it, an",
+      "state": null
+     },
+     "spaSawFirst": null,
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/:0: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 12,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "503 for /: no header set is held",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   }
+  },
+  "bare": {
+   "chromium": {
+    "whileUnreachable": {
+     "documentStatus": 200,
+     "laid": [],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+      }
+     ]
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 17,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=bare",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "served / with no header set: none is held",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x14)",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x8)",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   },
+   "firefox": {
+    "whileUnreachable": {
+     "documentStatus": 200,
+     "laid": [],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+      },
+      {
+       "n": 1,
+       "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+      }
+     ]
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 304,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 10,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=bare",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "served / with no header set: none is held",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x12)",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x11)",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   },
+   "webkit": {
+    "whileUnreachable": {
+     "documentStatus": 200,
+     "laid": [],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_reload": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig no session hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big { \"cssIm",
+      "state": "no session"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ],
+     "consoleLines": 12,
+     "reportsRaisedOnThisDocument": true
+    },
+    "frontPrinted": [
+     "the cell did not answer (ECONNREFUSED) at start; no copy is held",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=bare",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held",
+     "served / with no header set: none is held",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x12)",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "the cell did not answer (ECONNREFUSED) at the first request with no copy; no copy is held (x10)",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ]
+   }
+  }
+ },
+ "unreachableLater": {
+  "hold": {
+   "chromium": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": [
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+      },
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+      },
+      {
+       "n": 1,
+       "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+      },
+      {
+       "n": 1,
+       "text": "error @/api/orders/whoami:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   },
+   "firefox": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 304,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": []
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   },
+   "webkit": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      },
+      {
+       "n": 1,
+       "text": "error @/api/orders/whoami:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   }
+  },
+  "document": {
+   "chromium": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+      },
+      {
+       "n": 2,
+       "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+      },
+      {
+       "n": 1,
+       "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+      },
+      {
+       "n": 1,
+       "text": "error @/api/orders/whoami:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=document onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at a document request; the copy held is kept",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   },
+   "firefox": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 304,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": []
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=document onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at a document request; the copy held is kept",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   },
+   "webkit": {
+    "reloadWhileUnreachable": {
+     "documentStatus": 200,
+     "laid": [
+      "content-security-policy-report-only",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "strict-transport-security"
+     ],
+     "page": {
+      "title": "replay rig",
+      "text": "replay rig session read failed hot-v1 css import css hot style element style attribute cssom property adopted sheet lazy css bg small bg big font small font big",
+      "state": "session read failed"
+     },
+     "spaSawFirst": [
+      {
+       "first": "error: GET /bff/session answered 502"
+      }
+     ],
+     "aCallThroughTheReferenceClient": {
+      "status": 502,
+      "code": null,
+      "type": "text/plain"
+     },
+     "console": [
+      {
+       "n": 1,
+       "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      },
+      {
+       "n": 1,
+       "text": "error @/api/orders/whoami:0: Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+      }
+     ]
+    },
+    "afterTheCellIsBack_noReload": {
+     "sessionRead": null
+    },
+    "frontPrinted": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=document onMissing=refuse",
+     "the cell did not answer (ECONNREFUSED) at a document request; the copy held is kept",
+     "502 for /bff/session: the cell did not answer (ECONNREFUSED)",
+     "502 for /api/orders/whoami: the cell did not answer (ECONNREFUSED)"
+    ]
+   }
+  }
+ },
+ "policyChanged": {
+  "hold": {
+   "chromium": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set differs from the copy held; the copy is kept (refresh: hold)"
+    ]
+   },
+   "firefox": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set differs from the copy held; the copy is kept (refresh: hold)"
+    ]
+   },
+   "webkit": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set differs from the copy held; the copy is kept (refresh: hold)"
+    ]
+   }
+  },
+  "passive": {
+   "chromium": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, the cell's answer to GET /bff/session, passing through -> 401"
+    ]
+   },
+   "firefox": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, the cell's answer to GET /bff/session, passing through -> 401"
+    ]
+   },
+   "webkit": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, the cell's answer to GET /bff/session, passing through -> 401"
+    ]
+   }
+  },
+  "document": {
+   "chromium": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, own HEAD / -> 401"
+    ]
+   },
+   "firefox": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, own HEAD / -> 401"
+    ]
+   },
+   "webkit": {
+    "before": {
+     "imgSrcOnTheDocument": "'self'",
+     "theDataImage": "error"
+    },
+    "change": {
+     "outcome": "Swapped",
+     "entryCsp": {
+      "img-src": [
+       "data:"
+      ]
+     },
+     "imgSrcTheCellNowSends": "'self' data:"
+    },
+    "firstReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "secondReloadAfterTheChange": {
+     "imgSrcOnTheDocument": "'self' data:",
+     "theDataImage": "loaded"
+    },
+    "frontPrintedAfterTheChange": [
+     "the cell's header set changed (content-security-policy): the copy is replaced, own HEAD / -> 401"
+    ]
+   }
+  }
+ },
+ "entryAfterTheRun": "no csp member",
+ "vite": [
+  "  VITE v8.4.4  ready in 98 ms",
+  "  ➜  Local:   http://127.0.0.1:5173/",
+  "11:48:24 PM [vite] (client) page reload dist-vite/index.html"
+ ],
+ "valueScan": {
+  "collectedInMemory": 1,
+  "carriedAs": [
+   "query:token"
+  ],
+  "foundInThisFile": "none"
+ }
+}

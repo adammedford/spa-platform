@@ -1,0 +1,2795 @@
+{
+ "vite-dev-report-only": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 17,
+    "byType": {
+     "info": 8,
+     "warning": 8,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "info @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:59: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x4",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 10,
+    "byType": {
+     "error": 10
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x4",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 12,
+    "byType": {
+     "error": 12
+    },
+    "grouped": [
+     {
+      "n": 4,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 5,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x4",
+    "worker-src <- blob (report) x2"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  }
+ },
+ "vite-dev-enforced": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": false,
+    "hotCssImport": false,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": false
+   },
+   "console": {
+    "lines": 7,
+    "byType": {
+     "error": 7
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x4",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": false,
+    "hotCssImport": false,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": false
+   },
+   "console": {
+    "lines": 8,
+    "byType": {
+     "error": 8
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x4",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": false,
+    "hotCssImport": false,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": false
+   },
+   "console": {
+    "lines": 7,
+    "byType": {
+     "error": 7
+    },
+    "grouped": [
+     {
+      "n": 5,
+      "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x4",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  }
+ },
+ "vite-dev-no-policy": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 9,
+    "byType": {
+     "warning": 8,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 2,
+    "byType": {
+     "error": 2
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "/src/small.png",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/src/big.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 1,
+    "byType": {
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  }
+ },
+ "webpack-dev-report-only": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 72,
+    "byType": {
+     "info": 63,
+     "warning": 8,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "info @/main.js:303: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:270: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:281: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:292: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:391: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:248: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:259: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:314: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:358: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:325: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:336: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:369: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:402: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:413: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:347: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:380: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:424: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:435: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:446: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:457: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:468: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:479: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/node_modules/webpack-dev-middleware/client/clients/WebSocketClient.js:71: Connecting to 'ws://127.0.0.1:<port>/ws' violates the following Content Security Policy directive: \"connect-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:172: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:193: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:84: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:95: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:139: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:106: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:128: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:117: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:150: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:29: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:62: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:40: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:51: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:226: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:204: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:237: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:215: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 3,
+      "text": "info @/node_modules/style-loader/dist/runtime/insertBySelector.js:31: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 3,
+      "text": "info @/node_modules/style-loader/dist/runtime/styleTagTransform.js:10: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:73: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:18: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:161: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:183: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: data:font/woff2;base64,<bytes>"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "info @/node_modules/webpack-dev-middleware/client/modules/logger/createConsoleLogger.cjs:11: [webpack-dev-server] connected"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:46: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:49: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:65: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:71: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:16: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:82: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "info @/src_lazy_js.js:37: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src_lazy_js.js:27: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src_lazy_js.js:17: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report) x47",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 67,
+    "byType": {
+     "error": 65,
+     "info": 2
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:304: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 304}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:271: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 271}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:282: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 282}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:293: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 293}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:392: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 392}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:249: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 249}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:260: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 260}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:315: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 315}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:359: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 359}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:326: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 326}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:337: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 337}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:370: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 370}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:403: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 403}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:414: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 414}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:348: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 348}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:381: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 381}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:425: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 425}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:436: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 436}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:447: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 447}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:458: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 458}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:469: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 469}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:480: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 480}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20282%20%3E%20eval:72: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (connect-src) at ws://127.0.0.1:<port>/ws because it violates the following directive: “connect-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/main.js line 282 > eval\" line: 72}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:173: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 173}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:194: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 194}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:85: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 85}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:96: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 96}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:140: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 140}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:107: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 107}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:129: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 129}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:118: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 118}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:151: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 151}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:30: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 30}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:63: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 63}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 41}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:52: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 52}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:227: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 227}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:205: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 205}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:238: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 238}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:216: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 216}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/main.js%20line%20107%20%3E%20eval:32: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js line 107 > eval\" line: 32}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/main.js%20line%20151%20%3E%20eval:11: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js line 151 > eval\" line: 11}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:74: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 74}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:19: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 19}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:162: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 162}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:184: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 184}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 2,
+      "text": "info @/node_modules/webpack-dev-middleware/client/modules/logger/createConsoleLogger.cjs:11: [webpack-dev-server] connected"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20184%20%3E%20eval:47: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js line 184 > eval\" line: 47}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20184%20%3E%20eval:50: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js line 184 > eval\" line: 50}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20184%20%3E%20eval:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js line 184 > eval\" line: 66}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20184%20%3E%20eval:72: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js line 184 > eval\" line: 72}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js%20line%20184%20%3E%20eval:17: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/main.js line 184 > eval\" line: 17}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src_lazy_js.js:38: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src_lazy_js.js\" line: 38}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src_lazy_js.js:28: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src_lazy_js.js\" line: 28}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src_lazy_js.js:18: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src_lazy_js.js\" line: 18}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report) x2",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report) x47",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 28,
+    "byType": {
+     "error": 22,
+     "warning": 3,
+     "info": 3
+    },
+    "grouped": [
+     {
+      "n": 3,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 3,
+      "text": "error: [Report Only] Refused to connect to ws://127.0.0.1:<port>/ws because it does not appear in the connect-src directive of the Content Security Policy."
+     },
+     {
+      "n": 3,
+      "text": "warning: [blocked] The page at https://app1.spa-poc.test:8443/ requested insecure content from ws://127.0.0.1:<port>/ws. This content was blocked and must\n"
+     },
+     {
+      "n": 8,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error: [Report Only] Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 2,
+      "text": "error: WebSocket connection failed: The page at https://app1.spa-poc.test:8443/ was blocked from connecting insecurely to ws://127.0.0.1:<port>/ws either because the protocol is insecure or the page is embedded from an insecure page."
+     },
+     {
+      "n": 1,
+      "text": "info: [webpack-dev-server] Disconnected!"
+     },
+     {
+      "n": 2,
+      "text": "info: [webpack-dev-server] Trying to reconnect..."
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "webpack-dev-enforced": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": "the fixture's probes did not finish",
+   "console": {
+    "lines": 0,
+    "byType": {},
+    "grouped": []
+   },
+   "pageErrors": [
+    "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: script-src 'self'\".\n"
+   ],
+   "violationEvents": [
+    "script-src <- eval (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": "the fixture's probes did not finish",
+   "console": {
+    "lines": 1,
+    "byType": {
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error @/main.js:304: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 304}]"
+     }
+    ]
+   },
+   "pageErrors": [
+    "call to eval() blocked by CSP"
+   ],
+   "violationEvents": [
+    "script-src <- eval (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": "the fixture's probes did not finish",
+   "console": {
+    "lines": 0,
+    "byType": {},
+    "grouped": []
+   },
+   "pageErrors": [
+    "Refused to evaluate a string as JavaScript because 'unsafe-eval' or 'trusted-types-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self'\".\n"
+   ],
+   "violationEvents": [
+    "script-src <- eval (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "webpack-dev-no-policy": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 11,
+    "byType": {
+     "warning": 8,
+     "info": 2,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: data:font/woff2;base64,<bytes>"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "info @/node_modules/webpack-dev-middleware/client/modules/logger/createConsoleLogger.cjs:11: [webpack-dev-server] connected"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 5,
+    "byType": {
+     "error": 3,
+     "info": 2
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 2,
+      "text": "info @/node_modules/webpack-dev-middleware/client/modules/logger/createConsoleLogger.cjs:11: [webpack-dev-server] connected"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2\"]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": []
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 8,
+    "byType": {
+     "warning": 3,
+     "error": 3,
+     "info": 2
+    },
+    "grouped": [
+     {
+      "n": 3,
+      "text": "warning: [blocked] The page at https://app1.spa-poc.test:8443/ requested insecure content from ws://127.0.0.1:<port>/ws. This content was blocked and must\n"
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 2,
+      "text": "error: WebSocket connection failed: The page at https://app1.spa-poc.test:8443/ was blocked from connecting insecurely to ws://127.0.0.1:<port>/ws either because the protocol is insecure or the page is embedded from an insecure page."
+     },
+     {
+      "n": 1,
+      "text": "info: [webpack-dev-server] Disconnected!"
+     },
+     {
+      "n": 1,
+      "text": "info: [webpack-dev-server] Trying to reconnect..."
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "webpack-dev-source-map-report-only": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 26,
+    "byType": {
+     "info": 17,
+     "warning": 8,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "info @/main.js:1803: Connecting to 'ws://127.0.0.1:<port>/ws' violates the following Content Security Policy directive: \"connect-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 3,
+      "text": "info @/main.js:575: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 3,
+      "text": "info @/main.js:709: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: data:font/woff2;base64,<bytes>"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:1339: [webpack-dev-server] connected"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:834: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:837: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:853: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:859: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:804: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:870: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 1,
+      "text": "info @/vendors-node_modules_webpack-dev-middleware_client_index_js_url_7B_22protocol_22_3A_22ws_3A_2-2140ec.js:353: [webpack-dev-server] connected"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 21,
+    "byType": {
+     "error": 19,
+     "info": 2
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error @/main.js:1804: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (connect-src) at ws://127.0.0.1:<port>/ws because it violates the following directive: “connect-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 1804}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/main.js:576: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 576}]"
+     },
+     {
+      "n": 3,
+      "text": "error @/main.js:710: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 710}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "info @/main.js:1339: [webpack-dev-server] connected"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/655d7791f04c357adbcc.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:835: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 835}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:838: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 838}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:854: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 854}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:860: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 860}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/main.js:805: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/main.js\" line: 805}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "info @/vendors-node_modules_webpack-dev-middleware_client_index_js_url_7B_22protocol_22_3A_22ws_3A_2-2140ec.js:353: [webpack-dev-server] connected"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report) x2",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report)"
+   ],
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 28,
+    "byType": {
+     "error": 22,
+     "warning": 3,
+     "info": 3
+    },
+    "grouped": [
+     {
+      "n": 3,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 3,
+      "text": "error: [Report Only] Refused to connect to ws://127.0.0.1:<port>/ws because it does not appear in the connect-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "warning @/main.js:1803: [blocked] The page at https://app1.spa-poc.test:8443/ requested insecure content from ws://127.0.0.1:<port>/ws. This content was blocked and must\n"
+     },
+     {
+      "n": 8,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error: [Report Only] Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 2,
+      "text": "warning: [blocked] The page at https://app1.spa-poc.test:8443/ requested insecure content from ws://127.0.0.1:<port>/ws. This content was blocked and must\n"
+     },
+     {
+      "n": 2,
+      "text": "error: WebSocket connection failed: The page at https://app1.spa-poc.test:8443/ was blocked from connecting insecurely to ws://127.0.0.1:<port>/ws either because the protocol is insecure or the page is embedded from an insecure page."
+     },
+     {
+      "n": 1,
+      "text": "info @/vendors-node_modules_webpack-dev-middleware_client_index_js_url_7B_22protocol_22_3A_22ws_3A_2-2140ec.js:500: [webpack-dev-server] Disconnected!"
+     },
+     {
+      "n": 2,
+      "text": "info @/vendors-node_modules_webpack-dev-middleware_client_index_js_url_7B_22protocol_22_3A_22ws_3A_2-2140ec.js:500: [webpack-dev-server] Trying to reconnect..."
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "vite-build-enforced": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "error event",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 12,
+    "byType": {
+     "error": 8,
+     "warning": 4
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "error @/assets/index-<hash>.js:1: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce)",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "error event",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 12,
+    "byType": {
+     "error": 12
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "error event",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 9,
+    "byType": {
+     "error": 9
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "vite-build-report-only": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 18,
+    "byType": {
+     "info": 9,
+     "warning": 8,
+     "error": 1
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: data:font/woff2;base64,<bytes>"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "info @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/assets/index-<hash>.js:1: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/assets/index-<hash>.js:1: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/assets/index-<hash>.js:1: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/assets/index-<hash>.js:1: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/assets/index-<hash>.js:1: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report)",
+    "worker-src <- blob (report) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 13,
+    "byType": {
+     "error": 13
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (report) x2",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report)",
+    "worker-src <- blob (report) x2"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy-report-only"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": true,
+    "styleAttributeByScript": true,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": true,
+    "wasmInstantiate": true,
+    "smallImageUrlKind": "data:",
+    "smallImage": "loaded",
+    "bigImageUrlKind": "/assets/<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "answered",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "answered",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 14,
+    "byType": {
+     "error": 14
+    },
+    "grouped": [
+     {
+      "n": 4,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 1,
+      "text": "error: [Report Only] Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 4,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report)",
+    "worker-src <- blob (report) x4"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "webpack-build-enforced": {
+  "chromium": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/big.<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 11,
+    "byType": {
+     "error": 7,
+     "warning": 4
+    },
+    "grouped": [
+     {
+      "n": 1,
+      "text": "error @/:0: Loading the font 'data:font/woff2;base64,<bytes>' violates the following Content Security Policy directive: \"font-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Loading the image 'data:image/png;base64,<bytes>' violates the following Content Security Policy directive: \"img-src 'self'\". The action has been blocked."
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2"
+     },
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:0: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:0: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce)",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "firefox": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/big.<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 11,
+    "byType": {
+     "error": 11
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+     },
+     {
+      "n": 1,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big.<hash>.woff2\"]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/assets/main.<hash>.js:1: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/main.<hash>.js\" line: 1}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  },
+  "webkit": {
+   "document": {
+    "status": 200,
+    "policyHeader": [
+     "content-security-policy"
+    ]
+   },
+   "probes": {
+    "cssImport": true,
+    "hotCssImport": true,
+    "styleElementByScript": false,
+    "styleAttributeByScript": false,
+    "cssomProperty": true,
+    "adoptedStyleSheet": true,
+    "newFunction": "threw EvalError",
+    "wasmInstantiate": "threw CompileError",
+    "smallImageUrlKind": "data:",
+    "smallImage": "error",
+    "bigImageUrlKind": "/assets/big.<hash>.png",
+    "bigImage": "loaded",
+    "blobWorker": "error event",
+    "nonAscii": true,
+    "bffClientGlobal": true,
+    "fileWorker": "answered",
+    "bundlerInlineWorker": "not offered by stock webpack",
+    "dynamicImport": true,
+    "dynamicImportCss": true
+   },
+   "console": {
+    "lines": 8,
+    "byType": {
+     "error": 8
+    },
+    "grouped": [
+     {
+      "n": 2,
+      "text": "error: Refused to load data:font/woff2;base64,<bytes> because it does not appear in the font-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: Refused to load data:image/png;base64,<bytes> because it does not appear in the img-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error: Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 1,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ]
+   },
+   "pageErrors": [],
+   "violationEvents": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "sockets": [],
+   "failedRequests": []
+  }
+ },
+ "valueScan": {
+  "collectedInMemory": 3,
+  "carriedAs": [
+   "query:token"
+  ],
+  "foundInThisFile": "none"
+ }
+}

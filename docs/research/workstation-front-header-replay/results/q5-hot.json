@@ -1,0 +1,1548 @@
+{
+ "vite-dev-report-only": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x6",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 39
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "script-src <- eval (report)",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x5",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 21
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x6",
+    "worker-src <- blob (report) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 24
+  }
+ },
+ "webpack-dev-report-only, socket on the page's origin": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200",
+     "/main.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 170
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200",
+     "/main.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report) x2",
+    "img-src <- data (report)",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 160
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/main.<hash>.hot-update.js -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 0,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-csrf",
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 59
+  }
+ },
+ "webpack-dev-report-only, socket on the page's origin, historyApiFallback": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200",
+     "/main.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 169
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/main.<hash>.hot-update.js -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report) x2",
+    "img-src <- data (report)",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 159
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/main.<hash>.hot-update.js -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ws",
+     "received": 0,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/ws",
+     "queryKeys": [],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-csrf",
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 58
+  }
+ },
+ "webpack-dev-report-only, socket setting at its default": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/main.<hash>.hot-update.json -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200",
+     "/main.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 172
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "applied in place",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/main.<hash>.hot-update.json -> 200",
+     "/<hash>.<hash>.hot-update.json -> 200",
+     "/main.<hash>.hot-update.js -> 200",
+     "/src_worker_js.<hash>.hot-update.js -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 7,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "ws://127.0.0.1:<port>/ws",
+     "received": 17,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report) x2",
+    "img-src <- data (report)",
+    "script-src <- eval (report) x49",
+    "script-src <- wasm-eval (report)",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x9",
+    "worker-src <- blob (report)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 162
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": false,
+    "theDeepLinkShowed": "Cannot GET /work",
+    "wentOnFromTheRoot": 200
+   },
+   "moduleEdit": "did not reach the page",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": []
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "connect-src <- ws://127.0.0.1:5174/ws (report)",
+    "font-src <- data (report)",
+    "img-src <- data (report) x2",
+    "style-src-attr <- inline (report)",
+    "style-src-elem <- inline (report) x7",
+    "worker-src <- blob (report) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 63
+  }
+ },
+ "vite-dev-enforced (contrast)": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": false
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x6",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 15
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": false
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x5",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 17
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": false
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": "applied in place",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 1,
+    "whatTheFrontServedForTheEdits": [
+     "/src/hot.js -> 200",
+     "/src/hot.css -> 200"
+    ]
+   },
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 3,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "upgradesAtTheFront": [
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    },
+    {
+     "path": "/",
+     "queryKeys": [
+      "token"
+     ],
+     "host": "app1.spa-poc.test:8443",
+     "cookieNames": [
+      "__Host-spa-session"
+     ],
+     "answer": "HTTP/1.1 101 Switching Protocols"
+    }
+   ],
+   "violationKinds": [
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce) x6",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 15
+  }
+ },
+ "webpack-dev-enforced, socket on the page's origin (contrast)": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": false,
+    "cssApplied": null
+   },
+   "moduleEdit": "did not reach the page",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": "unreadable",
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 0,
+    "whatTheFrontServedForTheEdits": []
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "script-src <- eval (enforce)"
+   ],
+   "pageErrors": [
+    "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: script-src 'self'\".\n"
+   ],
+   "consoleLines": 0
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": false,
+    "cssApplied": null
+   },
+   "moduleEdit": "did not reach the page",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": "unreadable",
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 0,
+    "whatTheFrontServedForTheEdits": []
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "script-src <- eval (enforce)"
+   ],
+   "pageErrors": [
+    "call to eval() blocked by CSP"
+   ],
+   "consoleLines": 1
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": false,
+    "cssApplied": null
+   },
+   "moduleEdit": "did not reach the page",
+   "styleEdit": "did not reach the page",
+   "after": {
+    "typedInputKept": true,
+    "stillSignedIn": "unreadable",
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 0,
+    "whatTheFrontServedForTheEdits": []
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "script-src <- eval (enforce)"
+   ],
+   "pageErrors": [
+    "Refused to evaluate a string as JavaScript because 'unsafe-eval' or 'trusted-types-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self'\".\n"
+   ],
+   "consoleLines": 0
+  }
+ },
+ "vite-build-enforced, vite build --watch": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 200,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/index-<hash>.js -> 200",
+     "/assets/index-<hash>.css -> 200",
+     "/assets/big-<hash>.png -> 200",
+     "/assets/big-<hash>.woff2 -> 200",
+     "/assets/worker-<hash>.js -> 200",
+     "/assets/lazy-<hash>.js -> 200",
+     "/assets/lazy-<hash>.css -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce)",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 34
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 200,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/index-<hash>.css -> 200",
+     "/assets/index-<hash>.js -> 200",
+     "/assets/big-<hash>.woff2 -> 200",
+     "/assets/big-<hash>.png -> 200",
+     "/assets/worker-<hash>.js -> 200",
+     "/assets/lazy-<hash>.js -> 200",
+     "/assets/lazy-<hash>.css -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 37
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 200,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/index-<hash>.js -> 200",
+     "/assets/index-<hash>.css -> 200",
+     "/assets/big-<hash>.png -> 200",
+     "/assets/big-<hash>.woff2 -> 200",
+     "/assets/worker-<hash>.js -> 200",
+     "/assets/lazy-<hash>.css -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce) x2"
+   ],
+   "pageErrors": [],
+   "consoleLines": 25
+  }
+ },
+ "webpack-build-enforced, webpack --watch": {
+  "chromium": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 300,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/main.<hash>.js -> 200",
+     "/assets/main.<hash>.css -> 200",
+     "/assets/big.<hash>.png -> 200",
+     "/assets/big.<hash>.woff2 -> 200",
+     "/assets/408.<hash>.js -> 200",
+     "/assets/480.<hash>.css -> 200",
+     "/assets/480.<hash>.js -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce)",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 31
+  },
+  "firefox": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 100,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/main.<hash>.css -> 200",
+     "/assets/main.<hash>.js -> 200",
+     "/assets/big.<hash>.woff2 -> 200",
+     "/assets/big.<hash>.png -> 200",
+     "/assets/408.<hash>.js -> 200",
+     "/assets/480.<hash>.css -> 200",
+     "/assets/480.<hash>.js -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "script-src <- wasm-eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 34
+  },
+  "webkit": {
+   "load": {
+    "documentStatus": 200,
+    "fixtureRan": true,
+    "cssApplied": true
+   },
+   "signIn": {
+    "landed": "/work?tab=1",
+    "theDeepLinkLoadedTheApp": true
+   },
+   "moduleEdit": {
+    "rebuiltWithinMs": 200,
+    "beforeAReload": "the page still shows the old module",
+    "afterAReload": "the page shows the new module",
+    "reloadStatus": 200,
+    "aNewPageInstance": true
+   },
+   "after": {
+    "typedInputKept": false,
+    "stillSignedIn": true,
+    "cellSawDuringTheEdits": [],
+    "sessionReadsDuringTheEdits": 2,
+    "whatTheFrontServedForTheEdits": [
+     "/work -> 200",
+     "/bff-client.js -> 200",
+     "/assets/main.<hash>.js -> 200",
+     "/assets/main.<hash>.css -> 200",
+     "/assets/big.<hash>.png -> 200",
+     "/assets/big.<hash>.woff2 -> 200",
+     "/assets/408.<hash>.js -> 200",
+     "/assets/480.<hash>.css -> 200",
+     "/assets/480.<hash>.js -> 200"
+    ]
+   },
+   "sockets": [],
+   "upgradesAtTheFront": [],
+   "violationKinds": [
+    "font-src <- data (enforce) x2",
+    "img-src <- data (enforce) x2",
+    "script-src <- eval (enforce)",
+    "style-src-attr <- inline (enforce)",
+    "style-src-elem <- inline (enforce)",
+    "worker-src <- blob (enforce)"
+   ],
+   "pageErrors": [],
+   "consoleLines": 22
+  }
+ },
+ "valueScan": {
+  "collectedInMemory": 124,
+  "carriedAs": [
+   "cookie:__Host-spa-csrf",
+   "cookie:__Host-spa-session",
+   "query:code",
+   "query:code_challenge",
+   "query:nonce",
+   "query:state",
+   "query:token",
+   "query:x-client-SKU",
+   "query:x-client-ver"
+  ],
+  "foundInThisFile": "none"
+ }
+}

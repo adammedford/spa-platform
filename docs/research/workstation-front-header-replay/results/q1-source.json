@@ -1,0 +1,2160 @@
+{
+ "partA": [
+  {
+   "request": "own HEAD /",
+   "status": 401,
+   "code": null,
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /",
+   "status": 401,
+   "code": "unauthenticated",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET / with Accept: text/html",
+   "status": 401,
+   "code": "unauthenticated",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /favicon.ico (a path with an extension)",
+   "status": 401,
+   "code": "unauthenticated",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /orders/42 (a deep link)",
+   "status": 401,
+   "code": "unauthenticated",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own OPTIONS /",
+   "status": 405,
+   "code": "method_not_allowed",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json",
+    "allow": "HEAD"
+   },
+   "headerNames": [
+    "allow",
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": "gate.method",
+    "status": "405",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /bff/session, no Sec-Fetch-Site (the ticket's refusal)",
+   "status": 403,
+   "code": "origin_rejected",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "bff",
+    "rule": "gate.fetch-site",
+    "status": "403",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /bff/login, no Sec-Fetch-*",
+   "status": 403,
+   "code": "origin_rejected",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "bff",
+    "rule": "gate.fetch-site",
+    "status": "403",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /api/orders/whoami, no Sec-Fetch-Site",
+   "status": 403,
+   "code": "origin_rejected",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "api",
+    "rule": "gate.fetch-site",
+    "status": "403",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /signout-oidc",
+   "status": 404,
+   "code": "not_found",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "callback",
+    "rule": "path.reserved",
+    "status": "404",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "own GET /healthz",
+   "status": 200,
+   "code": null,
+   "carriesTheSet": "0 of 6",
+   "set": {},
+   "otherHeaders": {},
+   "headerNames": [
+    "connection",
+    "content-length",
+    "date",
+    "server"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "health",
+    "rule": null,
+    "status": "200",
+    "app_id": null
+   }
+  },
+  {
+   "request": "own GET /readyz",
+   "status": 200,
+   "code": null,
+   "carriesTheSet": "0 of 6",
+   "set": {},
+   "otherHeaders": {
+    "content-type": "application/json"
+   },
+   "headerNames": [
+    "connection",
+    "content-type",
+    "date",
+    "server",
+    "transfer-encoding"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "health",
+    "rule": null,
+    "status": "200",
+    "app_id": null
+   }
+  },
+  {
+   "request": "own HEAD / for a host no entry names",
+   "status": 404,
+   "code": null,
+   "carriesTheSet": "0 of 6",
+   "set": {},
+   "otherHeaders": {
+    "content-type": "application/problem+json"
+   },
+   "headerNames": [
+    "connection",
+    "content-type",
+    "date",
+    "server"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "asset",
+    "rule": "host.unknown",
+    "status": "404",
+    "app_id": null
+   }
+  },
+  {
+   "request": "FORGED, for contrast: GET /bff/session with Sec-Fetch-Site: same-origin set by the sender",
+   "status": 401,
+   "code": "unauthenticated",
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "content-type": "application/problem+json",
+    "cache-control": "no-store"
+   },
+   "headerNames": [
+    "cache-control",
+    "connection",
+    "content-security-policy",
+    "content-type",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "referrer-policy",
+    "server",
+    "strict-transport-security",
+    "transfer-encoding",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [],
+   "requestLine": {
+    "route": "bff",
+    "rule": null,
+    "status": "401",
+    "app_id": "app1"
+   }
+  },
+  {
+   "request": "FORGED, for contrast: GET / with Sec-Fetch-Mode: navigate and Sec-Fetch-Dest: document set by the sender",
+   "status": 302,
+   "code": null,
+   "carriesTheSet": "6 of 6",
+   "set": {
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "strict-transport-security": "max-age=31536000"
+   },
+   "otherHeaders": {
+    "location": "http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]"
+   },
+   "headerNames": [
+    "connection",
+    "content-length",
+    "content-security-policy",
+    "cross-origin-opener-policy",
+    "cross-origin-resource-policy",
+    "date",
+    "location",
+    "referrer-policy",
+    "server",
+    "set-cookie",
+    "strict-transport-security",
+    "x-content-type-options"
+   ],
+   "setCookieNames": [
+    "__Host-spa-nonce.*",
+    "__Host-spa-corr.*"
+   ],
+   "requestLine": {
+    "route": "asset",
+    "rule": null,
+    "status": "302",
+    "app_id": "app1"
+   }
+  }
+ ],
+ "partB": {
+  "own HEAD / at start": {
+   "chromium": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "info @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:59: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     }
+    ],
+    "frontEvents": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "firefox": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 304,
+     "names": [
+      "connection",
+      "content-security-policy-report-only",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "frontEvents": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "webkit": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 8,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 10,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 4,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     }
+    ],
+    "frontEvents": [
+     "header set taken from the cell: own HEAD / -> 401, 6 headers",
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   }
+  },
+  "own HEAD / at the first document": {
+   "chromium": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "info @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:59: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "info @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "firefox": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 304,
+     "names": [
+      "connection",
+      "content-security-policy-report-only",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "webkit": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 8,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 10,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 4,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=own refresh=hold onMissing=refuse",
+     "header set taken from the cell: own HEAD / -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "HEAD / -> 401  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "asset 401 rule=null",
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   }
+  },
+  "ask first (the browser's own navigation sent on)": {
+   "chromium": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "afterSignIn": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "cookies": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ]
+    },
+    "cookiesInTheBrowser": [
+     "__Host-spa-session",
+     "__Host-spa-csrf"
+    ],
+    "console": [
+     {
+      "n": 8,
+      "text": "info @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "info @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "info @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "info @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "info @/src/probes.js:59: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 4,
+      "text": "info @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/orders/42:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=ask-first refresh=hold onMissing=refuse",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "header set taken from the cell: the browser's own navigation, sent on first -> 302, 6 headers",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "asked the cell first: GET /orders/42 -> 200",
+     "asked the cell first: GET /orders/42 -> 200"
+    ],
+    "cellSaw": [
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+     "GET /orders/42 -> 200  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]",
+     "GET /orders/42 -> 200  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+    ],
+    "requestLines": [
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "bff 302 rule=null",
+     "callback 302 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null"
+    ]
+   },
+   "firefox": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 304,
+     "names": [
+      "connection",
+      "content-security-policy-report-only",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "afterSignIn": {
+     "status": 304,
+     "names": [
+      "connection",
+      "content-security-policy-report-only",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "cookies": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ]
+    },
+    "cookiesInTheBrowser": [
+     "__Host-spa-session",
+     "__Host-spa-csrf"
+    ],
+    "console": [
+     {
+      "n": 8,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 4,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 4,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     },
+     {
+      "n": 4,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 4,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 4,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 4,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 4,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     },
+     {
+      "n": 2,
+      "text": "error @/orders/42:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/orders/42\" line: 0}]"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=ask-first refresh=hold onMissing=refuse",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "header set taken from the cell: the browser's own navigation, sent on first -> 302, 6 headers",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "asked the cell first: GET /orders/42 -> 200",
+     "asked the cell first: GET /orders/42 -> 200"
+    ],
+    "cellSaw": [
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+     "GET /orders/42 -> 200  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]",
+     "GET /orders/42 -> 200  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]"
+    ],
+    "requestLines": [
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "bff 302 rule=null",
+     "callback 302 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null"
+    ]
+   },
+   "webkit": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "afterSignIn": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     },
+     "cookies": [
+      "__Host-spa-session",
+      "__Host-spa-csrf"
+     ]
+    },
+    "cookiesInTheBrowser": [
+     "__Host-spa-session",
+     "__Host-spa-csrf"
+    ],
+    "console": [
+     {
+      "n": 15,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 10,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 8,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 10,
+      "text": "error @/orders/42:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=ask-first refresh=hold onMissing=refuse",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "header set taken from the cell: the browser's own navigation, sent on first -> 302, 6 headers",
+     "asked the cell first: GET / -> 302, dropped Set-Cookie [__Host-spa-nonce.*, __Host-spa-corr.*]",
+     "asked the cell first: GET /orders/42 -> 200",
+     "asked the cell first: GET /orders/42 -> 200"
+    ],
+    "cellSaw": [
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET / -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:<port>/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session,__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-corr.*,__Host-spa-nonce.*]  set-cookie=[__Host-spa-corr.*,__Host-spa-nonce.*,__Host-spa-session]",
+     "GET /orders/42 -> 200  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf]",
+     "GET /orders/42 -> 200  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]",
+     "GET /bff/session -> 200  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-csrf,__Host-spa-session]"
+    ],
+    "requestLines": [
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "asset 302 rule=null",
+     "bff 401 rule=null",
+     "bff 302 rule=null",
+     "callback 302 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null",
+     "asset 200 rule=null",
+     "bff 200 rule=null"
+    ]
+   }
+  },
+  "passive (taken from the first cell answer that passes through)": {
+   "chromium": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 2,
+      "text": "info @/@vite/client:1293: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/@vite/client:1297: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:40: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:43: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-<hash>'), or a nonce ('nonce-...') is required to enable inline execution. Note that hashes do not apply to event handlers, style attributes and javascript: navigations unless the 'unsafe-hashes' keyword is present. The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:59: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\".\n The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:65: Compiling or instantiating a WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script: \"script-src 'self'\". The policy is report-only, so the violation has been logged but no further action has been taken."
+     },
+     {
+      "n": 1,
+      "text": "info @/src/probes.js:76: Creating a worker from 'blob:https://app1.spa-poc.test:8443/<id>' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'worker-src' was not explicitly set, so 'script-src' is used as a fallback. The policy is report-only, so the violation has been logged but no further action has been taken."
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=passive refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "header set taken from the cell: the cell's answer to GET /bff/session, passing through -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "firefox": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 304,
+     "names": [
+      "connection",
+      "content-security-policy-report-only",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error @/@vite/client:1294: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1294}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/@vite/client:1298: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/@vite/client\" line: 1298}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:41: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 41}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:44: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 44}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:60: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 60}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/src/probes.js:66: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/src/probes.js\" line: 66}]"
+     },
+     {
+      "n": 1,
+      "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: (Report-Only policy) The page’s settings would block a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=passive refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "header set taken from the cell: the cell's answer to GET /bff/session, passing through -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "webkit": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-security-policy-report-only",
+      "content-type",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "date",
+      "etag",
+      "referrer-policy",
+      "strict-transport-security",
+      "vary",
+      "x-content-type-options"
+     ],
+     "set": {
+      "content-security-policy-report-only": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "cross-origin-opener-policy": "same-origin",
+      "cross-origin-resource-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000"
+     }
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     },
+     {
+      "n": 6,
+      "text": "error: The Content Security Policy 'default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' http://127.0.0.1:<port>' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header."
+     },
+     {
+      "n": 5,
+      "text": "error @/:0: [Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+     },
+     {
+      "n": 2,
+      "text": "error: [Report Only] Refused to load blob:https://app1.spa-poc.test:8443/<id> because it does not appear in the worker-src directive of the Content Security Policy."
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=passive refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "header set taken from the cell: the cell's answer to GET /bff/session, passing through -> 401, 6 headers"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   }
+  },
+  "none": {
+   "chromium": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {}
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/big.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: Failed to decode downloaded font: https://app1.spa-poc.test:8443/src/small.woff2"
+     },
+     {
+      "n": 4,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: -2051765101"
+     },
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=none refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "served / with no header set: none is held"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "firefox": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 304,
+     "names": [
+      "connection",
+      "date",
+      "vary"
+     ],
+     "set": {}
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/small.woff2\"]"
+     },
+     {
+      "n": 2,
+      "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/src/big.woff2\"]"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=none refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "served / with no header set: none is held"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   },
+   "webkit": {
+    "firstDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {},
+     "spaSawFirst": [
+      {
+       "first": "no session"
+      }
+     ]
+    },
+    "secondDocument": {
+     "status": 200,
+     "names": [
+      "cache-control",
+      "connection",
+      "content-length",
+      "content-type",
+      "date",
+      "etag",
+      "vary"
+     ],
+     "set": {}
+    },
+    "cookiesInTheBrowser": [],
+    "console": [
+     {
+      "n": 2,
+      "text": "error @/bff/session:0: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+     }
+    ],
+    "frontEvents": [
+     "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dev mode=report-only source=none refresh=hold onMissing=refuse",
+     "served / with no header set: none is held",
+     "served / with no header set: none is held"
+    ],
+    "cellSaw": [
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]",
+     "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+    ],
+    "requestLines": [
+     "bff 401 rule=null",
+     "bff 401 rule=null"
+    ]
+   }
+  }
+ },
+ "partASetsIdentical": {
+  "answersCarryingAllSix": 12,
+  "distinctValues": 1
+ },
+ "vite": [
+  "  VITE v8.4.4  ready in 178 ms",
+  "  ➜  Local:   http://127.0.0.1:5173/"
+ ],
+ "valueScan": {
+  "collectedInMemory": 21,
+  "carriedAs": [
+   "cookie:__Host-spa-csrf",
+   "cookie:__Host-spa-session",
+   "query:code",
+   "query:code_challenge",
+   "query:nonce",
+   "query:state",
+   "query:token",
+   "query:x-client-SKU",
+   "query:x-client-ver"
+  ],
+  "foundInThisFile": "none"
+ }
+}
