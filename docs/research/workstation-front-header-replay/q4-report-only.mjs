@@ -2,7 +2,7 @@
 // dev server serves, what each engine's console prints, for Vite and for webpack-dev-server.
 //   node q4-report-only.mjs [scenario ...]
 // The console is recorded in full (query values and loopback ports removed), identical lines counted.
-// securitypolicyviolation events are kept apart: a developer has no such listener, and they are here
+// securitypolicyviolation events are kept apart: an SPA author has no such listener, and they are here
 // only to say what the engine itself registered. Two controls stand beside the report-only runs:
 // the same dev page with the policy enforced, through the same Playwright channel, so that a silent
 // console can be told from a channel that carries nothing; and each bundler's build with the policy

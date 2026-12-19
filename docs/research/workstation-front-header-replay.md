@@ -61,7 +61,11 @@
    of answer read by raw socket and on all ten kinds a signed-in browser drew from the cell. The
    answers the set can be read from also carry headers the rig did not copy: `Content-Type`,
    `Cache-Control`, `Pragma`, `Expires`, `Allow`, `Server`, `Date`, and on the ask-first variant
-   `Location` and two `Set-Cookie` headers (section 2).
+   `Location` and two `Set-Cookie` headers. Of headers the front must not replay on its own
+   responses, the run shows one and leaves one open: the policy under its enforcing name on a
+   dev-served response stops webpack's dev page and strips Vite's of its CSS, and
+   `Strict-Transport-Security` was laid but its effect was not observed, because every browser
+   context ignored certificate errors (section 2).
 3. **An unreachable cell and a changed policy each have a visible and an invisible form, by the
    front's choice.** With no copy and the cell unreachable, a front that refuses shows a `503`
    page of its own until the cell is back, then serves on the next reload with no restart; a
@@ -109,7 +113,8 @@
 8. **Also found.** webpack-dev-server answers a deep link `404` at its defaults, so a sign-in
    that returns to a deep URL lands on "Cannot GET"; the three servers answer a missing file
    three different ways, none of them the asset endpoint's; and Chromium and WebKit print no
-   console line for an enforced `eval` or WebAssembly refusal (sections 4 and 7).
+   console line for an enforced `eval` or WebAssembly refusal when the script catches the
+   exception (sections 4 and 7).
 
 ## The rig, and every change it took
 
@@ -287,6 +292,29 @@ What copying any of these onto dev-served responses would do was not run. The as
 `Location` and `Set-Cookie` are the ones with a consequence that can be read without a run: they
 belong to a sign-in the front asked for and nobody will finish.
 
+**Any the front must not replay on its own responses.** The ticket asks. What the run can say of
+each:
+
+- **The policy, under its enforcing name, on a dev-served response.** Run as a contrast (sections
+  4 and 5): webpack-dev-server's page never starts, and Vite's dev page loses its imported
+  stylesheets and every edit to one. Under the report-only name it broke nothing.
+- **`Strict-Transport-Security`: laid, and its effect not observed.** It is the one header of the
+  six whose effect is meant to outlive the page: it tells the browser to hold a rule for the
+  app's host for a year. Every browser context here ignored certificate errors, and no step of
+  the run looked at whether an engine then kept the header, or at what a kept rule does to a
+  later plain-HTTP load of that host or to a front whose certificate the browser does not trust.
+  So the run neither clears it nor counts against it. It falls to the run under a trusted
+  certificate (#1899).
+- **`X-Content-Type-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`.** Laid on every dev-served and build-served response, they
+  broke no module, worker, dynamic import, hot update, sign-in or logout in this fixture. With
+  `nosniff` laid, the front's own `text/plain` `404` for a missing script or stylesheet is
+  refused by type, which is how section 6's relative-base failure reads in the console. The
+  fixture has no cross-origin resource, popup or opener to try the other three against.
+- **Beyond the six: nothing was copied.** Of what the source answers also carry, `Set-Cookie` and
+  `Location` are the two a front has a reason never to copy (above). `Cache-Control: no-store`
+  on dev-served modules was not run.
+
 **What the dev servers send of their own, and what the laying did to it.**
 
 | The dev server sent | Seen | After the front laid the set |
@@ -375,10 +403,14 @@ bundler finding saw; and under report-only it raised the `blob:` worker's event 
 
 **Is the channel blind?** No. The same dev page with the policy enforced, through the same
 Playwright channel, printed the inline-style and worker refusals at error level in all three
-engines, and the fixture's probes failed as the lines said. One silence is the engines' own:
-under enforcement Chromium and WebKit printed no console line for the refused `eval` or for the
-refused WebAssembly instantiation (the script got an `EvalError` and a `CompileError`); Firefox
-printed both. Chromium raised an event for each and WebKit for `eval` only.
+engines, and the fixture's probes failed as the lines said. One silence needs care: under
+enforcement Chromium and WebKit printed no console line for the refused `eval` or for the refused
+WebAssembly instantiation; Firefox printed both. Chromium raised an event for each and WebKit for
+`eval` only. The fixture catches both exceptions (an `EvalError` and a `CompileError`), so this
+is what a caught refusal looks like. Uncaught, the refusal is an exception: webpack-dev-server's
+enforced page died of one, and Playwright delivered its text on the page-error channel, not the
+console channel, in all three engines. A person's developer tools show an uncaught exception in
+the console; that view was not used here.
 
 **What the report says, against what the enforced build refuses.** Events per load, Chromium and
 Firefox (they agree but for the `data:` font, which Firefox counts twice). The fixture's own
@@ -629,12 +661,22 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
 | Item 5: eight scenarios in three engines | `q5-hot.mjs` | section 5; no phase failed |
 | Item 6: two builds through the whole flow, two relative-base builds, one computed-policy contrast, each in three engines | `q6-build.mjs` | section 6; no phase failed |
 
-- **How many times.** The saved results are one run of each script: the last, the six run one
-  after another once the rig had stopped changing. Each script had run before, in whole or in
-  part, while the rig was built; those runs were not saved and no count of them was kept, so
+- **How many times.** The saved results are one run of each script, the last: `q2` to `q6` one
+  after another between 23:48 and 23:58, then `q1` again at 23:59 after a last edit to it. By
+  the files' times, each saved result was written after the last change to its script, to
+  `lib.mjs` and to `front.mjs`; the scripts committed are byte for byte the ones that ran, apart
+  from one word in five comments changed on 2026-12-19. Each script had run before, in whole or
+  in part, while the rig was built; those runs were not saved and no count of them was kept, so
   nothing here rests on them. Every number in this finding was read back from the saved results
   on 2026-12-19. A second agent re-runs the rig before this is posted; that is still no more
   than two sessions running by hand.
+- **The README, followed once from a clean export.** On 2026-12-19 the committed rig was
+  exported with `git archive` into an empty directory, the README's steps 2 and 3 were followed
+  as written, and `q1-source.mjs` was run against the same running cell. Part A and every row of
+  part B came out as saved, console text aside, which was not compared. That run was on node
+  26.8.1; the saved results were made on node 22.22.0, as noted at the time. Which node a shell
+  finds on this workstation depends on whether `~/.local/bin` is ahead on its `PATH`. `q2` to
+  `q6` were not re-run from the clean export.
 - **What varies.** The bundler's own report counts are not constants of the bundler: one load of
   the webpack-dev-server page raised 47 `eval` reports and 7 `<style>` reports in
   `q4-report-only.mjs`, and a signed-in page that had been through hot updates raised 49 and 9 in
@@ -652,7 +694,10 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
   and from console lines), and none was found in a result. The check knows only the values a run
   met there, and only those of eight characters or more.
 
-**Read on 2026-12-18 at `ff37cff6`, not executed unless the table above says so.**
+**Read on 2026-12-18 at `ff37cff6`, not executed unless the table above says so.** Every cited
+line was checked again on 2026-12-19. Read for the first time on 2026-12-19: the header comment
+of `tools/scripts/tunnel.sh`, `docs/dependencies.md:30`, `contracts/support-statement.md:27`,
+`src/Platform.Hosting/Assets.cs:361-364` and the title of #1899.
 
 - `contracts/pipeline.md` (the stage table, lines 29-40), `contracts/request-gate.md` (rules by
   path, lines 22-35; rule ids), `contracts/http-contract.md` (reserved paths, lines 25-27;
@@ -689,6 +734,10 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
 - A cell that hangs instead of refusing a connection; a registry revision that removes the entry
   or drops a source; a held copy across a restart of the hermetic cell.
 - Copying any header of the cell's answer beyond the six.
+- What a browser does with the replayed `Strict-Transport-Security` (section 2): certificate
+  errors were ignored throughout.
+- A person's developer tools: every console line here is what Playwright's console and page-error
+  channels delivered, with Playwright's names for the levels.
 - An app with fragments, whose policy merges each fragment's additions; `app2`.
 - Stylesheet edits in the watched-build mode; a rebuild of anything but a fixture.
 - Report-only with a reporting directive, a gateway-sent report-only header, and how an engine

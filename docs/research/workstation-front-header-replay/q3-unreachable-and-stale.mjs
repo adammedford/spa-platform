@@ -1,4 +1,4 @@
-// Item 3 of #1900: what the front does, and what the developer sees, when the cell is unreachable at
+// Item 3 of #1900: what the front does, and what the SPA author sees, when the cell is unreachable at
 // start or later, and when the entry's policy changes while the front holds an older copy.
 //   node q3-unreachable-and-stale.mjs
 // The reach to the cell is a loopback relay this script can take down and bring back. The entry's

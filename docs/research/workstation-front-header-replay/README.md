@@ -29,10 +29,10 @@ lays it on what it serves itself.
 ## To run it
 
 ```bash
-REPO=<a clone at ff37cff6>           # origin/main on 2026-12-18
+REPO=<a checkout of research/workstation-front-header-replay>   # the rig and the patch are only on this branch
 SCRATCH=<an empty directory outside the repository>
 
-# 1. The cell, in a throwaway worktree.
+# 1. The cell, in a throwaway worktree at ff37cff6, the branch's base (origin/main on 2026-12-18).
 git -C "$REPO" worktree add --detach "$SCRATCH/cell" ff37cff6
 cd "$SCRATCH/cell" && git apply "$REPO/docs/research/workstation-front-header-replay/replay-cell.patch"
 dotnet build tests/e2e
@@ -75,6 +75,8 @@ Stop the cell with a signal when done, and remove the throwaway worktree.
   Core Foundation home (`CFFIXED_USER_HOME`) pointed at a scratch directory (`ffhome/`, made by the
   library), the launch the path-split rig found it to need on this workstation;
   `docs/dependencies.md` records the default launch's failure for the suite (#1411).
+- **Node.** The saved results were made on node 22.22.0. Steps 2 to 4 were followed once more from a
+  clean export of the committed rig on node 26.8.1, for `q1-source.mjs` only, with the same outcomes.
 - **Exit code.** A script exits 0 whether or not a phase failed: a failed phase is in the result
   as `"failed"`. Read the output.
 - **What a saved result never holds.** A cookie value, a token, an authorization code, a state or

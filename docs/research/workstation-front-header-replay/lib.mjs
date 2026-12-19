@@ -2,7 +2,7 @@
 // the reach to the cell (and can be taken down), the engines through the cell's routing proxy, the
 // bundlers, and observation that keeps header names and outcomes. Nothing is intercepted: no
 // page.route, no bypassCSP. The one thing added to a page is a listener for
-// securitypolicyviolation events, kept apart from the console because a developer has no such
+// securitypolicyviolation events, kept apart from the console because an SPA author has no such
 // listener.
 import fs from "node:fs";
 import path from "node:path";
@@ -153,7 +153,7 @@ export function watch(page) {
     request.response().then((response) => { if (response) entry.status = response.status(); }, () => {});
   });
   page.on("requestfailed", (request) => log.failed.push({ method: request.method(), url: shortUrl(request.url()), failure: request.failure()?.errorText }));
-  // `at` is the source position the engine attaches to the line, which a developer's console shows
+  // `at` is the source position the engine attaches to the line, which an SPA author's console shows
   // beside it: the file's path and the line, never a query.
   page.on("console", (message) => {
     if (message.type() === "debug") return;
@@ -187,7 +187,7 @@ export function grouped(lines) {
   return [...counts].map(([text, n]) => ({ n, text }));
 }
 
-// Violation events as "directive <- blocked (disposition)" with counts. For analysis, not what a developer sees.
+// Violation events as "directive <- blocked (disposition)" with counts. For analysis, not what an SPA author sees.
 export function violationSet(violations) {
   if (!Array.isArray(violations)) return violations;
   const counts = new Map();
