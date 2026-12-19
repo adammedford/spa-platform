@@ -1,5 +1,5 @@
 {
- "savedAtUtc": "2026-12-19T05:37:56.193Z",
+ "savedAtUtc": "2026-12-19T06:10:06.702Z",
  "label": "flow-debug",
  "devServerLogging": "DEBUG=vite:*",
  "whatWasLookedFor": {
@@ -51,9 +51,22 @@
     "chromium": 1,
     "firefox": 1,
     "webkit": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-nonce.*": {
+   "values": 6,
+   "searchedFor": 6,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2,
+    "firefox": 2,
+    "webkit": 2
+   }
+  },
+  "cookie pair __Host-spa-nonce.* (name=value, as a header carries it)": {
    "values": 6,
    "searchedFor": 6,
    "tooShortToSearchFor": 0,
@@ -71,9 +84,22 @@
     "chromium": 1,
     "firefox": 1,
     "webkit": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-corr.*": {
+   "values": 6,
+   "searchedFor": 6,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2,
+    "firefox": 2,
+    "webkit": 2
+   }
+  },
+  "cookie pair __Host-spa-corr.* (name=value, as a header carries it)": {
    "values": 6,
    "searchedFor": 6,
    "tooShortToSearchFor": 0,
@@ -184,7 +210,7 @@
    "label": "the dev server's log (its standard output and error)",
    "root": "/rig/run/front-flow-debug.log",
    "files": 1,
-   "bytes": 89838,
+   "bytes": 89839,
    "found": {
     "query parameter state on the provider's /authorize": [
      "front-flow-debug.log"
@@ -278,7 +304,7 @@
    "label": "this rig's saved results, the file this run just wrote among them",
    "root": "/rig/run/results",
    "files": 5,
-   "bytes": 277379,
+   "bytes": 278272,
    "found": {},
    "controlsFound": {
     "the cookie name __Host-spa-session (found means the file names the cookie)": [
@@ -294,9 +320,18 @@
   },
   {
    "label": "npm's logs",
-   "root": "/root/.npm/_logs",
+   "root": "~/.npm/_logs",
    "files": 2,
    "bytes": 41934,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the rest of the container user's home directory, outside the package caches (.npm, .nuget, .dotnet, .local): an engine's crash-report settings, shader and font caches, the NSS database, the cell's data-protection key ring",
+   "root": "~",
+   "files": 35,
+   "bytes": 2766890,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -305,7 +340,7 @@
    "label": "the container's temporary directory",
    "root": "/tmp",
    "files": 1105,
-   "bytes": 2448563,
+   "bytes": 2448579,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -323,7 +358,7 @@
    "label": "chromium's profile directory of this run (a browser's own store, not a log)",
    "root": "/rig/profiles",
    "files": 184,
-   "bytes": 3337538,
+   "bytes": 3337536,
    "found": {
     "query parameter state on the provider's /endsession": [
      "Default/Cache/Cache_Data/*",
@@ -331,6 +366,11 @@
      "segmentation_platform/ukm_db"
     ],
     "query parameter state on /signout-callback-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter id_token_hint on the provider's /endsession": [
      "Default/Cache/Cache_Data/*",
      "Default/History",
      "segmentation_platform/ukm_db"
@@ -359,16 +399,11 @@
      "Default/Cache/Cache_Data/*",
      "Default/History",
      "segmentation_platform/ukm_db"
-    ],
-    "query parameter id_token_hint on the provider's /endsession": [
-     "Default/Cache/Cache_Data/*",
-     "Default/History",
-     "segmentation_platform/ukm_db"
     ]
    },
    "controlsFound": {
     "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
-     "flow-debug-chromium-1797658632998-0/Default/Cache/Cache_Data/*"
+     "flow-debug-chromium-1797660563289-0/Default/Cache/Cache_Data/*"
     ]
    },
    "kindsFound": 8
@@ -376,13 +411,9 @@
   {
    "label": "firefox's profile directory of this run (a browser's own store, not a log)",
    "root": "/rig/profiles",
-   "files": 97,
-   "bytes": 33645941,
+   "files": 96,
+   "bytes": 33349411,
    "found": {
-    "query parameter id_token_hint on the provider's /endsession": [
-     "cache2/entries/*",
-     "places.sqlite"
-    ],
     "query parameter state on the provider's /endsession": [
      "cache2/entries/*",
      "places.sqlite"
@@ -410,11 +441,15 @@
     "query parameter state on /signin-oidc": [
      "cache2/entries/*",
      "places.sqlite"
+    ],
+    "query parameter id_token_hint on the provider's /endsession": [
+     "cache2/entries/*",
+     "places.sqlite"
     ]
    },
    "controlsFound": {
     "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
-     "flow-debug-firefox-1797658646677-1/cache2/entries/*"
+     "flow-debug-firefox-1797660577076-1/cache2/entries/*"
     ]
    },
    "kindsFound": 8

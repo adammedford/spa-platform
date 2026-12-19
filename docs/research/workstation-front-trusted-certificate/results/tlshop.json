@@ -1,9 +1,9 @@
 {
- "savedAtUtc": "2026-12-19T05:36:28.791Z",
+ "savedAtUtc": "2026-12-19T06:08:38.632Z",
  "cell": {
   "tls": "127.0.0.2:8443",
-  "gateway": "127.0.0.1:35281",
-  "provider": "127.0.0.1:44099",
+  "gateway": "127.0.0.1:37843",
+  "provider": "127.0.0.1:44919",
   "certificateSubject": "CN=rig cell leaf",
   "certificateIssuer": "CN=rig throwaway authority (estate)",
   "domain": "spa-poc.test",

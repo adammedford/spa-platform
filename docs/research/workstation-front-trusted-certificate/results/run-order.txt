@@ -8,4 +8,5 @@ flow.mjs (Chromium's resolver rule): exit 0; 0 line(s) saying FAILED
 control.mjs: exit 0; 0 line(s) saying FAILED
 compare.mjs: exit 0; 0 line(s) saying FAILED
 hsts.mjs: exit 0; 0 line(s) saying FAILED
+written.mjs: exit 0; 0 line(s) saying FAILED
 check-results.sh: exit 0; 0 line(s) saying FAILED

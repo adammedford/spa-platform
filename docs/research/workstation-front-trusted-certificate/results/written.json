@@ -1,0 +1,401 @@
+{
+ "savedAtUtc": "2026-12-19T06:12:18.068Z",
+ "since": "the cell's start (entry.sh), every file with a later modification time, on the container's own filesystem",
+ "files": 2305,
+ "places": {
+  "/etc/hosts": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/etc/ssl/certs/*": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/ms-playwright/chromium-1243/DEPENDENCIES_VALIDATED": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/ms-playwright/firefox-1543/DEPENDENCIES_VALIDATED": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/ms-playwright/webkit-2359/DEPENDENCIES_VALIDATED": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/*.mjs, /rig/front/* (the rig's own scripts, copied in by sync.sh)": {
+   "files": 10,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/node_modules/.vite/*": {
+   "files": 2,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/control-chromium-*/*": {
+   "files": 172,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/control-firefox-*/*": {
+   "files": 87,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/control-webkit-*/*": {
+   "files": 13,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/flow-chromium-*/*": {
+   "files": 184,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-debug-chromium-*/*": {
+   "files": 184,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-debug-firefox-*/*": {
+   "files": 96,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-debug-webkit-*/*": {
+   "files": 27,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-firefox-*/*": {
+   "files": 97,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-proxy-chromium-*/*": {
+   "files": 184,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-proxy-firefox-*/*": {
+   "files": 96,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-proxy-webkit-*/*": {
+   "files": 27,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-rules-chromium-*/*": {
+   "files": 184,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/flow-webkit-*/*": {
+   "files": 27,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/profiles/hsts-chromium-*/*": {
+   "files": 178,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/hsts-firefox-*/*": {
+   "files": 99,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/hsts-fresh-chromium-*/*": {
+   "files": 282,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/hsts-fresh-firefox-*/*": {
+   "files": 132,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/hsts-fresh-webkit-*/*": {
+   "files": 8,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/profiles/hsts-webkit-*/*": {
+   "files": 25,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/run/cell.log": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/run/front-flow*.log": {
+   "files": 4,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/run/front-flow*.seen.jsonl": {
+   "files": 4,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/run/front-hsts*.log": {
+   "files": 12,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/run/front-hsts*.seen.jsonl": {
+   "files": 12,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/run/front-tlshop*.log": {
+   "files": 6,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/run/front-tlshop*.seen.jsonl": {
+   "files": 6,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "/rig/run/results/*": {
+   "files": 13,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/rig/spa/* (the dev server's root: copied in by sync.sh, label.js rewritten for each hot update)": {
+   "files": 4,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/tmp/*": {
+   "files": 67,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "/var/cache/fontconfig/*": {
+   "files": 20,
+   "readByTheSearchOfAFlowRun": false
+  },
+  "~/.aspnet/DataProtection-Keys/*": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "~/.cache/dconf/*": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "~/.cache/gstreamer-1.0/*": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "~/.cache/mesa_shader_cache/*": {
+   "files": 31,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "~/.config/google-chrome-for-testing/*": {
+   "files": 1,
+   "readByTheSearchOfAFlowRun": true
+  },
+  "~/.pki/nssdb/*": {
+   "files": 2,
+   "readByTheSearchOfAFlowRun": true
+  }
+ },
+ "devServerLogs": {
+  "front-flow-debug.log": {
+   "bytes": 89839,
+   "linesNaming": {
+    "signin-oidc": 14,
+    "code=": 12,
+    "state=": 24,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-flow-proxy.log": {
+   "bytes": 620,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-flow-rules.log": {
+   "bytes": 416,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-flow.log": {
+   "bytes": 620,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-chromium-front-1.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-chromium-front-2.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-chromium-front-expired.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-chromium-front-other.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-firefox-front-1.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-firefox-front-2.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-firefox-front-expired.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-firefox-front-other.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-webkit-front-1.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-webkit-front-2.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-webkit-front-expired.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-hsts-webkit-front-other.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-0.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-1.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-2.log": {
+   "bytes": 1132,
+   "linesNaming": {
+    "signin-oidc": 1,
+    "code=": 1,
+    "state=": 1,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-3.log": {
+   "bytes": 1132,
+   "linesNaming": {
+    "signin-oidc": 1,
+    "code=": 1,
+    "state=": 1,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-4.log": {
+   "bytes": 263,
+   "linesNaming": {
+    "signin-oidc": 0,
+    "code=": 0,
+    "state=": 0,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  },
+  "front-tlshop-5.log": {
+   "bytes": 1314,
+   "linesNaming": {
+    "signin-oidc": 1,
+    "code=": 1,
+    "state=": 1,
+    "__Host-spa-": 0,
+    "cookie": 0
+   }
+  }
+ }
+}

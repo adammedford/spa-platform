@@ -1,5 +1,5 @@
 {
- "savedAtUtc": "2026-12-19T05:38:56.463Z",
+ "savedAtUtc": "2026-12-19T06:11:07.132Z",
  "label": "flow-rules",
  "devServerLogging": "the dev server's default (info)",
  "whatWasLookedFor": {
@@ -41,9 +41,20 @@
    "tooShortToSearchFor": 1,
    "valuesByEngine": {
     "chromium": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-nonce.*": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie pair __Host-spa-nonce.* (name=value, as a header carries it)": {
    "values": 2,
    "searchedFor": 2,
    "tooShortToSearchFor": 0,
@@ -57,9 +68,20 @@
    "tooShortToSearchFor": 1,
    "valuesByEngine": {
     "chromium": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-corr.*": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie pair __Host-spa-corr.* (name=value, as a header carries it)": {
    "values": 2,
    "searchedFor": 2,
    "tooShortToSearchFor": 0,
@@ -204,7 +226,7 @@
    "label": "this rig's saved results, the file this run just wrote among them",
    "root": "/rig/run/results",
    "files": 9,
-   "bytes": 473206,
+   "bytes": 475885,
    "found": {},
    "controlsFound": {
     "the text 'hmr update' the dev server prints for a hot update (found means the search read the dev server's log)": [
@@ -226,9 +248,18 @@
   },
   {
    "label": "npm's logs",
-   "root": "/root/.npm/_logs",
+   "root": "~/.npm/_logs",
    "files": 2,
    "bytes": 41934,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the rest of the container user's home directory, outside the package caches (.npm, .nuget, .dotnet, .local): an engine's crash-report settings, shader and font caches, the NSS database, the cell's data-protection key ring",
+   "root": "~",
+   "files": 35,
+   "bytes": 2766890,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -237,7 +268,7 @@
    "label": "the container's temporary directory",
    "root": "/tmp",
    "files": 1107,
-   "bytes": 2467451,
+   "bytes": 2467467,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -246,7 +277,7 @@
    "label": "the cell's own standard output (the gateway's log lines; not the workstation side)",
    "root": "/rig/run/cell.log",
    "files": 1,
-   "bytes": 195095,
+   "bytes": 195096,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -255,19 +286,19 @@
    "label": "chromium's profile directory of this run (a browser's own store, not a log)",
    "root": "/rig/profiles",
    "files": 184,
-   "bytes": 3337150,
+   "bytes": 3337151,
    "found": {
-    "query parameter id_token_hint on the provider's /endsession": [
-     "Default/Cache/Cache_Data/*",
-     "Default/History",
-     "segmentation_platform/ukm_db"
-    ],
     "query parameter state on the provider's /endsession": [
      "Default/Cache/Cache_Data/*",
      "Default/History",
      "segmentation_platform/ukm_db"
     ],
     "query parameter state on /signout-callback-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter id_token_hint on the provider's /endsession": [
      "Default/Cache/Cache_Data/*",
      "Default/History",
      "segmentation_platform/ukm_db"
@@ -300,7 +331,7 @@
    },
    "controlsFound": {
     "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
-     "flow-rules-chromium-1797658722119-0/Default/Cache/Cache_Data/*"
+     "flow-rules-chromium-1797660652715-0/Default/Cache/Cache_Data/*"
     ]
    },
    "kindsFound": 8

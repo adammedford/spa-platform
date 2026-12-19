@@ -16,7 +16,7 @@ step() { # label, then the command
   echo "===== $label"
   "$@" > "results/.last.out" 2>&1
   local code=$?
-  grep -E '^(== |  [A-Za-z0-9 ].*: (ran|FAILED|same|DIFFERS|NOT COMPARED)|no phase failed|FAILED|search: |check-results|   pattern)' results/.last.out | grep -v 'profile directory' | cut -c1-400
+  grep -E '^(== |  [A-Za-z0-9 ].*: (ran|FAILED|same|DIFFERS|NOT COMPARED)|no phase failed|FAILED|search: |check-results|   pattern|log front-| +[0-9]+  (searched|not searched))' results/.last.out | grep -v 'profile directory' | cut -c1-400
   echo "$label: exit $code; $(grep -c 'FAILED' results/.last.out) line(s) saying FAILED" >> "$order"
 }
 step "versions.mjs" ./run.sh versions.mjs
@@ -29,6 +29,7 @@ RIG_LABEL=flow-rules RIG_POINT=rules step "flow.mjs (Chromium's resolver rule)" 
 step "control.mjs" ./run.sh control.mjs
 step "compare.mjs" ./run.sh compare.mjs
 step "hsts.mjs" ./run.sh hsts.mjs
+step "written.mjs" ./run.sh written.mjs
 rm -f results/.last.out
 step "check-results.sh" ./check-results.sh
 rm -f results/.last.out

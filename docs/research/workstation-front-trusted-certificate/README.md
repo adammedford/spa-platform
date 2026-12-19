@@ -43,9 +43,10 @@ but `control.mjs`, which moves the line to `127.0.0.2` (the cell) and back. A se
 | `lib.mjs` | The driver's library: the dev server as a process, the engines on profile directories, the cell's control listener, and the search for values in what was written |
 | `notrust.mjs` | Item 1, engine side, the control: no store holds the authority |
 | `tlshop.mjs` | Item 1, front side: the hop to the cell with one setting changed per row |
-| `flow.mjs` | Items 1 to 5 and 8: the joined run, and the search of the workstation side's logs |
+| `flow.mjs` | Items 1 to 5 and 8: the joined run, and the search of the workstation side's logs for the values that run produced |
 | `control.mjs`, `compare.mjs` | Item 7: the same steps with no front, and the two arms side by side |
 | `hsts.mjs` | Item 6: the entry across a restart, and what a replaced certificate meets |
+| `written.mjs` | Item 8: what the container wrote since the cell started, by place, and which of it a run's search read; and, for every dev-server log left behind, how many lines name a callback, a query pair or a platform cookie |
 | `versions.mjs` | What the container holds |
 | `check-results.sh` | On the workstation: no saved result is shaped like a credential or holds a value where a name belongs, and nothing turns certificate checking off |
 | `results/` | What each script saved: header names, cookie names with their random tail cut, statuses, codes and outcomes, never a value. `run-order.txt` says how each script ended |
@@ -73,6 +74,7 @@ RIG_LABEL=flow-rules RIG_POINT=rules ./run.sh flow.mjs     # the name pointed by
 ./run.sh control.mjs                                       # results/control.json
 ./run.sh compare.mjs                                       # results/compare.json (needs flow.json and control.json)
 ./run.sh hsts.mjs                                          # results/hsts.json
+./run.sh written.mjs                                       # results/written.json (run it last)
 ./check-results.sh
 ```
 

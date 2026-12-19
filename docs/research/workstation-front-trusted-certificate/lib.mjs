@@ -462,7 +462,13 @@ export class Needles {
     if (!name.startsWith("__Host-spa-")) return;
     const cut = cutTail(name);
     this.add(`cookie value ${cut}`, value);
-    if (cut !== name) this.add(`cookie name tail ${cut}`, name.slice(name.indexOf(".") + 1));
+    if (cut !== name) {
+      this.add(`cookie name tail ${cut}`, name.slice(name.indexOf(".") + 1));
+      // A login-state cookie's value is shorter than the search's floor (summary() records its
+      // length), so it is also looked for in the one form that can be told from chance: the whole
+      // pair, name=value, as a Cookie or Set-Cookie header carries it.
+      if (value) this.add(`cookie pair ${cut} (name=value, as a header carries it)`, `${name}=${value}`);
+    }
   }
 
   async fromContext(context) {
@@ -473,7 +479,11 @@ export class Needles {
     const out = {};
     for (const [kind, values] of this.kinds) {
       const all = [...values];
-      out[kind] = { values: all.length, searchedFor: all.filter((value) => value.length >= MIN_LENGTH).length, tooShortToSearchFor: all.filter((value) => value.length < MIN_LENGTH).length, valuesByEngine: {} };
+      const short = all.filter((value) => value.length < MIN_LENGTH);
+      out[kind] = { values: all.length, searchedFor: all.length - short.length, tooShortToSearchFor: short.length, valuesByEngine: {} };
+      // The length of a value too short to search for, and never the value: a length is what says
+      // whether a search for it could mean anything.
+      if (short.length) out[kind].lengthsOfThoseTooShort = [...new Set(short.map((value) => value.length))].sort((a, b) => a - b);
       for (const [tag, kinds] of Object.entries(this.byTag)) out[kind].valuesByEngine[tag] = kinds[kind] ? kinds[kind].size : 0;
     }
     return out;
@@ -492,7 +502,7 @@ export class Needles {
     const report = [];
     for (const { label, root, skip, lines } of roots) {
       const files = walk(root, skip);
-      const entry = { label, root, files: files.length, bytes: 0, found: {}, controlsFound: {} };
+      const entry = { label, root: tilde(root), files: files.length, bytes: 0, found: {}, controlsFound: {} };
       if (lines) entry.foundOnLinesOfDebugNamespace = {};
       for (const file of files) {
         let text;
@@ -531,6 +541,12 @@ export class Needles {
     }
     return report;
   }
+}
+
+// A path under the container user's home directory, written with ~ in a saved record.
+export function tilde(file) {
+  const home = process.env.HOME || "";
+  return home && (file === home || file.startsWith(home + "/")) ? "~" + file.slice(home.length) : file;
 }
 
 function walk(root, skip = null) {

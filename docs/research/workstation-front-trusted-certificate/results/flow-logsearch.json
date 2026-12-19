@@ -1,5 +1,5 @@
 {
- "savedAtUtc": "2026-12-19T05:37:12.517Z",
+ "savedAtUtc": "2026-12-19T06:09:22.714Z",
  "label": "flow",
  "devServerLogging": "the dev server's default (info)",
  "whatWasLookedFor": {
@@ -51,9 +51,22 @@
     "chromium": 1,
     "firefox": 1,
     "webkit": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-nonce.*": {
+   "values": 6,
+   "searchedFor": 6,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2,
+    "firefox": 2,
+    "webkit": 2
+   }
+  },
+  "cookie pair __Host-spa-nonce.* (name=value, as a header carries it)": {
    "values": 6,
    "searchedFor": 6,
    "tooShortToSearchFor": 0,
@@ -71,9 +84,22 @@
     "chromium": 1,
     "firefox": 1,
     "webkit": 1
-   }
+   },
+   "lengthsOfThoseTooShort": [
+    1
+   ]
   },
   "cookie name tail __Host-spa-corr.*": {
+   "values": 6,
+   "searchedFor": 6,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2,
+    "firefox": 2,
+    "webkit": 2
+   }
+  },
+  "cookie pair __Host-spa-corr.* (name=value, as a header carries it)": {
    "values": 6,
    "searchedFor": 6,
    "tooShortToSearchFor": 0,
@@ -249,9 +275,18 @@
   },
   {
    "label": "npm's logs",
-   "root": "/root/.npm/_logs",
+   "root": "~/.npm/_logs",
    "files": 2,
    "bytes": 41934,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the rest of the container user's home directory, outside the package caches (.npm, .nuget, .dotnet, .local): an engine's crash-report settings, shader and font caches, the NSS database, the cell's data-protection key ring",
+   "root": "~",
+   "files": 35,
+   "bytes": 2766890,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -260,7 +295,7 @@
    "label": "the container's temporary directory",
    "root": "/tmp",
    "files": 1104,
-   "bytes": 2439119,
+   "bytes": 2439135,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -269,7 +304,7 @@
    "label": "the cell's own standard output (the gateway's log lines; not the workstation side)",
    "root": "/rig/run/cell.log",
    "files": 1,
-   "bytes": 62792,
+   "bytes": 62786,
    "found": {},
    "controlsFound": {},
    "kindsFound": 0
@@ -278,8 +313,23 @@
    "label": "chromium's profile directory of this run (a browser's own store, not a log)",
    "root": "/rig/profiles",
    "files": 184,
-   "bytes": 3337420,
+   "bytes": 3337421,
    "found": {
+    "query parameter id_token_hint on the provider's /endsession": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on the provider's /endsession": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on /signout-callback-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
     "query parameter code_challenge on the provider's /authorize": [
      "Default/Cache/Cache_Data/*",
      "Default/History",
@@ -304,26 +354,11 @@
      "Default/Cache/Cache_Data/*",
      "Default/History",
      "segmentation_platform/ukm_db"
-    ],
-    "query parameter state on the provider's /endsession": [
-     "Default/Cache/Cache_Data/*",
-     "Default/History",
-     "segmentation_platform/ukm_db"
-    ],
-    "query parameter state on /signout-callback-oidc": [
-     "Default/Cache/Cache_Data/*",
-     "Default/History",
-     "segmentation_platform/ukm_db"
-    ],
-    "query parameter id_token_hint on the provider's /endsession": [
-     "Default/Cache/Cache_Data/*",
-     "Default/History",
-     "segmentation_platform/ukm_db"
     ]
    },
    "controlsFound": {
     "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
-     "flow-chromium-1797658589304-0/Default/Cache/Cache_Data/*"
+     "flow-chromium-1797660519157-0/Default/Cache/Cache_Data/*"
     ]
    },
    "kindsFound": 8
@@ -331,8 +366,8 @@
   {
    "label": "firefox's profile directory of this run (a browser's own store, not a log)",
    "root": "/rig/profiles",
-   "files": 96,
-   "bytes": 33322312,
+   "files": 97,
+   "bytes": 33646041,
    "found": {
     "query parameter code_challenge on the provider's /authorize": [
      "cache2/entries/*",
@@ -369,7 +404,7 @@
    },
    "controlsFound": {
     "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
-     "flow-firefox-1797658603083-1/cache2/entries/*"
+     "flow-firefox-1797660532961-1/cache2/entries/*"
     ]
    },
    "kindsFound": 8

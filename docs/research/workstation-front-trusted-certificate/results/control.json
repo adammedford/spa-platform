@@ -1,5 +1,5 @@
 {
- "savedAtUtc": "2026-12-19T05:39:17.750Z",
+ "savedAtUtc": "2026-12-19T06:11:28.421Z",
  "nameAt": "127.0.0.2",
  "devServerListening": false,
  "cell": {
@@ -34,12 +34,12 @@
     },
     "navigations": [
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 302 site=none mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=none mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=none mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=none mode=navigate dest=document cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=none mode=navigate dest=document cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:56 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:56 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:07 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:07 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /orders/42 ?[tab] -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /assets/app.43eda712.js -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=no-cors  sec-fetch-dest=script  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
@@ -558,17 +558,17 @@
     "landed": "https://app1.spa-poc.test:8443/",
     "navigations": [
      "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
-     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/ -> 302 site=cross-site mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
      "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
-     "GET / -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:57 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:57 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET / -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:08 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:08 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET / -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
@@ -1278,17 +1278,17 @@
     },
     "navigations": [
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 302 site=none mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:54:04 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:54:04 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:14 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:14 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /orders/42 ?[tab] -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /assets/app.43eda712.js -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=no-cors  sec-fetch-dest=script  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000",
-     "GET /favicon.ico -> 404  code=not_found  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=no-cors  sec-fetch-dest=image  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000"
+     "GET /favicon.ico -> 404  code=not_found  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=no-cors  sec-fetch-dest=image  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
     ],
     "cellShapes": [
      {
@@ -1529,6 +1529,7 @@
       "origin": null,
       "csrfHeader": false,
       "cookies": [
+       "__Host-spa-csrf",
        "__Host-spa-session"
       ],
       "responseHeaderNames": [
@@ -1781,17 +1782,17 @@
     "landed": "https://app1.spa-poc.test:8443/",
     "navigations": [
      "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
-     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
      "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
      "GET https://app1.spa-poc.test:8443/ -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
      "GET https://app1.spa-poc.test:8443/ -> 200 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
-     "GET / -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:54:05 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:54:05 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET / -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:15 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:15 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET / -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
@@ -2464,13 +2465,13 @@
     },
     "navigations": [
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 302 site=none mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=none mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=none mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=none mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> undefined site=undefined mode=undefined dest=undefined cookies=[]",
      "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=none mode=navigate dest=document cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:54:11 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:54:11 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /orders/42 ?[tab] -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:21 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:21 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /orders/42 ?[tab] -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=none  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /assets/app.43eda712.js -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=no-cors  sec-fetch-dest=script  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
@@ -2905,17 +2906,17 @@
     "landed": "https://app1.spa-poc.test:8443/",
     "navigations": [
      "POST https://app1.spa-poc.test:8443/bff/logout -> undefined site=same-origin mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/ -> 302 site=cross-site mode=navigate dest=document cookies=[]",
-     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
      "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
     ],
     "cell": [
-     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44919/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
-     "GET / -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:54:12 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:54:12 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET / -> 302  location=http://127.0.0.1:44919/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 06:26:22 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 06:26:22 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET /signin-oidc ?[code,state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
      "GET / -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session]  strict-transport-security=max-age=31536000",
      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"

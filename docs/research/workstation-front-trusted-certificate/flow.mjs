@@ -229,6 +229,7 @@ const searched = needles.search([
   { label: "the dev server's temporary files beside the packages", root: "/rig/node_modules/.vite-temp" },
   { label: "this rig's saved results, the file this run just wrote among them", root: RESULTS },
   { label: "npm's logs", root: `${process.env.HOME}/.npm/_logs` },
+  { label: "the rest of the container user's home directory, outside the package caches (.npm, .nuget, .dotnet, .local): an engine's crash-report settings, shader and font caches, the NSS database, the cell's data-protection key ring", root: process.env.HOME, skip: new RegExp(`^${process.env.HOME}/\\.(npm|nuget|dotnet|local)$`) },
   { label: "the container's temporary directory", root: "/tmp" },
   { label: "the cell's own standard output (the gateway's log lines; not the workstation side)", root: `${RUN}/cell.log` },
   ...names.map((engine) => ({ label: `${engine}'s profile directory of this run (a browser's own store, not a log)`, root: "/rig/profiles", skip: new RegExp(`/rig/profiles/(?!${label}-${engine}-)`), profile: true })),

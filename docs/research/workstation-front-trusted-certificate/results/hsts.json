@@ -1,5 +1,5 @@
 {
- "savedAtUtc": "2026-12-19T05:40:06.584Z",
+ "savedAtUtc": "2026-12-19T06:12:17.510Z",
  "nameAt": "127.0.0.1",
  "engines": {
   "chromium": {
@@ -435,8 +435,8 @@
      "200 / strict-transport-security=absent",
      "200 /bff-client.js strict-transport-security=absent",
      "200 /src/main.js strict-transport-security=absent",
-     "200 /@vite/client strict-transport-security=absent",
      "200 /src/label.js strict-transport-security=absent",
+     "200 /@vite/client strict-transport-security=absent",
      "200 /@fs/... strict-transport-security=absent",
      "401 /bff/session strict-transport-security=max-age=31536000"
     ],

@@ -4,8 +4,9 @@
   and the hermetic cell joined in one run, with both TLS connections verified, in Chromium, Firefox
   and WebKit", on the map #1881, "Wayfinder: workstation loops, an adopter's app developer and API
   owner working on a workstation against an app the gateway serves".
-- **Date:** 2026-12-18 on the workstation. The container's clock is UTC and the saved results are
-  stamped 2026-12-19, 05:36 to 05:39 UTC.
+- **Date:** 2026-12-18 on the workstation for the first session's runs, and the night of 2026-12-18
+  to 19 for the second session's. The container's clock is UTC and the saved results are stamped
+  2026-12-19, 06:08 to 06:12 UTC.
 - **Branch:** `research/workstation-front-trusted-certificate`, never merged.
 - **Method:** run by hand, in Linux containers only, on one workstation (Docker 29.9.1,
   linux/arm64). One container (Ubuntu 24.04.4, node 24.20.0, .NET SDK 10.0.403, OpenSSL 3.0.13)
@@ -20,10 +21,18 @@
   (`research/app-host-on-a-workstation`, "the host finding"). Sections 10 and 12 give every change
   the rig took and separate what was executed from what was read. **Every observation here is a
   Linux-container observation of Playwright's builds.** Nothing is said of macOS, Windows, Safari,
-  Chrome or a release Firefox. **Limits:** one workstation; every script was run at least twice,
-  and the saved results are those of the last run of `all.sh`, from containers made afresh; both
-  ends of each TLS connection are loopback addresses of one container; the identity provider is the
-  test one, which shows no page. **Not done, and why:** no AWS call, no credential step and no read
+  Chrome or a release Firefox. **A second session re-ran the rig** the same night, from a clean
+  worktree and following the rig's README alone: `build.sh`, then `all.sh` from containers made
+  afresh, twice. Its first run used the first session's scripts unchanged and agreed with that
+  session's saved results once ports, times and profile names were set aside (section 12 gives the
+  two things that differed). It then corrected this finding where a claim outran the run, and
+  added to the rig: the login-state cookies' values are searched for as whole cookie pairs and their
+  length is recorded; the search reads the rest of the container user's home directory; and
+  `written.mjs` lists what the container wrote. Section 12 names each correction. **The saved
+  results are the second session's last run**, made with the rig as committed. **Limits:** one
+  workstation; four full runs in all, two by each session; both ends of each TLS connection are
+  loopback addresses of one container; the identity provider is the test one, which shows no page.
+  **Not done, and why:** no AWS call, no credential step and no read
   of a deployed cell (the `aws-mcp` connector failed to connect, and the ticket rules them out);
   nothing against PingFederate; no write to the macOS keychain, to any trust store of the
   workstation or to its hosts file, and no published port; no request interception (every request
@@ -35,19 +44,20 @@
 ## Answer in brief
 
 Items 1 to 8 are the ticket's, in its order. Each is **shown**, in all three engines unless the
-entry says otherwise. One part of item 8 was **not run**: the login-state cookies' values were not
-searched for, and the entry says why.
+entry says otherwise, and each entry names what it leaves **not run**. Item 8 is the one whose
+answer is not "nothing found": what was found, and with which logging, is in its entry.
 
 1. **Certificate verification on both TLS connections: shown.** No certificate error was ignored
-   on either. Each engine loaded `https://app1.spa-poc.test:8443` from the front only because a
-   store it reads held the authority that issued the front's leaf: in a container with no store
-   written, the same request failed in every engine and the dev server received no request at all.
+   on either. Each engine loaded `https://app1.spa-poc.test:8443` from the front with the authority
+   that issued the front's leaf in a store it reads; in a container with no store written, the same
+   request failed in every engine and the dev server received no request at all.
    The front sent the reserved paths on to the cell with verification on and the authority that
    issued the cell's certificate as its only trust root; with no trust root, or with the wrong one,
    every reserved path was a `502` written by the front and the cell received no request. The four
    things the ticket asks to be recorded separately are in section 1.
 2. **Chromium, Firefox and WebKit: shown.** Every numbered item ran in each of the three,
-   Playwright's Linux builds.
+   Playwright's Linux builds. The one part with no engine in it is the front's side of item 1, the
+   table of the hop to the cell, where a Node client stood in for the browser.
 3. **A cold load with no session, through sign-in, logout and a second sign-in: shown.** No
    step failed, and the statuses, codes, cookies and `Set-Cookie` attributes at the cell were the
    same in the three engines. The cookies carried the attributes `contracts/http-contract.md`
@@ -75,19 +85,24 @@ searched for, and the entry says why.
    altering a request: how a sign-in was started changed `Sec-Fetch-Site` on the callback, and
    after logout the front rested signed out where the gateway alone signed in again (section 7).
 8. **The workstation side's logs: nothing found at the dev server's default logging; the
-   authorization code and the state value found with its debug logging on; the login-state
-   cookies' values not run.** Searched for, while
-   the driver still held them: the session and antiforgery cookie values, the antiforgery request
-   token, the login-state cookie names' random tails, the authorization code, the state value and
-   every other parameter of the sign-in and sign-out redirects. **Not searched for: the values of
-   the login-state cookies.** The rig recorded one distinct value across all six cookies of each
-   kind, so a constant, and shorter than the eight characters below which the search matches by
-   chance; what varies in those cookies is the tail of the name, which was searched. At the default level none was in
-   the dev server's log or in any other file the workstation side wrote. With `DEBUG=vite:*` the dev
-   server's log held the code and the state of each callback and the state of each sign-out
-   callback, on its `vite:proxy` and `vite:time` lines, and no cookie value or token. And at the
-   default level, a request the front could not send on had its whole query written to the log: a
-   callback-shaped request with made-up values showed it (section 8).
+   authorization code and the state value found with its debug logging on, and found at the default
+   level when the hop to the cell fails.** Searched for, while the driver still held them: the
+   session and antiforgery cookie values, the antiforgery request token, the login-state cookies as
+   whole pairs (name and value) and the random tails of their names, the authorization code, the
+   state value and every other parameter of the sign-in and sign-out redirects. A login-state
+   cookie's value alone cannot be searched for: the rig recorded one distinct value per kind
+   across the three engines, one character long, so it is looked for as the pair a header carries.
+   At the default level none of these was in the dev server's log or in any other file the search
+   read: the dev server's working files, npm's logs, the rest of the container user's home
+   directory, the container's temporary directory, the rig's saved results and the cell's standard
+   output. With `DEBUG=vite:*` the dev server's log held the code and the state of each callback
+   and the state of each sign-out callback, on its `vite:proxy` and `vite:time` lines, and no
+   cookie value, cookie pair or token. And at the default level, a request the front could not
+   send on had its whole query written to the log: a callback-shaped request with made-up values
+   showed it. **Limits:** the search matches a whole value byte for byte, as written and
+   percent-encoded or decoded, so a value cut short, compressed or re-encoded would not be found;
+   and only the four runs of `flow.mjs` collect values, so what `control.mjs` and `hsts.mjs` left
+   behind was listed and counted, not searched (section 8).
 
 Further, found on the way:
 
@@ -111,8 +126,13 @@ Further, found on the way:
     and the sign-out request's `id_token_hint`. A profile is a browser's store and not a log, so
     this is outside what item 8 asks; no cookie value and no antiforgery token was found in any
     profile (section 8).
-14. **The hermetic cell ran inside a Linux container**, which no earlier run had tried. It took
+14. **The hermetic cell ran inside a Linux container**, which neither of the two rigs this one
+    starts from had done (the front finding ran it on macOS; the host finding ran no cell). It took
     the .NET SDK beside Playwright's image and nothing else (section 10).
+15. **What the container wrote was listed, and no dev-server log named a cookie.** From the cell's
+    start to the end of a full run the container wrote 2,305 files, nine in ten of them in the
+    engines' profile directories. None of the 22 dev-server logs the scripts left, the one with
+    debug logging among them, held a line with the text `__Host-spa-` or `cookie` (section 8).
 
 ## 1. Certificate verification on both TLS connections
 
@@ -142,7 +162,7 @@ database, and a Firefox profile's own `cert9.db`. No context was given `ignoreHT
 | No store written (`notrust.mjs`, a second container): the same navigation | fails, `net::ERR_CERT_AUTHORITY_INVALID` | fails, `SEC_ERROR_UNKNOWN_ISSUER` | fails, "Unacceptable TLS certificate" |
 | What its error page offers, no store written | overridable, proceed link shown | exception button shown | no page of its own |
 | Requests the dev server received, no store written | 0 | 0 | 0 |
-| The one store whose change made a leaf from a third authority load (section 6, step E) | the user's NSS database | the profile's own `cert9.db` | the distribution's bundle |
+| The store that was changed, one per engine and no other, before a leaf from a third authority loaded (section 6, step E) | the user's NSS database | the profile's own `cert9.db` | the distribution's bundle |
 
 The hot-reload socket is `wss` on the same host and port (section 5), so it rides the same
 verification. Further rows in which an engine refused a certificate are in section 6.
@@ -210,7 +230,8 @@ again is a restart with the same profile.
 | `control.mjs` | 7 | ran | ran | ran |
 | `hsts.mjs` | 6 | ran, no step failed | ran, no step failed | ran, no step failed |
 
-`tlshop.mjs` (item 1, the front's side) and `compare.mjs` run no engine. Where the engines
+`tlshop.mjs` (item 1, the front's side), `compare.mjs` and `written.mjs` (item 8, the list of what
+was written) run no engine. Where the engines
 differed, the section says so; where it says nothing, the three records were equal once ports and
 times are set aside.
 
@@ -316,8 +337,8 @@ Read off it:
   another port of the name: plain http to port 7080, the one other port tried, was sent as https to
   that port and never reached the plain listener.
 - **The cookies did not persist**: both are session cookies, and a restarted engine held neither.
-  The SPA author signs in again after a restart while the entry stays. A person's browser set to
-  restore its session was not run.
+  In this run a restarted engine came back with the entry and with no session, so its next load
+  read "no session". A person's browser set to restore its session was not run.
 - **A replaced certificate meets one of three things.** A new leaf under an authority the store
   already holds loads with nothing else done (C). A leaf the engine does not accept, by its issuer
   (D1) or by its dates (F1), does not load, and with the entry present Chromium and Firefox offer
@@ -364,7 +385,8 @@ differ, and the comparison is made on what both arms do the same way.
 "Same" covers the status, the code, `Host`, the three `Sec-Fetch-*` values, `Origin`, whether
 `X-CSRF-TOKEN` was present, the cookie names, the response header names, each `Set-Cookie` line's
 attributes and the `Strict-Transport-Security` value. `Connection` is the dev-server proxy's own
-hop header on its HTTP/1.1 connection to the stand-in.
+hop header on its connection to the stand-in (read, not shown: the bundled `http-proxy-3` sets
+`connection: close` on a request it sends on with no agent, `vite/dist/node/chunks/node.js:20602`).
 
 What differed between the arms:
 
@@ -407,7 +429,8 @@ the engine's cookie jar and the session read's answer. Per run of three engines:
 | `__Host-spa-csrf` cookie value | 6 |
 | The antiforgery request token, from the session body and from the `X-CSRF-TOKEN` header | 21 and 12 |
 | The random tail of each `__Host-spa-corr.*` and `__Host-spa-nonce.*` cookie name | 6 and 6 |
-| The value of those two cookies | **not searched**: 1 distinct value of each kind across the six cookies, shorter than the search's floor of eight characters. The rig did not record its length |
+| Each of those cookies as a whole pair, name and value, as a `Cookie` or `Set-Cookie` header carries it | 6 and 6 |
+| The value of those two cookies alone | **cannot be searched for**: 1 distinct value of each kind across the six cookies and the three engines, 1 character long, under the search's floor of eight characters |
 | `code` and `state` on `/signin-oidc` | 6 and 6 |
 | `state`, `nonce` and `code_challenge` on the provider's authorize request | 6 each |
 | `id_token_hint` and `state` on the provider's end-session request, and `state` on `/signout-callback-oidc` | 6 each |
@@ -420,6 +443,21 @@ means something, three strings that should be found somewhere were searched for 
 the dev server prints for a hot update, the cookie name `__Host-spa-session`, and the random query
 value of section 4.
 
+**The login-state cookies' values.** The ticket names them, and a search for one character says
+nothing. What the run can say: the value is one character and the same in every cookie of its
+kind (recorded as a count and a length, never the value); read in ASP.NET Core 10.0.0, the handler
+writes a constant there (`CorrelationMarker`, `RemoteAuthenticationHandler.cs:22,240`, and
+`NonceProperty`, `OpenIdConnectHandler.cs:32,1162`), and what varies and is secret in those
+cookies is the tail of the name. So each is searched for twice: the tail of its name, and the
+whole pair as a header would carry it. Neither was found in any place below, at either level of
+logging, nor in any profile directory.
+
+**What the search cannot find.** It is a byte-for-byte match of the whole value in its three
+forms. A value cut short, compressed, or written in another encoding (base64, UTF-16, an escaped
+form other than percent-encoding) would not be found. The dev server's log is plain text, where
+this limit matters least; it matters for the binary files under the home directory, the temporary
+directory and the profile directories, where "nothing found" is weaker.
+
 **What was searched, and the result, at the dev server's default logging** (`results/flow-logsearch.json`):
 
 | Place | Size | Found |
@@ -429,16 +467,44 @@ value of section 4.
 | The dev server's root, public folder and caches | 6 files | nothing |
 | The rig's saved results, the run's own among them | 3 files | nothing |
 | npm's logs | 2 files | nothing |
+| The rest of the container user's home directory, outside the package caches: an engine's crash-report settings, shader caches, the NSS database, and the cell's data-protection key ring, which the harness wrote there | 35 files | nothing |
 | The container's temporary directory | 1104 files | nothing |
 | The cell's own standard output, where the gateway's log lines go (the cell's side, searched because it was there) | 1 file, 62 KB | nothing |
 
-Nothing else on the workstation side wrote a file: under a hosts-file line there is no helper
-process, and under a browser proxy setting the rig's CONNECT listener writes nothing (the same
-search over that run, `results/flow-proxy-logsearch.json`, found nothing in the same places).
+**What else was written, listed** (`written.mjs`, `results/written.json`, run after every other
+script). Every file on the container's own filesystem with a modification time later than the
+cell's start, by place: 2,305 files, of which 2,102 are in the engines' profile directories. The
+places a run's search did not read:
+
+| Place | Files | Why not searched |
+| --- | --- | --- |
+| The profile directories of `control.mjs` and `hsts.mjs` | 996 | Those scripts collect no values to look for. This section's last table says what the same engines' profiles held after the same sign-in under `flow.mjs`; whether these hold the same was not checked |
+| The dev server's logs under `hsts.mjs` and `tlshop.mjs`, and the rig's record beside each | 18 and 18 | The same. Counted instead, below |
+| Font caches | 20 | Written by the engines at start; not read |
+| The rig's own scripts as copied in, three markers of Playwright's, the hosts file and the certificate bundle | 15 | The rig's own writes |
+
+Under a hosts-file line there is no helper process, and under a browser proxy setting the rig's
+CONNECT listener writes nothing (the same search over that run,
+`results/flow-proxy-logsearch.json`, found nothing in the same places).
+
+**Every dev-server log, counted.** `written.mjs` counts, in each of the 22 dev-server logs the
+scripts left in that container, the lines holding five strings. It prints no line.
+
+| Dev-server logs | Lines with `__Host-spa-` or `cookie` | Lines with `signin-oidc`, `code=` or `state=` |
+| --- | --- | --- |
+| `flow.mjs` at default logging, three ways of pointing the name (3 logs) | 0 | 0 |
+| `flow.mjs` with `DEBUG=vite:*` (1 log) | 0 | 14, 12 and 24 |
+| `hsts.mjs`, each engine and each leaf (12 logs). None holds a sign-in: the dev server each sign-in ran through wrote to the log that step G's dev server, started under the same name, then overwrote | 0 | 0 |
+| `tlshop.mjs`, the three rows whose hop passed (3 logs) | 0 | 0 |
+| `tlshop.mjs`, the three rows whose hop was refused (3 logs) | 0 | 1 each: the made-up callback, below |
+
+So no dev-server log named a platform cookie at all, with or without debug logging: no cookie
+pair, the login-state cookies' among them, is in one. The log of `notrust.mjs` is in the other
+container, where no request reached the dev server, and was not counted.
 
 **With the dev server's debug logging on** (`DEBUG=vite:*`, which is what its `--debug` flag
-sets; `results/flow-debug-logsearch.json`), the same flow in three engines left a 90 KB log, and
-in it were found:
+sets when given no value: read, `vite/bin/vite.js:26-40`; `results/flow-debug-logsearch.json`), the
+same flow in three engines left a 90 KB log, and in it were found:
 
 | Found in the dev server's log | On lines of |
 | --- | --- |
@@ -446,8 +512,9 @@ in it were found:
 | The `state` value on `/signin-oidc` (the same value as on the authorize request) | `vite:proxy`, `vite:time` |
 | The `state` value on `/signout-callback-oidc` (the same value as on the end-session request) | `vite:proxy`, `vite:time` |
 
-Not found there: any cookie value, the antiforgery token, a login-state cookie name's tail, the
-nonce, the code challenge, the `id_token_hint`, or a line of the key. Read in the installed
+Not found there: any cookie value, the antiforgery token, a login-state cookie's pair or the tail
+of its name, the nonce, the code challenge, the `id_token_hint`, or a line of the key. The debug
+log names no cookie at all (the count above). Read in the installed
 package: `vite:proxy` writes `${req.url} -> ${opts.target}` for each request it sends on, and
 `vite:time` writes each request's time and URL (`vite/dist/node/chunks/node.js:21631,21662`). The
 callback's URL carries the code and the state in its query, so those two namespaces write them.
@@ -472,14 +539,22 @@ a browser's store and not a log:
 | Firefox | the same kinds | its history database (`places.sqlite`) and its HTTP cache |
 | WebKit | nothing | 27 files |
 
-No cookie value, no antiforgery token and no line of the key was found in any profile. An earlier
+No cookie value, no login-state cookie pair or name tail, no antiforgery token and no line of the
+key was found in any profile, within the limit above: these stores are binary, and a cookie jar
+that encrypts or packs its values would not show them to this search. An earlier
 run of this search reported a line of the key in Firefox's cache. That line was from the first
 part of the key's body, which is the modulus, and the certificate carries the modulus too; the
 bytes were checked to be in the certificate, and the search now takes lines from the part past it,
 which were not found anywhere.
 
-**Not searched:** Playwright's own debug output, which the rig never turns on; a terminal's
-scrollback; and anything outside the container.
+**Not searched:** what `control.mjs` and `hsts.mjs` wrote, for those runs' own values (listed and
+counted above instead); the scripts' own standard output, which reaches the workstation through
+`docker exec` and which `all.sh` keeps only for as long as it takes to print the lines it picks
+(the scripts print names and outcomes; the second session ran `check-results.sh`'s shape patterns
+over the lines `all.sh` printed in both of its runs, not over the whole output, and they matched
+nothing); Playwright's own
+debug output, which the rig never turns on; a terminal's scrollback; and anything outside the
+container.
 
 ## 9. Other observations
 
@@ -490,8 +565,10 @@ scrollback; and anything outside the container.
   inside the tunnel (as the suite's routing proxy does, `tests/e2e/Stack/FragmentsBrowsers.cs`),
   in three engines; and under Chromium's `--host-resolver-rules`, in Chromium. No phase failed in
   either, each engine verified "rig front leaf 1", and the calls, the hot updates, the logouts and
-  the second sign-ins gave the answers of sections 3 to 5. Under the browser proxy setting the
-  engines sent the test provider's loopback address through that listener too, in plain http.
+  the second sign-ins gave the answers of sections 3 to 5. The listener also carries plain-http
+  requests to wherever they name, which is how the test provider's loopback address is reached
+  under a browser proxy setting; it keeps no record, so which requests each engine sent through it
+  is not shown.
   WebKit's document from the dev server then also reported `connection`, `content-length` and
   `keep-alive` among its header names, still none of the gateway's.
 - **The dev server received both cookies.** Read at the dev server by the rig's plugin, which
@@ -595,9 +672,10 @@ and 6, is the ticket on what proves each workstation loop (#1896).
 
 ## 12. What was executed, what was read, and what was not done
 
-**Executed on 2026-12-18** (2026-12-19 UTC in the container), by hand, in the rig's containers,
-against the hermetic cell and `fixtures/TestIdp` only. `results/run-order.txt` records how each
-script of the last full run ended: each exited 0 and none printed a failed phase.
+**Executed on 2026-12-18 and in the night to 2026-12-19** (2026-12-19 UTC in the container), by
+hand, in the rig's containers, against the hermetic cell and `fixtures/TestIdp` only.
+`results/run-order.txt` records how each script of the last full run ended: each exited 0 and none
+printed a failed phase.
 
 | What | With | Result |
 | --- | --- | --- |
@@ -611,22 +689,62 @@ script of the last full run ended: each exited 0 and none printed a failed phase
 | The name pointed by a browser proxy setting, and by Chromium's resolver rule | `flow.mjs`, three engines and one | section 9 |
 | Item 7: no front | `control.mjs`, three engines; `compare.mjs` | section 7 |
 | Item 6: the entry, the restart, five certificates | `hsts.mjs`, three engines | section 6 |
+| Item 8: what the container wrote, by place, and each dev-server log counted | `written.mjs` (second session) | section 8 |
 | No saved result is shaped like a credential or holds a value where a name belongs; nothing turns certificate checking off | `check-results.sh` | nothing found |
-| The image's three patched files are byte for byte what the committed patch makes of a clean export | `docker cp` from the running container, `cmp`, by hand | the same, all three |
+| The image's three patched files are byte for byte what the committed patch makes of a clean export | `docker cp` from the running container, `cmp`, by hand, by each session | the same, all three |
+| The cell's test project built again inside a container of the image, because the second session's `build.sh` took every layer from Docker's cache | `dotnet build tests/e2e --no-restore --no-incremental`, by hand | 0 warnings, 0 errors |
 
-**Run more than once, and what that does not cover.** `all.sh` ran twice from containers made
-afresh (new authorities, new leaves, new stores, a new cell); every script exited 0 and printed no
-failed phase in both; each script was also run alone while it was written. The saved results are
-the second run's, and the first run's were overwritten, so the two were compared by reading the
-first's output at the time and not result for result. The scripts were still being corrected up to
-the second run. Corrected late, and so resting on the second full run and on runs of the one
-script alone: the key lines searched for, moved past the modulus (section 8); the login-state
-cookie names' tails in WebKit, now read from the engine's cookie jar; the control arm's phases,
-renamed for what they are, and with them the comparison's row for the second callback; and the
-callback-shaped request in `tlshop.mjs`. `check-results.sh` gained its second group of patterns
-(a value where a name belongs) after the second run and was run by hand over the same saved
-results; `results/run-order.txt` records the earlier form's exit. Two runs by hand are still not
-a test.
+**Run more than once, and what that does not cover.** Four full runs of `all.sh`, each from
+containers made afresh (new authorities, new leaves, new stores, a new cell); every script exited 0
+and printed no failed phase in all four.
+
+- *The first session's two.* The second's results were saved (commit `413cae2a` of this branch)
+  and the first's overwritten, so those two were compared by reading the first's output at the
+  time. The scripts were still being corrected up to that second run. What was corrected that
+  late (the key lines searched for, moved past the modulus; WebKit's login-state name tails, read
+  from the cookie jar; the control arm's phases and the comparison's row for the second callback;
+  the callback-shaped request in `tlshop.mjs`; and the second group of patterns in
+  `check-results.sh`, added after that run) has since run in both of the second session's full
+  runs.
+- *The second session's first*, from a clean worktree at `413cae2a` with the scripts unchanged:
+  compared with the saved results file by file, with ports, times and profile-directory names set
+  aside. `versions`, `notrust`, `tlshop`, `flow`, `flow-debug`, `flow-proxy`, `flow-rules` and
+  `compare` were line for line the same. Each `*-logsearch` file found the same kinds in the same
+  places, with its keys in another order and byte counts a few bytes apart. Two things differed.
+  In `control.json`, Firefox's own late request for `/favicon.ico` after the first sign-in carried
+  the session cookie in the saved run and both cookies in this one (one line changed, one added).
+  In `hsts.json`, one engine received two of the cold load's seven answers in the other order
+  (one line moved). No sentence of this finding rests on either.
+- *The second session's second*, with the rig as committed (the three additions in the Method
+  bullet): the same comparison gave the same two differences, one more of the second kind (the
+  order of two requests the dev server received in `flow-debug.json`), and the fields the
+  additions add.
+  **The saved results are this run's.** The additions themselves, the pair search, the search of
+  the home directory and `written.mjs`, have run in this one full run and in one run of each alone
+  beforehand.
+
+Four runs by hand, in one image on one workstation, are still not a test.
+
+**What the second session corrected in this finding.**
+
+- Item 8 said the login-state cookies' values were "not run". They are now searched for as whole
+  pairs, their length is recorded, and the finding says why the value alone cannot be searched.
+- Item 8 said "nothing else on the workstation side wrote a file" from reading the rig. It is now
+  a list (`written.mjs`), and the list showed places the search had not read: the rest of the home
+  directory, now searched, and what `control.mjs` and `hsts.mjs` left, now stated as not searched.
+- The search's limit (a whole value, byte for byte) was not stated; it is now, with what it
+  weakens.
+- Stated for more than was run, and narrowed: that every numbered item ran in three engines (the
+  hop table has no engine); that an engine loaded the app "only because" a store held the
+  authority; that no earlier run had put the cell in a Linux container (neither of the two rigs
+  this one starts from had); that "the SPA author signs in again" after a restart (a restarted
+  engine in this rig held the entry and no session); that under a browser proxy setting the
+  engines sent the provider's address through the rig's listener (the listener keeps no record);
+  and the row naming "the one store" whose change made a certificate load (one store per engine
+  was changed and no other was tried).
+- Stated as fact and now marked as read: why `Connection` arrives only through the front, and
+  what the dev server's `--debug` flag sets.
+- The stamps of the saved results, which ran a minute past the range first given.
 
 **Read, not executed.** On 2026-12-18 unless marked:
 
@@ -660,7 +778,19 @@ a test.
   when the request has one. Both were read through a fetch tool that summarises a page, with the
   quoted words taken from its verbatim quotes; the function's body was summarised to me, not
   quoted in full. What the run observed, the server name following `Host`, does not rest on that
-  reading.
+  reading. The second session read the function itself, from the same address, in the night of
+  2026-12-18 to 19: it
+  starts from the options' host, takes the name from the `Host` header when the request has one
+  (cutting a port, and the brackets of an address), and sends no name when the result is an IP
+  address.
+- By the second session, in the night of 2026-12-18 to 19: in the installed Vite 8.4.4,
+  `bin/vite.js:26-40` (what `--debug` sets) and `dist/node/chunks/node.js:20602` (the `connection`
+  header of a request sent on); the eight lines of that file cited above, each found where cited;
+  each line of `ff37cff6` cited in the bullet above, found to say what it is cited for; and
+  ASP.NET Core 10.0.0's `RemoteAuthenticationHandler.cs` and `OpenIdConnectHandler.cs`
+  (`https://raw.githubusercontent.com/dotnet/aspnetcore/v10.0.0/src/Security/Authentication/`,
+  under `Core/src/` and `OpenIdConnect/src/`), for the constants the two login-state cookies
+  carry as their values.
 - Not read again: RFC 6797 and the Fetch Standard, which the host finding quotes for what an
   engine does with the header. Nginx's and each browser vendor's documentation were not read.
 
@@ -672,6 +802,8 @@ a test.
 - A load balancer that selects its certificate by TLS server name, and a cell on another machine
   or in another network namespace (section 10 says why not here).
 - A real authorization code through a hop that fails mid sign-in (section 8).
+- A search of what `control.mjs` and `hsts.mjs` wrote for those runs' own values, and any search
+  that would find a value cut short, compressed or re-encoded (section 8).
 - A session that ends mid-edit, a second sign-in over a live session, the table of fronts set up
   wrongly, the copied-cookie variant and a `traceparent` through the front: the front finding ran
   them with certificate errors ignored, and they were not run again under trust.
