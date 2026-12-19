@@ -1,0 +1,291 @@
+{
+ "node": "v22.22.0",
+ "engines": {
+  "chromium": "153.0.8010.12",
+  "firefox": "155.0",
+  "webkit": "26.6"
+ },
+ "A_theFrontsOwnRequestAtTheCell": {
+  "request": "HEAD / -> 401",
+  "requestHeaderNames": [
+   "accept",
+   "connection",
+   "host"
+  ],
+  "host": "app1.spa-poc.test:8443",
+  "accept": "*/*",
+  "connection": "close",
+  "cookieHeader": 0,
+  "setCookie": 0,
+  "anySecFetchHeader": false,
+  "anyForwardedHeader": false
+ },
+ "B_valuesComparedUnmasked": {
+  "theCellsPolicyNamesALoopbackPort": true,
+  "over the Vite dev server, report-only": {
+   "content-security-policy": true,
+   "x-content-type-options": true,
+   "referrer-policy": true,
+   "cross-origin-opener-policy": true,
+   "cross-origin-resource-policy": true,
+   "strict-transport-security": true
+  },
+  "over the build directory, enforced": {
+   "content-security-policy": true,
+   "x-content-type-options": true,
+   "referrer-policy": true,
+   "cross-origin-opener-policy": true,
+   "cross-origin-resource-policy": true,
+   "strict-transport-security": true
+  }
+ },
+ "E_webpackDevServerAndADeepLink": {
+  "historyApiFallback at its default": {
+   "request": "GET /work?tab=1, Accept: text/html",
+   "status": 404,
+   "contentType": "text/html; charset=utf-8",
+   "firstWordsOfTheBody": "Error Cannot GET /work"
+  },
+  "historyApiFallback: true": {
+   "request": "GET /work?tab=1, Accept: text/html",
+   "status": 200,
+   "contentType": "text/html; charset=utf-8",
+   "firstWordsOfTheBody": "replay rig replay rig loading css import"
+  }
+ },
+ "C_aCellThatAcceptsAndNeverAnswers": {
+  "atStartWithNoCopy": {
+   "secondsBeforeTheFrontListened": 8,
+   "rawDocumentRequest": {
+    "status": "no answer in 5 s",
+    "afterSeconds": 5
+   },
+   "chromium": {
+    "documentStatus": 503,
+    "afterSeconds": 8,
+    "laid": [],
+    "title": "front: no header set",
+    "console": [
+     {
+      "n": 1,
+      "text": "error @/:0: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+     }
+    ]
+   },
+   "firefox": {
+    "documentStatus": 503,
+    "afterSeconds": 8,
+    "laid": [],
+    "title": "front: no header set",
+    "console": []
+   },
+   "webkit": {
+    "documentStatus": 503,
+    "afterSeconds": 8,
+    "laid": [],
+    "title": "front: no header set",
+    "console": [
+     {
+      "n": 1,
+      "text": "error @/:0: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+     }
+    ]
+   },
+   "frontPrinted": [
+    "the cell did not answer (timeout) at start; no copy is held",
+    "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dir mode=enforce source=own refresh=hold onMissing=refuse",
+    "the cell did not answer (timeout) at the first request with no copy; no copy is held",
+    "503 for /: no header set is held",
+    "503 for /favicon.ico: no header set is held"
+   ]
+  },
+  "afterACopyIsHeld": {
+   "rawGatewayPath": {
+    "status": "no answer in 5 s",
+    "afterSeconds": 5
+   },
+   "chromium": {
+    "documentStatus": 200,
+    "laid": [
+     "content-security-policy",
+     "x-content-type-options",
+     "referrer-policy",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "strict-transport-security"
+    ],
+    "eightSecondsAfterLoad": {
+     "state": "loading",
+     "spaSawFirst": []
+    },
+    "theSessionRead": "no entry: still pending",
+    "console": [
+     {
+      "n": 2,
+      "text": "warning @/:0: OTS parsing error: invalid sfntVersion: 2025824295"
+     }
+    ]
+   },
+   "firefox": {
+    "documentStatus": 200,
+    "laid": [
+     "content-security-policy",
+     "x-content-type-options",
+     "referrer-policy",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "strict-transport-security"
+    ],
+    "eightSecondsAfterLoad": {
+     "state": "loading",
+     "spaSawFirst": []
+    },
+    "theSessionRead": "no entry: still pending",
+    "console": []
+   },
+   "webkit": {
+    "documentStatus": 200,
+    "laid": [
+     "content-security-policy",
+     "x-content-type-options",
+     "referrer-policy",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "strict-transport-security"
+    ],
+    "eightSecondsAfterLoad": {
+     "state": "loading",
+     "spaSawFirst": []
+    },
+    "theSessionRead": "no entry: still pending",
+    "console": []
+   },
+   "frontPrinted": []
+  }
+ },
+ "D_aCopyHeldAcrossARestartOfTheCell": {
+  "theCell": {
+   "providerPortChanged": true,
+   "policyTheCellNowSendsEqualsTheCopyHeld": false,
+   "directivesThatDiffer": [
+    "form-action"
+   ],
+   "theOtherFiveEqual": true
+  },
+  "chromium": {
+   "formActionOnTheDocument": "'self' http://127.0.0.1:<port>",
+   "documentPolicyIsTheCopyHeld": true,
+   "documentPolicyIsWhatTheCellNowSends": false,
+   "signInLanded": "/orders/42",
+   "afterLogoutTheBrowserRestsOn": "/orders/42",
+   "cookiesAfter": [],
+   "cellSaw": [
+    "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]"
+   ],
+   "consoleAtLogout": [
+    {
+     "n": 1,
+     "text": "error @/bff-client.js:191: Sending form data to 'https://app1.spa-poc.test:8443/bff/logout' violates the following Content Security Policy directive: \"form-action 'self' http://127.0.0.1:<port>\". The request has been blocked.\n"
+    }
+   ]
+  },
+  "firefox": {
+   "formActionOnTheDocument": "'self' http://127.0.0.1:<port>",
+   "documentPolicyIsTheCopyHeld": true,
+   "documentPolicyIsWhatTheCellNowSends": false,
+   "signInLanded": "/orders/42",
+   "afterLogoutTheBrowserRestsOn": "/",
+   "cookiesAfter": [],
+   "cellSaw": [
+    "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /signout-callback-oidc ?[state] -> 302  location=/  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]",
+    "GET /bff/session -> 401  code=unauthenticated  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]"
+   ],
+   "consoleAtLogout": [
+    {
+     "n": 1,
+     "text": "warning: [JavaScript Warning: \"“127.0.0.1” has been classified as a bounce tracker. If it does not receive user activation within the next 3,600 seconds it will have its state purged.\"]"
+    },
+    {
+     "n": 2,
+     "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (font-src) at data:font/woff2;base64,<bytes> because it violates the following directive: “font-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+    },
+    {
+     "n": 1,
+     "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+    },
+    {
+     "n": 1,
+     "text": "error: [JavaScript Error: \"downloadable font: font load failed (font-family: \"RigSmall\" style:normal weight:400 width:100 src index:0): content blocked source: data:font/woff2;base64,<bytes>\"]"
+    },
+    {
+     "n": 1,
+     "text": "error: [JavaScript Error: \"downloadable font: rejected by sanitizer (font-family: \"RigBig\" style:normal weight:400 width:100 src index:0) source: https://app1.spa-poc.test:8443/assets/big-<hash>.woff2\"]"
+    },
+    {
+     "n": 1,
+     "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-elem) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+    },
+    {
+     "n": 1,
+     "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked an inline style (style-src-attr) from being applied because it violates the following directive: “style-src 'self'”. Consider using a hash ('sha256-<hash>', requires 'unsafe-hashes' for style attributes) or a nonce.\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+    },
+    {
+     "n": 1,
+     "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+    },
+    {
+     "n": 1,
+     "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked WebAssembly (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'wasm-unsafe-eval' or 'unsafe-eval')\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+    },
+    {
+     "n": 1,
+     "text": "error @/assets/index-<hash>.js:2: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (img-src) at data:image/png;base64,<bytes> because it violates the following directive: “img-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/assets/index-<hash>.js\" line: 2}]"
+    },
+    {
+     "n": 2,
+     "text": "error @/:0: [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a worker script (worker-src) at blob:https://app1.spa-poc.test:8443/<id> from being executed because it violates the following directive: “script-src 'self'”\" {file: \"https://app1.spa-poc.test:8443/\" line: 0}]"
+    }
+   ]
+  },
+  "webkit": {
+   "formActionOnTheDocument": "'self' http://127.0.0.1:<port>",
+   "documentPolicyIsTheCopyHeld": true,
+   "documentPolicyIsWhatTheCellNowSends": false,
+   "signInLanded": "/orders/42",
+   "afterLogoutTheBrowserRestsOn": "/orders/42",
+   "cookiesAfter": [],
+   "cellSaw": [
+    "POST /bff/logout -> 302  location=http://127.0.0.1:<port>/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-csrf,__Host-spa-session]  set-cookie=[__Host-spa-csrf,__Host-spa-session]"
+   ],
+   "consoleAtLogout": [
+    {
+     "n": 1,
+     "text": "error: Refused to load http://127.0.0.1:<port>/endsession?post_logout_redirect_uri=<v>&id_token_hint=<v>&state=<v>&x-client-SKU=<v>&x-client-ver=<v> because it does not appear in the form-action directive of the Content Security Policy."
+    }
+   ]
+  },
+  "frontPrinted": [
+   "header set taken from the cell: own HEAD / -> 401, 6 headers",
+   "answering as https://app1.spa-poc.test:8443 on 127.0.0.1:<port>; serve=dir mode=enforce source=own refresh=hold onMissing=refuse",
+   "the cell's header set differs from the copy held; the copy is kept (refresh: hold)"
+  ]
+ },
+ "valueScan": {
+  "collectedInMemory": 24,
+  "carriedAs": [
+   "console:id_token_hint",
+   "console:state",
+   "console:x-client-SKU",
+   "console:x-client-ver",
+   "cookie:__Host-spa-csrf",
+   "cookie:__Host-spa-session",
+   "query:code",
+   "query:code_challenge",
+   "query:id_token_hint",
+   "query:nonce",
+   "query:state"
+  ],
+  "foundInThisFile": "none"
+ }
+}

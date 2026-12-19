@@ -23,6 +23,7 @@ lays it on what it serves itself.
 | `q4-report-only.mjs` | Item 4: each engine's console under report-only, for Vite and webpack-dev-server, with the enforced controls. |
 | `q5-hot.mjs` | Item 5: hot reload with a signed-in page, report-only over a dev server and enforced over a watched build. |
 | `q6-build.mjs` | Item 6: the enforced build mode, a relative base path, and a computed policy with no provider origin at logout. |
+| `second-reader.mjs` | What the second reader ran that the six do not: the front's own request as the cell recorded it, the six values compared with no port masked, a cell that accepts a connection and never answers, a copy held across a restart of the cell, and the status webpack-dev-server gives a deep link. Its part D waits, for up to five minutes, while the cell is stopped and started again by hand. It uses port 5191 for a relay of its own. |
 | `fx/` | The fixture both bundlers serve and build: the bundler rig's probes, and the path-split rig's page functions over the reference client. |
 | `results/` | What each script saved on its last run: header names, statuses, codes, cookie names, console text, and the values of the six replayed headers. |
 
@@ -68,6 +69,14 @@ node q6-build.mjs
 Each script starts and stops its own dev servers, front and relay, and leaves the cell running.
 Stop the cell with a signal when done, and remove the throwaway worktree.
 
+`node second-reader.mjs` runs after the six, from the same directory. When it prints "RESTART THE
+CELL NOW", stop the cell with a signal and start it again with step 1's last line; the script goes
+on by itself once the cell answers with another provider port.
+
+- **Browsers.** Playwright's Chromium, Firefox and WebKit for 1.63.0 were already installed on
+  this workstation. Where they are not, `npx playwright install` fetches them; that was not run
+  here.
+
 - **Ports.** All fixed ports are on loopback: the front on 8443, Vite on 5173, webpack-dev-server on
   5174, the relay to the cell on 5190 and the cell's control listener on 5199 (`RIG_CONTROL` names
   another). The cell's own listeners and the routing proxy take ports the system picks.
@@ -77,6 +86,11 @@ Stop the cell with a signal when done, and remove the throwaway worktree.
   `docs/dependencies.md` records the default launch's failure for the suite (#1411).
 - **Node.** The saved results were made on node 22.22.0. Steps 2 to 4 were followed once more from a
   clean export of the committed rig on node 26.8.1, for `q1-source.mjs` only, with the same outcomes.
+- **Followed again.** On 2026-12-19 a second agent followed steps 1 to 4 for all six scripts, on
+  node 22.22.0, with the same outcomes (the finding's section 9 lists the differences, none an
+  outcome). Its one departure: it applied the patch in a detached worktree of this branch and
+  built the cell there, not in a worktree at `ff37cff6`. The two trees differ only under
+  `docs/research/`. That run's results are not kept; `results/second-reader.json` is.
 - **Exit code.** A script exits 0 whether or not a phase failed: a failed phase is in the result
   as `"failed"`. Read the output.
 - **What a saved result never holds.** A cookie value, a token, an authorization code, a state or
@@ -84,7 +98,8 @@ Stop the cell with a signal when done, and remove the throwaway worktree.
   or a console line before it keeps it, collects in memory every cookie value and query value the
   run met, and refuses to write a result in which one appears. Each result ends with `valueScan`:
   how many values were collected, the names they travelled under, and `foundInThisFile: "none"`.
-  Loopback ports are written as `<port>`.
+  Loopback ports are written as `<port>`, but for webpack-dev-server's fixed port where a
+  violation event names the socket address it blocked.
 - **Not committed.** The dependency tree, the builds (`fx/dist-*`), the key and certificate, the
   generated images and fonts, and the copy of the reference client.
 
@@ -102,4 +117,8 @@ not leave alone:
   setting changes the address its stock client opens for hot reload: here `ws://127.0.0.1:5174/ws`,
   where the bundler finding saw `wss://{page host}:8080/ws`.
 - webpack itself has no stock form that serves a page: `fx/webpack.config.cjs` is `mode:
-  'development'`, `style-loader`, `html-webpack-plugin`, and `devtool` at its default.
+  'development'`, `style-loader`, `html-webpack-plugin`, and `devtool` at its default. It also
+  sets `output.publicPath: '/'` and `output.clean: true` in every variant, the dev server's
+  included. webpack's own default `publicPath` is `auto`, the relative base that
+  `q6-build.mjs` shows failing at a deep link, so no dev-server row here ran on webpack's
+  default base.

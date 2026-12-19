@@ -4,7 +4,9 @@
   policy comes from before the first document, report-only on a dev server and enforced over a
   build", a research ticket on the wayfinder map #1881, the map of the workstation loops. It
   blocks #1892 (its Q1, Q2, Q3 and Q5 wait on this run) and #1890.
-- **Date:** 2026-12-18, the day every run below was made. The text was finished on 2026-12-19.
+- **Date:** 2026-12-18, the day the first agent made its runs, and 2026-12-19, the day a second
+  agent ran every script again and made the runs marked "second reader" below. The text was
+  finished on 2026-12-19.
 - **Branch:** `research/workstation-front-header-replay`, cut from origin/main at `ff37cff6`,
   never merged. Every `file:line` below is at that commit.
 - **Method:** executed, by hand, on one macOS workstation (macOS 27.0, arm64; .NET SDK 10.0.401;
@@ -25,7 +27,22 @@
   Playwright's builds are not the Chrome, Firefox or Safari a person installs, and they ran
   headless; the identity provider is the test one, which shows no page; the saved results are one
   run of each script, the last, and the earlier runs made while the rig was built were not saved
-  (section 9). **Not done, and why:** no AWS call, no credential step and no read of a deployed
+  (section 9). **Second reader.** On 2026-12-19 a second agent applied the patch to a clean tree
+  of this branch, followed the rig's README from a clean copy and ran all six scripts again on the
+  same workstation, on node 22.22.0. Every outcome came out as saved; section 9 lists the four
+  differences, none of them an outcome. It checked each `file:line` below at `ff37cff6` and each
+  statement against the saved results, and corrected the text where a statement outran the run:
+  an answer set drawn by Chromium alone that was stated for "a browser"; counts of violation
+  events that hold for Chromium and Firefox and were stated with no engine; "every gateway path"
+  and "any response" where two paths and one response were read; a page error said to miss the
+  console in three engines when Firefox printed it there too; the value comparison, which the
+  saved results make after masking the loopback port; a computed-policy contrast that laid the
+  policy alone; and settings of the webpack configuration that are not webpack's defaults. It
+  also ran five things the first agent had not, kept in `second-reader.mjs` and its result: the
+  front's own request as the cell recorded it, the six values compared with nothing masked, a
+  cell that accepts a connection and never answers, a copy held across a restart of the hermetic
+  cell, and the status webpack-dev-server gives a deep link. **Not done, and why:** no AWS call,
+  no credential step and no read of a deployed
   cell (the `aws-mcp` connector failed to connect, and the run's limits rule them out); nothing
   against PingFederate; no edit of the keychain, a trust store or the hosts file, so no person's
   browser was used and neither TLS connection was verified (that is the joined run's, #1899); no
@@ -45,7 +62,9 @@
    headers of the set, no `Set-Cookie`, and a request line with `route=asset` and no rule id. The
    request gate reads no `Sec-Fetch-Site` on that row (`contracts/request-gate.md:31`); the
    refusal is the shell gate's. With that request made at start, or at the first document
-   request, the first document carried the whole set in all three engines. The ticket's own
+   request, the first document carried the whole set in all three engines. The cell recorded the
+   front's request with three header names, `accept`, `connection` and `host` (second reader).
+   The ticket's own
    candidate, a request on `/bff/session` with no `Sec-Fetch-Site`, also carries the set, as a
    `403` under `gate.fetch-site`. Three other ways were run: sending the browser's own navigation
    on first (it works, and with no session it has the cell start a sign-in on every document,
@@ -56,9 +75,12 @@
    `Content-Security-Policy`, `X-Content-Type-Options`, `Referrer-Policy`,
    `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and `Strict-Transport-Security`,
    compared as strings at the cell, at the front's browser side and as each engine reported them.
-   The policy was laid under the name `Content-Security-Policy-Report-Only` on dev-served
-   responses and under its own name over a build. The set was the same string on all twelve kinds
-   of answer read by raw socket and on all ten kinds a signed-in browser drew from the cell. The
+   The saved comparison masks the loopback port in `form-action` on both sides first; the second
+   reader compared the values at a raw socket with nothing masked, and they were equal. The
+   policy was laid under the name `Content-Security-Policy-Report-Only` on dev-served responses
+   and under its own name over a build. The set was the same string on the twelve answers read by
+   raw socket that carried it (ten requests that forge nothing and the two forged contrast rows)
+   and on all ten kinds of answer a signed-in Chromium drew from the cell through the front. The
    answers the set can be read from also carry headers the rig did not copy: `Content-Type`,
    `Cache-Control`, `Pragma`, `Expires`, `Allow`, `Server`, `Date`, and on the ask-first variant
    `Location` and two `Set-Cookie` headers. Of headers the front must not replay on its own
@@ -67,26 +89,36 @@
    `Strict-Transport-Security` was laid but its effect was not observed, because every browser
    context ignored certificate errors (section 2).
 3. **An unreachable cell and a changed policy each have a visible and an invisible form, by the
-   front's choice.** With no copy and the cell unreachable, a front that refuses shows a `503`
-   page of its own until the cell is back, then serves on the next reload with no restart; a
-   front that serves anyway shows the app with no policy and nothing in the browser says so. With
-   a copy held, the document keeps its set while every gateway path answers the front's own
-   `502`. When the entry's policy changed under a held copy, the document kept the old policy on
-   every reload and refused an image the cell's policy by then admitted; a front that asks again
-   on each document was current at the first reload, and one that follows the set on passing
-   cell answers at the second (section 3).
+   front's choice.** The unreachable cases ran over Vite's dev server, report-only, with a cell
+   that refuses the connection. With no copy, a front that refuses shows a `503` page of its own
+   until the cell is back, then serves on the next reload with no restart; a front that serves
+   anyway shows the app with no policy on its document and nothing in the browser says so. With a
+   copy held, the document keeps its set while the two gateway paths tried answer the front's
+   own `502`. The policy change ran over the Vite build, enforced: under a held copy the
+   document kept the old policy on both reloads made and refused an image the cell's policy by
+   then admitted; a front that asks again on each document was current at the first reload, and
+   one that follows the set on passing cell answers at the second. The second reader ran two
+   cases the first run left out. A cell that accepts a connection and never answers: with no
+   copy the rig's front took 8 s to answer each document with its `503`; with a copy held the
+   document came at once and the page's session read stayed pending, with no line in any
+   console and none from the front. A copy held across a restart of the hermetic cell: its
+   `form-action` names a provider port that is gone, sign-in still worked, and logout stopped
+   half-way in Chromium and WebKit (section 3).
 4. **Report-only prints something an SPA author can read in Chromium and Firefox, less in
    WebKit, and what it reports is the dev server's page, not the build.** Chromium printed one
    line per violation at `info` level and Firefox one at error level, with the source file and
    line where a script caused it; WebKit printed `[Report Only]` lines with no usable position,
    none for `eval` or WebAssembly, and several lines per load saying the policy "will have no
-   effect" because it names no reporting endpoint. Under Vite's dev server the report missed four
-   things the enforced build refuses (two `data:` images, a `data:` font and the bundler's inline
-   worker as a `blob:`, forms only the build makes) and reported three the build does not have
-   (Vite's injected stylesheets). Under webpack-dev-server it reported everything the build
-   refuses, among 47 `eval` reports of which 46 are the bundler's own. The same policy laid
-   report-only over the build reported exactly what enforcement refuses, in Chromium and Firefox
-   (section 4).
+   effect" because it names no reporting endpoint. The counts that follow are of the events
+   Chromium and Firefox raised; WebKit raised none for `eval` or WebAssembly in any run. Under
+   Vite's dev server the report missed four things the enforced build refuses (two uses of an
+   image inlined as `data:`, a `data:` font and the bundler's inline worker as a `blob:`, forms
+   only the build makes) and reported three the build does not have (Vite's injected
+   stylesheets). Under webpack-dev-server it reported everything the build refuses, among 47
+   `eval` reports of which 46 are the bundler's own. The same policy laid report-only over the
+   build reported exactly what enforcement refuses, in Chromium and Firefox. The
+   webpack-dev-server here is not quite stock: the rig sets its `port`, `host` and
+   `allowedHosts`, and webpack's `output.publicPath` to `/` (section 4).
 5. **Hot reload was unaffected by the replay in report-only mode, and does not exist in the build
    mode.** Over Vite's dev server a module edit and a stylesheet edit reached a signed-in page in
    place in all three engines, with a typed input and the session kept and no request reaching the
@@ -101,16 +133,28 @@
    `POST` `403 csrf_failed`, an unknown API `404 unknown_api`; logout ended on `/` with no cookie.
    A relative base (Vite's `./`, webpack's `auto`) ran at `/` and failed at a deep link. With a
    policy the front computed without the provider's origin, logout stopped half-way in Chromium
-   and WebKit: the cell ended the session and the browser refused the redirect to the provider
-   (section 6).
+   and WebKit: the cell ended the session and the browser refused the redirect to the provider.
+   Firefox completed it. That contrast ran over the Vite build only, and its front laid the
+   policy alone, without the other five headers (section 6).
 7. **Replay was workable in this run, and the run found nothing that would abandon it.** What the
    other sources would lack, as observed: a computed merge lacks the provider origin, which is
    what broke logout in two engines; a pasted header is a held copy that nothing refreshes, which
-   is section 3's stale case; none leaves the enforced build mode with nothing to enforce. Two
-   limits of replay were seen: an app with no registry entry has nothing to read, and the front
-   becomes a client of the cell in its own right, which the must-never list does not yet speak
-   of (section 7).
-8. **Also found.** webpack-dev-server answers a deep link `404` at its defaults, so a sign-in
+   is section 3's stale case, and for the hermetic cell it went stale at a restart; none leaves
+   the enforced build mode with nothing to enforce. Two limits of replay were seen: an app with
+   no registry entry has nothing to read, and the front becomes a client of the cell in its own
+   right, which the must-never list does not yet speak of (section 7).
+8. **What the run shows for the four questions that wait on it, deciding none.** For 1892-Q2, the
+   source: replay by the front's own request gave the cell's exact string before the first
+   document with nothing forged; it needs an entry and a reachable cell, and a copy it holds can
+   go stale. For 1892-Q3, the mode on dev-served responses: report-only printed lines an SPA
+   author can read and place in Chromium and Firefox, fewer in WebKit beside a notice that it
+   has no effect; it reports the dev server's page and not the build, and the policy enforced on
+   dev-served responses broke both dev pages. For 1892-Q1, the build-output mode: it ran in its
+   own shape in three engines for both bundlers, with a fallback looser than the asset
+   endpoint's and a `404` that is not the endpoint's. For 1892-Q5, the release layout: of the
+   layout's rules the mode showed one, a relative base, and only at a deep link; no publish ran
+   (section 7).
+9. **Also found.** webpack-dev-server answers a deep link `404` at its defaults, so a sign-in
    that returns to a deep URL lands on "Cannot GET"; the three servers answer a missing file
    three different ways, none of them the asset endpoint's; and Chromium and WebKit print no
    console line for an enforced `eval` or WebAssembly refusal when the script catches the
@@ -201,7 +245,8 @@ Read off the table:
 
 - **`HEAD /` forges nothing and is answered with the whole set.** It names the app in `Host`,
   which is what makes the cell answer for the entry, and sends no header a browser would add. The
-  twelve answers that carried all six carried one identical set of values.
+  twelve answers that carried all six (the first ten rows and the two forged ones) carried one
+  identical set of values, compared with the provider's loopback port masked.
 - **It leaves a request line with no rule id.** A rejection is counted under its rule id
   (`contracts/request-gate.md:10-11`), and this line has none, where the `/bff/session` request
   leaves `gate.fetch-site` each time. That the anonymous `401` adds nothing to
@@ -215,7 +260,7 @@ Read off the table:
 **Executed: what the first document gets, per source** (`q1-source.mjs`, part B). The front over
 Vite's dev server, policy laid report-only, a fresh browser context each time, the first load of
 `/` and then a reload. The front's own request is part A's `HEAD /` with `Accept: */*` added.
-Identical in Chromium, Firefox and WebKit.
+Identical in Chromium, Firefox and WebKit, but for Firefox's `304` on the reload (below).
 
 | Source | First document | Second document | What the cell saw before the first document | Left behind |
 | --- | --- | --- | --- | --- |
@@ -238,13 +283,23 @@ Identical in Chromium, Firefox and WebKit.
   document it cannot cover: the SPA's first `GET /bff/session` is what supplies the set.
 - **In every variant the SPA's own first sight of the gateway was unchanged**: `GET /bff/session`
   answered `401 unauthenticated`, as the path-split finding saw.
+- **The front's own request, as the cell recorded it** (second reader, `second-reader.mjs` part
+  A, one run): `HEAD /` answered `401`, the request's header names `accept`, `connection` and
+  `host` and no other; `Host` the app's authority, `Accept: */*`, `Connection: close`; no
+  `Cookie`, no `Sec-Fetch-*`, no forwarded header; no `Set-Cookie` on the answer. So "forges
+  nothing" was read at the cell, and not only from `front.mjs`.
 
 ## 2. Which headers it replays
 
 **The set, value beside value** (`q2-headers.mjs`). "At the cell" is the stand-in's record of
 what the gateway sent on the answer to the front's own `HEAD /`. "Laid" is what a raw socket on
 the front's browser side received on a response the front served itself. `<port>` is the test
-provider's loopback port, picked at each start of the cell.
+provider's loopback port, picked at each start of the cell. The "Equal" column is the saved
+comparison, which `q2-headers.mjs` makes after writing that port as `<port>` on both sides. The
+second reader compared the six values as each side sent them, at a raw socket, with nothing
+masked, for the front over Vite's dev server and over the build directory: all six equal in
+both, the policy naming a loopback port (`second-reader.mjs` part B, one run; it keeps true or
+false and no value).
 
 | Header | Value at the cell | Laid over a dev server (Vite, webpack-dev-server) | Laid over a build directory | Equal |
 | --- | --- | --- | --- | --- |
@@ -255,9 +310,11 @@ provider's loopback port, picked at each start of the cell.
 | `Cross-Origin-Resource-Policy` | `same-origin` | the same | the same | yes |
 | `Strict-Transport-Security` | `max-age=31536000` | the same | the same | yes |
 
-- **On which responses.** Every response the front served itself carried all six: the document,
-  modules and scripts, a stylesheet, the document fallback, an asset, Vite's `200` for a missing
-  file, and the front's or webpack-dev-server's own `404`. The front pipes an upgrade to the dev
+- **On which responses.** Every response of the front's own whose headers were read carried all
+  six: by raw socket the document, modules and scripts, the document fallback, an asset, Vite's
+  `200` for a missing file, and the front's or webpack-dev-server's own `404`; in the engines the
+  document and three scripts or stylesheets per load (the next bullet). The front pipes an
+  upgrade to the dev
   server and lays nothing on it, by construction: a raw upgrade with a wrong token drew Vite's own
   `400` with none of the six, and the `101` each engine's socket got was not read for headers.
 - **As the engines reported it.** In Chromium, Firefox and WebKit the document and the first
@@ -267,11 +324,12 @@ provider's loopback port, picked at each start of the cell.
   front carried `Content-Security-Policy` under its own name, enforced, with the cell's values,
   in both modes and all three engines: report-only applies to what the front serves and to
   nothing the cell answers.
-- **The set is one string per app on every kind of answer.** A signed-in Chromium drew ten kinds
-  of answer from the cell through the front: `/bff/session` at `401` and `200`, `/bff/login`
-  `302`, `/signin-oidc` `302`, `/api` at `200`, `403 csrf_failed` and `404 unknown_api`,
-  `/bff/logout` `302` and `/signout-callback-oidc` `302`. Each carried the six with the values of
-  the `HEAD /` answer. That matches the reading: one policy per entry, cached by the entry
+- **The set is one string per app on every kind of answer drawn.** A signed-in Chromium, and
+  only Chromium, drew ten kinds of answer from the cell through the front: `/bff/session` at
+  `401` and `200`, `/bff/login` `302`, `/signin-oidc` `302`, `/api` at `200` for a `GET` and
+  for a tokened `POST`, at `403 csrf_failed` and at `404 unknown_api`, `/bff/logout` `302` and
+  `/signout-callback-oidc` `302`. Each carried the six with the values of the `HEAD /` answer.
+  That matches the reading: one policy per entry, cached by the entry
   (`SecurityHeaders.cs:21`, `:89`).
 
 **What else the source answers carry, which the rig did not copy.** The replay is an allowlist of
@@ -339,7 +397,7 @@ row says otherwise.
 | The front, with no copy | What the SPA author sees in the browser | The engine's console | The front printed | When the cell is back |
 | --- | --- | --- | --- | --- |
 | Refuses | A page of the front's own, status `503`, saying it holds no response-header set and serves nothing without it. The app never loads | Chromium and WebKit: one "Failed to load resource ... 503" line. Firefox: nothing | "the cell did not answer (ECONNREFUSED) at start; no copy is held", then one "503 for /" line per request | A reload asks the cell again, takes the set and serves the app with all six. No restart |
-| Serves bare | The app, loaded and running, with none of the six on any response. Its state reads "session read failed": `BffClient.session()` threw on the front's `502` | Chromium and WebKit: one "Failed to load resource ... 502" line for `/bff/session`. Firefox: nothing. No line anywhere says a policy is missing | one "did not answer" line per request the front served, and "served / with no header set" | A reload takes the set and lays all six. Firefox revalidated the document (`304`) and still raised reports on it, so the policy was applied |
+| Serves bare | The app, loaded and running, with none of the six on its document, the one response whose headers were read (by `front.mjs` a front with no copy lays nothing). Its state reads "session read failed": `BffClient.session()` threw on the front's `502` | Chromium and WebKit: one "Failed to load resource ... 502" line for `/bff/session`. Firefox: nothing. No line anywhere says a policy is missing | one "did not answer" line per request the front served, and "served / with no header set" | A reload takes the set and lays all six. Firefox revalidated the document (`304`) and still raised reports on it, so the policy was applied |
 
 **Unreachable after the front holds a copy.**
 
@@ -348,7 +406,9 @@ row says otherwise.
 | Holds its copy | `200` with all six laid (Firefox `304`, all six) | the front's own `502`, `text/plain`. `BffClient.session()` threw, and the page's state read "session read failed"; `BffClient.api` resolved with the `502` | "502 for /bff/session: the cell did not answer (ECONNREFUSED)", one per path |
 | Asks again per document | the same: the copy held was kept | the same | also "the cell did not answer (ECONNREFUSED) at a document request; the copy held is kept" |
 
-With the cell back and no reload, the page's next session read was answered by the cell. In
+With the cell back and no reload, the page's next session read returned "no session", which is
+how the reference client reads the cell's `401`, where the same call threw while the cell was
+away; the cell's own record was not read for it. In
 neither variant does anything in the browser tell an unreachable cell from a broken app, beyond
 the status `502` and a body that is the front's sentence: Chromium and WebKit printed one
 "Failed to load resource ... 502" line per path, and Firefox printed nothing.
@@ -361,7 +421,7 @@ The change, made at the cell through the rig's control listener: `data:` added t
 
 | The front | First reload after the change | Second reload | The front printed |
 | --- | --- | --- | --- |
-| Holds its copy | `img-src 'self'` on the document; the image still refused | the same, and on every later reload | "the cell's header set differs from the copy held; the copy is kept", once, on the first cell answer that passed through |
+| Holds its copy | `img-src 'self'` on the document; the image still refused | the same; two reloads were made, and by `front.mjs` nothing replaces a held copy | "the cell's header set differs from the copy held; the copy is kept", once, on the first cell answer that passed through |
 | Follows the set on passing cell answers | `img-src 'self'`; the image refused | `img-src 'self' data:`; the image loaded | "the cell's header set changed (content-security-policy): the copy is replaced", on the SPA's `GET /bff/session` |
 | Asks again per document | `img-src 'self' data:`; the image loaded | the same | "the cell's header set changed ... the copy is replaced, own HEAD / -> 401" |
 
@@ -374,10 +434,41 @@ The change, made at the cell through the rig's control listener: `data:` added t
   or not it then replaces the copy.
 - **The hermetic cell's own restart is a policy change.** The provider's origin in `form-action`
   is a loopback port picked at each start, so a copy held across a restart of the cell names a
-  provider that is gone. Not run; the nearest run is section 6's logout under a policy with no
-  provider origin.
-- **Not run:** a cell that accepts a connection and never answers (the front's own request has a
-  four-second limit, never reached); a registry revision that removes the app's entry.
+  provider that is gone. The first run left this at reading; the second reader ran it (below).
+- **Not run:** a registry revision that removes the app's entry, or one that drops a source.
+
+**A cell that accepts a connection and never answers** (second reader, `second-reader.mjs` part
+C, one run). The front over the Vite build, policy enforced; the reach to the cell a relay that
+accepts and then says nothing.
+
+| The front | A document request | A gateway path | Each engine's console | The front printed |
+| --- | --- | --- | --- | --- |
+| No copy, refuses | The front took 8.0 s to start listening, then 8.0 s to answer each document with its own `503` page, in all three engines. A raw request that waited 5 s had no answer | not tried | Chromium and WebKit: one "Failed to load resource ... 503" line. Firefox: nothing | "the cell did not answer (timeout) at start; no copy is held", then the same "at the first request with no copy", and a "503 for" line per request |
+| Holds its copy | `200` at once, all six laid, in all three engines | no answer: a raw `GET /bff/session` had none in 5 s, and 8 s after load the page's own session read was still pending, its state still the page's first word, "loading" | nothing about it in any engine | nothing |
+
+- **The limit the front's own request has is not the one its code names.** `front.mjs` gives that
+  request a socket timeout of 4000 ms; each give-up took 8.0 s. Why was not looked into.
+- **A gateway path has no limit at all in this rig.** The front sends a browser's request on with
+  no timeout, so with a held copy and a silent cell the page waits and nothing anywhere says
+  why. A refused connection is the kinder failure: the front's `502` comes at once.
+
+**A copy held across a restart of the hermetic cell** (second reader, `second-reader.mjs` part
+D, one run). The front over the Vite build, policy enforced, holding the copy it took at start;
+the cell stopped and started again, so that the provider's loopback port changed; then a fresh
+browser context that signs in and logs out through the reference client.
+
+| | Observed |
+| --- | --- |
+| The cell after the restart | A policy that differs from the copy held in `form-action` and in no other directive; the other five headers equal |
+| The document, all three engines | The copy held: `form-action` naming the provider's old port |
+| Sign-in to `/orders/42` | Landed, in all three engines |
+| Logout, Chromium 153 | The cell saw `POST /bff/logout` -> `302` with both cookies deleted, and no `/signout-callback-oidc`. The browser stayed on `/orders/42` with no cookie. Console: "Sending form data to 'https://app1.spa-poc.test:8443/bff/logout' violates the following Content Security Policy directive: "form-action 'self' http://127.0.0.1:<port>". The request has been blocked." |
+| Logout, Firefox 155 | The whole chain: `/signout-callback-oidc` `302`, the browser at rest on `/` with no cookie. Nothing about the form in the console |
+| Logout, WebKit 26.6 | As Chromium at the cell, the browser on `/orders/42` with no cookie. Console: "Refused to load {the provider's end-session URL} because it does not appear in the form-action directive of the Content Security Policy." |
+| The front printed | "the cell's header set differs from the copy held; the copy is kept", once |
+
+So a copy held across a restart behaved as section 6's computed policy with no provider origin
+did, in the same two engines. Sign-in is a navigation and was not touched by `form-action`.
 
 ## 4. Whether report-only is useful
 
@@ -394,7 +485,8 @@ is sent anywhere.
 | Firefox 155 | error | "Content-Security-Policy: (Report-Only policy) The page's settings would block a JavaScript eval (script-src) from being executed because it violates the following directive: "script-src 'self'" (Missing 'unsafe-eval')" | file and line in the text and on the line |
 | WebKit 26.6 | error | "[Report Only] Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy." | none, or the document at line 0 |
 
-WebKit also printed, three or four times per load, an error that quotes the whole policy and
+Firefox's own text has typographic quotation marks and apostrophes, written plain here. WebKit
+also printed, three or four times per load, an error that quotes the whole policy and
 ends: "was delivered in report-only mode, but does not specify a 'report-to'; the policy will
 have no effect. Please either add a 'report-to' directive, or deliver the policy via the
 'Content-Security-Policy' header." It printed its `[Report Only]` lines all the same. It printed
@@ -408,9 +500,10 @@ enforcement Chromium and WebKit printed no console line for the refused `eval` o
 WebAssembly instantiation; Firefox printed both. Chromium raised an event for each and WebKit for
 `eval` only. The fixture catches both exceptions (an `EvalError` and a `CompileError`), so this
 is what a caught refusal looks like. Uncaught, the refusal is an exception: webpack-dev-server's
-enforced page died of one, and Playwright delivered its text on the page-error channel, not the
-console channel, in all three engines. A person's developer tools show an uncaught exception in
-the console; that view was not used here.
+enforced page died of one, and Playwright delivered its text on the page-error channel in all
+three engines. On the console channel Chromium and WebKit then had no line at all, and Firefox
+had one, its policy line for the blocked `eval` at `main.js:304`. A person's developer tools
+show an uncaught exception in the console; that view was not used here.
 
 **What the report says, against what the enforced build refuses.** Events per load, Chromium and
 Firefox (they agree but for the `data:` font, which Firefox counts twice). The fixture's own
@@ -446,7 +539,9 @@ Read off the table:
   at `main.js` line numbers. In WebKit nothing on the line tells them apart.
 - **Report-only over the build is exact where the engine reports at all.** The Vite build with
   the policy laid report-only raised the same events as the enforced build in Chromium and in
-  Firefox, with nothing blocked. In WebKit it lacked `eval` and WebAssembly.
+  Firefox, with nothing blocked. In WebKit the report-only load lacked the `eval` event its
+  enforced load raised, neither load raised one for WebAssembly, and it raised each worker's
+  event twice. The webpack build was not laid report-only.
 - **With no policy laid** the same loads printed 9 / 2 / 1 lines (Vite) and 11 / 5 / 8
   (webpack-dev-server), none of them about a policy: the fixture's undecodable stand-in fonts,
   the `401` of the first session read, and the dev server's own chatter. So of the 17 / 10 / 12
@@ -499,10 +594,17 @@ The rebuild times are rounded up to the next tenth of a second.
   real app. The front sent `Cache-Control: no-store` on everything it served from the directory,
   so the reload fetched the new files; that header is the rig's choice and restates nothing of
   the asset endpoint.
-- **After sign-in to a deep URL, webpack-dev-server showed "Cannot GET /work"** (`404`): its
+- **After sign-in to a deep URL, webpack-dev-server showed "Cannot GET /work"**: its
   `historyApiFallback` is off by default (`node_modules/webpack-dev-server/lib/Server.js:1135-1136`,
   read). With it on, the page landed and hot reload ran as in the second row. Vite's dev server
-  answered the deep link with the app.
+  answered the deep link with the app. `q5-hot.mjs` kept the page's text and no status; by a raw
+  request through the front, `GET /work?tab=1` was `404` at the default and `200` with the
+  setting on (second reader, `second-reader.mjs` part E, one run).
+- **The webpack configuration is not webpack's defaults in one more place.** `fx/webpack.config.cjs`
+  sets `output.publicPath: '/'` in every variant, the dev server's included, where webpack's own
+  default is `auto`, the relative base section 6 shows failing at a deep link. So the row "with
+  `historyApiFallback` on, the page landed" holds for an absolute base; that setting with
+  webpack's default base was not run.
 
 ## 6. The enforced build mode
 
@@ -539,7 +641,9 @@ be `404 not_found` (read); what the page does with the cell's answer was not run
 **The contrast: a policy the front computed, without the provider's origin.** The same Vite build,
 the policy enforced, but the string computed by the front from the contract's baseline with
 `form-action 'self'` and no provider origin, which is the one source a team cannot work out from
-its own app definition (the bundler finding, answer 15). Sign-in worked in all three engines.
+its own app definition (the bundler finding, answer 15). Under this source the rig's front lays
+the policy alone: the other five headers were not on its responses. The webpack build was not
+run this way. Sign-in worked in all three engines.
 Then logout through the reference client:
 
 | Engine | What the cell saw | Where the browser came to rest | Cookies | Console |
@@ -554,7 +658,9 @@ nothing. Whether the provider's own session then outlives the logout was not rea
 provider. The contract says of this that "some browsers apply `form-action` to that redirect, and
 Chromium has done so" (`contracts/http-contract.md:236-238`); this run saw two of three do it.
 With the replayed policy, which carries the provider's origin because the cell sent it, logout
-completed in all three.
+completed in all three. A replayed policy that has gone stale is the computed one over again:
+the second reader held a copy across a restart of the hermetic cell and saw the same half-way
+logout in Chromium and WebKit (section 3).
 
 ## 7. Replay as a mechanism, and what else was found
 
@@ -571,8 +677,19 @@ observed makes it unworkable.
 | Replay, ask first | The same string, per document, never stale. A sign-in begun and dropped on every signed-out document, and a release document fetched and discarded on every signed-in one |
 | Replay, passive | The same string with nothing asked, and the first document of a session bare |
 | A computed merge | Run once, for the baseline with no provider origin: logout stopped half-way in two engines. A team can compute every source but that one (the bundler finding, answer 15), and no `spactl` verb prints the merged header (read there) |
-| A pasted header | Not run as such. It is a copy that nothing refreshes: section 3's "holds its copy" row, for good, and for the hermetic cell it goes stale at every restart |
+| A pasted header | Not run as such. It is a copy that nothing refreshes: section 3's "holds its copy" row, for good. For the hermetic cell a held copy was stale after one restart, and logout then stopped half-way in two engines (section 3, second reader) |
 | None | The dev server's own headers and no policy. The enforced build mode then has nothing to enforce |
+
+**What the run shows for the four questions that wait on it.** #1892's last comment leaves
+1892-Q1, Q2, Q3 and Q5 unresolved until this run exists. The run answers none of them. Per
+question, what was observed and what was not:
+
+| Question | Observed here | Not observed here |
+| --- | --- | --- |
+| 1892-Q2, the source of the header set | By the front's own `HEAD /`: the cell's six values, equal as sent, on the first document, in three engines, with a request of three header names and nothing forged. Ask-first and passive each ran, with the costs in the table above. A computed policy with no provider origin, and a replayed copy gone stale at a restart, each stopped logout half-way in Chromium and WebKit. A held copy stayed stale on both reloads after a registry change | A pasted header as such; a merge computed with the provider origin supplied by hand; an app with fragments; a deployed cell; either TLS connection verified |
+| 1892-Q3, the mode on dev-served responses | Report-only: readable, placed lines in Chromium (at `info` level) and Firefox, fewer in WebKit with a notice that the policy "will have no effect". It reports the dev server's page: under Vite four of the build's refusals missing and three reports the build does not have; under webpack-dev-server all of the build's, inside 46 `eval` reports of the bundler's own. Enforced on dev-served responses, the policy stopped webpack-dev-server's page and left Vite's without CSS. The other five headers, laid as the cell sent them, broke nothing in this fixture, and hot reload ran. The cell's own answers passed with the policy under its enforcing name | What `Strict-Transport-Security` does once a browser trusts the certificate; a person's developer tools; a fixture with a cross-origin resource, a popup or an opener |
+| 1892-Q1, the build-output mode | It ran in its own shape, for a Vite and a webpack build, in three engines: deep link, sign-in to path, query and fragment, `GET`, tokened and untokened `POST`, unknown API, logout. The loop is edit, rebuild, reload, with typed input lost. What it restates of the asset endpoint is looser than the endpoint (no test of `Accept`), its `404` is its own, and its `Cache-Control` and content types are the rig's | The mode beside the cell's own serving of the same build; a real app's rebuild time; a stylesheet edit under a watched build |
+| 1892-Q5, what holds the release layout before a release | One rule of the layout showed in the mode: a relative base (Vite's `./`, webpack's default `auto`) ran at `/` and failed at a deep link, in three engines, the console naming the files | Any other layout rule (names under `assets/`, hashed names, source maps, the write-once claim); a publish; what the page does with the cell's `404 not_found` in place of the front's `404` |
 
 **Limits of replay seen here.**
 
@@ -634,7 +751,8 @@ engine ended with.
    both cookies deleted and `/signout-callback-oidc` seen at the cell.
 8. Under a policy whose `form-action` lacks the provider's origin, logout does not reach
    `/signout-callback-oidc` in the engines that apply `form-action` to the redirect. This is the
-   assertion that tells a replayed policy from a computed one.
+   assertion that tells a replayed policy from a computed one, and a current copy from one held
+   across a change of the provider's origin.
 9. A build with a relative base fails at a deep link and runs at `/`.
 10. With the set laid over a dev server, a module edit and a stylesheet edit reach a signed-in
     page in place and no request reaches the cell while they do.
@@ -644,11 +762,15 @@ engine ended with.
     none for `eval` or WebAssembly.
 12. Rows 1 to 10 in Firefox and WebKit as well as Chromium. `contracts/support-statement.md`
     records those two as owed, and this run does not pay that.
+13. With a cell that accepts a connection and never answers: the front's answer to a document
+    request and to a gateway path, each within the time its rule states. This rig's front
+    answered a gateway path never.
 
 ## 9. What was executed, what was read, and what was not done
 
-**Executed on 2026-12-18**, on this workstation, against the hermetic cell and `fixtures/TestIdp`
-only. Scripts and saved results are in `docs/research/workstation-front-header-replay/`.
+**Executed on 2026-12-18**, and again on 2026-12-19 by the second reader, on this workstation,
+against the hermetic cell and `fixtures/TestIdp` only. Scripts and saved results are in
+`docs/research/workstation-front-header-replay/`.
 
 | What | With | Result |
 | --- | --- | --- |
@@ -660,6 +782,8 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
 | Item 4: ten scenarios in three engines | `q4-report-only.mjs` | section 4. The fixture's probes did not finish under webpack-dev-server with the policy enforced, which is the result |
 | Item 5: eight scenarios in three engines | `q5-hot.mjs` | section 5; no phase failed |
 | Item 6: two builds through the whole flow, two relative-base builds, one computed-policy contrast, each in three engines | `q6-build.mjs` | section 6; no phase failed |
+| Second reader, 2026-12-19: the patch applied to a clean detached worktree of this branch, `dotnet build tests/e2e`, the cell started, the README's steps 2 to 4 from a clean copy of the committed rig, all six scripts once each, one after another | the same versions; node 22.22.0, npm 10.9.4 | applies; 0 warnings, 0 errors; no phase failed; every outcome as saved (below) |
+| Second reader, 2026-12-19: parts A to E, once | `second-reader.mjs`, saved as `results/second-reader.json` | sections 1, 2, 3 and 5; no phase failed |
 
 - **How many times.** The saved results are one run of each script, the last: `q2` to `q6` one
   after another between 23:48 and 23:58, then `q1` again at 23:59 after a last edit to it. By
@@ -668,19 +792,34 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
   from one word in five comments changed on 2026-12-19. Each script had run before, in whole or
   in part, while the rig was built; those runs were not saved and no count of them was kept, so
   nothing here rests on them. Every number in this finding was read back from the saved results
-  on 2026-12-19. A second agent re-runs the rig before this is posted; that is still no more
-  than two sessions running by hand.
-- **The README, followed once from a clean export.** On 2026-12-19 the committed rig was
-  exported with `git archive` into an empty directory, the README's steps 2 and 3 were followed
-  as written, and `q1-source.mjs` was run against the same running cell. Part A and every row of
+  on 2026-12-19.
+- **The second run of each script.** On 2026-12-19, between 00:23 and 00:35 local time, a second
+  agent ran `q1` to `q6` once each from a clean copy, and compared each result with the saved
+  one, key by key, with ports, times, hashes and the order of console lines set aside. `q1`,
+  `q2` and `q4` had no difference. `q3` differed in a time of day inside a line Vite printed.
+  `q5` differed in one rebuild time, 0.2 s where the saved run has 0.1 s, inside the range
+  given. `q6` differed in Chromium's console for one load of the Vite build and one of the
+  relative-base build: the same refusals, one of them printed once more and three placed at
+  line 0 of the document where the saved run has line 29. No status, code, header name, cookie
+  name, landing place or violation event differed, the 47 `eval` reports included. The second
+  run's results are not committed: they say nothing the saved ones do not. That is two
+  sessions running by hand, once each, and no more.
+- **The README, followed from a clean copy.** On 2026-12-19 the first agent exported the
+  committed rig with `git archive` into an empty directory, followed the README's steps 2 and 3
+  as written, and ran `q1-source.mjs` against the same running cell. Part A and every row of
   part B came out as saved, console text aside, which was not compared. That run was on node
   26.8.1; the saved results were made on node 22.22.0, as noted at the time. Which node a shell
-  finds on this workstation depends on whether `~/.local/bin` is ahead on its `PATH`. `q2` to
-  `q6` were not re-run from the clean export.
+  finds on this workstation depends on the order of its `PATH`. The second reader then followed
+  the README for all six scripts, on node 22.22.0, with one departure from it: the cell was
+  built in the clean worktree of this branch the patch was applied to, not in a worktree at
+  `ff37cff6`; the two trees differ only under `docs/research/`. Playwright's browsers were
+  already installed, which the README did not say it needs; it does now.
 - **What varies.** The bundler's own report counts are not constants of the bundler: one load of
   the webpack-dev-server page raised 47 `eval` reports and 7 `<style>` reports in
   `q4-report-only.mjs`, and a signed-in page that had been through hot updates raised 49 and 9 in
-  `q5-hot.mjs`. Rebuild times were between 0.1 and 0.3 s.
+  `q5-hot.mjs`. Rebuild times were between 0.1 and 0.3 s. Between the two runs of `q6-build.mjs`
+  Chromium's count of console lines for one load differed by one or two, and the position it
+  gave three of them.
 - **Failures along the way, all in the rig.** A result refused to save because a `returnUrl`
   value, a path, was collected as if it were a credential (the collection now skips keys that
   carry paths and names, and reports the key a found value travelled under). The relay could not
@@ -693,9 +832,25 @@ only. Scripts and saved results are in `docs/research/workstation-front-header-r
   `id_token_hint`, the dev server's `token` and two client-library parameters, from request URLs
   and from console lines), and none was found in a result. The check knows only the values a run
   met there, and only those of eight characters or more.
+- **The second reader's search of the branch.** Every line this branch adds, and every line of
+  its two earlier commits, was searched for what the value check cannot know: a query key
+  followed by anything but `<v>`, a cookie name followed by a tail or a value, the shapes of a
+  signed token and of a protected cookie, key material, any run of 24 or more characters from
+  the base64 alphabet, a path under a home or a temporary directory, and any sentence about
+  PingFederate. What it turned up: one home-directory path in this section, now reworded; the
+  two sentences that say nothing was run against PingFederate, which state nothing of that
+  product; and three strings that are not values and stay, the sample `Sec-WebSocket-Key` of
+  RFC 6455 and the placeholder `token=not-the-token` in `q2-headers.mjs`, and a content hash
+  webpack gave a fixture font. No cookie, token, code, state or nonce value was found. What the
+  cell records of an exchange is reduced in `ReplayCell.cs` before a script sees it: a query to
+  its keys, a `Location` to its path and keys, a `Set-Cookie` to the cookie's name and
+  attributes.
 
 **Read on 2026-12-18 at `ff37cff6`, not executed unless the table above says so.** Every cited
-line was checked again on 2026-12-19. Read for the first time on 2026-12-19: the header comment
+line was checked again on 2026-12-19, and once more that day by the second reader, who also read
+answers 1 and 15 of the bundler finding and answers 2, 3 and 8 of the path-split finding on
+their branches against what is said of them here. Read for the first time on 2026-12-19: the
+header comment
 of `tools/scripts/tunnel.sh`, `docs/dependencies.md:30`, `contracts/support-statement.md:27`,
 `src/Platform.Hosting/Assets.cs:361-364` and the title of #1899.
 
@@ -731,8 +886,11 @@ of `tools/scripts/tunnel.sh`, `docs/dependencies.md:30`, `contracts/support-stat
   the routing proxy: #1899.
 - A replay written inside a dev server's own configuration, and a front in any form but this one
   node process.
-- A cell that hangs instead of refusing a connection; a registry revision that removes the entry
-  or drops a source; a held copy across a restart of the hermetic cell.
+- A registry revision that removes the entry or drops a source. A cell that hangs, and a held
+  copy across a restart of the hermetic cell, were run once each by the second reader, over the
+  Vite build only; why the front's own request gave up at 8 s and not at 4 s was not looked
+  into.
+- A third run of any script, and a run on another workstation or another node.
 - Copying any header of the cell's answer beyond the six.
 - What a browser does with the replayed `Strict-Transport-Security` (section 2): certificate
   errors were ignored throughout.
@@ -740,6 +898,8 @@ of `tools/scripts/tunnel.sh`, `docs/dependencies.md:30`, `contracts/support-stat
   channels delivered, with Playwright's names for the levels.
 - An app with fragments, whose policy merges each fragment's additions; `app2`.
 - Stylesheet edits in the watched-build mode; a rebuild of anything but a fixture.
+- Report-only laid over the webpack build; the computed-policy contrast over the webpack build,
+  and with the other five headers laid beside it.
 - Report-only with a reporting directive, a gateway-sent report-only header, and how an engine
   delivers a report: #1892 lists those as not asked.
 - Whether the provider's session outlives the half-finished logout of section 6.
