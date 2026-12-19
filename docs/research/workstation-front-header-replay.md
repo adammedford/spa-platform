@@ -100,8 +100,8 @@
    one that follows the set on passing cell answers at the second. The second reader ran two
    cases the first run left out. A cell that accepts a connection and never answers: with no
    copy the rig's front took 8 s to answer each document with its `503`; with a copy held the
-   document came at once and the page's session read stayed pending, with no line in any
-   console and none from the front. A copy held across a restart of the hermetic cell: its
+   document was served with the set and the page's session read stayed pending, with no line in
+   any console and none from the front. A copy held across a restart of the hermetic cell: its
    `form-action` names a provider port that is gone, sign-in still worked, and logout stopped
    half-way in Chromium and WebKit (section 3).
 4. **Report-only prints something an SPA author can read in Chromium and Firefox, less in
@@ -110,7 +110,8 @@
    line where a script caused it; WebKit printed `[Report Only]` lines with no usable position,
    none for `eval` or WebAssembly, and several lines per load saying the policy "will have no
    effect" because it names no reporting endpoint. The counts that follow are of the events
-   Chromium and Firefox raised; WebKit raised none for `eval` or WebAssembly in any run. Under
+   Chromium and Firefox raised; under report-only WebKit raised none for `eval` or WebAssembly,
+   and under enforcement one for `eval` and none for WebAssembly. Under
    Vite's dev server the report missed four things the enforced build refuses (two uses of an
    image inlined as `data:`, a `data:` font and the bundler's inline worker as a `blob:`, forms
    only the build makes) and reported three the build does not have (Vite's injected
@@ -144,16 +145,17 @@
    no registry entry has nothing to read, and the front becomes a client of the cell in its own
    right, which the must-never list does not yet speak of (section 7).
 8. **What the run shows for the four questions that wait on it, deciding none.** For 1892-Q2, the
-   source: replay by the front's own request gave the cell's exact string before the first
-   document with nothing forged; it needs an entry and a reachable cell, and a copy it holds can
-   go stale. For 1892-Q3, the mode on dev-served responses: report-only printed lines an SPA
-   author can read and place in Chromium and Firefox, fewer in WebKit beside a notice that it
-   has no effect; it reports the dev server's page and not the build, and the policy enforced on
-   dev-served responses broke both dev pages. For 1892-Q1, the build-output mode: it ran in its
-   own shape in three engines for both bundlers, with a fallback looser than the asset
-   endpoint's and a `404` that is not the endpoint's. For 1892-Q5, the release layout: of the
-   layout's rules the mode showed one, a relative base, and only at a deep link; no publish ran
-   (section 7).
+   source: replay by the front's own request put the cell's set on the first document in three
+   engines with nothing forged, the values equal to the cell's (at a raw socket with nothing
+   masked; in the engines with the provider's port masked); it needs an entry and a reachable
+   cell, and a copy it holds can go stale. For 1892-Q3, the mode on dev-served responses:
+   report-only printed lines an SPA author can read and place in Chromium and Firefox, fewer in
+   WebKit beside a notice that it has no effect; it reports the dev server's page and not the
+   build, and the policy enforced on dev-served responses broke both dev pages. For 1892-Q1, the
+   build-output mode: it ran in its own shape in three engines for both bundlers; its fallback and
+   its `404` are the rig's, and by reading `Assets.cs` they are not the asset endpoint's, which
+   was not run beside them. For 1892-Q5, the release layout: of the layout's rules the mode showed
+   one, a relative base, and only at a deep link; no publish ran (section 7).
 9. **Also found.** webpack-dev-server answers a deep link `404` at its defaults, so a sign-in
    that returns to a deep URL lands on "Cannot GET"; the three servers answer a missing file
    three different ways, none of them the asset endpoint's; and Chromium and WebKit print no
@@ -319,7 +321,7 @@ false and no value).
   `400` with none of the six, and the `101` each engine's socket got was not read for headers.
 - **As the engines reported it.** In Chromium, Firefox and WebKit the document and the first
   three scripts or stylesheets of each load carried the six with the cell's values, over Vite's
-  dev server and over the build.
+  dev server and over the build, compared with the provider's port masked.
 - **The cell's own answers pass untouched.** A `GET /bff/session` answered `401` through the
   front carried `Content-Security-Policy` under its own name, enforced, with the cell's values,
   in both modes and all three engines: report-only applies to what the front serves and to
@@ -444,7 +446,7 @@ accepts and then says nothing.
 | The front | A document request | A gateway path | Each engine's console | The front printed |
 | --- | --- | --- | --- | --- |
 | No copy, refuses | The front took 8.0 s to start listening, then 8.0 s to answer each document with its own `503` page, in all three engines. A raw request that waited 5 s had no answer | not tried | Chromium and WebKit: one "Failed to load resource ... 503" line. Firefox: nothing | "the cell did not answer (timeout) at start; no copy is held", then the same "at the first request with no copy", and a "503 for" line per request |
-| Holds its copy | `200` at once, all six laid, in all three engines | no answer: a raw `GET /bff/session` had none in 5 s, and 8 s after load the page's own session read was still pending, its state still the page's first word, "loading" | nothing about it in any engine | nothing |
+| Holds its copy | `200`, all six laid, in all three engines; the time it took was not kept | no answer: a raw `GET /bff/session` had none in 5 s, and 8 s after load the page's own session read was still pending, its state still the page's first word, "loading" | nothing about it in any engine | nothing |
 
 - **The limit the front's own request has is not the one its code names.** `front.mjs` gives that
   request a socket timeout of 4000 ms; each give-up took 8.0 s. Why was not looked into.
@@ -686,9 +688,9 @@ question, what was observed and what was not:
 
 | Question | Observed here | Not observed here |
 | --- | --- | --- |
-| 1892-Q2, the source of the header set | By the front's own `HEAD /`: the cell's six values, equal as sent, on the first document, in three engines, with a request of three header names and nothing forged. Ask-first and passive each ran, with the costs in the table above. A computed policy with no provider origin, and a replayed copy gone stale at a restart, each stopped logout half-way in Chromium and WebKit. A held copy stayed stale on both reloads after a registry change | A pasted header as such; a merge computed with the provider origin supplied by hand; an app with fragments; a deployed cell; either TLS connection verified |
+| 1892-Q2, the source of the header set | By the front's own `HEAD /`: the six headers on the first document in three engines, from a request of three header names with nothing forged. The values equal the cell's: at a raw socket on one document request per mode with nothing masked, and as each engine reported them with the provider's port masked. Ask-first and passive each ran, with the costs in the table above. A computed policy with no provider origin, and a replayed copy gone stale at a restart, each stopped logout half-way in Chromium and WebKit. A held copy stayed stale on both reloads after a registry change | A pasted header as such; a merge computed with the provider origin supplied by hand; an app with fragments; a deployed cell; either TLS connection verified |
 | 1892-Q3, the mode on dev-served responses | Report-only: readable, placed lines in Chromium (at `info` level) and Firefox, fewer in WebKit with a notice that the policy "will have no effect". It reports the dev server's page: under Vite four of the build's refusals missing and three reports the build does not have; under webpack-dev-server all of the build's, inside 46 `eval` reports of the bundler's own. Enforced on dev-served responses, the policy stopped webpack-dev-server's page and left Vite's without CSS. The other five headers, laid as the cell sent them, broke nothing in this fixture, and hot reload ran. The cell's own answers passed with the policy under its enforcing name | What `Strict-Transport-Security` does once a browser trusts the certificate; a person's developer tools; a fixture with a cross-origin resource, a popup or an opener |
-| 1892-Q1, the build-output mode | It ran in its own shape, for a Vite and a webpack build, in three engines: deep link, sign-in to path, query and fragment, `GET`, tokened and untokened `POST`, unknown API, logout. The loop is edit, rebuild, reload, with typed input lost. What it restates of the asset endpoint is looser than the endpoint (no test of `Accept`), its `404` is its own, and its `Cache-Control` and content types are the rig's | The mode beside the cell's own serving of the same build; a real app's rebuild time; a stylesheet edit under a watched build |
+| 1892-Q1, the build-output mode | It ran in its own shape, for a Vite and a webpack build, in three engines: deep link, sign-in to path, query and fragment, `GET`, tokened and untokened `POST`, unknown API, logout. The loop is edit, rebuild, reload, with typed input lost. Its fallback, its `404`, its `Cache-Control` and its content types are the rig's. Against the asset endpoint as read in `Assets.cs`, not run: the fallback is looser (no test of `Accept`) and the `404` is not `not_found` | The mode beside the cell's own serving of the same build; a real app's rebuild time; a stylesheet edit under a watched build |
 | 1892-Q5, what holds the release layout before a release | One rule of the layout showed in the mode: a relative base (Vite's `./`, webpack's default `auto`) ran at `/` and failed at a deep link, in three engines, the console naming the files | Any other layout rule (names under `assets/`, hashed names, source maps, the write-once claim); a publish; what the page does with the cell's `404 not_found` in place of the front's `404` |
 
 **Limits of replay seen here.**
@@ -818,8 +820,7 @@ against the hermetic cell and `fixtures/TestIdp` only. Scripts and saved results
   the webpack-dev-server page raised 47 `eval` reports and 7 `<style>` reports in
   `q4-report-only.mjs`, and a signed-in page that had been through hot updates raised 49 and 9 in
   `q5-hot.mjs`. Rebuild times were between 0.1 and 0.3 s. Between the two runs of `q6-build.mjs`
-  Chromium's count of console lines for one load differed by one or two, and the position it
-  gave three of them.
+  Chromium printed one line more for one load, and gave three lines another position.
 - **Failures along the way, all in the rig.** A result refused to save because a `returnUrl`
   value, a path, was collected as if it were a credential (the collection now skips keys that
   carry paths and names, and reports the key a found value travelled under). The relay could not
