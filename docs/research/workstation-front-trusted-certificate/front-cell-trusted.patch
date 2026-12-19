@@ -1,0 +1,331 @@
+diff --git a/tests/e2e/FrontCell.cs b/tests/e2e/FrontCell.cs
+new file mode 100644
+index 0000000..f304b1a
+--- /dev/null
++++ b/tests/e2e/FrontCell.cs
+@@ -0,0 +1,278 @@
++#pragma warning disable
++// A research rig, never landed (#1882, extended for #1899): the hermetic cell kept up outside a test,
++// behind the suite's TLS stand-in, with a loopback control listener. For #1899 the stand-in presents a
++// certificate read from RIG_CELL_CERT and RIG_CELL_KEY (PEM) on RIG_CELL_ADDRESS:RIG_CELL_PORT, and the
++// control listener reports the TLS server name of every connection the stand-in was offered. It prints no cookie, token, code or state value:
++// what it reports of an exchange is header names, a fixed list of header values that carry no
++// credential, cookie names with their random tail cut, and Set-Cookie attributes without the value.
++using System.Net;
++using System.Net.Security;
++using System.Net.Sockets;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography.X509Certificates;
++using System.Text;
++using System.Text.Json;
++using System.Text.Json.Nodes;
++using Gateway.E2ETests.Stack;
++using Gateway.TestHarness;
++using Microsoft.AspNetCore.Builder;
++using Microsoft.AspNetCore.Hosting;
++using Microsoft.AspNetCore.Http;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.Logging;
++using Platform.Abstractions;
++
++namespace Gateway.E2ETests;
++
++internal static class FrontCell
++{
++    public const string Command = "front-cell";
++
++    private static readonly string[] Shown =
++    [
++        "host", "origin", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest", "sec-fetch-user",
++        "x-forwarded-for", "x-forwarded-proto", "x-forwarded-port", "x-forwarded-host", "forwarded",
++        "traceparent", "upgrade", "connection", "via", "x-real-ip", "accept",
++    ];
++
++    public static async Task<int> RunAsync(string[] args)
++    {
++        int controlPort = int.Parse(args[0]);
++        using CancellationTokenSource stop = new();
++        void Stop(PosixSignalContext signal)
++        {
++            signal.Cancel = true;
++            stop.Cancel();
++        }
++
++        using PosixSignalRegistration interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
++        using PosixSignalRegistration terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
++
++        await using GatewayHarness harness = await GatewayHarness.StartAsync(new GatewayHarnessOptions(), stop.Token);
++        // The TLS server name of every connection offered to the stand-in, in order, whether or not the
++        // client went on to accept the certificate.
++        List<string> names = [];
++        X509Certificate2 certificate = X509Certificate2.CreateFromPemFile(
++            Environment.GetEnvironmentVariable("RIG_CELL_CERT")!, Environment.GetEnvironmentVariable("RIG_CELL_KEY")!);
++        IPAddress address = IPAddress.Parse(Environment.GetEnvironmentVariable("RIG_CELL_ADDRESS") ?? "127.0.0.2");
++        int port = int.Parse(Environment.GetEnvironmentVariable("RIG_CELL_PORT") ?? "8443");
++        await using TlsLoadBalancer balancer = await TlsLoadBalancer.StartAsync(harness.GatewayAddress, certificate, address, port, name =>
++        {
++            lock (names)
++            {
++                names.Add(name ?? "");
++            }
++        }, stop.Token);
++
++        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
++        builder.Logging.ClearProviders();
++        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, controlPort));
++        WebApplication control = builder.Build();
++
++        control.MapGet("/info", () => Results.Json(new
++        {
++            tls = balancer.Endpoint,
++            gateway = harness.GatewayAddress.Authority,
++            provider = new Uri(harness.Idp.AuthorizeEndpoint).Authority,
++            certificateSubject = certificate.Subject,
++            certificateIssuer = certificate.Issuer,
++            domain = LocalStack.Domain,
++            apps = harness.Apps.Values.Select(app => new { app.AppId, origin = app.Origin.ToString() }),
++        }));
++
++        control.MapGet("/exchanges", (int? from) =>
++        {
++            IReadOnlyList<Exchange> all = balancer.Exchanges;
++            return Results.Json(new { count = all.Count, exchanges = all.Skip(from ?? 0).Select(Redact) });
++        });
++
++        control.MapGet("/lines", (int? from) =>
++        {
++            JsonElement[] lines = [.. harness.Log.Json.Where(line => line.TryGetProperty("msg", out JsonElement msg) && msg.GetString() == "request")];
++            return Results.Json(new
++            {
++                count = lines.Length,
++                lines = lines.Skip(from ?? 0).Select(line => new
++                {
++                    route = Text(line, "route"),
++                    rule = Text(line, "rule"),
++                    app_id = Text(line, "app_id"),
++                    status = line.TryGetProperty("status", out JsonElement status) ? status.ToString() : null,
++                    trace_id = Text(line, "trace_id"),
++                    has_session_ref = line.TryGetProperty("session_ref", out JsonElement reference) && reference.ValueKind == JsonValueKind.String,
++                    fields = line.EnumerateObject().Select(field => field.Name),
++                }),
++            });
++        });
++
++        // Every other line the gateway wrote, by level and message only: no field values.
++        control.MapGet("/warnings", (int? from) =>
++        {
++            JsonElement[] lines = [.. harness.Log.Json.Where(line => line.TryGetProperty("level", out JsonElement level) && level.GetString() is "Warning" or "Error" or "warn" or "error" or "Critical")];
++            return Results.Json(new { count = lines.Length, lines = lines.Skip(from ?? 0).Select(line => new { level = Text(line, "level"), msg = Text(line, "msg") }) });
++        });
++
++        control.MapPost("/expire", async (string app) =>
++        {
++            await harness.Services.GetRequiredService<ISessionStore>().RemoveAppAsync(app, CancellationToken.None);
++            return Results.Json(new { removed = app });
++        });
++
++        control.MapPost("/lifetime", async (string app, int minutes) =>
++        {
++            Platform.Registry.RefreshOutcome outcome = await harness.UpdateRegistryAsync(document =>
++            {
++                foreach (JsonNode? entry in document["apps"]!.AsArray())
++                {
++                    if (entry!["appId"]!.GetValue<string>() == app)
++                    {
++                        entry["session"] = new JsonObject { ["lifetimeMinutes"] = minutes };
++                    }
++                }
++            }, CancellationToken.None);
++            return Results.Json(new { outcome = outcome.ToString() });
++        });
++
++        control.MapGet("/entry", (string app) =>
++        {
++            JsonNode? entry = harness.RegistryDocument["apps"]!.AsArray().FirstOrDefault(node => node!["appId"]!.GetValue<string>() == app);
++            JsonObject shown = new()
++            {
++                ["host"] = entry?["host"]?.GetValue<string>(),
++                ["release"] = entry?["release"]?.GetValue<string>(),
++                ["session"] = entry?["session"]?.DeepClone(),
++                ["apis"] = new JsonArray([.. entry?["apis"]?.AsArray().Select(api => (JsonNode?)api!["name"]!.GetValue<string>()) ?? []]),
++                ["fields"] = new JsonArray([.. entry?.AsObject().Select(field => (JsonNode?)field.Key) ?? []]),
++            };
++            return Results.Content(shown.ToJsonString(), "application/json");
++        });
++
++        // What reached the echo upstream: the count, and for each the method, path and header names only.
++        control.MapGet("/echo", (int? from) =>
++        {
++            var all = harness.Echo.Requests;
++            return Results.Json(new
++            {
++                count = all.Count,
++                requests = all.Skip(from ?? 0).Select(request => new
++                {
++                    method = request.Method.ToString(),
++                    path = request.Path,
++                    headerNames = request.Headers.Select(header => header.Key.ToLowerInvariant()).Order(),
++                }),
++            });
++        });
++
++        control.MapGet("/sni", (int? from) =>
++        {
++            lock (names)
++            {
++                return Results.Json(new { count = names.Count, names = names.Skip(from ?? 0).ToArray() });
++            }
++        });
++
++        await control.StartAsync(stop.Token);
++        Console.WriteLine($"front-cell ready control=127.0.0.1:{controlPort}");
++        try
++        {
++            await Task.Delay(Timeout.Infinite, stop.Token);
++        }
++        catch (OperationCanceledException)
++        {
++        }
++
++        await control.DisposeAsync();
++        Console.WriteLine("front-cell stopped");
++        return 0;
++    }
++
++    private static string? Text(JsonElement line, string name) =>
++        line.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
++
++    private static string CookieName(string name)
++    {
++        int dot = name.IndexOf('.');
++        return dot < 0 ? name : name[..dot] + ".*";
++    }
++
++    private static object Redact(Exchange exchange)
++    {
++        Dictionary<string, string> shown = new(StringComparer.OrdinalIgnoreCase);
++        foreach (string name in Shown)
++        {
++            if (exchange.Sent(name) is { } value)
++            {
++                shown[name] = value;
++            }
++        }
++
++        string[] cookies = exchange.Sent("cookie") is { } cookie
++            ? [.. cookie.Split(';', ',').Select(pair => CookieName(pair.Split('=')[0].Trim())).Where(name => name.Length > 0)]
++            : [];
++
++        string? referer = null;
++        if (exchange.Sent("referer") is { } from && Uri.TryCreate(from, UriKind.Absolute, out Uri? page))
++        {
++            referer = page.GetLeftPart(UriPartial.Path);
++        }
++
++        List<string> set = [];
++        foreach (KeyValuePair<string, string> header in exchange.Headers.Where(header => header.Key.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)))
++        {
++            string[] parts = header.Value.Split(';');
++            string[] pair = parts[0].Split('=', 2);
++            string value = pair.Length > 1 && pair[1].Length > 0 ? "<value>" : "<empty>";
++            set.Add($"{CookieName(pair[0].Trim())}={value};{string.Join(';', parts.Skip(1))}");
++        }
++
++        string? location = null;
++        if (exchange.Header("Location") is { } to)
++        {
++            location = !to.StartsWith('/') && Uri.TryCreate(to, UriKind.Absolute, out Uri? absolute)
++                ? absolute.GetLeftPart(UriPartial.Path)
++                : to.Split('?')[0].Split('#')[0] + (to.Contains('#') ? " #fragment" : "");
++            if (to.Contains('?'))
++            {
++                location += " ?[" + string.Join(",", to.Split('?', 2)[1].Split('&').Select(pair => pair.Split('=')[0])) + "]";
++            }
++        }
++
++        string? code = null;
++        if ((exchange.Header("Content-Type") ?? "").Contains("json", StringComparison.OrdinalIgnoreCase) && exchange.Body.Length is > 0 and < 4096)
++        {
++            try
++            {
++                using JsonDocument body = JsonDocument.Parse(exchange.Body);
++                if (body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("code", out JsonElement value))
++                {
++                    code = value.GetString();
++                }
++            }
++            catch (JsonException)
++            {
++            }
++        }
++
++        return new
++        {
++            method = exchange.Method,
++            authority = exchange.Url.Authority,
++            path = exchange.Url.AbsolutePath,
++            query = exchange.Url.Query.Length > 1 ? "[" + string.Join(",", exchange.Url.Query[1..].Split('&').Select(pair => pair.Split('=')[0])) + "]" : null,
++            requestHeaderNames = exchange.RequestHeaders.Keys.Select(name => name.ToLowerInvariant()).Order(),
++            sent = shown,
++            csrfHeader = exchange.Sent("x-csrf-token") is not null,
++            cookieHeader = exchange.Sent("cookie") is null ? 0 : 1,
++            cookies,
++            referer,
++            status = exchange.Status,
++            responseHeaderNames = exchange.Headers.Select(header => header.Key.ToLowerInvariant()).Distinct().Order(),
++            setCookie = set,
++            location,
++            code,
++            contentType = exchange.Header("Content-Type"),
++            hsts = exchange.Header("Strict-Transport-Security"),
++            bytes = exchange.Body.Length,
++        };
++    }
++}
+diff --git a/tests/e2e/Program.cs b/tests/e2e/Program.cs
+index 7878a0e..bb28f9c 100644
+--- a/tests/e2e/Program.cs
++++ b/tests/e2e/Program.cs
+@@ -27,6 +27,11 @@ public static async Task<int> Main(string[] args)
+             return await RunSittingBrowserAsync(args[1..]);
+         }
+ 
++        if (args is [FrontCell.Command, ..])
++        {
++            return await FrontCell.RunAsync(args[1..]);
++        }
++
+         if (args.Any(arg => arg is "--server" or "--internal-msbuild-node"))
+         {
+             return await TestPlatformTestFramework.RunAsync(args, SelfRegisteredExtensions.AddSelfRegisteredExtensions);
+diff --git a/tests/e2e/Stack/TlsLoadBalancer.cs b/tests/e2e/Stack/TlsLoadBalancer.cs
+index 1b6c084..94d6053 100644
+--- a/tests/e2e/Stack/TlsLoadBalancer.cs
++++ b/tests/e2e/Stack/TlsLoadBalancer.cs
+@@ -71,13 +71,23 @@ public IReadOnlyList<Exchange> Exchanges
+         }
+     }
+ 
+-    public static async Task<TlsLoadBalancer> StartAsync(Uri gateway, string domain, CancellationToken ct)
++    public static Task<TlsLoadBalancer> StartAsync(Uri gateway, string domain, CancellationToken ct) =>
++        StartAsync(gateway, SelfSigned(domain), IPAddress.Loopback, 0, null, ct);
++
++    /// <summary>
++    /// A research rig's start, never landed (#1899): the listener presents a certificate it is given, on
++    /// an address and port it is given, and reports the TLS server name of each connection as it arrives.
++    /// </summary>
++    internal static async Task<TlsLoadBalancer> StartAsync(Uri gateway, X509Certificate2 certificate, IPAddress listenOn, int port, Action<string?>? onServerName, CancellationToken ct)
+     {
+         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+         builder.Logging.ClearProviders();
+-        X509Certificate2 certificate = SelfSigned(domain);
+         builder.WebHost.ConfigureKestrel(kestrel =>
+-            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
++            kestrel.Listen(listenOn, port, listen => listen.UseHttps(https => https.ServerCertificateSelector = (_, name) =>
++            {
++                onServerName?.Invoke(name);
++                return certificate;
++            })));
+ 
+         WebApplication app = builder.Build();
+         TlsLoadBalancer balancer = new(app, new HttpMessageInvoker(new LoadBalancerTransport(gateway)));

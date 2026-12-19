@@ -1,0 +1,23 @@
+{
+ "savedAtUtc": "2026-12-19T05:36:18.123Z",
+ "os": "Ubuntu 24.04.4 LTS",
+ "kernel": "Linux 7.0.14-linuxkit",
+ "machine": "aarch64",
+ "node": "v24.20.0",
+ "dotnetSdk": "10.0.403",
+ "openssl": "OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)",
+ "playwright": "1.63.0",
+ "vite": "8.4.4",
+ "engines": {
+  "chromium": "153.0.8010.12",
+  "firefox": "155.0",
+  "webkit": "26.6"
+ },
+ "hostsFile": [
+  "127.0.0.1\tapp1.spa-poc.test",
+  "127.0.0.2\tcell.rig.internal"
+ ],
+ "cellLeaf": "subject=CN = rig cell leaf | DNS:*.spa-poc.test",
+ "frontLeaf": "subject=CN = rig front leaf 1 | DNS:app1.spa-poc.test",
+ "authorityKeysLeft": 0
+}

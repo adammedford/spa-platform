@@ -1,0 +1,592 @@
+{
+ "savedAtUtc": "2026-12-19T05:40:06.584Z",
+ "nameAt": "127.0.0.1",
+ "engines": {
+  "chromium": {
+   "version": "153.0.8010.12",
+   "A1 before any https: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": true,
+    "status": 200,
+    "landed": "http://app1.spa-poc.test:7080/",
+    "verified": {
+     "subject": null,
+     "issuer": null,
+     "protocol": null
+    },
+    "arrivedAtThePlainListener": [
+     "app1.spa-poc.test:7080 / cookies=[]"
+    ]
+   },
+   "A2 before any https: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_EMPTY_RESPONSE at http://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "arrivedAtThePlainListener": []
+   },
+   "A3 one cold load over https, no session": {
+    "documentStatus": 200,
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "answersTheEngineReceived": [
+     "200 / strict-transport-security=absent",
+     "200 /bff-client.js strict-transport-security=absent",
+     "200 /src/main.js strict-transport-security=absent",
+     "200 /src/label.js strict-transport-security=absent",
+     "200 /@vite/client strict-transport-security=absent",
+     "200 /@fs/... strict-transport-security=absent",
+     "401 /bff/session strict-transport-security=max-age=31536000"
+    ],
+    "atTheCell": [
+     "GET /bff/session -> 401 strict-transport-security=max-age=31536000"
+    ]
+   },
+   "A4 after that load: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: net::ERR_SSL_PROTOCOL_ERROR at http://app1.spa-poc.test:7080/",
+    "landed": "chrome-error:",
+    "arrivedAtThePlainListener": []
+   },
+   "A5 after that load: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "A6 sign-in, so the profile holds the session and antiforgery cookies": {
+    "landed": "https://app1.spa-poc.test:8443/kept",
+    "cookies": [
+     "__Host-spa-csrf session=true",
+     "__Host-spa-session session=true"
+    ]
+   },
+   "B1 the engine closed and started again on the same profile: cookies it still holds": [],
+   "B2 after the restart: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: net::ERR_SSL_PROTOCOL_ERROR at http://app1.spa-poc.test:7080/",
+    "landed": "chrome-error:",
+    "arrivedAtThePlainListener": []
+   },
+   "B3 after the restart: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "B4 after the restart: the app over https, and what its first session read answered": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ]
+   },
+   "C the leaf replaced by another under the same authority: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 2",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "D1 the leaf replaced by one from an authority no store holds: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "errorPage": {
+     "code": "net::ERR_CERT_AUTHORITY_INVALID",
+     "overridable": false,
+     "proceedLinkShown": false
+    }
+   },
+   "D2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "errorPage": {
+     "code": "net::ERR_CERT_AUTHORITY_INVALID",
+     "overridable": true,
+     "proceedLinkShown": true
+    }
+   },
+   "E1 that authority added to the store this engine reads: the kept profile": {
+    "added": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf other",
+     "issuer": "rig throwaway authority (other)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "E2 the authority removed from the store again": {
+    "removed": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "errorPage": {
+     "code": "net::ERR_CERT_AUTHORITY_INVALID",
+     "overridable": false,
+     "proceedLinkShown": false
+    }
+   },
+   "F1 the leaf replaced by an expired one under the trusted authority: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_DATE_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "errorPage": {
+     "code": "net::ERR_CERT_DATE_INVALID",
+     "overridable": false,
+     "proceedLinkShown": false
+    }
+   },
+   "F2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_DATE_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:",
+    "errorPage": {
+     "code": "net::ERR_CERT_DATE_INVALID",
+     "overridable": true,
+     "proceedLinkShown": true
+    }
+   },
+   "G the first leaf again: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "failedSteps": []
+  },
+  "firefox": {
+   "version": "155.0",
+   "A1 before any https: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": true,
+    "status": 200,
+    "landed": "http://app1.spa-poc.test:7080/",
+    "verified": {
+     "subject": null,
+     "issuer": null,
+     "protocol": null
+    },
+    "arrivedAtThePlainListener": [
+     "app1.spa-poc.test:7080 / cookies=[]"
+    ]
+   },
+   "A2 before any https: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: NS_ERROR_NET_RESET",
+    "landed": "http://app1.spa-poc.test:8443/",
+    "arrivedAtThePlainListener": []
+   },
+   "A3 one cold load over https, no session": {
+    "documentStatus": 200,
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "answersTheEngineReceived": [
+     "200 / strict-transport-security=absent",
+     "200 /src/main.js strict-transport-security=absent",
+     "200 /bff-client.js strict-transport-security=absent",
+     "200 /src/label.js strict-transport-security=absent",
+     "200 /@vite/client strict-transport-security=absent",
+     "200 /@fs/... strict-transport-security=absent",
+     "401 /bff/session strict-transport-security=max-age=31536000"
+    ],
+    "atTheCell": [
+     "GET /bff/session -> 401 strict-transport-security=max-age=31536000"
+    ]
+   },
+   "A4 after that load: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: SSL_ERROR_UNKNOWN",
+    "landed": "https://app1.spa-poc.test:7080/",
+    "arrivedAtThePlainListener": []
+   },
+   "A5 after that load: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "A6 sign-in, so the profile holds the session and antiforgery cookies": {
+    "landed": "https://app1.spa-poc.test:8443/kept",
+    "cookies": [
+     "__Host-spa-csrf session=true",
+     "__Host-spa-session session=true"
+    ]
+   },
+   "B1 the engine closed and started again on the same profile: cookies it still holds": [],
+   "B2 after the restart: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: SSL_ERROR_UNKNOWN",
+    "landed": "https://app1.spa-poc.test:7080/",
+    "arrivedAtThePlainListener": []
+   },
+   "B3 after the restart: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "B4 after the restart: the app over https, and what its first session read answered": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ]
+   },
+   "C the leaf replaced by another under the same authority: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 2",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "D1 the leaf replaced by one from an authority no store holds: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "errorPage": {
+     "uri": "about:certerror",
+     "code": "nssBadCert",
+     "cssClass": "badStsCert",
+     "exceptionButtonShown": false
+    }
+   },
+   "D2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "errorPage": {
+     "uri": "about:certerror",
+     "code": "nssBadCert",
+     "cssClass": null,
+     "exceptionButtonShown": true
+    }
+   },
+   "E1 that authority added to the store this engine reads: the kept profile": {
+    "added": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf other",
+     "issuer": "rig throwaway authority (other)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "E2 the authority removed from the store again": {
+    "removed": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "errorPage": {
+     "uri": "about:certerror",
+     "code": "nssBadCert",
+     "cssClass": "badStsCert",
+     "exceptionButtonShown": false
+    }
+   },
+   "F1 the leaf replaced by an expired one under the trusted authority: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_EXPIRED_CERTIFICATE",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "errorPage": {
+     "uri": "about:certerror",
+     "code": "nssBadCert",
+     "cssClass": "badStsCert",
+     "exceptionButtonShown": false
+    }
+   },
+   "F2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_EXPIRED_CERTIFICATE",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "errorPage": {
+     "uri": "about:certerror",
+     "code": "nssBadCert",
+     "cssClass": null,
+     "exceptionButtonShown": true
+    }
+   },
+   "G the first leaf again: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "failedSteps": []
+  },
+  "webkit": {
+   "version": "26.6",
+   "A1 before any https: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": true,
+    "status": 200,
+    "landed": "http://app1.spa-poc.test:7080/",
+    "verified": {
+     "subject": null,
+     "issuer": null,
+     "protocol": null
+    },
+    "arrivedAtThePlainListener": [
+     "app1.spa-poc.test:7080 / cookies=[]"
+    ]
+   },
+   "A2 before any https: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Connection terminated unexpectedly",
+    "landed": "http://app1.spa-poc.test:7080/",
+    "arrivedAtThePlainListener": []
+   },
+   "A3 one cold load over https, no session": {
+    "documentStatus": 200,
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "answersTheEngineReceived": [
+     "200 / strict-transport-security=absent",
+     "200 /bff-client.js strict-transport-security=absent",
+     "200 /src/main.js strict-transport-security=absent",
+     "200 /@vite/client strict-transport-security=absent",
+     "200 /src/label.js strict-transport-security=absent",
+     "200 /@fs/... strict-transport-security=absent",
+     "401 /bff/session strict-transport-security=max-age=31536000"
+    ],
+    "atTheCell": [
+     "GET /bff/session -> 401 strict-transport-security=max-age=31536000"
+    ]
+   },
+   "A4 after that load: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: Error performing TLS handshake: An unexpected TLS packet was received.",
+    "landed": "https://app1.spa-poc.test:8443/",
+    "arrivedAtThePlainListener": []
+   },
+   "A5 after that load: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "A6 sign-in, so the profile holds the session and antiforgery cookies": {
+    "landed": "https://app1.spa-poc.test:8443/kept",
+    "cookies": [
+     "__Host-spa-csrf session=true",
+     "__Host-spa-session session=true"
+    ]
+   },
+   "B1 the engine closed and started again on the same profile: cookies it still holds": [],
+   "B2 after the restart: plain http, another port of the name (7080)": {
+    "asked": "http://app1.spa-poc.test:7080/",
+    "ok": false,
+    "error": "page.goto: Error performing TLS handshake: An unexpected TLS packet was received.",
+    "landed": "about:blank",
+    "arrivedAtThePlainListener": []
+   },
+   "B3 after the restart: plain http, the front's own port (8443)": {
+    "asked": "http://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "arrivedAtThePlainListener": []
+   },
+   "B4 after the restart: the app over https, and what its first session read answered": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 200,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ]
+   },
+   "C the leaf replaced by another under the same authority: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 2",
+     "issuer": null,
+     "protocol": null
+    }
+   },
+   "D1 the leaf replaced by one from an authority no store holds: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank",
+    "errorPage": {
+     "ownPage": false
+    }
+   },
+   "D2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank",
+    "errorPage": {
+     "ownPage": false
+    }
+   },
+   "E1 that authority added to the store this engine reads: the kept profile": {
+    "added": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf other",
+     "issuer": null,
+     "protocol": null
+    }
+   },
+   "E2 the authority removed from the store again": {
+    "removed": true,
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank",
+    "errorPage": {
+     "ownPage": false
+    }
+   },
+   "F1 the leaf replaced by an expired one under the trusted authority: the kept profile (entry present)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank",
+    "errorPage": {
+     "ownPage": false
+    }
+   },
+   "F2 the same certificate, a fresh profile (no entry)": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank",
+    "errorPage": {
+     "ownPage": false
+    }
+   },
+   "G the first leaf again: the kept profile": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": true,
+    "status": 304,
+    "landed": "https://app1.spa-poc.test:8443/",
+    "verified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": null
+    }
+   },
+   "failedSteps": []
+  }
+ }
+}

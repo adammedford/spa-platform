@@ -1,0 +1,11 @@
+versions.mjs: exit 0; 0 line(s) saying FAILED
+notrust.mjs (container ft1899-notrust): exit 0; 0 line(s) saying FAILED
+tlshop.mjs: exit 0; 0 line(s) saying FAILED
+flow.mjs (hosts-file line, the dev server's default logging): exit 0; 0 line(s) saying FAILED
+flow.mjs (hosts-file line, DEBUG=vite:*): exit 0; 0 line(s) saying FAILED
+flow.mjs (browser proxy setting): exit 0; 0 line(s) saying FAILED
+flow.mjs (Chromium's resolver rule): exit 0; 0 line(s) saying FAILED
+control.mjs: exit 0; 0 line(s) saying FAILED
+compare.mjs: exit 0; 0 line(s) saying FAILED
+hsts.mjs: exit 0; 0 line(s) saying FAILED
+check-results.sh: exit 0; 0 line(s) saying FAILED

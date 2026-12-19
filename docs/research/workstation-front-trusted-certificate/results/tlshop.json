@@ -1,0 +1,290 @@
+{
+ "savedAtUtc": "2026-12-19T05:36:28.791Z",
+ "cell": {
+  "tls": "127.0.0.2:8443",
+  "gateway": "127.0.0.1:35281",
+  "provider": "127.0.0.1:44099",
+  "certificateSubject": "CN=rig cell leaf",
+  "certificateIssuer": "CN=rig throwaway authority (estate)",
+  "domain": "spa-poc.test",
+  "apps": [
+   {
+    "appId": "app1",
+    "origin": "https://app1.spa-poc.test:8443/"
+   },
+   {
+    "appId": "app2",
+    "origin": "https://app2.spa-poc.test:8443/"
+   }
+  ]
+ },
+ "rows": {
+  "as the rig runs it: target by a name the cell's certificate does not carry, Host kept, ca = the estate authority": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": "ca-estate.crt",
+    "extraCa": null,
+    "target": "https://cell.rig.internal:8443 (default)",
+    "changeOrigin": false,
+    "debug": null
+   },
+   "answer": {
+    "status": 401,
+    "code": "unauthenticated",
+    "contentType": "application/problem+json",
+    "headerNames": [
+     "cache-control",
+     "connection",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "server",
+     "strict-transport-security",
+     "transfer-encoding",
+     "vary",
+     "x-content-type-options"
+    ],
+    "bytes": 39
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "requestsReceived": 1,
+    "hostReceived": [
+     "app1.spa-poc.test:8443"
+    ],
+    "answered": [
+     "401 unauthenticated"
+    ]
+   },
+   "callbackShapedRequest": {
+    "answer": "400 text/html; charset=utf-8",
+    "reachedTheCell": true,
+    "theDevServersLogHoldsItsQueryValues": false
+   },
+   "frontLog": []
+  },
+  "target by address (https://127.0.0.2:8443), Host kept, ca = the estate authority": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": "ca-estate.crt",
+    "extraCa": null,
+    "target": "https://127.0.0.2:8443",
+    "changeOrigin": false,
+    "debug": null
+   },
+   "answer": {
+    "status": 401,
+    "code": "unauthenticated",
+    "contentType": "application/problem+json",
+    "headerNames": [
+     "cache-control",
+     "connection",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "server",
+     "strict-transport-security",
+     "transfer-encoding",
+     "vary",
+     "x-content-type-options"
+    ],
+    "bytes": 39
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "requestsReceived": 1,
+    "hostReceived": [
+     "app1.spa-poc.test:8443"
+    ],
+    "answered": [
+     "401 unauthenticated"
+    ]
+   },
+   "callbackShapedRequest": {
+    "answer": "400 text/html; charset=utf-8",
+    "reachedTheCell": true,
+    "theDevServersLogHoldsItsQueryValues": false
+   },
+   "frontLog": []
+  },
+  "no ca given: Node's bundled roots": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": null,
+    "extraCa": null,
+    "target": "https://cell.rig.internal:8443 (default)",
+    "changeOrigin": false,
+    "debug": null
+   },
+   "answer": {
+    "status": 502,
+    "code": null,
+    "contentType": "text/plain",
+    "headerNames": [
+     "connection",
+     "content-type",
+     "date",
+     "transfer-encoding",
+     "vary"
+    ],
+    "bytes": 0
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "requestsReceived": 0,
+    "hostReceived": [],
+    "answered": []
+   },
+   "callbackShapedRequest": {
+    "answer": "502 text/plain",
+    "reachedTheCell": false,
+    "theDevServersLogHoldsItsQueryValues": true
+   },
+   "frontLog": [
+    "[vite] http proxy error: /bff/session",
+    "Error: unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+   ]
+  },
+  "ca = the front's own authority, which did not issue the cell's certificate": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": "ca-front.crt",
+    "extraCa": null,
+    "target": "https://cell.rig.internal:8443 (default)",
+    "changeOrigin": false,
+    "debug": null
+   },
+   "answer": {
+    "status": 502,
+    "code": null,
+    "contentType": "text/plain",
+    "headerNames": [
+     "connection",
+     "content-type",
+     "date",
+     "transfer-encoding",
+     "vary"
+    ],
+    "bytes": 0
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "requestsReceived": 0,
+    "hostReceived": [],
+    "answered": []
+   },
+   "callbackShapedRequest": {
+    "answer": "502 text/plain",
+    "reachedTheCell": false,
+    "theDevServersLogHoldsItsQueryValues": true
+   },
+   "frontLog": [
+    "[vite] http proxy error: /bff/session",
+    "Error: unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+   ]
+  },
+  "no ca in the configuration, the estate authority named in NODE_EXTRA_CA_CERTS": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": null,
+    "extraCa": "ca-estate.crt",
+    "target": "https://cell.rig.internal:8443 (default)",
+    "changeOrigin": false,
+    "debug": null
+   },
+   "answer": {
+    "status": 401,
+    "code": "unauthenticated",
+    "contentType": "application/problem+json",
+    "headerNames": [
+     "cache-control",
+     "connection",
+     "content-security-policy",
+     "content-type",
+     "cross-origin-opener-policy",
+     "cross-origin-resource-policy",
+     "date",
+     "referrer-policy",
+     "server",
+     "strict-transport-security",
+     "transfer-encoding",
+     "vary",
+     "x-content-type-options"
+    ],
+    "bytes": 39
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "requestsReceived": 1,
+    "hostReceived": [
+     "app1.spa-poc.test:8443"
+    ],
+    "answered": [
+     "401 unauthenticated"
+    ]
+   },
+   "callbackShapedRequest": {
+    "answer": "400 text/html; charset=utf-8",
+    "reachedTheCell": true,
+    "theDevServersLogHoldsItsQueryValues": false
+   },
+   "frontLog": []
+  },
+  "changeOrigin: the dev-server proxy rewrites Host to the target's, ca = the estate authority": {
+   "settings": {
+    "leaf": "front-1",
+    "ca": "ca-estate.crt",
+    "extraCa": null,
+    "target": "https://cell.rig.internal:8443 (default)",
+    "changeOrigin": true,
+    "debug": null
+   },
+   "answer": {
+    "status": 502,
+    "code": null,
+    "contentType": "text/plain",
+    "headerNames": [
+     "connection",
+     "content-type",
+     "date",
+     "transfer-encoding",
+     "vary"
+    ],
+    "bytes": 0
+   },
+   "cell": {
+    "serverNamesOffered": [
+     "cell.rig.internal"
+    ],
+    "requestsReceived": 0,
+    "hostReceived": [],
+    "answered": []
+   },
+   "callbackShapedRequest": {
+    "answer": "502 text/plain",
+    "reachedTheCell": false,
+    "theDevServersLogHoldsItsQueryValues": true
+   },
+   "frontLog": [
+    "[vite] http proxy error: /bff/session",
+    "Error [ERR_TLS_CERT_ALTNAME_INVALID]: Hostname/IP does not match certificate's altnames: Host: cell.rig.internal. is not in the cert's altnames: DNS:*.spa-poc.test"
+   ]
+  }
+ }
+}

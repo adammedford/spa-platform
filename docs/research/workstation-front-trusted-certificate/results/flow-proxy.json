@@ -1,0 +1,4141 @@
+{
+ "savedAtUtc": "2026-12-19T05:38:41.258Z",
+ "label": "flow-proxy",
+ "front": {
+  "leaf": "front-1",
+  "ca": "ca-estate.crt",
+  "extraCa": null,
+  "target": "https://cell.rig.internal:8443 (default)",
+  "changeOrigin": false,
+  "debug": null
+ },
+ "nameIsPointedBy": "proxy",
+ "hostsFileLine": null,
+ "cell": {
+  "tls": "127.0.0.2:8443",
+  "certificateSubject": "CN=rig cell leaf",
+  "certificateIssuer": "CN=rig throwaway authority (estate)"
+ },
+ "engines": {
+  "chromium": {
+   "version": "153.0.8010.12",
+   "cold": {
+    "documentStatus": 200,
+    "documentHeaderNames": [
+     "cache-control",
+     "content-type",
+     "date",
+     "etag",
+     "vary"
+    ],
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "url": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "cookies": [],
+    "devServerReceived": [
+     "GET / cookies=[]",
+     "GET /@vite/client cookies=[]",
+     "GET /bff-client.js cookies=[]",
+     "GET /src/main.js cookies=[]",
+     "GET /src/label.js cookies=[]",
+     "GET /@fs/rig/node_modules/vite/dist/client/env.mjs cookies=[]",
+     "GET /bff/session cookies=[]",
+     "GET /favicon.ico cookies=[]"
+    ],
+    "cell": [
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellServerNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ]
+   },
+   "signIn": {
+    "landed": "/orders/42 ?[tab] #line-3",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> 302 site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:52:58 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:52:58 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "calls": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "canary": {
+    "status": 200
+   },
+   "devServerReceivedOnReload": [
+    "GET /orders/42 cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /@vite/client cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/main.js cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /@fs/... cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/label.js cookies=[__Host-spa-csrf,__Host-spa-session]"
+   ],
+   "hotUpdate": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logout": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "cache-control",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "cache-control",
+       "connection",
+       "host",
+       "priority",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "signInAgain": {
+    "landed": "/again ?[x]",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> 302 site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET https://app1.spa-poc.test:8443/again ?[x] -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:04 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:04 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/again ?[x]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "callsAgain": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "hotUpdateAgain": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logoutAgain": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "cache-control",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "cache-control",
+       "connection",
+       "host",
+       "priority",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-ch-ua",
+       "sec-ch-ua-mobile",
+       "sec-ch-ua-platform",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "console": [
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 404 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 ()"
+    }
+   ],
+   "pageErrors": [],
+   "failedRequests": [],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedPhases": []
+  },
+  "firefox": {
+   "version": "155.0",
+   "cold": {
+    "documentStatus": 200,
+    "documentHeaderNames": [
+     "cache-control",
+     "content-type",
+     "date",
+     "etag",
+     "vary",
+     "x-firefox-spdy"
+    ],
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "url": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "cookies": [],
+    "devServerReceived": [
+     "GET / cookies=[]",
+     "GET /@vite/client cookies=[]",
+     "GET /bff-client.js cookies=[]",
+     "GET /src/main.js cookies=[]",
+     "GET /src/label.js cookies=[]",
+     "GET /@fs/rig/node_modules/vite/dist/client/env.mjs cookies=[]",
+     "GET /bff/session cookies=[]",
+     "GET /favicon.ico cookies=[]"
+    ],
+    "cell": [
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellServerNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ]
+   },
+   "signIn": {
+    "landed": "/orders/42 ?[tab] #line-3",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> 302 site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:12 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:12 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "calls": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "canary": {
+    "status": 200
+   },
+   "devServerReceivedOnReload": [
+    "GET /orders/42 cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /@vite/client cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/main.js cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/label.js cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /@fs/... cookies=[__Host-spa-csrf,__Host-spa-session]"
+   ],
+   "hotUpdate": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logout": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 304 site=undefined mode=undefined dest=undefined cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "signInAgain": {
+    "landed": "/again ?[x]",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> 302 site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]",
+     "GET https://app1.spa-poc.test:8443/again ?[x] -> 200 site=undefined mode=undefined dest=undefined cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:19 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:19 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/again ?[x]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "callsAgain": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "hotUpdateAgain": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logoutAgain": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> 302 site=same-origin mode=navigate dest=document cookies=[__Host-spa-session,__Host-spa-csrf]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 304 site=undefined mode=undefined dest=undefined cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "sec-fetch-user",
+       "te",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "priority",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "te",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "console": [
+    {
+     "type": "warning",
+     "text": "[JavaScript Warning: \"“127.0.0.1” has been classified as a bounce tracker. If it does not receive user activation within the next 3,600 seconds it will have its state purged.\"]"
+    }
+   ],
+   "pageErrors": [],
+   "failedRequests": [],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedPhases": []
+  },
+  "webkit": {
+   "version": "26.6",
+   "cold": {
+    "documentStatus": 200,
+    "documentHeaderNames": [
+     "cache-control",
+     "connection",
+     "content-length",
+     "content-type",
+     "date",
+     "etag",
+     "keep-alive",
+     "vary"
+    ],
+    "certificateTheEngineVerified": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "url": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "cookies": [],
+    "devServerReceived": [
+     "GET / cookies=[]",
+     "GET /@vite/client cookies=[]",
+     "GET /bff-client.js cookies=[]",
+     "GET /@fs/rig/node_modules/vite/dist/client/env.mjs cookies=[]",
+     "GET /src/main.js cookies=[]",
+     "GET /src/label.js cookies=[]",
+     "GET /bff/session cookies=[]"
+    ],
+    "cell": [
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellServerNamesOffered": [
+     "app1.spa-poc.test"
+    ],
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ]
+   },
+   "signIn": {
+    "landed": "/orders/42 ?[tab] #line-3",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> undefined site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> undefined site=undefined mode=undefined dest=undefined cookies=[]",
+     "GET https://app1.spa-poc.test:8443/orders/42 ?[tab] -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:26 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:26 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/orders/42 #fragment ?[tab]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "calls": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "canary": {
+    "status": 200
+   },
+   "devServerReceivedOnReload": [
+    "GET /orders/42 cookies=[__Host-spa-session]",
+    "GET /@vite/client cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/main.js cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /@fs/... cookies=[__Host-spa-csrf,__Host-spa-session]",
+    "GET /src/label.js cookies=[__Host-spa-csrf,__Host-spa-session]"
+   ],
+   "hotUpdate": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logout": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> undefined site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "signInAgain": {
+    "landed": "/again ?[x]",
+    "spaSawFirst": [
+     {
+      "first": "session"
+     }
+    ],
+    "navigations": [
+     "GET https://app1.spa-poc.test:8443/bff/login ?[returnUrl] -> undefined site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signin-oidc ?[code,state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/again ?[x] -> 200 site=cross-site mode=navigate dest=document cookies=[__Host-spa-session]"
+    ],
+    "cell": [
+     "GET /bff/login ?[returnUrl] -> 302  location=http://127.0.0.1:44099/authorize ?[client_id,redirect_uri,resource,response_type,scope,code_challenge,code_challenge_method,nonce,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  set-cookie=[__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<value>; expires=Sat, 19 Dec 2026 05:53:34 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-corr.*=<value>; expires=Sat, 19 Dec 2026 05:53:34 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signin-oidc ?[code,state] -> 302  location=/again ?[x]  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-nonce.*,__Host-spa-corr.*]  set-cookie=[__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly | __Host-spa-session=<value>; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session]  set-cookie=[__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "GET /bff/login",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-corr.*=<value>; expires=<a time>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signin-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-corr.*",
+       "__Host-spa-nonce.*"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-corr.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-nonce.*=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly",
+       "__Host-spa-session=<value>; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<value>; path=/; secure; samesite=strict; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "callsAgain": {
+    "throughClient": {
+     "session": {
+      "members": [
+       "email",
+       "expiresAt",
+       "fragments",
+       "name",
+       "sub"
+      ],
+      "fragments": []
+     },
+     "safe": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePost": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafePut": {
+      "status": 200,
+      "code": null,
+      "type": "application/json; charset=utf-8"
+     },
+     "unsafeWithoutToken": {
+      "status": 403,
+      "code": "csrf_failed",
+      "type": "application/problem+json"
+     },
+     "cell": [
+      "GET /bff/session -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "GET /api/orders/whoami -> 200  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "PUT /api/echo/anything -> 200  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  x-csrf-token=present  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000",
+      "POST /api/echo/anything -> 403  code=csrf_failed  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[__Host-spa-session,__Host-spa-csrf]  strict-transport-security=max-age=31536000"
+     ]
+    },
+    "sameCallsAsTheControl": {
+     "session": 200,
+     "safe": 200,
+     "unsafeWithToken": 200,
+     "unsafeWithoutToken": 403,
+     "unsafeWithoutTokenCode": "csrf_failed"
+    },
+    "sameCallsAtTheCell": [
+     {
+      "request": "GET /bff/session",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "pragma",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /api/orders/whoami",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "cookie",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 200,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent",
+       "x-csrf-token"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": true,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "server",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "POST /api/echo/probe",
+      "status": 403,
+      "code": "csrf_failed",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookies": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ]
+   },
+   "hotUpdateAgain": {
+    "labelUpdated": true,
+    "samePageInstance": true,
+    "draftKept": true,
+    "sockets": [
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": true,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 1,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     },
+     {
+      "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+      "received": 2,
+      "sent": 0,
+      "closed": false,
+      "error": null
+     }
+    ],
+    "cellSawDuringUpdate": []
+   },
+   "logoutAgain": {
+    "landed": "https://app1.spa-poc.test:8443/",
+    "spaSawFirst": [
+     {
+      "first": "no session"
+     }
+    ],
+    "navigations": [
+     "POST https://app1.spa-poc.test:8443/bff/logout -> undefined site=same-origin mode=navigate dest=document cookies=[]",
+     "GET http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/signout-callback-oidc ?[state] -> 302 site=cross-site mode=navigate dest=document cookies=[]",
+     "GET https://app1.spa-poc.test:8443/ -> 200 site=cross-site mode=navigate dest=document cookies=[]"
+    ],
+    "cell": [
+     "POST /bff/logout -> 302  location=http://127.0.0.1:44099/endsession ?[post_logout_redirect_uri,id_token_hint,state,x-client-SKU,x-client-ver]  host=app1.spa-poc.test:8443  origin=https://app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[__Host-spa-session,__Host-spa-csrf]  set-cookie=[__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly | __Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly]  strict-transport-security=max-age=31536000",
+     "GET /signout-callback-oidc ?[state] -> 302  location=/  host=app1.spa-poc.test:8443  sec-fetch-site=cross-site  sec-fetch-mode=navigate  sec-fetch-dest=document  cookies=[]  strict-transport-security=max-age=31536000",
+     "GET /bff/session -> 401  code=unauthenticated  host=app1.spa-poc.test:8443  sec-fetch-site=same-origin  sec-fetch-mode=cors  sec-fetch-dest=empty  cookies=[]  strict-transport-security=max-age=31536000"
+    ],
+    "cellShapes": [
+     {
+      "request": "POST /bff/logout",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "content-length",
+       "content-type",
+       "cookie",
+       "host",
+       "origin",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/navigate/document",
+      "origin": "https://app1.spa-poc.test:8443",
+      "csrfHeader": false,
+      "cookies": [
+       "__Host-spa-csrf",
+       "__Host-spa-session"
+      ],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "expires",
+       "location",
+       "pragma",
+       "referrer-policy",
+       "set-cookie",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [
+       "__Host-spa-csrf=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=strict; httponly",
+       "__Host-spa-session=<empty>; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; secure; samesite=lax; httponly"
+      ],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /signout-callback-oidc",
+      "status": 302,
+      "code": null,
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "upgrade-insecure-requests",
+       "user-agent"
+      ],
+      "fetchMetadata": "cross-site/navigate/document",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "content-length",
+       "content-security-policy",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "location",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     },
+     {
+      "request": "GET /bff/session",
+      "status": 401,
+      "code": "unauthenticated",
+      "host": "app1.spa-poc.test:8443",
+      "requestHeaderNames": [
+       "accept",
+       "accept-encoding",
+       "accept-language",
+       "connection",
+       "host",
+       "referer",
+       "sec-fetch-dest",
+       "sec-fetch-mode",
+       "sec-fetch-site",
+       "user-agent"
+      ],
+      "fetchMetadata": "same-origin/cors/empty",
+      "origin": null,
+      "csrfHeader": false,
+      "cookies": [],
+      "responseHeaderNames": [
+       "cache-control",
+       "content-security-policy",
+       "content-type",
+       "cross-origin-opener-policy",
+       "cross-origin-resource-policy",
+       "date",
+       "referrer-policy",
+       "strict-transport-security",
+       "x-content-type-options"
+      ],
+      "setCookie": [],
+      "hsts": "max-age=31536000"
+     }
+    ],
+    "cookiesAfter": [],
+    "sessionAfter": null,
+    "requestLines": [
+     "bff 302 rule=null app=app1",
+     "callback 302 rule=null app=app1",
+     "bff 401 rule=null app=app1",
+     "bff 401 rule=null app=app1"
+    ]
+   },
+   "console": [
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    },
+    {
+     "type": "error",
+     "text": "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    }
+   ],
+   "pageErrors": [],
+   "failedRequests": [
+    {
+     "method": "GET",
+     "url": "https://app1.spa-poc.test:8443/bff/login ?[returnUrl]",
+     "failure": "Frame load interrupted"
+    },
+    {
+     "method": "POST",
+     "url": "https://app1.spa-poc.test:8443/bff/logout",
+     "failure": "Frame load interrupted"
+    },
+    {
+     "method": "GET",
+     "url": "https://app1.spa-poc.test:8443/bff/login ?[returnUrl]",
+     "failure": "Frame load interrupted"
+    },
+    {
+     "method": "POST",
+     "url": "https://app1.spa-poc.test:8443/bff/logout",
+     "failure": "Frame load interrupted"
+    }
+   ],
+   "sockets": [
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": true,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 2,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    },
+    {
+     "url": "wss://app1.spa-poc.test:8443/ ?[token]",
+     "received": 1,
+     "sent": 0,
+     "closed": false,
+     "error": null
+    }
+   ],
+   "failedPhases": []
+  }
+ }
+}

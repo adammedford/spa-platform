@@ -1,0 +1,58 @@
+{
+ "savedAtUtc": "2026-12-19T05:36:23.106Z",
+ "nameAt": "127.0.0.1",
+ "stores": {
+  "systemBundleHasRigAuthority": false,
+  "nssDatabase": false,
+  "firefoxSeed": false
+ },
+ "engines": {
+  "chromium": {
+   "version": "153.0.8010.12",
+   "navigation": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://app1.spa-poc.test:8443/",
+    "landed": "chrome-error:"
+   },
+   "errorPage": {
+    "code": "net::ERR_CERT_AUTHORITY_INVALID",
+    "overridable": true,
+    "proceedLinkShown": true
+   },
+   "cookies": [],
+   "requestsTheDevServerReceived": 0
+  },
+  "firefox": {
+   "version": "155.0",
+   "navigation": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: SEC_ERROR_UNKNOWN_ISSUER",
+    "landed": "https://app1.spa-poc.test:8443/"
+   },
+   "errorPage": {
+    "uri": "about:certerror",
+    "code": "nssBadCert",
+    "cssClass": null,
+    "exceptionButtonShown": true
+   },
+   "cookies": [],
+   "requestsTheDevServerReceived": 0
+  },
+  "webkit": {
+   "version": "26.6",
+   "navigation": {
+    "asked": "https://app1.spa-poc.test:8443/",
+    "ok": false,
+    "error": "page.goto: Unacceptable TLS certificate",
+    "landed": "about:blank"
+   },
+   "errorPage": {
+    "ownPage": false
+   },
+   "cookies": [],
+   "requestsTheDevServerReceived": 0
+  }
+ }
+}

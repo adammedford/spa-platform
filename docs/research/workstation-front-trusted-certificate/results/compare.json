@@ -1,0 +1,676 @@
+{
+ "savedAtUtc": "2026-12-19T05:39:18.030Z",
+ "engines": {
+  "chromium": {
+   "cookiesTheEngineHeldAfterSignIn": {
+    "front": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "control": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "same": true
+   },
+   "afterLogout": {
+    "front": {
+     "cookiesLeft": [],
+     "sessionRead": "no session"
+    },
+    "control": {
+     "cookiesLeft": [
+      "__Host-spa-csrf",
+      "__Host-spa-session"
+     ],
+     "restedSignedOut": false
+    }
+   },
+   "certificateTheEngineVerified": {
+    "front": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "control": {
+     "subject": "rig cell leaf",
+     "issuer": "rig throwaway authority (estate)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "rows": [
+    {
+     "what": "after the first sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "after the second sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "the callback: front arm's first sign-in (started by the page) beside the control arm's first (started by the driver's navigation)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": false,
+     "differing": {
+      "fetchMetadata": {
+       "front": "cross-site/navigate/document",
+       "control": "none/navigate/document"
+      }
+     },
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "the callback: front arm's second sign-in (started by the page) beside the control arm's second (the sign-in that follows logout)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [
+      "cache-control"
+     ],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: POST /bff/logout",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: GET /signout-callback-oidc",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    }
+   ]
+  },
+  "firefox": {
+   "cookiesTheEngineHeldAfterSignIn": {
+    "front": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "control": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "same": true
+   },
+   "afterLogout": {
+    "front": {
+     "cookiesLeft": [],
+     "sessionRead": "no session"
+    },
+    "control": {
+     "cookiesLeft": [
+      "__Host-spa-csrf",
+      "__Host-spa-session"
+     ],
+     "restedSignedOut": false
+    }
+   },
+   "certificateTheEngineVerified": {
+    "front": {
+     "subject": "rig front leaf 1",
+     "issuer": "rig throwaway authority (front)",
+     "protocol": "TLS 1.3"
+    },
+    "control": {
+     "subject": "rig cell leaf",
+     "issuer": "rig throwaway authority (estate)",
+     "protocol": "TLS 1.3"
+    }
+   },
+   "rows": [
+    {
+     "what": "after the first sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "after the second sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "the callback: front arm's first sign-in (started by the page) beside the control arm's first (started by the driver's navigation)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": false,
+     "differing": {
+      "fetchMetadata": {
+       "front": "cross-site/navigate/document",
+       "control": "none/navigate/document"
+      }
+     },
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "the callback: front arm's second sign-in (started by the page) beside the control arm's second (the sign-in that follows logout)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": false,
+     "differing": {
+      "fetchMetadata": {
+       "front": "cross-site/navigate/document",
+       "control": "none/navigate/document"
+      }
+     },
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: POST /bff/logout",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: GET /signout-callback-oidc",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    }
+   ]
+  },
+  "webkit": {
+   "cookiesTheEngineHeldAfterSignIn": {
+    "front": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "control": [
+     {
+      "name": "__Host-spa-csrf",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Strict",
+      "session": true
+     },
+     {
+      "name": "__Host-spa-session",
+      "domain": "app1.spa-poc.test",
+      "path": "/",
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax",
+      "session": true
+     }
+    ],
+    "same": true
+   },
+   "afterLogout": {
+    "front": {
+     "cookiesLeft": [],
+     "sessionRead": "no session"
+    },
+    "control": {
+     "cookiesLeft": [
+      "__Host-spa-csrf",
+      "__Host-spa-session"
+     ],
+     "restedSignedOut": false
+    }
+   },
+   "certificateTheEngineVerified": {
+    "front": {
+     "subject": "rig front leaf 1",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    },
+    "control": {
+     "subject": "rig cell leaf",
+     "issuer": null,
+     "protocol": "TLS 1.3"
+    }
+   },
+   "rows": [
+    {
+     "what": "after the first sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the first sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "after the second sign-in: GET /bff/session",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: GET /api/orders/whoami (safe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe with the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 200,
+     "code": null
+    },
+    {
+     "what": "after the second sign-in: POST /api/echo/probe without the token (unsafe)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 403,
+     "code": "csrf_failed"
+    },
+    {
+     "what": "the callback: front arm's first sign-in (started by the page) beside the control arm's first (started by the driver's navigation)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": false,
+     "differing": {
+      "fetchMetadata": {
+       "front": "cross-site/navigate/document",
+       "control": "none/navigate/document"
+      }
+     },
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection",
+      "upgrade-insecure-requests"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "the callback: front arm's second sign-in (started by the page) beside the control arm's second (the sign-in that follows logout)",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: POST /bff/logout",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    },
+    {
+     "what": "logout: GET /signout-callback-oidc",
+     "compared": true,
+     "sameAnswerAndSameRequestAsReceived": true,
+     "differing": {},
+     "requestHeaderNamesOnlyThroughTheFront": [
+      "connection"
+     ],
+     "requestHeaderNamesOnlyWithNoFront": [],
+     "status": 302,
+     "code": null
+    }
+   ]
+  }
+ }
+}

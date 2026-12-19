@@ -1,0 +1,309 @@
+{
+ "savedAtUtc": "2026-12-19T05:38:56.463Z",
+ "label": "flow-rules",
+ "devServerLogging": "the dev server's default (info)",
+ "whatWasLookedFor": {
+  "a line of the front leaf's private key (PEM body, past the modulus)": {
+   "values": 3,
+   "searchedFor": 3,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 0
+   }
+  },
+  "query parameter code_challenge on the provider's /authorize": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter nonce on the provider's /authorize": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter state on the provider's /authorize": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie value __Host-spa-nonce.*": {
+   "values": 1,
+   "searchedFor": 0,
+   "tooShortToSearchFor": 1,
+   "valuesByEngine": {
+    "chromium": 1
+   }
+  },
+  "cookie name tail __Host-spa-nonce.*": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie value __Host-spa-corr.*": {
+   "values": 1,
+   "searchedFor": 0,
+   "tooShortToSearchFor": 1,
+   "valuesByEngine": {
+    "chromium": 1
+   }
+  },
+  "cookie name tail __Host-spa-corr.*": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter code on /signin-oidc": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter state on /signin-oidc": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie value __Host-spa-session": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "cookie value __Host-spa-csrf": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "antiforgery request token (csrfToken in the session body)": {
+   "values": 7,
+   "searchedFor": 7,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 7
+   }
+  },
+  "antiforgery request token (X-CSRF-TOKEN header)": {
+   "values": 4,
+   "searchedFor": 4,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 4
+   }
+  },
+  "query parameter id_token_hint on the provider's /endsession": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter state on the provider's /endsession": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  },
+  "query parameter state on /signout-callback-oidc": {
+   "values": 2,
+   "searchedFor": 2,
+   "tooShortToSearchFor": 0,
+   "valuesByEngine": {
+    "chromium": 2
+   }
+  }
+ },
+ "controls": [
+  "a random query value the page sent on a reserved path (found means the file records the URLs sent on)",
+  "the text 'hmr update' the dev server prints for a hot update (found means the search read the dev server's log)",
+  "the cookie name __Host-spa-session (found means the file names the cookie)"
+ ],
+ "searched": [
+  {
+   "label": "the dev server's log (its standard output and error)",
+   "root": "/rig/run/front-flow-rules.log",
+   "files": 1,
+   "bytes": 416,
+   "found": {},
+   "controlsFound": {
+    "the text 'hmr update' the dev server prints for a hot update (found means the search read the dev server's log)": [
+     "front-flow-rules.log"
+    ]
+   },
+   "foundOnLinesOfDebugNamespace": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the rig's own record at the dev server (paths and cookie names)",
+   "root": "/rig/run/front-flow-rules.seen.jsonl",
+   "files": 1,
+   "bytes": 5637,
+   "found": {},
+   "controlsFound": {
+    "the cookie name __Host-spa-session (found means the file names the cookie)": [
+     "front-flow-rules.seen.jsonl"
+    ]
+   },
+   "kindsFound": 0
+  },
+  {
+   "label": "the dev server's working files: its root, its public folder and its cache",
+   "root": "/rig/spa",
+   "files": 4,
+   "bytes": 11696,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the dev server's cache beside the packages",
+   "root": "/rig/node_modules/.vite",
+   "files": 2,
+   "bytes": 169,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the dev server's temporary files beside the packages",
+   "root": "/rig/node_modules/.vite-temp",
+   "files": 0,
+   "bytes": 0,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "this rig's saved results, the file this run just wrote among them",
+   "root": "/rig/run/results",
+   "files": 9,
+   "bytes": 473206,
+   "found": {},
+   "controlsFound": {
+    "the text 'hmr update' the dev server prints for a hot update (found means the search read the dev server's log)": [
+     "flow-debug-logsearch.json",
+     "flow-logsearch.json",
+     "flow-proxy-logsearch.json"
+    ],
+    "the cookie name __Host-spa-session (found means the file names the cookie)": [
+     "flow-debug-logsearch.json",
+     "flow-debug.json",
+     "flow-logsearch.json",
+     "flow-proxy-logsearch.json",
+     "flow-proxy.json",
+     "flow-rules.json",
+     "flow.json"
+    ]
+   },
+   "kindsFound": 0
+  },
+  {
+   "label": "npm's logs",
+   "root": "/root/.npm/_logs",
+   "files": 2,
+   "bytes": 41934,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the container's temporary directory",
+   "root": "/tmp",
+   "files": 1107,
+   "bytes": 2467451,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "the cell's own standard output (the gateway's log lines; not the workstation side)",
+   "root": "/rig/run/cell.log",
+   "files": 1,
+   "bytes": 195095,
+   "found": {},
+   "controlsFound": {},
+   "kindsFound": 0
+  },
+  {
+   "label": "chromium's profile directory of this run (a browser's own store, not a log)",
+   "root": "/rig/profiles",
+   "files": 184,
+   "bytes": 3337150,
+   "found": {
+    "query parameter id_token_hint on the provider's /endsession": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on the provider's /endsession": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on /signout-callback-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter code_challenge on the provider's /authorize": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter nonce on the provider's /authorize": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on the provider's /authorize": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter code on /signin-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ],
+    "query parameter state on /signin-oidc": [
+     "Default/Cache/Cache_Data/*",
+     "Default/History",
+     "segmentation_platform/ukm_db"
+    ]
+   },
+   "controlsFound": {
+    "a random query value the page sent on a reserved path (found means the file records the URLs sent on)": [
+     "flow-rules-chromium-1797658722119-0/Default/Cache/Cache_Data/*"
+    ]
+   },
+   "kindsFound": 8
+  }
+ ]
+}
