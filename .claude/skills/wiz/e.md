@@ -52,8 +52,11 @@ Follow #1688 and #1689 before the first fragment write. Read the landed Continui
 beside F-22, its switches and synchronization point. Resolve its exact name from the rollback
 row in contracts/test-ids.md and the class. Stop before provisioning if absent or ambiguous.
 Record `git rev-parse HEAD`, `git rev-parse '6d0856cc^{commit}'` and `git diff --stat 6d0856cc HEAD -- src/`.
-Require different gateway sources. Use `gh run list --commit "$HEAD_SHA"` and `gh run view "$RUN_ID" --log`
-to identify a successful composed suite at that exact fragments commit. Stop on any drift.
+Require different gateway sources. Use `gh run list --commit "$HEAD_SHA" --workflow ci.yml` and
+`gh run view "$RUN_ID" --json jobs` to identify a CI run at that exact fragments commit whose
+`Build and test` job concluded success, and `gh run view "$RUN_ID" --log` for its composed
+suite. A run whose `Build and test` job was skipped still reads success and is no composed
+suite. Stop on any drift.
 
 1. Run N steps 1 to 6, with the initial apps definitions only. After step 3 save
    `cp -p infra/envs/poc/platform/terraform.tfvars "$E/terraform.tfvars.phase1"`.
@@ -73,13 +76,24 @@ to identify a successful composed suite at that exact fragments commit. Stop on 
    `git worktree remove "$old"`. No unapproved cleanup.
 3. Stop the tunnel per C1. Run `shown tools/scripts/deploy.sh` on the verified fragments commit.
    Save its family revision number and ECS digest for E10. Restart the tunnel and verify.
-   Launch `shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deployed.ContinuityTests.$rollback_method"`
-   with the deployed switches below and #1689's declared inputs. Keep it running. Require its
-   live registry check (schemaVersion 1, no fragments) and sessions signed in on this build.
-   Wait for its rollback signal. Verify the previous distinct image is the pinned old one.
-   On launch confirm run bare `shown tools/scripts/rollback.sh`. Collect the observer's exit,
-   both digests, zero 401s, 5xx and SessionFormatUnknown lines, and 200 for each session on
-   the old tasks. Stop on any miss. Verify a live login using D0's LoginKindsTests.
+   The row writes its rollback signal, a line starting `row10: run rollback.sh now`, to standard
+   output. `dotnet test` keeps that output from the terminal and from any file (#1216), so launch
+   the row through the suite's console runner, as D6 launches row 6. Set the deployed switches
+   below and #1689's declared inputs, and start it in the background:
+   `shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.ContinuityTests.$rollback_method" -result-junit "$E/E0-row10.junit.xml" > "$E/E0-row10-test.out" &`
+   Save `row_pid=$!` immediately. Require its live registry check (schemaVersion 1, no
+   fragments) and sessions signed in on this build. Wait for the line starting
+   `row10: run rollback.sh now` from this run in `$E/E0-row10-test.out`. Stop if the test exits
+   before the line appears. Verify the previous distinct image is the pinned old one.
+   Immediately before the launch, check that the row is still running (`kill -0 "$row_pid"`).
+   Stop if it has exited, even if the line is already in the file.
+   On launch confirm run bare `shown tools/scripts/rollback.sh`. Reap the row with
+   `wait "$row_pid"`, which returns 0 whatever the row did, because `shown` ends with `tee`.
+   Require the final `exit=0` from `shown` in `$E/E0-row10-test.out` and a fresh
+   `$E/E0-row10.junit.xml` showing exactly the selected Row10 test executed and passed, with no
+   skips or failures. Stop on missing or conflicting evidence. Collect both digests, zero 401s,
+   5xx and SessionFormatUnknown lines, and 200 for each session on the old tasks. Stop on any
+   miss. Verify a live login using D0's LoginKindsTests.
 4. Inspect `git show 6d0856cc:contracts/infra-outputs.schema.json` at properties.clients.additionalProperties.
    Check it with
    `git show 6d0856cc:contracts/infra-outputs.schema.json | jq -e '.properties.clients.additionalProperties | has("properties") and (.properties | has("fragments"))'`.
@@ -114,14 +128,24 @@ shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deplo
 `G9_a_pre_fragments_build_refuses_a_schemaVersion_2_document_across_a_rolling_deploy`
 
 Export SPA_G9_PRE_IMAGE_COMMIT (full 40 characters), SPA_G9_PRE_IMAGE_DIGEST and
-SPA_G9_FRAGMENTS_IMAGE_DIGEST (E0's ECS digests) with the row command. Prepare
+SPA_G9_FRAGMENTS_IMAGE_DIGEST (E0's ECS digests) with the row command's exports. Prepare
 `jq '.fragments |= .[:5]' fixtures/fragments/shell.json > "$E/shell-5.json"` and check five ids.
-Start the observer in the background. Verify it is polling old tasks before proceeding.
-The driver has no ready line. Require a successful control and evidence of the observer's
-old-task read before the roll. If timing cannot be established, hold the write and report it.
+The observer writes its ready signal, a line starting `F-31: observer polling`, to standard
+output once a read of the service's tasks finds every one on the pre-fragments digest.
+`dotnet test` keeps that output from the terminal and from any file (#1216), so this row alone
+of the FragmentsTests rows runs through the suite's console runner, as E0's rollback row does.
+After the row command's directory check and exports, start it in the background:
+`shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.FragmentsTests.$method" -result-junit "$E/E10.junit.xml" > "$E/E10-test.out" &`
+Save `row_pid=$!` immediately. The driver sends its control before it reads the tasks. Require
+the ready line from this run in `$E/E10-test.out`, and check that the row is still running immediately before the first
+fragment write. Stop if it has exited, even if the line is already in the file. If the line
+does not appear, hold the write and report it.
 With it watching, confirm the first fragment write, `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`.
 Check v2 and the new revision. Confirm on launch `shown tools/scripts/rollback.sh --to-revision "$fragments_revision"`
-using E0's saved number. Never rebuild here. Verify task convergence and collect the observer.
+using E0's saved number. Never rebuild here. Verify task convergence, then `wait "$row_pid"`.
+Require the final `exit=0` from `shown` in `$E/E10-test.out` and a fresh `$E/E10.junit.xml`
+showing exactly the selected test executed and passed, with no skips or failures. Stop on
+missing or conflicting evidence.
 Post the old tasks' refusal and the new tasks' adoption of the same revision with both digests.
 No bare rollback is safe after the write.
 
