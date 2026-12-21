@@ -305,6 +305,20 @@ bound to app and client. The browser cookie carries a session id and nothing els
 **Session key** — the identifier in the cookie's session-id claim. Every sign-in creates a new one,
 because the session cookie is not read on the callback path.
 
+**Phishing-resistant sign-in** — a sign-in whose identity provider asserts that the user
+authenticated with a method a look-alike site cannot relay, such as a passkey. The gateway reads the
+assertion through that issuer's evidence rule. An app entry can require it, and then no session is
+established without it. What counts is the issuer's definition, synced passkeys included. The term
+promises nothing about a hardware-bound authenticator, multi-factor or user verification. It is
+checked once, at sign-in.
+_Avoid_: "passkey sign-in" (the issuer may admit other methods), "authentication strength" (Entra's
+product name, and it implies levels), "step-up" (mid-session, out of scope).
+
+**Evidence rule** — for one issuer, the ID token claim and the values of it that prove a
+phishing-resistant sign-in. A token whose claim holds none of those values proves nothing, whatever
+the sign-in asked for.
+_Avoid_: "acr rule", "strength mapping", "passkey claim".
+
 **session_ref** — the first 12 hex characters of a SHA-256 of the session key, used in logs. It
 correlates a session's requests without being usable as a credential. Log this, never the session
 key.
