@@ -48,8 +48,9 @@ public sealed class FragmentsDriverTests
     [Fact]
     public async Task The_first_read_finding_every_task_on_the_pre_fragments_image_writes_the_line_once_before_the_second_read()
     {
-        // Mutation: moving the ready write in FragmentsDriver.PollRollingAsync after the pause writes it only
-        // once the second read is under way, and this test fails on the count read before it.
+        // Mutation: moving the ready write in FragmentsDriver.PollRollingAsync after the pause stamps the line
+        // with the time after the first pause, not the first read's, and the time check fails; removing the
+        // write fails the count read before the second read.
         RecordedRunner runner = new CellAnswers().WithTasks(new CellTask("task-a") { Digest = Pre }, new CellTask("task-b") { Digest = Pre }).Runner();
         FragmentsReaders readers = new(Cell, runner);
         ManualClock clock = new(Epoch);
@@ -124,6 +125,8 @@ public sealed class FragmentsDriverTests
     {
         // The drive's end condition, unchanged by the ready line: it stops at the read with no task on the
         // pre-fragments image after one that had one, before its deadline.
+        // Mutation: removing the break in FragmentsDriver.PollRollingAsync reads past the third read, and the
+        // fourth, the last scripted, is followed by a read the script does not hold.
         TaskImage[] before = [new("task-a", Pre), new("task-b", Pre)];
         TaskImage[] during = [new("task-a", Pre), new("task-b", Pre), new("task-c", Post)];
         TaskImage[] after = [new("task-c", Post), new("task-d", Post)];
