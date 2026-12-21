@@ -128,14 +128,24 @@ shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deplo
 `G9_a_pre_fragments_build_refuses_a_schemaVersion_2_document_across_a_rolling_deploy`
 
 Export SPA_G9_PRE_IMAGE_COMMIT (full 40 characters), SPA_G9_PRE_IMAGE_DIGEST and
-SPA_G9_FRAGMENTS_IMAGE_DIGEST (E0's ECS digests) with the row command. Prepare
+SPA_G9_FRAGMENTS_IMAGE_DIGEST (E0's ECS digests) with the row command's exports. Prepare
 `jq '.fragments |= .[:5]' fixtures/fragments/shell.json > "$E/shell-5.json"` and check five ids.
-Start the observer in the background. Verify it is polling old tasks before proceeding.
-The driver has no ready line. Require a successful control and evidence of the observer's
-old-task read before the roll. If timing cannot be established, hold the write and report it.
+The observer writes its ready signal, a line starting `F-31: observer polling`, to standard
+output once a read of the service's tasks finds every one on the pre-fragments digest.
+`dotnet test` keeps that output from the terminal and from any file (#1216), so this row alone
+of the FragmentsTests rows runs through the suite's console runner, as E0's rollback row does.
+After the row command's directory check and exports, start it in the background:
+`shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.FragmentsTests.$method" -result-junit "$E/E10.junit.xml" > "$E/E10-test.out" &`
+Save `row_pid=$!` immediately. The driver sends its control before it reads the tasks. Require
+the ready line from this run in `$E/E10-test.out`, and check that the row is still running immediately before the first
+fragment write. Stop if it has exited, even if the line is already in the file. If the line
+does not appear, hold the write and report it.
 With it watching, confirm the first fragment write, `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`.
 Check v2 and the new revision. Confirm on launch `shown tools/scripts/rollback.sh --to-revision "$fragments_revision"`
-using E0's saved number. Never rebuild here. Verify task convergence and collect the observer.
+using E0's saved number. Never rebuild here. Verify task convergence, then `wait "$row_pid"`.
+Require the final `exit=0` from `shown` in `$E/E10-test.out` and a fresh `$E/E10.junit.xml`
+showing exactly the selected test executed and passed, with no skips or failures. Stop on
+missing or conflicting evidence.
 Post the old tasks' refusal and the new tasks' adoption of the same revision with both digests.
 No bare rollback is safe after the write.
 
