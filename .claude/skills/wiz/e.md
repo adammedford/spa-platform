@@ -138,13 +138,16 @@ output once a read of the service's tasks finds every one on the pre-fragments d
 of the FragmentsTests rows runs through the suite's console runner, as E0's rollback row does.
 After the row command's directory check and exports, start it in the background:
 `shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.FragmentsTests.$method" -result-junit "$E/E10.junit.xml" > "$E/E10-test.out" &`
-Save `row_pid=$!` immediately. The driver sends its control before it reads the tasks. Require
-the ready line from this run in `$E/E10-test.out`, and check that the row is still running immediately before the first
-fragment write. Stop if it has exited, even if the line is already in the file. If the line
+In the same call, write its pid to a private file at once, since no shell variable outlives the
+call: `echo $! > "$E/E10.pid"; chmod 600 "$E/E10.pid"`. The driver sends its control before it
+reads the tasks. Require the ready line from this run in `$E/E10-test.out`, and check that the
+row is still running, `kill -0 "$(cat "$E/E10.pid")"`, in the write's own call, immediately
+before the first fragment write. Stop if it has exited, even if the line is already in the file. If the line
 does not appear, hold the write and report it.
 With it watching, confirm the first fragment write, `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`.
 Check v2 and the new revision. Confirm on launch `shown tools/scripts/rollback.sh --to-revision "$fragments_revision"`
-using E0's saved number. Never rebuild here. Verify task convergence, then `wait "$row_pid"`.
+using E0's saved number. Never rebuild here. Verify task convergence, then wait for the row to end by polling `kill -0 "$(cat "$E/E10.pid")"`
+until it fails, since `wait` cannot reap a job another call started.
 Require the final `exit=0` from `shown` in `$E/E10-test.out` and a fresh `$E/E10.junit.xml`
 showing exactly the selected test executed and passed, with no skips or failures. Stop on
 missing or conflicting evidence.
