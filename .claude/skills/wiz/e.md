@@ -73,13 +73,24 @@ to identify a successful composed suite at that exact fragments commit. Stop on 
    `git worktree remove "$old"`. No unapproved cleanup.
 3. Stop the tunnel per C1. Run `shown tools/scripts/deploy.sh` on the verified fragments commit.
    Save its family revision number and ECS digest for E10. Restart the tunnel and verify.
-   Launch `shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deployed.ContinuityTests.$rollback_method"`
-   with the deployed switches below and #1689's declared inputs. Keep it running. Require its
-   live registry check (schemaVersion 1, no fragments) and sessions signed in on this build.
-   Wait for its rollback signal. Verify the previous distinct image is the pinned old one.
-   On launch confirm run bare `shown tools/scripts/rollback.sh`. Collect the observer's exit,
-   both digests, zero 401s, 5xx and SessionFormatUnknown lines, and 200 for each session on
-   the old tasks. Stop on any miss. Verify a live login using D0's LoginKindsTests.
+   The row writes its rollback signal, a line starting `row10: run rollback.sh now`, to standard
+   output. `dotnet test` keeps that output from the terminal and from any file (#1216), so launch
+   the row through the suite's console runner, as D6 launches row 6. Set the deployed switches
+   below and #1689's declared inputs, and start it in the background:
+   `shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.ContinuityTests.$rollback_method" -result-junit "$E/E0-row10.junit.xml" > "$E/E0-row10-test.out" &`
+   Save `row_pid=$!` immediately. Require its live registry check (schemaVersion 1, no
+   fragments) and sessions signed in on this build. Wait for the line starting
+   `row10: run rollback.sh now` from this run in `$E/E0-row10-test.out`. Stop if the test exits
+   before the line appears. Verify the previous distinct image is the pinned old one.
+   Immediately before the launch, check that the row is still running (`kill -0 "$row_pid"`).
+   Stop if it has exited, even if the line is already in the file.
+   On launch confirm run bare `shown tools/scripts/rollback.sh`. Reap the row with
+   `wait "$row_pid"`, which returns 0 whatever the row did, because `shown` ends with `tee`.
+   Require the final `exit=0` from `shown` in `$E/E0-row10-test.out` and a fresh
+   `$E/E0-row10.junit.xml` showing exactly the selected Row10 test executed and passed, with no
+   skips or failures. Stop on missing or conflicting evidence. Collect both digests, zero 401s,
+   5xx and SessionFormatUnknown lines, and 200 for each session on the old tasks. Stop on any
+   miss. Verify a live login using D0's LoginKindsTests.
 4. Inspect `git show 6d0856cc:contracts/infra-outputs.schema.json` at properties.clients.additionalProperties.
    Check it with
    `git show 6d0856cc:contracts/infra-outputs.schema.json | jq -e '.properties.clients.additionalProperties | has("properties") and (.properties | has("fragments"))'`.
