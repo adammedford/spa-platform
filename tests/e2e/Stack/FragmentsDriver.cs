@@ -29,6 +29,14 @@ public sealed class FragmentsDriver : IAsyncDisposable
     /// <summary>How often F-31 reads the service's tasks while the rolling deploy runs.</summary>
     public static readonly TimeSpan TaskPoll = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// The start of F-31's ready signal (#1902): one line on standard output, written once, the first time a
+    /// read of the service's tasks finds every one on the pre-fragments digest. E10 of wiz sitting E waits for
+    /// it before the first fragment write (#1903), and launches the row through the suite's console runner,
+    /// because <c>dotnet test</c> keeps a row's output from the terminal and from any file (#1216).
+    /// </summary>
+    public const string ReadyLine = "F-31: observer polling";
+
     private readonly DeployedStack stack;
     private readonly TracedClient raw;
     private readonly Func<string, string?> environment;
@@ -76,24 +84,8 @@ public sealed class FragmentsDriver : IAsyncDisposable
     public async Task<Driven<RollingRefusalRecord>> RollingRefusalAsync(TimeSpan deadline, CancellationToken ct)
     {
         string? pre = environment(PreImageDigestVariable);
-        Dictionary<string, TaskImage> seen = new(StringComparer.Ordinal);
-        DateTimeOffset until = DateTimeOffset.UtcNow + deadline;
-        do
-        {
-            IReadOnlyList<TaskImage> now = await Readers.TaskImagesAsync(ct);
-            foreach (TaskImage task in now)
-            {
-                seen[task.TaskId] = task;
-            }
-
-            if (seen.Values.Any(task => task.Digest == pre) && now.All(task => task.Digest != pre))
-            {
-                break;
-            }
-
-            await Task.Delay(TaskPoll, ct);
-        }
-        while (DateTimeOffset.UtcNow < until);
+        IReadOnlyDictionary<string, TaskImage> seen = await PollRollingAsync(
+            Readers.TaskImagesAsync, pre, deadline, TimeProvider.System, (delay, token) => Task.Delay(delay, token), Console.Out, ct);
 
         long revision = (await new CellAws(stack.Cell, Readers.Runner).LiveRegistryAsync(ct)).Revision;
         RollingRefusalRecord record = new(
@@ -104,6 +96,57 @@ public sealed class FragmentsDriver : IAsyncDisposable
         // The refusal and apply lines are written while the deploy runs, long after the control, so the read
         // runs to the end of the polling rather than to the control's delivery.
         return new Driven<RollingRefusalRecord>(await ContextAsync([], [.. seen.Keys], ct), [], record) { Until = DateTimeOffset.UtcNow };
+    }
+
+    /// <summary>
+    /// F-31's polling: reads the service's tasks every <see cref="TaskPoll"/>, keeping every task seen, until a
+    /// read finds no task on the pre-fragments digest after one did, or the deadline passes. The first read
+    /// that finds every listed task on that digest writes <see cref="ReadyLine"/> to
+    /// <paramref name="output"/>, once, naming each task and its digest; with no digest given, or no task
+    /// listed, it writes none.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, TaskImage>> PollRollingAsync(
+        Func<CancellationToken, Task<IReadOnlyList<TaskImage>>> read,
+        string? pre,
+        TimeSpan deadline,
+        TimeProvider time,
+        Func<TimeSpan, CancellationToken, Task> pause,
+        TextWriter output,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(pause);
+        ArgumentNullException.ThrowIfNull(output);
+        Dictionary<string, TaskImage> seen = new(StringComparer.Ordinal);
+        bool ready = false;
+        DateTimeOffset until = time.GetUtcNow() + deadline;
+        do
+        {
+            IReadOnlyList<TaskImage> now = await read(ct);
+            foreach (TaskImage task in now)
+            {
+                seen[task.TaskId] = task;
+            }
+
+            if (!ready && pre is not null && now.Count > 0 && now.All(task => task.Digest == pre))
+            {
+                ready = true;
+                await output.WriteLineAsync(
+                    $"{ReadyLine} ({time.GetUtcNow():O}): {now.Count} tasks on the pre-fragments image ({string.Join(", ", now.Select(task => $"{task.TaskId} {task.Digest}"))})");
+                await output.FlushAsync(ct);
+            }
+
+            if (seen.Values.Any(task => task.Digest == pre) && now.All(task => task.Digest != pre))
+            {
+                break;
+            }
+
+            await pause(TaskPoll, ct);
+        }
+        while (time.GetUtcNow() < until);
+
+        return seen;
     }
 
     /// <summary>
