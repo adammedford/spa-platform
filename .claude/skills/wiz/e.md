@@ -52,8 +52,11 @@ Follow #1688 and #1689 before the first fragment write. Read the landed Continui
 beside F-22, its switches and synchronization point. Resolve its exact name from the rollback
 row in contracts/test-ids.md and the class. Stop before provisioning if absent or ambiguous.
 Record `git rev-parse HEAD`, `git rev-parse '6d0856cc^{commit}'` and `git diff --stat 6d0856cc HEAD -- src/`.
-Require different gateway sources. Use `gh run list --commit "$HEAD_SHA"` and `gh run view "$RUN_ID" --log`
-to identify a successful composed suite at that exact fragments commit. Stop on any drift.
+Require different gateway sources. Use `gh run list --commit "$HEAD_SHA" --workflow ci.yml` and
+`gh run view "$RUN_ID" --json jobs` to identify a CI run at that exact fragments commit whose
+`Build and test` job concluded success, and `gh run view "$RUN_ID" --log` for its composed
+suite. A run whose `Build and test` job was skipped still reads success and is no composed
+suite. Stop on any drift.
 
 1. Run N steps 1 to 6, with the initial apps definitions only. After step 3 save
    `cp -p infra/envs/poc/platform/terraform.tfvars "$E/terraform.tfvars.phase1"`.
