@@ -61,6 +61,14 @@ public sealed class RegistryValidatorTests
         Assert.Contains(result.Errors, error => error.Rule == rule && error.Path == path);
     }
 
+    /// <summary>The highest <c>schemaVersion</c> the registry schema's enum names, from the text the validator's engine is built from.</summary>
+    private static long HighestSchemaVersion()
+    {
+        JsonNode? versions = JsonNode.Parse(RegistrySchemas.SchemaText(RegistrySchemas.Registry))!["properties"]!["schemaVersion"]!["enum"];
+        Assert.True(versions is JsonArray, $"contracts/{RegistrySchemas.Registry} names no enum at /properties/schemaVersion.");
+        return versions!.AsArray().Max(version => version!.GetValue<long>());
+    }
+
     // ---- The schema, through the validator. Contracts.Tests covers every schema rule against the
     // schema itself; these prove the validator runs that schema, and runs it before anything else.
 
@@ -91,16 +99,23 @@ public sealed class RegistryValidatorTests
     {
         // schemaVersion is an enum, and the schema's root if/then (#980) refuses 1 on a document whose entries
         // carry any fragments. The example's app1 carries one fragment; the fragments-free documents remove
-        // it, so the out-of-enum case fails the enum alone and not the if/then as well. That case uses 4
-        // because it is outside both the enum it was written against, [1, 2] (#1803), and #1804's [1, 2, 3].
-        // Red if schemaVersion goes back to const: 1 (the first case), the enum admits 4 (the second case),
-        // or the root if/then is removed (the third case).
+        // it, so the out-of-enum case fails the enum alone and not the if/then as well. That case tries one
+        // above the highest version the enum names, read from the schema the validator loads, so it stays
+        // outside the enum as versions are added (#1905). It looks for one error at /schemaVersion, not one in
+        // all: the validator also reports why the root "if" did not match, at /apps.
+        // Red if schemaVersion goes back to const: 1 (the first case), the enum is replaced by an open
+        // integer (the second case, which then has no highest version to read), or the root if/then is
+        // removed (the third case).
         Accepts(Examples.Registry(d => Examples.Entry(d, 0).Remove("fragments")), "schemaVersion 2 with no fragments");
-        RejectsFor(RegistryRules.Schema, "/schemaVersion", Examples.Registry(d =>
+        long unnamed = HighestSchemaVersion() + 1;
+        RegistryValidation refused = Rejects(Examples.Registry(d =>
         {
             Examples.Entry(d, 0).Remove("fragments");
-            d["schemaVersion"] = 4;
-        }), "schemaVersion 4");
+            d["schemaVersion"] = unnamed;
+        }), $"schemaVersion {unnamed}, one above the highest the enum names");
+        RegistryIssue refusal = Assert.Single(refused.Errors, error => error.Path == "/schemaVersion");
+        Assert.Equal(RegistryRules.Schema, refusal.Rule);
+        Assert.Contains("(enum at /properties/schemaVersion)", refusal.Message, StringComparison.Ordinal);
         RejectsFor(RegistryRules.Schema, "/schemaVersion", Examples.Registry(d => d["schemaVersion"] = 1),
             "a document whose entry carries fragments at schemaVersion 1");
         RejectsFor(RegistryRules.Schema, "/apps/0/hosts", Examples.RegistryEntry(e => e["hosts"] = "typo"), "an unknown property");
