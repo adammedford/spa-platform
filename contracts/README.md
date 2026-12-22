@@ -69,6 +69,7 @@ The unit's:
 
 - `platform-config.schema.json`, with `platform-config.example.json`
 - `registry.schema.json`, with `registry.example.json`
+- `registry-corpus/`
 - `app-definition.schema.json`, with `app-definition.example.json`
 - `infra-outputs.schema.json`, with `infra-outputs.example.json`
 - `http-contract.md`

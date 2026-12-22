@@ -2,7 +2,7 @@
 
 - **Freezes at:** G1a
 - **Read by:** the gateway, and whoever reads its log stream, traces and metrics
-- **Source:** ADR-0007 → Logging rules this forces
+- **Source:** ADR-0007 → Logging rules this forces; ADR-0047, the build version
 
 One JSON log line per request; one audit event, an event line of one fixed shape (below), for each
 login, refresh, logout, back-channel logout and registry swap, and for the sessions a swap purges;
@@ -17,6 +17,8 @@ well, for a request that resolved one.
 | Audit event fields | `ts`, `level`, `msg`, `trace_id`, `span_id`, `cell`, `event`, `outcome`, `reason`, `app_id`, `registry_rev`, `session_ref`, `sub`, `instance`, `seq` |
 | Logout revocation line | One per token set a logout finds in the record, the shell's and each fragment's, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of: `revoked`; `http_{status}`, the provider's refusal; `unreachable`; `deadline_exceeded`, `ProviderDeadline` ran out; `no_refresh_token`; `no_revocation_endpoint`; `no_scheme`, the set's fragment has no live scheme; `client_changed`, the set was recorded to a client the entry no longer names; `gate_timeout`, the set's session gate was not entered within `LogoutGateBudget`. Every outcome but `revoked` is a set left to expire at the provider. |
 | Orphaned successor line | One per refresh whose write finds the session gone, written by the task that made the refresh, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of the logout revocation line's: `revoked`, `http_{status}`, `unreachable`, `deadline_exceeded`, `no_revocation_endpoint`, `no_scheme` or `client_changed`. Every outcome but `revoked` is a successor left to expire at the provider. |
+| Instance start line | One when an instance starts, at `information`, carrying `instance`, the id `/readyz` reports, and `version`, the instance's build version ("The build version", below). Written whichever way the instance's id was found: from the container platform, generated, or after a failed lookup. |
+| Registry start line | One when an instance starts, at `information`, carrying `version` and `schema_versions`, the registry `schemaVersion` values that instance applies, as a JSON array of integers in ascending order. |
 | Metrics | `gateway.requests`, `auth.logins`, `auth.refreshes`, `auth.sessions.active`, `security.rejections`, `registry.revision`, `registry.age_seconds`, `registry.rejected`, `proxy.upstream.duration`, `storage.read_refusals` |
 | Never logged | `Authorization`, `Cookie`, `Set-Cookie`, query strings, tokens, authorization codes, state, client secrets, session keys |
 
@@ -197,6 +199,29 @@ this contract's, not one project's preference:
   the request line and counters remain available (N-16).
 - Test N-16 runs the full suite with canary values for tokens, secrets, cookies, codes and state,
   then searches every log line. No canary may appear.
+
+## The build version
+
+The build version is the string the gateway's build stamped into it. It is fixed when the image is
+built and never read from the environment the image runs in. It is `<version>+<commit>` when the
+build was given a release version and a commit, where `<commit>` is the commit's first twelve
+hexadecimal characters in lowercase; `<version>` when it was given a release version and no
+commit; `0.0.0-dev+<commit>` when it was given a commit and no release version; and `unset` when
+it was given neither. A commit is suffixed `.dirty` when the build's tracked files differed from
+it. `spactl` carries the build version of the build it came from, and `spactl --version` prints
+it.
+
+The gateway reports its build version in four places and no other: the `version` member of
+`/readyz`'s `200` body (`contracts/runtime-contract.md` → "The health paths"), the instance start
+line, the registry start line, and `service.version` on the OpenTelemetry resource its traces and
+metrics carry. The request line does not carry it: a line is the "Log fields" row and nothing
+else, and the instance start line binds an instance's `instance` to its `version` once, when it
+starts.
+
+`schema_versions` on the registry start line names the `schemaVersion` values the instance
+applies; it refuses a document at any other. During a rolling deployment, an operator reads it to
+see which instances will refuse a document at a newer `schemaVersion` before that document is
+written.
 
 ## What Phase 1 exports
 

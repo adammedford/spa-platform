@@ -88,10 +88,10 @@ as a fault in its own stage has found this stub instead.
 ## Health endpoints
 
 `UsePlatformHealth` answers `/healthz` and `/readyz` as `contracts/runtime-contract.md` → "The
-health paths" states them: the status codes, the `/readyz` body's `revision` and `instance`
-members, and what `instance` names. The promise is that contract's, because a load balancer's
-health check and `spactl wait` rest on it; this one places the stage that answers, third, before
-host resolution.
+health paths" states them: the status codes, the `/readyz` body's `revision`, `instance` and
+`version` members, and what `instance` and `version` name. The promise is that contract's, because
+a load balancer's health check and `spactl wait` rest on it; this one places the stage that
+answers, third, before host resolution.
 
 The ALB health check and `spactl wait` both read `/readyz`. `spactl wait` can be given the instances a
 cell runs, and then returns only when each has answered at the revision asked for or later

@@ -126,6 +126,9 @@ a team has no runtime resource and the gateway does not know it exists.
 
 **Unit of adoption** — the artefacts an adopter takes as they stand, built from one ref: the gateway image, its contracts and `spactl`. See ADR-0039.
 
+**Build version** — the deterministic string stamped at compile time into the unit of adoption (`Gateway` and `spactl`) that identifies the build: `<VERSION>+<12-hex-sha>` when both a release version and a commit are supplied (`<VERSION>` alone with no commit), `0.0.0-dev+<12-hex-sha>` when built from a commit with no release version, or `unset` when built with neither; either form carrying a commit is suffixed `.dirty` when tracked files differ. Reported on `/readyz`, on startup logs, on OpenTelemetry `service.version` and by `spactl --version` and `spactl wait`; never written on per-request log lines. See ADR-0047.
+_Avoid_: bare "version", where `schemaVersion` or an S3 object version could be meant; bare "revision", which is the registry's monotonic integer or an ECS task-definition revision.
+
 **Reference** — a part an adopter may copy and change, with no promise that it stays as it is: the cell module, the operator scripts, the runbooks and the browser client. A reference names no part of the proof cell. _Avoid_: "configuration reference" for a contract, which is a promise.
 
 **Support statement** — what the gateway promises an adopter it supports, and what it states it does not: browsers, identity providers, apps per cell, upstream shapes, runtime and hosting. A line it does not list carries no promise. Service objectives are separate.

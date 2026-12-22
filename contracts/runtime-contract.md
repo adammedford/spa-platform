@@ -142,13 +142,15 @@ The gateway opens connections to these, and to nothing else:
 | Path | Answer |
 | --- | --- |
 | `/healthz` | `200`, with no body, while the process runs |
-| `/readyz` | `200` with the `application/json` body `{"revision": N, "instance": "<id>"}` once a registry snapshot is live; `503` with no body before that |
+| `/readyz` | `200` with the `application/json` body `{"revision": N, "instance": "<id>", "version": "<build version>"}` once a registry snapshot is live; `503` with no body before that |
 
 Both answer on any host, before the request's host is resolved, so neither needs a registry entry.
 The paths match exactly, case included: `/HEALTHZ` is not a health path. `revision` is the live
 registry document's `revision`. `instance` names the instance that answered: the ECS task's id where
 `ECS_CONTAINER_METADATA_URI_V4` gives one, and otherwise an id the instance generated, unique to it.
-A reader takes the members it names and ignores the rest.
+`version` is the build version of the instance that answered, the string its build stamped into it
+(`contracts/telemetry.md` → "The build version"); a build given no release version and no commit
+reports `unset`. A reader takes the members it names and ignores the rest.
 
 ## Left out
 
