@@ -89,10 +89,10 @@ public sealed class RegistryValidatorTests
     [Fact]
     public void The_schema_is_checked()
     {
-        // schemaVersion is enum [1, 2], and a document whose entries carry any fragments declares 2 (the
-        // schema's root if/then, #980). The example's app1 carries one fragment; the fragments-free
-        // documents remove it, so the out-of-enum case fails the enum alone and not the if/then as well. It
-        // uses 4, not 3, because #1804 widens the enum to [1, 2, 3] and 4 is outside it before and after.
+        // schemaVersion is an enum, and the schema's root if/then (#980) refuses 1 on a document whose entries
+        // carry any fragments. The example's app1 carries one fragment; the fragments-free documents remove
+        // it, so the out-of-enum case fails the enum alone and not the if/then as well. That case uses 4
+        // because it is outside both the enum it was written against, [1, 2] (#1803), and #1804's [1, 2, 3].
         // Red if schemaVersion goes back to const: 1 (the first case), the enum admits 4 (the second case),
         // or the root if/then is removed (the third case).
         Accepts(Examples.Registry(d => Examples.Entry(d, 0).Remove("fragments")), "schemaVersion 2 with no fragments");
