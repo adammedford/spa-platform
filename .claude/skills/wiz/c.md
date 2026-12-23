@@ -1,6 +1,6 @@
 # /wiz: sitting C
 
-Moved out of `SKILL.md` by #1198. The rules, the prelude, the post mode, the remote route and
+The rules, the prelude, the post mode, the remote route and
 Stage 0 are in `SKILL.md`, read before this file; sitting D is in `d.md`, and runs this file's N,
 C1, C2, C3 and T where it names them.
 

@@ -1,6 +1,6 @@
 # /wiz: sitting D
 
-Moved out of `SKILL.md` by #1198. The rules, the prelude, the post mode, the remote route and
+The rules, the prelude, the post mode, the remote route and
 Stage 0, with "Offering D", are in `SKILL.md`, read before this file. N, T and C1 to C4, which the
 steps below name, are stages of sitting C in `c.md`: read it too.
 

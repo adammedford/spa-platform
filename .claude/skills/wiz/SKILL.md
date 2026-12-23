@@ -1,13 +1,10 @@
 ---
 name: wiz
-description: Walk a sitting in the platform project. Reads preflight, the tracker and the cell, then runs sitting C from a standing or an absent platform root (deploy, the G3 to G5 rows and P-04 to P-06, the runbook walks of #244, rollback, teardown, from nothing), sitting E from an absent root (the G9 fragments run of #1011), or sitting D from an absent one (the G6 continuity run of #348, a fresh Phase 1 deploy, the cutover apply to the two-task cell, rows 1 to 10 and the teardown), each command on the human's approval, posts each stage's evidence to its ticket from captured and redacted output, and stops where only the human can act. Never writes a Confirm comment, never applies or destroys without a confirm on the plan it showed.
+description: Walk a sitting in the platform project. Reads preflight, the tracker and the cell, then runs sitting C from a standing or an absent platform root (deploy, the G3 to G5 rows and P-04 to P-06, the runbook walks of #244, rollback, teardown, from nothing), sitting E from an absent root (the G9 fragments run of #1011), or sitting D from an absent one (the G6 continuity run of #348, a fresh Phase 1 deploy, the cutover apply to the two-task cell, rows 1 to 10 and the teardown), each command on the human's approval, posts each stage's evidence to its ticket from captured and redacted output, and stops where only the human can act. Never writes a Confirm comment except on the human's explicit words in the session, never applies or destroys without a confirm on the plan it showed.
 ---
 
 # /wiz: a sitting in the platform project
 
-Tracked in the repository since #135; #468 rewrote sitting C as the sittings of 2026-10-27 ran it,
-#361 added sitting D, the G6 continuity run of #348, #547 added W, the runbook walks of #244, and
-#1095 added the remote route.
 Sittings A and B are done; they, and the H items that no longer fire, are in `a-and-b.md` beside
 this file, for a cell that needs the read pass again.
 
@@ -43,11 +40,15 @@ continuity class).
    commit, the command, its exit code and its key lines. A failed or skipped stage posts "failed"
    or "not run" with the reason, never a sentence that would read the same on success. Each post
    ends with the Claude Code attribution footer.
-5. **No `Confirm` comment, ever** (ADR-0021 decision 2). **No relabel, unblock or close** until a
-   `Confirm` comment on the run's `Overnight <date>` issue covers the question that decided it
-   (ADR-0023 decision 1, ADR-0021 decision 1). A comment that is only the word `Confirm` covers
-   every pre-accepted answer of that run and none that read `Answer: open`. Where none covers a
-   write, print the write you would make under "Held" and go on.
+5. **A `Confirm` comment is the human's act.** Post one only on the human's explicit words in this
+   session, never on a stage's approval (ADR-0021 decision 2, amended by ADR-0037), and only after
+   the parser check in `docs/agents/landing-work.md` → "Drafting a Confirm comment", which also says
+   what a `Confirm` covers. **No relabel, unblock or close** until a `Confirm` comment on the run's
+   `Overnight <date>` issue covers the question that decided it (ADR-0023 decision 1, ADR-0021
+   decision 1). A `Confirm` covers the questions its first sentence names and those its own
+   `Q<n>: <answer>` lines answer; the bare word covers none. A covered question whose answer opens
+   "no" or "open" licenses no write. Where none covers a write, print the write you would make under
+   "Held" and go on.
 6. **The record is `.scratch/sitting/log/<pinned date>.log`** in the main checkout, named after
    the UTC date Stage 0 pins for the whole sitting (the prelude): every command, every output,
    unredacted, mode 600. A run's evidence bundle (the junit report, the
@@ -133,7 +134,8 @@ Q3, Q6, Q7, Q11 and Q14 read here as its "Decided in a session" comment corrects
   in the human's own ssh window before its preflight, and waits for the report. When AWS later
   reports an expired token, stop, name that command, and read again on the report. The stage has
   not failed until that read comes back. The token's lifetime is unknown, so this can come at any
-  step.
+  step. On this route the human runs the login, so the `signing-in-to-aws` skill's flow, which has
+  the agent run `aws login`, is not used.
 - **Plans (#1090 Q7).** Rule 2's confirm in the app is led by a short list of the plan's resource
   addresses and actions, which summarises the plan and does not replace it:
 
@@ -354,10 +356,9 @@ A stage or step this file names by its letter is in the file that holds it.
 
 ## Outside the sittings
 
-- **H1, the open questions on an `Overnight <date>` issue.** A `Confirm` that is the one word
-  covers the pre-accepted answers and none that read `Answer: open`. On request, print a digest
-  table of the open ones from the issue's comments (question, recommendation, what it changes). The
-  human writes and posts any comment that names them, or has a session post it at their word.
+- **H1, the open questions on an `Overnight <date>` issue.** What a `Confirm` covers, and who posts
+  one: rule 5. On request, print a digest table of the open ones from the issue's comments
+  (question, recommendation, what it changes).
 - **H2, #90.** Print the three pre-checks and the close path (AWS Settings → View all projects →
   the sample project → Close project), which the phone's browser may take (the remote route); after the human reports it closed, `rm` the two local files
   with approval, run preflight, and draft the ADR-0017 clause into the log for the integrator.
