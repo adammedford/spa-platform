@@ -8,7 +8,7 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`docs/adr/`**: read the ADRs that touch the area you're about to work in. `docs/adr/README.md` indexes them and maps each to its origin in the plan.
 - **`docs/plan/`**: the task-level detail. `AGENTS.md` says which file to read for which task, and `docs/plan/README.md` records what each file was exported from.
 
-All three exist and are populated. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) extends them when terms or decisions get resolved.
+All three exist and are populated. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) proposes glossary entries and ADRs when terms or decisions get resolved. How a proposal becomes an edit: `docs/agents/tracker-policy.md` → "Where this repository overrides the engineering skills".
 
 ## File structure
 
