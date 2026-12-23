@@ -1,6 +1,8 @@
 # ADR-0019: A gateway build accepts the registry `schemaVersion` it was built with, and refuses a value it cannot apply
 
-- **Status:** Accepted
+- **Status:** Accepted. The remaining build-version and rolling-deployment half of MR-1 noted in
+  Consequences is completed by
+  [ADR-0047](0047-stamp-a-deterministic-build-version-into-the-unit-of-adoption-and-guard-registry-schemaversion-across-rolling-deployments.md).
 - **Date:** 2026-10-16
 - **Deciders:** integrator (task I-7)
 - **Plan ref:** No decision row. Gap MR-1 in `docs/roadmap.md`; ADR-0015 decision 4, which deferred
