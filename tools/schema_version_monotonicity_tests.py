@@ -107,10 +107,9 @@ class WhatEarlierRevisionsAccepted(Repository):
         self.tag("g9-first")
         self.commit({"enum": [1, 2]})
         self.tag("g7-second")
-        # None of these is a merged gate's record: a lightweight tag, another name, and a gate
-        # tagged on a branch this one has not merged.
+        # Neither of these is a merged gate's record: another name, and a gate tagged on a branch
+        # this one has not merged.
         self.commit({"enum": [1, 2, 3]})
-        self.git("tag", "g8-lightweight")
         self.tag("archive-g8")
         self.git("checkout", "-q", "-b", "elsewhere")
         self.commit({"enum": [1, 2, 3, 4]})
@@ -163,8 +162,10 @@ class WhatCannotBeJudged(Repository):
         self.assert_check(2, "not judged", before, args=("--base", before))
 
     def test_a_history_with_no_gate_tag(self):
-        # What a checkout without the tags looks like, which CI's default one is.
+        # What a checkout without the tags looks like, which CI's default one is. A lightweight tag
+        # records no gate: a gate's exit test and evidence are in its annotated tag's message.
         base = self.commit({"const": 1})
+        self.git("tag", "g1-lightweight")
         self.assert_check(2, "not judged", "no annotated gate tag", args=("--base", base))
 
 
