@@ -47,15 +47,21 @@ public sealed record TestIdpClient(string ClientId, string Secret, IReadOnlySet<
 /// <param name="Scope">The <c>scope</c> the request named.</param>
 /// <param name="Resource">The <c>resource</c> the request named, when it named one.</param>
 /// <param name="Subject">Who the code was issued for; for a refusal, who it would have been, and the empty
-/// string for a <c>login_required</c> answer, which has no one signed in.</param>
-/// <param name="Outcome"><c>ok</c>, <c>login_required</c>, or why the request was refused with a 400.</param>
-/// <param name="Silent">Whether the request was a <c>prompt=none</c> request the provider session answered
-/// (<see cref="TestIdpFaults.ModelProviderSession"/>), with a code or with <c>login_required</c>.</param>
+/// string for a <c>prompt=none</c> request that found no one signed in.</param>
+/// <param name="Outcome"><c>ok</c>, <c>login_required</c>, <c>unmet_authentication_requirements</c>, or why the request was refused with a 400.</param>
+/// <param name="Silent">Whether the request was a well-formed <c>prompt=none</c> request while the provider modelled a
+/// session (<see cref="TestIdpFaults.ModelProviderSession"/>), whatever it was answered with.</param>
+/// <param name="AcrValues">The <c>acr_values</c> the request named, exactly as sent, or null when it sent none.
+/// The provider records it and acts on nothing in it (Q1844.1).</param>
 public sealed record Authorization(int Seq, string ClientId, string RedirectUri, string Scope, string? Resource, string Subject, string Outcome,
-    bool Silent = false)
+    bool Silent = false, string? AcrValues = null)
 {
     /// <summary>The outcome of a <c>prompt=none</c> request that found no live provider session.</summary>
     public const string LoginRequired = "login_required";
+
+    /// <summary>The outcome of a request <see cref="TestIdpFaults.UnmetAuthenticationRequirements"/> refused, and the
+    /// <c>error</c> the client is sent.</summary>
+    public const string UnmetAuthenticationRequirements = "unmet_authentication_requirements";
 
     /// <summary>Whether the request was answered with a code.</summary>
     public bool Ok => Outcome == "ok";
