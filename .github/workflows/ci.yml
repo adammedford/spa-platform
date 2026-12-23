@@ -823,6 +823,14 @@ jobs:
         # build input in .github/touches.sh, so a change to it alone still runs this job.
         run: python3 -I tools/analyzer_configs_build_tests.py
 
+      - name: A build stamps the build version its arguments and its checkout give it
+        # Directory.Build.props's _SpaStampBuildVersion target (ADR-0047 decision 1; #1769). The
+        # companion builds and runs one project in throwaway trees, with and without a release
+        # version, a commit, a repository and a git, and compares what the assembly says. It runs
+        # here, after the build, for the reason the step above does: it needs the SDK and the
+        # analyzer packages in the cache.
+        run: python3 -I tools/build_version_stamp_tests.py
+
       - name: Tests
         # Every test project in the solution: the component tests, the hermetic gateway suites and
         # the architecture tests A-01 to A-04. They are one step because the whole suite runs in
