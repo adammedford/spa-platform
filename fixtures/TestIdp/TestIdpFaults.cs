@@ -90,9 +90,33 @@ public sealed class TestIdpFaults
     /// request's <c>redirect_uri</c> with <c>error=login_required</c> and the request's <c>state</c>. The client,
     /// redirect URI, response type and PKCE checks run first and still answer 400. An accepted logout of either
     /// style ends the session for every client, as Cognito's one <c>/logout</c> does (C-2.14).
+    /// The one exception is <see cref="UnmetAuthenticationRequirements"/>: while it is set, an authorization that
+    /// passes those checks gets that error instead, with or without <c>prompt=none</c> or a session.
     /// </para>
     /// </summary>
     public bool ModelProviderSession { get; set; }
+
+    /// <summary>
+    /// The <c>acr</c> a sign-in's ID token carries, or null, the default, for no such claim. It and
+    /// <see cref="Amr"/> are the evidence of how the user authenticated (#1906): copied into the code at
+    /// <c>/authorize</c>, <c>prompt=none</c> included, and emitted on the ID token that code is exchanged for,
+    /// so a later change reaches later codes only. No access token or refresh answer carries either, the
+    /// provider session keeps neither, and the provider never judges them against <c>acr_values</c> (Q1844.1).
+    /// </summary>
+    public string? Acr { get; set; }
+
+    /// <summary>The <c>amr</c> a sign-in's ID token carries, always as an array. Null, the default, or an empty
+    /// list leaves the claim out, never an empty array (Q1844.4). Bound to a code as <see cref="Acr"/> is.</summary>
+    public IReadOnlyList<string>? Amr { get; set; }
+
+    /// <summary>
+    /// When set, every well-formed authorize request, <c>prompt=none</c> included, is redirected back with
+    /// <c>error=unmet_authentication_requirements</c>, the request's <c>state</c> and this value as the
+    /// <c>error_description</c>, whatever the request asked for (#1906, Q1844.5). No code is issued and no
+    /// provider session is started, and it wins over <c>login_required</c>. The checks that answer 400 still
+    /// run first. The value is the test's own, so a log canary can be planted in it (N-16).
+    /// </summary>
+    public string? UnmetAuthenticationRequirements { get; set; }
 
     /// <summary>Delay before discovery answers.</summary>
     public TimeSpan DiscoveryDelay { get; set; }

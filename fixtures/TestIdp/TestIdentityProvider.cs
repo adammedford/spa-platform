@@ -38,7 +38,12 @@ namespace TestIdp;
 /// </summary>
 public sealed class TestIdentityProvider : IAsyncDisposable
 {
-    private sealed record AuthorizationCode(string ClientId, string RedirectUri, string Subject, string? Nonce, string Challenge, string Scope, string? Resource);
+    private sealed record AuthorizationCode(string ClientId, string RedirectUri, string Subject, string? Nonce, string Challenge, string Scope, string? Resource,
+        Evidence Evidence);
+
+    // What a code's ID token says of how the user authenticated. A copy of the switches, so a change to them, or
+    // to the list a test passed, does not reach a code already issued (Q1844.3).
+    private sealed record Evidence(string? Acr, string[] Amr);
 
     private sealed class RefreshState
     {
@@ -320,11 +325,13 @@ public sealed class TestIdentityProvider : IAsyncDisposable
             string clientId = query["client_id"].ToString(), redirectUri = query["redirect_uri"].ToString();
             var scope = query["scope"].ToString();
             var resource = Empty(query["resource"]) ? null : query["resource"].ToString();
+            var acrValues = query.TryGetValue("acr_values", out var requestedAcr) ? requestedAcr.ToString() : null;
             var subject = Empty(query["login_hint"]) ? DefaultSubject : query["login_hint"].ToString();
 
             IResult Refuse(string reason)
             {
-                _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject, reason));
+                _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject, reason,
+                    AcrValues: acrValues));
                 return Results.BadRequest(reason);
             }
 
@@ -334,41 +341,43 @@ public sealed class TestIdentityProvider : IAsyncDisposable
             if (query["code_challenge_method"] != "S256" || Empty(query["code_challenge"])) return Refuse("pkce_required");
 
             // The request is well formed and its redirect_uri registered, so from here every answer goes back
-            // to the client: a code, or, for a silent request with no session, login_required. OpenID Connect
+            // to the client: a code, the error a test switched on (UnmetAuthenticationRequirements), or, for a
+            // silent request with no session, login_required. OpenID Connect
             // Core 1.0 section 3.1.2.6 defines login_required as prompt=none's answer when no one is signed in,
             // returned to the redirect_uri with the request's state as RFC 6749 section 4.1.2.1 has it.
-            IResult Back(string name, string value)
+            IResult Back(string name, string value, string? description = null)
             {
                 var back = new Dictionary<string, string?> { [name] = value };
+                if (description is not null) back["error_description"] = description;
                 if (!Empty(query["state"])) back["state"] = query["state"].ToString();
                 return Results.Redirect(QueryHelpers.AddQueryString(redirectUri, back));
             }
 
-            var silent = false;
-            if (Faults.ModelProviderSession)
-            {
-                if (query["prompt"] == "none")
-                {
-                    silent = true;
-                    if (SessionSubject(context.Request) is not { } signedIn)
-                    {
-                        _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, "",
-                            Authorization.LoginRequired, Silent: true));
-                        return Back("error", Authorization.LoginRequired);
-                    }
+            var silent = Faults.ModelProviderSession && query["prompt"] == "none";
+            var signedIn = silent ? SessionSubject(context.Request) : null;
+            if (silent) subject = signedIn ?? "";
 
-                    subject = signedIn;
-                }
-                else
-                {
-                    StartSession(context, subject);
-                }
+            if (Faults.UnmetAuthenticationRequirements is { } unmet)
+            {
+                _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject,
+                    Authorization.UnmetAuthenticationRequirements, silent, acrValues));
+                return Back("error", Authorization.UnmetAuthenticationRequirements, unmet);
             }
+
+            if (silent && signedIn is null)
+            {
+                _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject,
+                    Authorization.LoginRequired, silent, acrValues));
+                return Back("error", Authorization.LoginRequired);
+            }
+
+            if (Faults.ModelProviderSession && !silent) StartSession(context, subject);
 
             var code = "code-" + Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
             _codes[code] = new AuthorizationCode(clientId, redirectUri, subject, Empty(query["nonce"]) ? null : query["nonce"].ToString(),
-                query["code_challenge"].ToString(), scope, resource);
-            _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject, "ok", silent));
+                query["code_challenge"].ToString(), scope, resource, new Evidence(Faults.Acr, [.. Faults.Amr ?? []]));
+            _authorizations.Enqueue(new Authorization(Interlocked.Increment(ref _authSeq), clientId, redirectUri, scope, resource, subject, "ok", silent,
+                acrValues));
 
             return Back("code", code);
         });
@@ -402,7 +411,7 @@ public sealed class TestIdentityProvider : IAsyncDisposable
                 var verifier = form["code_verifier"].ToString();
                 if (verifier.Length == 0 || Pkce.Challenge(verifier) != code.Challenge) return Reject("invalid_grant");
 
-                return Issue(grantType, clientId, auth, code.Subject, code.Scope, code.Resource, code.Nonce,
+                return Issue(grantType, clientId, auth, code.Subject, code.Scope, code.Resource, code.Nonce, code.Evidence,
                     presented: null, familyId: null, sentResource, sentScope, replayedInsideGrace: false,
                     withRefreshToken: true, withIdToken: true);
             }
@@ -432,7 +441,7 @@ public sealed class TestIdentityProvider : IAsyncDisposable
 
                 // The audience stays the one bound at login unless the request names another.
                 var resource = sentResource ? form["resource"].ToString() : state.Resource;
-                var answer = Issue(grantType, clientId, auth, state.Subject, state.Scope, resource, nonce: null,
+                var answer = Issue(grantType, clientId, auth, state.Subject, state.Scope, resource, nonce: null, evidence: null,
                     presented, state.FamilyId, sentResource, sentScope, replayed,
                     withRefreshToken: Faults.RotateRefreshTokens, withIdToken: Faults.IdTokenOnRefresh);
 
@@ -541,7 +550,7 @@ public sealed class TestIdentityProvider : IAsyncDisposable
     }
 
     private IResult Issue(string grantType, string clientId, ClientAuth auth, string subject, string scope, string? resource, string? nonce,
-        string? presented, string? familyId, bool sentResource, bool sentScope, bool replayedInsideGrace, bool withRefreshToken, bool withIdToken)
+        Evidence? evidence, string? presented, string? familyId, bool sentResource, bool sentScope, bool replayedInsideGrace, bool withRefreshToken, bool withIdToken)
     {
         var serial = Interlocked.Increment(ref _seq);
         var now = _clock.GetUtcNow().UtcDateTime;
@@ -598,6 +607,8 @@ public sealed class TestIdentityProvider : IAsyncDisposable
                 ["jti"] = "id-" + serial,
             };
             if (!string.IsNullOrEmpty(nonce)) claims["nonce"] = nonce;
+            if (evidence?.Acr is { } acr) claims["acr"] = acr;
+            if (evidence?.Amr is { Length: > 0 } amr) claims["amr"] = amr;
 
             idToken = CreateToken(new SecurityTokenDescriptor
             {
