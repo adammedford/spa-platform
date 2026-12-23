@@ -291,6 +291,18 @@ jobs:
           python3 -I tools/mode_split_tests.py
           python3 -I tools/mode_split.py
 
+      - name: The registry schema accepts every schemaVersion the base and the latest gate accepted
+        # ADR-0047 decision 3 (#1769): two builds read one registry document during a rolling
+        # deployment, so no change may drop a schemaVersion. The check reads the schema committed at
+        # HEAD, at the base the decision step resolved, empty when there was none, and at the latest
+        # merged gate tag, which is why it needs this job's whole history and tags. Its companion
+        # runs first, over throwaway repositories that break each rule.
+        env:
+          BASE: ${{ steps.touches.outputs.base }}
+        run: |
+          python3 -I tools/schema_version_monotonicity_tests.py
+          python3 -I tools/schema_version_monotonicity.py --base "$BASE"
+
       - name: A-05's two rules hold
         # The ownership check is the one guard with no CI job of its own: it runs in the pre-push
         # hook, where a failure costs an amended commit instead of a red pull request. Its rules
