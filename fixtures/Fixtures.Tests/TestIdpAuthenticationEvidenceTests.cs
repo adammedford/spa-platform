@@ -17,7 +17,7 @@ public sealed class TestIdpAuthenticationEvidenceTests
     public async Task The_raw_acr_values_are_recorded_and_null_when_none_was_sent()
     {
         // Mutation: recording null whatever the request sent turns this red; so does splitting or trimming the value.
-        const string sent = "phr  phrh urn:example:loa:3";
+        const string sent = " phr  phrh urn:example:loa:3 ";
         await using var harness = await IdpHarness.StartAsync();
         var query = IdpHarness.AuthorizeQuery(Pkce.Challenge(Pkce.NewVerifier()));
         query["acr_values"] = sent;

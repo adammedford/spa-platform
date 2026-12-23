@@ -90,6 +90,8 @@ public sealed class TestIdpFaults
     /// request's <c>redirect_uri</c> with <c>error=login_required</c> and the request's <c>state</c>. The client,
     /// redirect URI, response type and PKCE checks run first and still answer 400. An accepted logout of either
     /// style ends the session for every client, as Cognito's one <c>/logout</c> does (C-2.14).
+    /// The one exception is <see cref="UnmetAuthenticationRequirements"/>: while it is set, an authorization that
+    /// passes those checks gets that error instead, with or without <c>prompt=none</c> or a session.
     /// </para>
     /// </summary>
     public bool ModelProviderSession { get; set; }
