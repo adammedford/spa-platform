@@ -974,7 +974,8 @@ const lanes = {}
 ;[...agentT].sort((a, b) => a.n - b.n).forEach((t) => { (lanes[t.owner] = lanes[t.owner] || []).push(t) })
 const laneBlockers = (t) => t.blockedBy.filter((b) => byId[b] && done[b])   // blockers that are tonight's agent tickets
 // Ready also waits out a ticket's path predecessors (#665), each until it settles or its edge releases (#1385), so a
-// lane takes other ready work while one is held.
+// lane takes other ready work while one is held. A ticket whose blockers have all settled with one unmet never gets
+// here: skipUnmet below has taken it off its lane (#1821).
 const ready = (t) => laneBlockers(t).every((b) => b in settled) && pathPreds(t).every((p) => cleared(t, p))
 
 // Every acceptance box is already ticked (#129, #379): collect gives the ticket the status close-in-morning, and it
@@ -1127,9 +1128,10 @@ const releaseRule = (t, p, impl) => {
   return { release: true, files, why: `#${p.issue}'s implement diff shares no file with ${t.id}'s Touches paths` }
 }
 // Every edge behind p, judged once, the moment p's implement returns impl: its result, or the resume probe's, which
-// carries no changedFiles and so releases nothing. No waiter has started then, since ready() waits out every edge.
+// carries no changedFiles and so releases nothing. No waiter has started then, since ready() waits out every edge; one
+// skipped for an unmet blocker has settled already, and has no edge left to judge (#1821).
 const releaseBehind = (p, impl) => laneT.forEach((t) => {
-  if (!pathPreds(t).some((x) => x.id === p.id)) return
+  if (t.id in settled || !pathPreds(t).some((x) => x.id === p.id)) return
   const k = edgeKey(t, p)
   const r = releaseRule(t, p, impl)
   if (!r.release) { log(`${t.id}: path wait behind ${p.id} kept until it settles: ${r.why}`); return }
@@ -1180,20 +1182,43 @@ const heldRule = (t, impl) => FAIL.test(String((impl && impl.lastLine) || ''))
 // A request as the record names it: its number, or a queued one's title and pending line.
 const requestName = (c) => c.number ? `#${c.number}` : `"${c.title}" (queued for the morning, pending line ${c.queued})`
 
-// A ticket's implement stage. It returns true or false when the ticket settles here (skipped, stopped, failed), or
-// the implementer's result when it goes on to review and integrate, which the lane runs as a tail (#136).
+// A ticket's unmet blockers, each named with what became of it, never one that did integrate (#280); read once every
+// lane blocker has settled. A blocker not in tonight's agent set counts as met only if collect did not list it.
+const unmetBlockers = (t) => t.blockedBy.filter((b) => byId[b] && !settled[b]).map((b) => {
+  const r = results[b], o = byId[b]
+  if (r && r.outcome === 'held') return `${b} (held at implement on ${r.heldOn.map(requestName).join(', ')})`
+  if (r && r.outcome) return `${b} (${r.outcome} at ${r.stage})`
+  if (!done[b]) return `${b} (${o.status}${inScope(o) ? '' : ', left out of this run'}, so no lane ran it)`
+  return `${b} (did not integrate)`
+})
+// Every ticket's settle goes through here. settled is set before the promise's own handler runs, so a lane's next pick
+// sees it, and a ticket this one's outcome dooms is skipped in the same turn.
+const settle = (t, ok) => {
+  settled[t.id] = ok === true
+  resolveDone[t.id](ok === true)
+  skipUnmet()
+}
+// Skips every queued ticket whose blockers have all settled with one unmet (#1821): on 2026-12-15 #1777, whose blocker
+// was left out of the run, waited 593 minutes behind its path predecessors for a skip decided at launch, and held the
+// tickets behind it (#1816). It runs once before the lanes start and again at each settle, whatever the ticket's own
+// lane is doing, so no such ticket starts a path wait. A blocker still in flight keeps the ticket queued, since the
+// reason names every unmet one. It awaits nothing, so no lane picks from a queue half swept.
+const skipUnmet = () => {
+  for (const queue of Object.values(lanes)) for (const t of [...queue]) {
+    if (!queue.includes(t) || !laneBlockers(t).every((b) => b in settled)) continue   // a nested settle may have taken it
+    const unmet = unmetBlockers(t)
+    if (!unmet.length) continue
+    queue.splice(queue.indexOf(t), 1)
+    results[t.id] = { stage: 'implement', outcome: 'skipped', why: `blocker not integrated: ${unmet.join(', ')}` }
+    log(`${t.id}: skipped, ${results[t.id].why}`)
+    settle(t, false)
+  }
+}
+
+// A ticket's implement stage, which a lane reaches only with every blocker met. It returns true or false when the
+// ticket settles here (skipped, stopped, failed), or the implementer's result when it goes on to review and integrate,
+// which the lane runs as a tail (#136).
 const implement = async (t) => {
-    const deps = await Promise.all(t.blockedBy.map((b) => (byId[b] && done[b]) ? done[b] : Promise.resolve(!byId[b])))
-    // a blocker not in tonight's agent set counts as met only if collect did not list it as a ticket
-    // The why names each need that did not integrate and what became of it, never one that did (#280).
-    const unmet = t.blockedBy.filter((b, i) => !deps[i]).map((b) => {
-      const r = results[b], o = byId[b]
-      if (r && r.outcome === 'held') return `${b} (held at implement on ${r.heldOn.map(requestName).join(', ')})`
-      if (r && r.outcome) return `${b} (${r.outcome} at ${r.stage})`
-      if (!done[b]) return `${b} (${o.status}${inScope(o) ? '' : ', left out of this run'}, so no lane ran it)`
-      return `${b} (did not integrate)`
-    })
-    if (unmet.length) { results[t.id] = { stage: 'implement', outcome: 'skipped', why: `blocker not integrated: ${unmet.join(', ')}` }; return false }
     if (halted) { results[t.id] = { stage: 'implement', outcome: 'skipped', why: halted }; return false }
 
     // The resume probe (#712): a ticket whose work is already on the run branch skips implement and review, and its
@@ -1457,10 +1482,6 @@ const finish = async (t, impl, at) => {
 // returns once every tail has.
 const runLane = async (owner, queue) => {
   const tails = []
-  const settle = (t, ok) => {
-    settled[t.id] = ok === true   // set here, before the promise's own handler runs, so this lane's next pick sees it
-    resolveDone[t.id](ok === true)
-  }
   // A stop is the usage limit's (#710), not a lane that threw: the ticket is stopped, and counts as no failure.
   const guard = (t, at, p) => p.catch((e) => isStop(e) ? stop(t, at.stage, e.note ? { note: e.note } : undefined) : fail(t, at.stage, { why: `lane threw: ${e && e.message ? e.message : e}` }))
   while (queue.length) {
@@ -1492,6 +1513,7 @@ const runLane = async (owner, queue) => {
 }
 
 phase('Implement')
+skipUnmet()
 await Promise.all(Object.entries(lanes).map(([owner, queue]) => runLane(owner, queue)))
 // Every predecessor has settled once the lanes have, so the last clocks are all that is left (#665).
 await Promise.all(Object.values(pathWatch))
