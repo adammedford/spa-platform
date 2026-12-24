@@ -77,7 +77,9 @@
 // report lists it under that request, its dependant skips at once naming it, and neither counts as a failure; a red
 // check whose request blocks nothing or another ticket, a green check with a self-blocking request, and a self-blocking
 // request with no verdict line keep today's routing. Every house-rules prompt sends docker to ~/.docker/bin before an agent may call it
-// absent (#742). No prompt names run_in_background or asks for a sub-agent, since a workflow agent has no Agent
+// absent (#742). Three short runs prove that a ticket with an unmet blocker, left out of the run or failed, is skipped
+// once every blocker is decided, with no path wait and with nothing held behind it, its own lane busy or not, while a
+// blocker still in flight keeps its ticket waiting (#1821). No prompt names run_in_background or asks for a sub-agent, since a workflow agent has no Agent
 // tool, and every review prompt asks for the Standards and Spec axes in turn, as two reports (#1475). No agent, gh or git
 // call is made.
 import fs from 'node:fs'
@@ -2621,6 +2623,121 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
       const before = x.greens.filter((g) => g.seq < x.startSeq(W))
       const want = before.length ? before[before.length - 1].head : RUN_BASE_665
       if (fork !== want || fork === `verified-${Q2}`) fail(`#1385 two, release last: ${W} forks from ${fork}, not ${want}, the last verified tip when it started`)
+    }
+  }
+}
+
+// 55. A ticket with an unmet blocker is skipped the moment every blocker is decided, before any path wait (#1821). On
+//     2026-12-15 #1777, whose blocker was left out of the run, waited 593 minutes behind two path predecessors before
+//     the skip it was always going to get (#1816), and held the tickets behind it. Three runs. In each, D is the ticket
+//     that will be skipped, P its slow path predecessor, and W a ticket in a third lane that overlaps D alone, so W
+//     starting before P's implement returns shows that D settled by then. Run "left out": D's blocker is in skip. Run
+//     "failed": D's blocker fails its implement while D's own lane is busy with G, and P's diff would release D. Run
+//     "in flight": D's one blocker is left out and its other is still running, so D waits for that one and its reason
+//     names both, and K, blocked only by a ticket in flight, waits for it and integrates.
+{
+  const T = (base, n, owner, touches, blockedBy = []) => ({ n, id: `issue-${base + n}`, slug: `u${base + n}`, issue: base + n, url: `https://example.invalid/${base + n}`,
+    title: `Unmet ${base + n}`, status: 'ready-for-agent', owner, blockedBy, why: 'companion', openBoxes: 1, changeRequest: false, willEndPartial: [], touches })
+  // cfg: id -> {impl: ms, dies: the implement agent returns nothing, files: the implement's changedFiles}
+  const run = async (set, skip, cfg, label) => {
+    const ev = [], logged = [], clocks = []
+    let seq = 0
+    globalThis.args = { ...fixture.args, skills: OTHER_SKILLS, only: null, skip, maxParallel: 6, maxFailures: 8 }
+    globalThis.log = (text) => logged.push(text)
+    globalThis.agent = async (prompt, opts) => {
+      const [kind, tid] = opts.label.split(':')
+      if (kind === 'collect') return { outcome: 'ok', reason: 'companion', tickets: set.map((t) => ({ ...t })), landed: [], base: RUN_BASE_665, shell: '3.2', shellCommand: '/bin/bash' }
+      if (kind === 'resume') return NOT_MERGED
+      if (kind === 'live') return LIVE_READY
+      if (kind === 'clock') { clocks.push(tid); return { epoch: tick * 6 } }
+      if (kind === 'report') return { questions: 0, mainCheckoutClean: true, leftovers: '', issue: 0, url: '' }
+      if (kind === 'closing') return { ok: true, headSha: 'd'.repeat(40), lastLine: 'check: pass: companion', notes: '' }
+      const c = cfg[tid] || {}
+      ev.push({ kind, id: tid, edge: 'start', seq: ++seq })
+      await sleep(kind === 'implement' ? (c.impl || 15) : 15)
+      ev.push({ kind, id: tid, edge: 'end', seq: ++seq })
+      if (kind === 'implement') return c.dies ? null : { outcome: 'resolved', branch: `b-${tid}`, forkSha: 'f', headSha: 'h', complete: true, outstanding: '', summary: 's', question: '', delegatedDecisions: [], changeRequests: [], changedFiles: c.files || [`files/${tid}.txt`] }
+      if (kind === 'review') return { outcome: 'committed', headSha: 'h', findingsFixed: [], findingsSkipped: [], summary: 's', question: '', changeRequests: [], changedFiles: [`files/${tid}.txt`] }
+      if (kind === 'integrate') return { ok: true, mergeSha: 'm', notes: '', conflictFiles: [], headSha: `verified-${tid}`, old: '', redHead: '', reach: '', lastLine: 'check: pass: companion.' }
+      throw new Error(`unexpected agent label ${opts.label} in the unmet-blocker run ${label}`)
+    }
+    const src = fs.readFileSync(scriptPath, 'utf8').replace(/^export const meta/m, 'const meta')
+    const unmetTick = setInterval(() => { tick++ }, 1)
+    let stop
+    const r = await Promise.race([new Function('return (async () => {' + src + '\n})()')(), new Promise((res) => { stop = setTimeout(() => res(STALLED), LIMIT_MS) })])
+    clearTimeout(stop)
+    clearInterval(unmetTick)
+    const startSeq = (x) => (ev.find((e) => e.kind === 'implement' && e.id === x && e.edge === 'start') || {}).seq
+    const implEnd = (x) => (ev.find((e) => e.kind === 'implement' && e.id === x && e.edge === 'end') || {}).seq
+    const settledSeq = (x) => Math.max(...ev.filter((e) => e.id === x && e.edge === 'end').map((e) => e.seq))
+    return { r, logged, clocks, startSeq, implEnd, settledSeq }
+  }
+  // D is skipped at implement for exactly this reason, and no path wait or release of it is logged, clocked or reported.
+  const skippedUnwaited = (x, label, D, reason) => {
+    const why = (x.r.reasons || []).find((y) => y.id === D)
+    // Mutation: call unmetBlockers without its "left out of this run" clause: "left out" and "in flight" turn red.
+    if (!(x.r.skipped || []).includes(D) || !why || why.stage !== 'implement' || why.reason !== reason) fail(`#1821 "${label}": ${D} is not skipped at implement with "${reason}": ${JSON.stringify(why)}`)
+    // Mutation: remove the skipUnmet() call before the lanes start: "left out" turns red; the one in settle: "in flight" does.
+    if ((x.r.pathWaits || []).some((w) => w.id === D) || x.clocks.includes(D) || x.logged.some((l) => l.startsWith(`${D}: waiting to start behind `))) fail(`#1821 "${label}": ${D} started a path wait: ${JSON.stringify(x.r.pathWaits)}`)
+    // Mutation: drop releaseBehind's `t.id in settled` test: "failed" turns red.
+    if ((x.r.pathReleases || []).some((e) => e.id === D)) fail(`#1821 "${label}": ${D}, skipped before its predecessor's implement returned, is reported as released: ${JSON.stringify(x.r.pathReleases)}`)
+  }
+  // Mutation: drop skipUnmet's `if (!unmet.length) continue`: tickets with nothing unmet are skipped, and all three runs turn red.
+  const integrates = (x, label, ids) => { for (const t of ids) if (!(x.r.integrated || []).includes(t)) fail(`#1821 "${label}": ${t} did not integrate: ${JSON.stringify((x.r.reasons || []).find((y) => y.id === t))}`) }
+
+  {
+    const base = 8100, [L, P, D, W] = [1, 2, 3, 4].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws6-verification', ['l/l.txt']),                  // L: left out of the run
+      T(base, 2, 'ws1-infra', ['x/a.txt']),                         // P: slow
+      T(base, 3, 'integrator', ['x/a.txt', 'y/b.txt'], [L]),        // D
+      T(base, 4, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+    ], [L], { [P]: { impl: 200, files: ['x/a.txt'] } }, 'left out')
+    // Mutation, for the three runs' finish: drop skipUnmet's settle(t, false): W waits on D for ever.
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "left out" did not finish')
+    else {
+      skippedUnwaited(x, 'left out', D, `blocker not integrated: ${L} (ready-for-agent, left out of this run, so no lane ran it)`)
+      integrates(x, 'left out', [P, W])
+      // Mutation: remove the skipUnmet() call before the lanes start: W waits behind D until another ticket settles.
+      if (!(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "left out": ${W} started at ${x.startSeq(W)}, not before ${P}'s implement returned at ${x.implEnd(P)}: ${D} held it`)
+    }
+  }
+  {
+    const base = 8200, [F, P, G, D, W] = [1, 2, 3, 4, 5].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws3-identity', ['f/f.txt']),                      // F: fails while P runs
+      T(base, 2, 'ws1-infra', ['x']),                               // P: slow, its diff disjoint from D's paths
+      T(base, 3, 'integrator', ['g/g.txt']),                        // G: holds D's lane longer than P runs
+      T(base, 4, 'integrator', ['x/a.txt', 'y/b.txt'], [F]),        // D
+      T(base, 5, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+    ], [], { [F]: { impl: 30, dies: true }, [P]: { impl: 200, files: ['x/other.txt'] }, [G]: { impl: 300 } }, 'failed')
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "failed" did not finish')
+    else {
+      skippedUnwaited(x, 'failed', D, `blocker not integrated: ${F} (failed at implement)`)
+      integrates(x, 'failed', [P, G, W])
+      // Mutation: remove the skipUnmet() call in settle: D stays queued behind G, and W behind D.
+      if (!(x.startSeq(W) > x.implEnd(F)) || !(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "failed": ${W} started at ${x.startSeq(W)}, not between ${F}'s failure at ${x.implEnd(F)} and ${P}'s implement returning at ${x.implEnd(P)}`)
+    }
+  }
+  {
+    const base = 8300, [L, F, B, P, D, W, K] = [1, 2, 3, 4, 5, 6, 7].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws6-verification', ['l/l.txt']),                  // L: left out of the run
+      T(base, 2, 'ws3-identity', ['f/f.txt']),                      // F: in flight, then fails
+      T(base, 3, 'ws4-proxy', ['b/b.txt']),                         // B: in flight, then integrates
+      T(base, 4, 'ws1-infra', ['x/a.txt']),                         // P: slow
+      T(base, 5, 'integrator', ['x/a.txt', 'y/b.txt'], [L, F]),     // D
+      T(base, 6, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+      T(base, 7, 'ws5-fixtures', ['k/k.txt'], [B]),                 // K: needs B alone
+    ], [L], { [F]: { impl: 60, dies: true }, [B]: { impl: 60 }, [P]: { impl: 250, files: ['x/a.txt'] } }, 'in flight')
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "in flight" did not finish')
+    else {
+      // Mutation: drop skipUnmet's test that every lane blocker has settled: D's reason names F as undecided, W starts early.
+      skippedUnwaited(x, 'in flight', D, `blocker not integrated: ${L} (ready-for-agent, left out of this run, so no lane ran it), ${F} (failed at implement)`)
+      if (!(x.startSeq(W) > x.implEnd(F)) || !(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "in flight": ${W} started at ${x.startSeq(W)}, not between ${F}'s failure at ${x.implEnd(F)} and ${P}'s implement returning at ${x.implEnd(P)}`)
+      integrates(x, 'in flight', [B, P, W, K])
+      // Mutation: the same one: K, blocked by a ticket in flight, is skipped. Or drop ready's blocker test: K starts early.
+      if (!(x.startSeq(K) > x.settledSeq(B))) fail(`#1821 "in flight": ${K} started at ${x.startSeq(K)}, before its blocker ${B} settled at ${x.settledSeq(B)}`)
     }
   }
 }

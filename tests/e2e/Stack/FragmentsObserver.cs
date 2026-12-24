@@ -12,9 +12,10 @@ namespace Gateway.E2ETests.Stack;
 public sealed record Redirect(int Status, string Path);
 
 /// <summary>
-/// One value of N in one engine (#1005 O1), each run being the redirects the browser followed: the uninterrupted sign-in with Cognito's managed-login
+/// One value of N in one engine (#1005 O1): the uninterrupted sign-in with Cognito's managed-login
 /// session live, the interactive sign-in, each chain hop, each as runs of redirects split wherever a
-/// page interrupted them, and whether the navigation ended on <c>returnUrl</c>.
+/// page interrupted them, and whether the navigation ended on <c>returnUrl</c>. A run is the redirects
+/// the browser received, the last of which it may not have followed.
 /// </summary>
 public sealed record RedirectRun(
     int N,
@@ -40,7 +41,11 @@ public sealed record WriteCount(int Attempts, int CasConflicts, bool BudgetExhau
 /// attempts, and what the elapsed bound counts beside the attempts: the outer <c>GetAsync</c> calls and
 /// the rest of the callback.
 /// </summary>
-public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnlyList<int>? AttemptsPerWrite, int OuterGets, double RestSeconds);
+public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnlyList<int>? AttemptsPerWrite, int OuterGets, double RestSeconds)
+{
+    /// <summary>How many of the writes ended <c>exhausted</c>: each lost its last replace too, so its count says how many it was allowed and not how many it needed (#1936).</summary>
+    public int ExhaustedWrites { get; init; }
+}
 
 public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, CallbackOverlap? Callbacks);
 
@@ -49,6 +54,12 @@ public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, 
 /// attribute value is recorded, since the item's key is the session's and its ticket a protected one.
 /// </summary>
 public sealed record ItemSize(long? StoredItemBytes, long? PayloadBytes);
+
+/// <summary>
+/// One session item's sizes under its <c>session_ref</c>, the first 12 characters of its key
+/// (<see cref="SessionVersions"/>), which may be logged; the whole key is never kept (#1931).
+/// </summary>
+public sealed record SessionItemSize(string SessionRef, long StoredItemBytes, long PayloadBytes);
 
 /// <summary>One CloudWatch datapoint of <c>ConsumedWriteCapacityUnits</c>: the period's start and its Sum.</summary>
 public sealed record CapacityPeriod(DateTimeOffset Start, double Sum);
@@ -66,7 +77,15 @@ public sealed record CapacitySample(
     IReadOnlyList<string>? OtherWriters,
     IReadOnlyList<string>? OverlappingWorkloads);
 
-public sealed record RecordSize(ItemSize? Size, CapacitySample? Capacity);
+/// <summary>
+/// O4's record. The drive scans the table before it reads the lines that say which sessions its sign-ins made,
+/// so it records every session item's sizes in <see cref="Scanned"/> and no <see cref="Size"/>;
+/// <see cref="FragmentsWorkloads.Measured"/> chooses the size once the lines are read.
+/// </summary>
+public sealed record RecordSize(ItemSize? Size, CapacitySample? Capacity)
+{
+    public IReadOnlyList<SessionItemSize> Scanned { get; init; } = [];
+}
 
 /// <summary>O5's cases (#961 O5), each by its name in <see cref="FragmentsObserver.MapCases"/>.</summary>
 public sealed record MapCase(string UserAgent, string Case, bool? Loaded);
@@ -77,12 +96,23 @@ public sealed record ImportMapRecord(IReadOnlyList<MapCase> Cases);
 public sealed record FallbackHalf(DateTimeOffset At, bool? ShowedPage, bool? Prompted);
 
 /// <summary>O8 (#961 O8): the managed-login sign-in's time and the two halves, the second after the hour.</summary>
-public sealed record FallbackRecord(DateTimeOffset? SignedInAt, FallbackHalf? Inside, FallbackHalf? After);
+public sealed record FallbackRecord(DateTimeOffset? SignedInAt, FallbackHalf? Inside, FallbackHalf? After)
+{
+    /// <summary>
+    /// The fragment, when the shell's live entry no longer named it after the hour, so the second fallback was not
+    /// opened: the gateway would have answered it without the provider, as in #1011 row 6's first run (#1936).
+    /// </summary>
+    public string? LeftLiveEntry { get; init; }
+}
 
 public sealed record BrowserHeaderLimit(string UserAgent, int? LargestAcceptedBytes);
 
-/// <summary>O9 (#961 O9): the merged CSP's size at the cap, and the largest response header each layer accepted.</summary>
-public sealed record HeaderLimitRecord(int? Cap, int? MergedCspBytes, int? AlbLargestAcceptedBytes, int? KestrelLargestAcceptedBytes, IReadOnlyList<BrowserHeaderLimit> Browsers)
+/// <summary>
+/// O9 (#961 O9): the merged CSP's size at the cap, the largest response header the ALB and each browser
+/// accepted, and for the gateway's own host, which no request on the cell reaches but through the ALB, the
+/// local test the row cites and the header size that test sends (#1947, decided on #1934).
+/// </summary>
+public sealed record HeaderLimitRecord(int? Cap, int? MergedCspBytes, int? AlbLargestAcceptedBytes, string? CitedTest, int? CitedTestBytes, IReadOnlyList<BrowserHeaderLimit> Browsers)
 {
     /// <summary>
     /// What the drive saw beside the figures (#1530): each search's boundary and the hop that refused past
@@ -133,7 +163,17 @@ public sealed record PublishRun(bool? Completed, int? RefusedWith, string BytesS
 /// One variant of F-T5 (#961's traces comment, F-T2 against the cell's bucket): <c>different</c> or
 /// <c>same</c> bytes, the two runs, the stored object's SHA-256, and the SHA-256 the URL served.
 /// </summary>
-public sealed record PublishRace(string Variant, IReadOnlyList<PublishRun> Runs, string? StoredSha256, string? ServedSha256);
+public sealed record PublishRace(string Variant, IReadOnlyList<PublishRun> Runs, string? StoredSha256, string? ServedSha256)
+{
+    /// <summary>The last status the winner's URL answered; null when it was never read (#1938).</summary>
+    public int? LastStatus { get; init; }
+
+    /// <summary>The winner's activation, when it failed: its URL was then never read. Null when it did not fail.</summary>
+    public FailedActivation? ActivationFailed { get; init; }
+}
+
+/// <summary>A failed <c>spactl fragment activate</c> and its exit, null for a run that threw past spactl's own handlers (<see cref="SpactlRun"/>).</summary>
+public sealed record FailedActivation(int? Exit);
 
 public sealed record PublishRaceRecord(IReadOnlyList<PublishRace> Variants);
 
@@ -167,13 +207,6 @@ public static partial class FragmentsObserver
 
     /// <summary>O1's N, 0 to 6 (#961 R2: six fragments for O1).</summary>
     public const int MaxN = 6;
-
-    /// <summary>
-    /// The Fetch standard's redirect limit: a request whose redirect count exceeds 20 is a network error
-    /// (https://fetch.spec.whatwg.org/#http-redirect-fetch, step 6), so no navigation that completed
-    /// followed a longer run.
-    /// </summary>
-    public const int FetchRedirectLimit = 20;
 
     /// <summary>O2's due token sets: the shell's and five fragments' (#1005 O2, "1 + 5").</summary>
     public const int DueSets = 6;
@@ -227,7 +260,7 @@ public static partial class FragmentsObserver
     /// </summary>
     public static string? RuleOf(string refusalCase) => refusalCase == Replayed ? null : RuleIds.AuthChain;
 
-    /// <summary>O1 (record): every engine with its version, every N with its runs and hops, each engine's probe, and the cap.</summary>
+    /// <summary>O1 (record): every engine with its version, every N with its runs and hops, each run held to that engine's own probe, and the cap.</summary>
     public static RowResult Redirects(RedirectRecord record)
     {
         List<string> seen = [];
@@ -261,7 +294,11 @@ public static partial class FragmentsObserver
                     continue;
                 }
 
-                if (run.Hops is null || run.Hops.Count != n)
+                // A navigation the engine stopped at its own limit ends inside its last hop: Chromium, which follows 19,
+                // recorded five at N = 6 (#1011 row 1). Any other run with fewer hops than N lost them, and one stopped at the
+                // limit with more than one missing spent its redirects elsewhere, as a sign-in that loops does (#1933).
+                bool stoppedAtLimit = !run.ReachedReturnUrl.Value && found.Probe is { } limit && Longest(run.Uninterrupted) >= limit.Followed;
+                if (run.Hops is null || run.Hops.Count > n || (run.Hops.Count < n && !(stoppedAtLimit && run.Hops.Count == n - 1)))
                 {
                     missing.Add($"{engine} at N={n} records {run.Hops?.Count.ToString(CultureInfo.InvariantCulture) ?? "no"} hop counts of {n}");
                     continue;
@@ -274,11 +311,21 @@ public static partial class FragmentsObserver
                 }
 
                 int longest = new[] { Longest(run.Uninterrupted), Longest(run.Interactive) }.Concat(run.Hops.Select(Longest)).Max();
-                // A run is the redirects the browser followed; it stops with a network error past the
-                // limit, so a longer run is a record no browser made.
-                if (longest > FetchRedirectLimit)
+                // A run is the redirects the browser received. An engine may report the one it received and did not follow, as
+                // Firefox did at N = 6 (#1011 row 1), so a run is held to that engine's own probe: longer than the length the
+                // probe stopped at is a record the engine did not make, and that length exactly fits only a navigation that
+                // did not finish. With no probe there is nothing to hold it to, and the row is not proved (#1933).
+                if (found.Probe is { StoppedAt: int stoppedAt })
                 {
-                    return RowResult.Failed($"{engine} at N={n} recorded a redirect run of {longest}, past the Fetch standard's {FetchRedirectLimit}, at which a browser stops with a network error", seen);
+                    if (longest > stoppedAt)
+                    {
+                        return RowResult.Failed($"{engine} at N={n} recorded a redirect run of {longest}, longer than the {stoppedAt} at which its own probe stopped", seen);
+                    }
+
+                    if (run.ReachedReturnUrl.Value && Longest(run.Uninterrupted) == stoppedAt)
+                    {
+                        return RowResult.Failed($"{engine} at N={n} reached returnUrl over a redirect run of {stoppedAt}, the length at which its own probe stopped", seen);
+                    }
                 }
 
                 seen.Add($"{engine} {found.Version} N={n}: uninterrupted {Longest(run.Uninterrupted)}, interactive {Longest(run.Interactive)}, hops [{string.Join(", ", run.Hops.Select(Longest))}], returnUrl {(run.ReachedReturnUrl.Value ? "reached" : "not reached")}");
@@ -310,11 +357,15 @@ public static partial class FragmentsObserver
 
     /// <summary>
     /// O2 (record): both topologies at 1 + 5 due sets with a complete sample and per-write counts, and
-    /// the overlapping callbacks written on two tasks. Deadline misses, exhausted budgets and a callback
-    /// bound with no room for the attempts are flagged in the record (#1005 O2): the gates and leases
-    /// are confirmed only with none of the first two, and the third records a required revision to #961.
+    /// the overlapping callbacks written on two tasks, one of them in more than one attempt: with no conflict
+    /// the record says nothing of how many attempts are needed (#1936). Deadline misses, exhausted budgets,
+    /// callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
+    /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
+    /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
+    /// The sample is judged before the writes, since a short one says what the topology's calls answered, from
+    /// <paramref name="steps"/> (#1938).
     /// </summary>
-    public static RowResult Contention(RefreshContention record)
+    public static RowResult Contention(IReadOnlyList<Step> steps, RefreshContention record)
     {
         List<string> seen = [];
         List<string> flags = [];
@@ -326,15 +377,15 @@ public static partial class FragmentsObserver
                 return RowResult.NotProved($"O2 has no {tasks}-task topology at 1 + 5 due sets", seen);
             }
 
-            if (sample.Writes is null || sample.Writes.Count == 0)
-            {
-                return RowResult.NotProved($"O2's {tasks}-task topology has no per-write counts", seen);
-            }
-
             int declared = sample.DeclaredSample * sample.Repetitions;
             if (declared <= 0 || sample.LatenciesMs is null || sample.LatenciesMs.Count != declared)
             {
-                return RowResult.NotProved($"O2's {tasks}-task latency sample holds {sample.LatenciesMs?.Count ?? 0} of the {declared} declared ({sample.DeclaredSample} x {sample.Repetitions})", seen);
+                return RowResult.NotProved($"O2's {tasks}-task latency sample holds {sample.LatenciesMs?.Count ?? 0} of the {declared} declared ({sample.DeclaredSample} x {sample.Repetitions}): {AnswersOf(steps, tasks)}", seen);
+            }
+
+            if (sample.Writes is null || sample.Writes.Count == 0)
+            {
+                return RowResult.NotProved($"O2's {tasks}-task topology has no per-write counts", seen);
             }
 
             int misses = sample.LatenciesMs.Count(ms => ms > WriteDeadline.TotalMilliseconds);
@@ -356,9 +407,20 @@ public static partial class FragmentsObserver
             return RowResult.NotProved($"O2's overlapping callbacks wrote on {wrote.Distinct(StringComparer.Ordinal).Count()} task(s), not two", seen);
         }
 
+        seen.Add($"callbacks on {string.Join(", ", wrote.Distinct(StringComparer.Ordinal))}: {attempts.Count} write(s), {attempts.Count(each => each > 1)} of more than one attempt, max attempts per write {attempts.Max()}, ended exhausted {callbacks.ExhaustedWrites}");
+        if (attempts.Max() <= 1)
+        {
+            return RowResult.NotProved("the overlapping callbacks met no conflict", seen);
+        }
+
         int mergeBudget = Math.Max(MergeBudgetFloor, attempts.Max() + 1);
         TimeSpan elapsed = (StoreDeadline * mergeBudget) + (StoreDeadline * callbacks.OuterGets) + TimeSpan.FromSeconds(callbacks.RestSeconds);
-        seen.Add($"callbacks on {string.Join(", ", wrote.Distinct(StringComparer.Ordinal))}: max attempts per write {attempts.Max()}; MergeBudget {mergeBudget}; elapsed bound {elapsed.TotalSeconds} s of {CallbackElapsedLimit.TotalSeconds} s");
+        seen.Add($"MergeBudget {mergeBudget}; elapsed bound {elapsed.TotalSeconds} s of {CallbackElapsedLimit.TotalSeconds} s");
+        if (callbacks.ExhaustedWrites > 0)
+        {
+            flags.Add($"{callbacks.ExhaustedWrites} callback write(s) ended exhausted: MergeBudget {mergeBudget} is a lower bound");
+        }
+
         if (elapsed > CallbackElapsedLimit)
         {
             flags.Add($"the callback bound of {elapsed.TotalSeconds} s cannot hold MergeBudget {mergeBudget}: a revision to #961 is required");
@@ -370,6 +432,18 @@ public static partial class FragmentsObserver
                 ? $"O2 recorded; the gates and leases are confirmed; MergeBudget {mergeBudget}"
                 : $"O2 recorded with {flags.Count} flag(s); the gates and leases are not confirmed by it",
             seen);
+    }
+
+    /// <summary>What one topology's calls answered, most frequent first: <c>30 of 30 answered 403 client_not_admitted</c>.</summary>
+    private static string AnswersOf(IReadOnlyList<Step> steps, int tasks)
+    {
+        Step[] calls = [.. steps.Where(step => step.Name.StartsWith(FragmentsWorkloads.CallsOf(tasks), StringComparison.Ordinal))];
+        return calls.Length == 0
+            ? "no call was sent"
+            : string.Join(", ", calls
+                .GroupBy(call => call.ConnectionError is { } error ? $"met {error}" : $"answered {call.Status}{(call.Refusal is { } code ? " " + code : "")}", StringComparer.Ordinal)
+                .OrderByDescending(answer => answer.Count())
+                .Select(answer => $"{answer.Count()} of {calls.Length} {answer.Key}"));
     }
 
     /// <summary>The nearest-rank 95th percentile.</summary>
@@ -492,7 +566,7 @@ public static partial class FragmentsObserver
         return RowResult.Passed("every import-map case ended as #961 O5 says, in every user agent", seen);
     }
 
-    /// <summary>F-40 (O8): no page inside the managed-login hour, a prompt after it, both observed.</summary>
+    /// <summary>F-40 (O8): no page inside the managed-login hour, a prompt after it, both observed, with the fragment still live at the second.</summary>
     public static RowResult Fallback(FallbackRecord record)
     {
         List<string> seen = [];
@@ -512,6 +586,11 @@ public static partial class FragmentsObserver
         }
 
         seen.Add($"inside the hour, at +{(inside.At - signedIn).TotalMinutes:0.#} min: no page");
+        if (record.LeftLiveEntry is { } gone)
+        {
+            return RowResult.NotProved($"{gone} left the live entry during the hour", seen);
+        }
+
         if (record.After is not { Prompted: { } prompted } after)
         {
             return RowResult.NotProved("O8's second half, after the managed-login hour, was not observed", seen);
@@ -531,7 +610,12 @@ public static partial class FragmentsObserver
         return RowResult.Passed("the fallback was page-less inside the hour and prompted after it", seen);
     }
 
-    /// <summary>O9 (record): the merged CSP's size at the cap, and the ALB's, Kestrel's and every named browser's largest accepted header.</summary>
+    /// <summary>
+    /// O9 (record): the merged CSP's size at the cap, the ALB's and every named browser's largest accepted header,
+    /// and the local test cited for the gateway's own host. The citation proves nothing past the size that test
+    /// sends, so an ALB figure above it is not proved (#1947; the decision on #1934 asks for a header at least as
+    /// large as the ALB accepts).
+    /// </summary>
     public static RowResult HeaderLimits(HeaderLimitRecord record, IReadOnlyList<string> userAgents)
     {
         List<string> seen = [.. record.Lines];
@@ -551,9 +635,14 @@ public static partial class FragmentsObserver
             missing.Add("the ALB's limit");
         }
 
-        if (record.KestrelLargestAcceptedBytes is null)
+        if (record.CitedTest is null)
         {
-            missing.Add("Kestrel's limit");
+            missing.Add("the cited local test");
+        }
+
+        if (record.CitedTestBytes is null)
+        {
+            missing.Add("the size the cited local test sends");
         }
 
         if (userAgents.Count == 0)
@@ -567,7 +656,12 @@ public static partial class FragmentsObserver
             return RowResult.NotProved("O9's header record is incomplete, missing " + string.Join("; ", missing), seen);
         }
 
-        seen.Add($"merged CSP at the cap N={record.Cap}: {record.MergedCspBytes} bytes; ALB {record.AlbLargestAcceptedBytes}; Kestrel {record.KestrelLargestAcceptedBytes}; "
+        if (record.AlbLargestAcceptedBytes > record.CitedTestBytes)
+        {
+            return RowResult.NotProved($"the ALB accepted {record.AlbLargestAcceptedBytes} bytes, more than the {record.CitedTestBytes} bytes {record.CitedTest} sends, so the citation does not reach the ALB's limit", seen);
+        }
+
+        seen.Add($"merged CSP at the cap N={record.Cap}: {record.MergedCspBytes} bytes; ALB {record.AlbLargestAcceptedBytes}; {record.CitedTest} sends {record.CitedTestBytes} bytes; "
             + string.Join("; ", userAgents.Select(agent => $"{agent} {record.Browsers.First(each => each.UserAgent == agent).LargestAcceptedBytes}")));
         return RowResult.Passed("O9 recorded", seen);
     }
@@ -754,9 +848,9 @@ public static partial class FragmentsObserver
             return RowResult.NotProved($"the losing publish stopped {(loser.RefusedWith is { } status ? $"with {status}" : "with no S3 status")}, not S3's 412 or 409", seen);
         }
 
-        if (different.StoredSha256 is null || different.ServedSha256 is null)
+        if (Unread(different) is { Count: > 0 } unread)
         {
-            return RowResult.NotProved("the stored object or the URL's bytes were not read", seen);
+            return RowResult.NotProved(string.Join("; ", unread), seen);
         }
 
         if (different.StoredSha256 != winner.BytesSha256)
@@ -777,6 +871,29 @@ public static partial class FragmentsObserver
 
         seen.Add("same bytes: both completed");
         return RowResult.Passed("the asset invariant held on the cell's bucket", seen);
+    }
+
+    /// <summary>What F-T5 did not read of the winner, each part with what stopped it (#1938).</summary>
+    private static List<string> Unread(PublishRace race)
+    {
+        List<string> unread = [];
+        if (race.StoredSha256 is null)
+        {
+            unread.Add("the stored object was not read");
+        }
+
+        if (race.ServedSha256 is null)
+        {
+            unread.Add(race switch
+            {
+                { ActivationFailed.Exit: { } exit } => $"the winner's activation exited {exit}; {SpactlErrors.Where}",
+                { ActivationFailed: not null } => $"the winner's activation stopped by an exception; {SpactlErrors.Where}",
+                { LastStatus: { } status } => $"the winner's URL last answered {status}",
+                _ => "the winner's URL was not read",
+            });
+        }
+
+        return unread;
     }
 
     /// <summary>

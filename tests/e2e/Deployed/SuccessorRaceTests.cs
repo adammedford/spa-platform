@@ -37,7 +37,7 @@ public sealed class SuccessorRaceTests
         {
             Sent.Add(name);
             Paths.Add(path);
-            Step step = new(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, 200) { Route = "api" };
+            Step step = await FragmentsDriver.RawCallAsync(FragmentsDriverTests.Answering200, name, new Uri("https://app1.example.test" + path), cookies, ct);
             if (name == "refresh")
             {
                 await loggedOut.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -53,7 +53,7 @@ public sealed class SuccessorRaceTests
             return Task.FromResult(new Step(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, 302) { Route = "bff" });
         }
 
-        public Task<IReadOnlyList<Step>> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) =>
+        public Task<(IReadOnlyList<Step> Steps, IOverlappedSession Session)> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) =>
             throw new InvalidOperationException("O3 overlaps no callback");
     }
 
@@ -62,6 +62,7 @@ public sealed class SuccessorRaceTests
     {
         // Mutation: awaiting the refresh before the logout is sent in SuccessorRace.RunAsync leaves the double's refresh
         // waiting on a logout that never comes, and this fails. Mutation: dropping the DueAfter wait fails the waits.
+        // Mutation: the path put back to /whoami, where the cell's mock API refuses a fragment's client (#1932), fails the paths.
         Sessions sessions = new();
         List<TimeSpan> waits = [];
         SuccessorRace race = new(sessions) { Delay = (wait, _) => { waits.Add(wait); return Task.CompletedTask; } };
@@ -70,7 +71,7 @@ public sealed class SuccessorRaceTests
 
         Assert.Equal(["o3-sign-in", SuccessorRace.BeforeStep, "refresh", "logout"], sessions.Sent);
         Assert.Equal(["o3-sign-in", SuccessorRace.BeforeStep, "refresh", "logout"], steps.Select(step => step.Name));
-        Assert.All(sessions.Paths, path => Assert.Equal("/fragments/orders/api/orders/whoami", path));
+        Assert.Equal(["/fragments/orders/api/orders/pad?bytes=1", "/fragments/orders/api/orders/pad?bytes=1"], sessions.Paths);
         Assert.Equal([FragmentsWorkloads.DueAfter, SuccessorRace.LogoutLags[0]], waits);
         Assert.Equal(new SuccessorRecord("", "orders"), record);
     }
@@ -108,10 +109,12 @@ public sealed class SuccessorRaceTests
     public async Task The_session_reference_is_read_from_the_request_line_of_the_call_before_the_race()
     {
         // Mutation: reading the session reference from the logout step's line instead fails, since that line carries none here.
-        Step before = new(SuccessorRace.BeforeStep, ClientTrace.Fresh().TraceId, FragmentsObserverTests.SignedIn, 200) { Route = "api" };
+        // Mutation: marking the call "api" in FragmentsDriver.RawCallAsync reads no reference from its asset line.
+        Step before = (await FragmentsDriver.RawCallAsync(FragmentsDriverTests.Answering200, SuccessorRace.BeforeStep,
+            new Uri("https://app1.example.test/fragments/orders/api/orders/whoami"), new SessionCookies("a=b"), Ct)) with { At = FragmentsObserverTests.SignedIn };
         Step logout = new("logout", ClientTrace.Fresh().TraceId, FragmentsObserverTests.SignedIn.AddMinutes(6), 302) { Route = "bff" };
         GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
-            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, before.At, FragmentsObserverTests.RequestLine(before, "api", "5e5510a0f00d")),
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, before.At, FragmentsObserverTests.RequestLine(before, "asset", "5e5510a0f00d")),
             FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, logout.At, FragmentsObserverTests.RequestLine(logout)));
 
         Assert.Equal("5e5510a0f00d", SuccessorRace.WithSession(new SuccessorRecord("", "orders"), [before, logout], capture).SessionRef);

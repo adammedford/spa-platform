@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using Xunit.Sdk;
 
 namespace Gateway.E2ETests.Stack;
@@ -23,8 +24,8 @@ public sealed record Driven<T>(FragmentsContext Context, IReadOnlyList<Step> Ste
 /// <summary>
 /// One fragments row's run (#1005), in #358's form: the row's bound read back from its earlier evidence,
 /// nothing driven once it is spent, each attempt followed by the log-delivery wait and a read of the
-/// gateway's lines cut at it, the control checked on every read and the row stopped at once when it is on
-/// no stream, and the evidence written whatever the verdict. The verdict's message passes
+/// gateway's lines cut at it, those lines kept beside the row's file (#1938), the control checked on every
+/// read and the row stopped at once when it is on no stream, and the evidence written whatever the verdict. The verdict's message passes
 /// <see cref="FragmentsEvidence.Unsafe"/> before anything prints it. A row whose driver stops is reported
 /// as the continuity runner reports one (#1194, ported by #1719): not proved, with the stop's reason.
 /// </summary>
@@ -35,14 +36,22 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
 
     private static readonly TimeSpan ClockMargin = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// The row. <paramref name="fill"/> is given by a row whose record is read in part from the lines: it answers
+    /// the record filled in, once the control is placed and before the attempt is recorded, so the judge and the
+    /// row's file hold one record (#1938). When it throws, the file holds the record as driven and the row stops
+    /// as it does for a stopped driver.
+    /// </summary>
     public async Task<RowResult> RowAsync<T>(
         string row,
         Step control,
         Func<int, CancellationToken, Task<Driven<T>>> attempt,
         Func<Driven<T>, GatewayCapture, RowResult> judge,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<Driven<T>, GatewayCapture, T>? fill = null)
     {
-        RowBound budget = await evidence.BudgetAsync(row, ct);
+        FragmentsRowEvidence? earlier = await evidence.EarlierAsync(row, ct);
+        RowBound budget = FragmentsEvidence.Left(row, earlier);
         RowBound bound = FragmentsBounds.Of(row);
         if (budget.Spent)
         {
@@ -60,16 +69,34 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
             while (attempts.Count < budget.Attempts && wall.Elapsed < budget.Wall)
             {
                 Driven<T> driven = await attempt(attempts.Count + 1, ct);
+
+                // Counted on from the earlier runs' attempts, so no run writes over another's lines.
+                int number = (earlier?.Attempts ?? 0) + attempts.Count + 1;
                 if (driven.Missing is { } missing)
                 {
-                    attempts.Add(Recorded(attempts.Count + 1, driven, control, null));
+                    attempts.Add(Recorded(number, driven, control, null));
                     result = RowResult.NotProved($"the driver cannot yet {missing}", []);
                     break;
                 }
 
                 GatewayCapture capture = await WaitAndReadAsync(control, driven.Steps, driven.Until, ct);
-                attempts.Add(Recorded(attempts.Count + 1, driven, control, capture));
-                if (ContinuityObserver.Control(control, capture) is { } uncontrolled)
+                RowResult? uncontrolled = ContinuityObserver.Control(control, capture);
+                Exception? unfilled = null;
+                if (uncontrolled is null && fill is not null)
+                {
+                    try
+                    {
+                        driven = driven with { Record = fill(driven, capture) };
+                    }
+                    catch (Exception failed)
+                    {
+                        unfilled = failed;
+                    }
+                }
+
+                attempts.Add(Recorded(number, driven, control, capture));
+                await KeepLinesAsync(row, number, capture, unfilled);
+                if (uncontrolled is not null)
                 {
                     result = uncontrolled;
                     break;
@@ -89,7 +116,7 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
                 result = RowResult.NotProved(StoppedWith(stopped), result.Observations);
             }
 
-            if (stopped is OperationCanceledException or RowRefusedException)
+            if (stopped is OperationCanceledException or RowRefusedException or UnsafeEvidenceException)
             {
                 await WriteBesideAsync(stopped, () => WriteAsync(row, result, attempts, wall.Elapsed));
                 throw;
@@ -102,6 +129,23 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
 
         await WriteAsync(row, result, attempts, wall.Elapsed);
         return result;
+    }
+
+    /// <summary>
+    /// The lines the attempt's read gave (<see cref="FragmentsEvidence.WriteLinesAsync"/>), then the failure of the
+    /// fill-in step, <paramref name="unfilled"/>, when there was one: both together when the write fails too.
+    /// </summary>
+    private async Task KeepLinesAsync(string row, int number, GatewayCapture capture, Exception? unfilled)
+    {
+        Task Write() => evidence.WriteLinesAsync(row, number, capture, CancellationToken.None);
+        if (unfilled is null)
+        {
+            await Write();
+            return;
+        }
+
+        await WriteBesideAsync(unfilled, Write);
+        ExceptionDispatchInfo.Throw(unfilled);
     }
 
     /// <summary>
@@ -132,19 +176,18 @@ public sealed class FragmentsRun(FragmentsEvidence evidence, ContinuityLog log)
             : result;
 
     /// <summary>
-    /// The attempt with the task ids its steps and the control were found on added to the driver's, and the
-    /// read's clocks as it met the control (#1708).
+    /// The attempt with the task ids its steps and the control were found on added to the driver's, the read's
+    /// clocks as it met the control (#1708), and where it placed each of them (#1938).
     /// </summary>
     private static FragmentsAttempt Recorded<T>(int number, Driven<T> driven, Step control, GatewayCapture? capture)
     {
-        string[] located = capture is null
-            ? []
-            : [.. driven.Steps.Append(control).Select(capture.Locate).Where(place => place.Kind == PlacementKind.OnTask).Select(place => place.TaskId!)];
+        StepPlacement[]? placements = capture is null ? null : [.. driven.Steps.Append(control).Select(step => StepPlacement.Of(step, capture))];
+        IEnumerable<string> located = placements?.Select(place => place.TaskId).OfType<string>() ?? [];
         FragmentsContext context = driven.Context with
         {
             TaskIds = [.. driven.Context.TaskIds.Concat(located).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
         };
-        return new FragmentsAttempt(number, context, driven.Steps, FragmentsObserver.Recorded(driven.Record), capture?.Clock(control));
+        return new FragmentsAttempt(number, context, driven.Steps, FragmentsObserver.Recorded(driven.Record), capture?.Clock(control), placements);
     }
 
     /// <summary>

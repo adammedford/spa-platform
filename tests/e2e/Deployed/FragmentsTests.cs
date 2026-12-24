@@ -26,8 +26,10 @@ namespace Gateway.E2ETests.Deployed;
 ///
 /// <para>The drives pull the cell's levers they need and put them back (#1411's decision of 2026-11-24):
 /// O1 writes the shell's entry at each N with spactl, so <c>Policy:FragmentsPerShell</c> is raised to 6 for its
-/// run (#1011 row 1); O2 scales the gateway service to one task and two; F-T5 activates the winning fragment
-/// release; O5 publishes a shell release carrying its four case pages and writes the entry at it with their
+/// run (#1011 row 1); O2 scales the gateway service to one task and two, and is
+/// not proved when no callback write of its overlap and rounds met a conflict (#1936); O8 pulls none, and is not proved when
+/// its fragment is not in the live entry after the hour (#1936); F-T5 signs in to the shell before it
+/// publishes, then activates the winning fragment release; O5 publishes a shell release carrying its four case pages and writes the entry at it with their
 /// sources in <c>script-src</c>, then writes the entry back at the release and <c>csp</c> it found. O3 pulls none: it races a fragment's refresh against <c>POST /bff/logout</c> on two tasks
 /// (<see cref="SuccessorRace"/>, #1529), and refuses a service whose desired count is under two. O9 pulls none: it reads the cap from <c>SPA_E2E_PLATFORM_CONFIG</c> and the live entry, and its
 /// padding probes are GETs of the mock API's <c>/pad</c> through a fragment's API route (#1530), so it records
@@ -36,7 +38,13 @@ namespace Gateway.E2ETests.Deployed;
 /// <c>Session:TableName</c> names in <c>SPA_E2E_PLATFORM_CONFIG</c>. O1, O5 and F-T5 read <c>SPA_E2E_PLATFORM_CONFIG</c> and the outputs document
 /// <c>SPA_E2E_OUTPUTS</c> names (the repository's when unset); O2 reads neither. The browser rows launch Chromium, Firefox and
 /// WebKit through a loopback proxy to the tunnel; an engine that does not launch is named on standard output
-/// and missing from the record.</para>
+/// with the browser's own reason and missing from the record, except in O1, which needs all three and stops before its
+/// first write when one does not launch. A run of spactl that fails leaves its error in <c>spactl-errors.txt</c> in
+/// <c>SPA_E2E_EVIDENCE</c>'s directory.</para>
+///
+/// <para>A row that reads part of its record from the gateway's lines gives the run that step as <c>fill</c>, so its judge and
+/// its file hold one record, and every line an attempt read is in <c>&lt;row&gt;.attempt&lt;n&gt;.lines.json</c> beside
+/// the row's file (#1938). That file is private: it holds <c>session_ref</c> and the test user's <c>sub</c>.</para>
 /// </summary>
 public sealed class FragmentsTests
 {
@@ -61,8 +69,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O2, control,
             (_, ct) => driver.ContentionAsync(ct),
-            (driven, capture) => FragmentsObserver.Contention(FragmentsWorkloads.WithWrites(driven.Record, driven.Steps, capture)),
-            Ct);
+            (driven, _) => FragmentsObserver.Contention(driven.Steps, driven.Record),
+            Ct,
+            fill: (driven, capture) => FragmentsWorkloads.WithWrites(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 
@@ -73,8 +82,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O3, control,
             (attempt, ct) => driver.SuccessorAsync(attempt, ct),
-            (driven, capture) => FragmentsObserver.Successor(driven.Steps, SuccessorRace.WithSession(driven.Record, driven.Steps, capture), capture),
-            Ct);
+            (driven, capture) => FragmentsObserver.Successor(driven.Steps, driven.Record, capture),
+            Ct,
+            fill: (driven, capture) => SuccessorRace.WithSession(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 
@@ -85,11 +95,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O4, control,
             (_, ct) => driver.RecordSizeAsync(ct),
-            (driven, capture) => FragmentsObserver.Size(driven.Record with
-            {
-                Capacity = driven.Record.Capacity is { } sample ? FragmentsWorkloads.Isolated(sample, driven.Steps, capture) : null,
-            }),
-            Ct);
+            (driven, _) => FragmentsObserver.Size(driven.Record),
+            Ct,
+            fill: (driven, capture) => FragmentsWorkloads.Measured(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 

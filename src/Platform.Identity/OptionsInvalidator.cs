@@ -10,7 +10,8 @@ namespace Platform.Identity;
 /// <summary>
 /// The options invalidator (plan row 3.6, GLOSSARY.md): after a registry swap it evicts an app's
 /// cached cookie and OpenID Connect options when the entry's <see cref="AppDefinition.Fingerprint"/>
-/// changed or the entry went, and purges the app's sessions when the entry went or names a new client.
+/// changed or the entry went, and purges the app's sessions when the entry went, or names a new client
+/// or a new issuer.
 ///
 /// The order is the registry's: <see cref="IRegistry.OnSwapped"/> is raised after the swap, so
 /// <see cref="IRegistry.Current"/> is already the new snapshot when this runs, and an options build
@@ -22,11 +23,13 @@ namespace Platform.Identity;
 /// <item>An entry with the same fingerprint keeps its instances, even though the snapshot holds a new
 /// record for it (S-D2). Record equality could not decide this: its immutable collections compare by
 /// reference (<c>docs/plan/02-contracts.md</c>).</item>
-/// <item>A change that keeps the client, a rotated secret included, keeps the sessions (S-D3, R-C2).
+/// <item>A change that keeps the client and the issuer, a rotated secret included, keeps the sessions (S-D3, R-C2).
 /// The cookie's data-protection purpose and the login state's both derive from the scheme name, which
 /// does not change, so an existing cookie and a login in flight both survive the rebuild (S-D4, R-C3).</item>
 /// <item>A new client purges, and the purge is not the only guard: the ticket store refuses a record
 /// bound to another client whether or not the purge has run (<see cref="AppBoundTicketStore"/>, N-22).</item>
+/// <item>A new issuer under the same client id string purges too, because the sessions hold the old
+/// issuer's tokens (#1861). Here the purge is the only guard: a session record names no issuer.</item>
 /// </list>
 ///
 /// It subscribes when it is built and the options setups take it as a dependency, so it exists before
@@ -86,6 +89,7 @@ public sealed partial class OptionsInvalidator : IDisposable
             string? reason = before is null ? null
                 : after is null ? "removed"
                 : !string.Equals(before.OAuth.ClientId, after.OAuth.ClientId, StringComparison.Ordinal) ? "new client"
+                : !string.Equals(before.OAuth.Issuer, after.OAuth.Issuer, StringComparison.Ordinal) ? "new issuer"
                 : null;
             if (reason is null)
             {
@@ -107,7 +111,7 @@ public sealed partial class OptionsInvalidator : IDisposable
     /// so the purge is waited for here, on the thread that swapped (the registry poller, never a
     /// request), after every eviction of the swap. A purge that fails is logged and does not stop the
     /// other apps' purges; the ticket store's client binding still refuses the sessions of a replaced
-    /// client.
+    /// client, but not those of a replaced issuer under the same client id, which stay usable.
     /// </summary>
     private void Purge(string appId, string reason, long revision)
     {

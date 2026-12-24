@@ -94,12 +94,11 @@ time it runs; the doubles are still each case's own.
 
 **The closing-reference rule is a shared table** (#745). The rule land.sh applies is
 tools/closing_references.py's, which land.sh runs in its lookup form (#1741).
-.claude/workflows/review-queue.js applies the same rule to a description before its review spends
-an agent (#688), a copy in JavaScript, since a workflow script runs nothing. The rows of
-.claude/workflows/fixtures/closing-references.json are what both answer:
-tools/closing_references_tests.py runs every row through the reader's stdin form and holds the
-table's shape check, and review-queue_tests.mjs runs every row against its copy, so a change to the
-rule in one file and not the other fails one of them. This companion runs four rows through
+tools/commit_messages.py runs that reader's stdin form for .claude/workflows/review-queue.js before
+a review spends an agent on the description (#688, #1742). The rows of
+.claude/workflows/fixtures/closing-references.json are what the reader answers:
+tools/closing_references_tests.py runs every row through the stdin form and holds the table's shape
+check, so a change to the rule and not the table fails it. This companion runs four rows through
 land.sh, so through the reader's lookup form, the one form only a real run reaches (#1701, seam 2):
 row 55, a reference-style link whose target is on a later line, in the C locale, which proves the
 lookup form reads the whole description and words the link sentence as land.sh prints it; and the
@@ -134,9 +133,8 @@ import unittest
 from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The closing-reference rows tools/closing_references.py, which land.sh runs, and
-# .claude/workflows/review-queue.js both answer (#745, #1741); four of them run here, below
-# ClosesTests.
+# The closing-reference rows tools/closing_references.py, which land.sh runs, answers (#745, #1741);
+# four of them run here, below ClosesTests.
 CLOSING_TABLE = ROOT / ".claude" / "workflows" / "fixtures" / "closing-references.json"
 CLOSING_ROWS = json.loads(CLOSING_TABLE.read_text())["rows"]
 spec = importlib.util.spec_from_file_location("companion_runner", ROOT / "tools" / "companion_runner.py")

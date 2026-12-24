@@ -9,7 +9,7 @@ export const meta = {
     { title: 'Check', detail: 'confirmFile only, one read agent: returns the issue\'s comments and the draft Confirm; the script sorts the questions with Apply\'s own code, prints the counts and lists, and stops (#302)' },
     { title: 'After', detail: 'after: true only (#635): one agent refuses a closed Overnight issue, and refuses until the merged landing pull request\'s head, matched to the head the morning verified, is in a fresh origin/main; then it closes, unassigns and removes worktrees whose tips are on origin/main, the integration worktree last, and prunes; then it runs tools/scratch_sweep.py --apply and reports its exit and last line, which fail nothing (#943). Apply follows, gated on the landed head\'s review record and CI, then one agent posts ## After <date>, a delta of it or nothing by the Hand-over rule (#969), and closes the issue once every question is settled and the pass refused nothing' },
     { title: 'Apply', detail: 'the after pass: one index of the Overnight issue\'s comments, one body reader per batch of the questions and Confirm comments, through the verified read, which reads again, up to three reads in all, only what a return did not hold and refuses Apply naming each comment it could not hold (#1694), one classifier, then at most maxParallel appliers: the chain (commit appliers on integrator/morning-<date>, and those that edit a ticket body another may write) one at a time, tracker-only appliers in parallel; follow-ups an answer asks for are filed, edits to other tickets applied; nothing is classified with no Confirm comment' },
-    { title: 'Follow-ups', detail: 'followups: true only (#1082): one courier runs tools/follow_ups_reader.py window and returns its record (#1714): the Overnight <date> issue, open or closed, the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded, judged on disk; it is asked again, up to COURIER_READS reads, on a return the script cannot hold, and the pass halts naming the reader and its command when none holds; then one courier per page runs tools/follow_ups_reader.py discovery (#1716), which reads the window record on disk and the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint), judges their latest records through tools/review_record.py, and prints the counts, what went unread, the open Apply tickets of every night, OWNERSHIP.md and one page of its fetch index; each page is held to the window record, its counts and the pages before it, asked again on a fault and on a record that says running, up to COURIER_RUNNING running answers; one record reader per batch returns the latest records\' bodies and the follow-ups already filed; the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
+    { title: 'Follow-ups', detail: 'followups: true only (#1082): one courier runs tools/follow_ups_reader.py window and returns its record (#1714): the Overnight <date> issue, open or closed, the discovery start and the checkpoint the earlier ## Morning and ## Follow-ups comments recorded, judged on disk; it is asked again, up to COURIER_READS reads, on a return the script cannot hold, and the pass halts naming the reader and its command when none holds; then one courier per page runs tools/follow_ups_reader.py discovery (#1716), which reads the window record on disk and the pull requests into main the window reaches (open, merged since, recorded since; every one with no checkpoint), judges their latest records through tools/review_record.py, and prints the counts, what went unread, the open Apply tickets of every night, OWNERSHIP.md and one page of its fetch index; each page is held to the window record, its counts and the pages before it, asked again on a fault and on a record that says running, up to COURIER_RUNNING running answers; one record reader per batch returns the latest records\' bodies and the follow-ups already filed, through the verified read, up to three reads in all, a body it could not hold being named and the checkpoint kept (#1717); the script reads each follow-ups table, and one filer files the rows no issue holds. Then one index of the issue\'s comments, one reader of the night\'s earlier follow-ups comments when it shows one, and one agent posts ## Follow-ups <date>, which records the new checkpoint only when every read and filing completed: whole the first time, as ## Follow-ups <date> (delta) later, and not at all when the checkpoint was kept and only the discovery clock differs' },
   ],
 }
 
@@ -89,7 +89,8 @@ export const meta = {
 // re-asks, at most COURIER_READS - 1 more when a return is not held; 1 discovery courier per page of the
 // fetch index (#1716), and its re-asks, the same faults plus at most COURIER_RUNNING (6) running
 // answers, set from the 322-pull-request backfill extrapolated from measured gh reads (see the
-// constant); one record reader per batch of the latest records it indexed, at most 1 filer (#292), then
+// constant); one record reader per batch of the latest records it indexed, through the verified read, so
+// started at most VERIFIED_READS times for each body (#1717); at most 1 filer (#292), then
 // 1 comments index, and 1 poster, or none when the follow-ups comment is identical with the discovery
 // clock masked: six, besides the couriers' re-asks, the pages past the first, the record readers and the
 // one reader of the night's earlier follow-ups comments when there is one, started at most
@@ -584,14 +585,16 @@ const APPLIED = {
   },
   required: ['unit', 'commits', 'issues', 'candidates', 'rewrites', 'edits', 'edges', 'skipped', 'pushed', 'refused', 'unreachable'],
 }
+// A batch of the follow-ups record bodies, in the verified read's shape (#1717): each item's key is the
+// record's URL and its text the body. filed is the caller's own field, which the read hands back as an extra.
 const RECORDS_READ = {
   type: 'object',
   properties: {
-    records: { type: 'array', items: { type: 'object', properties: { url: { type: 'string' }, at: { type: 'string' }, association: { type: 'string' }, state: { type: 'string' }, body: { type: 'string' } }, required: ['url', 'at', 'association', 'state', 'body'] } },
+    items: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, text: { type: 'string' }, at: { type: 'string' }, association: { type: 'string' }, state: { type: 'string' } }, required: ['key', 'text', 'at', 'association', 'state'] } },
     filed: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, body: { type: 'string' }, url: { type: 'string' } }, required: ['number', 'title', 'body', 'url'] } },
     error: { type: 'string' },
   },
-  required: ['records', 'filed', 'error'],
+  required: ['items', 'filed', 'error'],
 }
 const ISSUED = { type: 'array', items: { type: 'object', properties: { pr: { type: 'integer' }, title: { type: 'string' }, number: { type: 'integer' }, url: { type: 'string' } }, required: ['pr', 'title', 'number', 'url'] } }
 const SHAPE_REFUSED = { type: 'array', items: { type: 'object', properties: { pr: { type: 'integer' }, title: { type: 'string' }, why: { type: 'string' } }, required: ['pr', 'title', 'why'] } }
@@ -904,8 +907,9 @@ const followUpsToFile = (read, mdir) => {
 //   prints a fetch index (each latest record's URL, kind, time, association, state, bytes and tail) and
 //   never a body, a page of whole entries within 16,000 bytes at a time, and one record reader per
 //   BATCH_BYTES of them returns those bodies, with the issues already filed from their pull requests (the
-//   only ones filedAs is asked about). Each body is held again here by latestRecordOf, so the reader and
-//   the script meet on the record line's rule (judgeRecords).
+//   only ones filedAs is asked about). The bodies come through the verified read, held to that index and
+//   read again on a fault (#1717), and each is held again here by latestRecordOf, so the reader and the
+//   script meet on the record line's rule (judgeRecords). A body never held keeps the checkpoint.
 // - A return too large (#1649). On 2026-12-10 the window reader returned a pointer to its file in place
 //   of its 59 hand-overs, and the pass took that as no checkpoint and backfilled; the follow-ups reader
 //   wrote its 322 pull requests, 217 KB, and returned a pointer too, so nothing was filed. So a window
@@ -938,38 +942,26 @@ const discoveryFault = (r, w, first, at) => {
   if (f.page === f.pages ? end !== f.total : !f.entries.length || end >= f.total) return `returned page ${f.page} of ${f.pages} ending at entry ${end}, and the fetch index holds ${f.total}, so the pages ${end < f.total ? 'fall short of' : 'run past'} it`
   return ''
 }
-// The records to fetch, in batches of at most BATCH_BYTES (one larger is a batch of its own).
-const recordBatches = (fetch) => {
-  const out = []
-  let cur = null
-  for (const f of fetch) {
-    if (!cur || cur.bytes + f.bytes > BATCH_BYTES) { cur = { items: [], bytes: 0 }; out.push(cur) }
-    cur.items.push(f)
-    cur.bytes += f.bytes
-  }
-  return out
-}
-// The bodies the record readers returned, as the pull requests followUpsToFile reads: each the one
-// record its index named, verified again by latestRecordOf on its body, its time the index's.
-const judgeRecords = (batches, got) => {
+// The fetch index's entries as the verified read takes them (#1717): the record's URL is its key, and its
+// time, association and state are fields the reader's item must carry unchanged. The index carries no
+// first characters, so a backfill's stays small, and the empty head skips that comparison.
+const recordEntries = (fetch) => fetch.map((f) => ({ key: f.url, bytes: f.bytes, tail: f.tail, head: '', at: f.at, association: f.association, state: f.state }))
+// The verified read's answer as the pull requests followUpsToFile reads: each body it held, held again by
+// latestRecordOf to the record its index named. A body it could not hold, or one with no such record, is
+// unread by name. filed is every read's extras, a read again's included, since each lists only the issues
+// filed from the pull requests it was asked for; those bodies are not held (#1704 decides them).
+const judgeRecords = (fetch, vr) => {
   const prs = []
-  const filed = []
   const unread = []
-  batches.forEach((b, k) => {
-    const g = got[k]
-    const names = b.items.map((i) => `#${i.pr}`).join(', ')
-    if (!g) { unread.push(`the record reader for ${names} returned nothing`); return }
-    if (g.error) { unread.push(`the record reader for ${names}: ${g.error}`); return }
-    filed.push(...(g.filed || []))
-    for (const i of b.items) {
-      const r = (g.records || []).find((x) => x && x.url === i.url)
-      const entry = r && { body: r.body, author_association: r.association, html_url: r.url, ...(i.kind === 'comment' ? { created_at: r.at } : { submitted_at: r.at, state: r.state }) }
-      const pr = { number: i.pr, comments: entry && i.kind === 'comment' ? [entry] : [], reviews: entry && i.kind === 'review' ? [entry] : [] }
-      if (!entry || r.at !== i.at || !latestRecordOf(pr)) { unread.push(`#${i.pr}'s record ${i.url} was ${entry ? 'returned without the record its index named' : 'not returned'}`); continue }
-      prs.push(pr)
-    }
-  })
-  return { prs, filed, unread }
+  const fault = new Map(vr.unread.map((u) => [u.key, u.fault]))
+  for (const i of fetch) {
+    if (fault.has(i.url)) { unread.push(`#${i.pr}'s record ${i.url} was not read as the fetch index shows it: ${fault.get(i.url)}`); continue }
+    const entry = { body: vr.texts[i.url].text, author_association: i.association, html_url: i.url, ...(i.kind === 'comment' ? { created_at: i.at } : { submitted_at: i.at, state: i.state }) }
+    const pr = { number: i.pr, comments: i.kind === 'comment' ? [entry] : [], reviews: i.kind === 'review' ? [entry] : [] }
+    if (!latestRecordOf(pr)) { unread.push(`#${i.pr}'s record ${i.url} was returned without the record its index named`); continue }
+    prs.push(pr)
+  }
+  return { prs, filed: vr.extras.flatMap((x) => x.fields.filed || []), unread }
 }
 // The follow-ups comment's window line (Q15): the checkpoint first, so the next pass reads it at the line's
 // start, then the window, its source, the discovery start, the coverage, the count from each discovery
@@ -1792,18 +1784,22 @@ const readDiscovery = async (date, w) => {
   return { record: pages[0], fetch: pages.flatMap((p) => p.fetch.entries) }
 }
 
-const recordsPrompt = (date, k, items) => {
+// One reader of the record bodies (#1717). Its OUTPUT FILE is named for its first pull request and its read,
+// since each pull request has one entry, so no two readers write one file. missed is what the last read of
+// these records returned, '' on the first.
+const recordsPrompt = (date, items, read, missed) => {
   const p = paths(date)
   const prs = [...new Set(items.map((i) => i.pr))]
   return `Follow-ups: return the review records below, each body byte for byte, and the issues already filed from their pull requests (#514). Read and report; you file nothing.
 
 ${HOUSE(p.mdir)}
 
-OUTPUT FILE: ${p.mdir}/followups-records-${k}.txt
+OUTPUT FILE: ${p.mdir}/followups-records-pr-${items[0].pr}-read${read}.txt
 RECORDS: ${JSON.stringify(items.map((i) => ({ pr: i.pr, url: i.url })))}
-1. records, one per RECORDS entry, in its order: a comment, its URL ending "#issuecomment-<id>", is \`cd ${REPO} && gh api repos/{owner}/{repo}/issues/comments/<id> --jq '{url: .html_url, at: .created_at, association: .author_association, state: "", body}'\`; a review, its URL ending "#pullrequestreview-<id>", is \`cd ${REPO} && gh api repos/{owner}/{repo}/pulls/<pr>/reviews/<id> --jq '{url: .html_url, at: .submitted_at, association: .author_association, state, body}'\`. Copy bodies byte for byte: the script reads the record and its follow-ups table from them.
+1. items, one per RECORDS entry, in its order: a comment, its URL ending "#issuecomment-<id>", is \`cd ${REPO} && gh api repos/{owner}/{repo}/issues/comments/<id> --jq '{key: .html_url, text: .body, at: .created_at, association: .author_association, state: ""}'\`; a review, its URL ending "#pullrequestreview-<id>", is \`cd ${REPO} && gh api repos/{owner}/{repo}/pulls/<pr>/reviews/<id> --jq '{key: .html_url, text: .body, at: .submitted_at, association: .author_association, state}'\`. Copy each text byte for byte, never a summary, a placeholder or a pointer to a file: the script reads the record and its follow-ups table from it.
 2. filed: the issues already filed from each pull request, one listing each, whose --jq keeps only the issues with a "**Raised by:**" line naming it (#1155): ${prs.map((n) => `#${n}, \`cd ${REPO} && gh issue list --state all --limit 500 --search "Raised by #${n} in:body" --json number,title,body,url --jq '${JQ_FILED(n)}'\``).join('; ')}. filed is every issue of every listing once, each body verbatim; run each command as written, since the search alone matches far more than the follow-ups it is for.
-3. If GitHub cannot be reached, or a record cannot be read, error says so. error is "" when nothing stopped you.
+3. If GitHub cannot be reached, or a record cannot be read, error says so. error is "" when nothing stopped you.${missed ? `
+4. A previous read of these records did not come back as gh prints them: ${missed}. Return each text exactly as gh printed it, nothing summarised, reworded or cleaned up.` : ''}
 Write the whole result as JSON to the OUTPUT FILE, then return it.`
 }
 
@@ -2574,9 +2570,14 @@ if (FOLLOWUPS_PASS) {
     windowCounts = found.counts
     unprocessed.push(...found.unread)
     const fr = { ownership: found.ownership }
-    const batches = recordBatches(dr.fetch)
-    const got = await parallel(batches.map((b, k) => () => run(recordsPrompt(DATE, k + 1, b.items), { label: `followups-batch:${k + 1}`, phase: 'Follow-ups', schema: RECORDS_READ })))
-    const records = judgeRecords(batches, got)
+    // The record bodies through the verified read (#1717), their entries the fetch index's, packed toward
+    // BATCH_BYTES. A body it could not hold is unprocessed below, so the checkpoint stays.
+    const byUrl = new Map(dr.fetch.map((f) => [f.url, f]))
+    const records = judgeRecords(dr.fetch, await verifiedRead({
+      entries: recordEntries(dr.fetch),
+      ask: (keys, read, missed) => recordsPrompt(DATE, keys.map((k) => byUrl.get(k)), read, missed),
+      schema: RECORDS_READ, budget: BATCH_BYTES, label: 'followups-batch', phase: 'Follow-ups',
+    }))
     unprocessed.push(...records.unread)
     const { toFile, already } = followUpsToFile({ prs: records.prs, filed: records.filed, ownership: fr.ownership }, P.mdir)
     followUps.already.push(...already)

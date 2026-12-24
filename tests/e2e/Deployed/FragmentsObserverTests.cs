@@ -33,16 +33,19 @@ public sealed class FragmentsObserverTests
 
     private static IReadOnlyList<Redirect> Redirects(int count) => [.. Enumerable.Range(0, count).Select(i => new Redirect(302, $"/hop/{i}"))];
 
+    /// <summary>The Fetch standard's limit, 20 redirects followed (https://fetch.spec.whatwg.org/#http-redirect-fetch): what a scripted engine keeps to. The observer judges by each engine's probe instead (#1933).</summary>
+    internal const int FetchRedirectLimit = 20;
+
     /// <summary>
     /// A run per N as TestIdp's 4 + 3N would give it, split at no page; at N = 6 (22) the browser follows
     /// 20 and stops short of returnUrl.
     /// </summary>
     internal static RedirectRecord GoodRedirects() => new([.. FragmentsObserver.Engines.Select(engine => new EngineRedirects(engine, "131.0", [.. Enumerable.Range(0, FragmentsObserver.MaxN + 1).Select(n => new RedirectRun(
         n,
-        [Redirects(Math.Min(4 + (3 * n), FragmentsObserver.FetchRedirectLimit))],
+        [Redirects(Math.Min(4 + (3 * n), FetchRedirectLimit))],
         [Redirects(2), Redirects(2 + (3 * n))],
         [.. Enumerable.Range(0, n).Select(_ => (IReadOnlyList<IReadOnlyList<Redirect>>)[Redirects(3)])],
-        4 + (3 * n) <= FragmentsObserver.FetchRedirectLimit))], new BoundaryProbe(20, 21)))]);
+        4 + (3 * n) <= FetchRedirectLimit))], new BoundaryProbe(20, 21)))]);
 
     private static RedirectRecord WithRun(RedirectRecord record, string engine, int n, Func<RedirectRun, RedirectRun> change) =>
         new([.. record.Engines.Select(each => each.Engine != engine ? each : each with { Runs = [.. each.Runs.Select(run => run.N == n ? change(run) : run)] })]);
@@ -58,16 +61,91 @@ public sealed class FragmentsObserverTests
         Assert.Contains("margin 0, a policy choice", string.Join('\n', result.Observations), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void O1_a_redirect_chain_longer_than_20_fails(bool reached)
+    private static RedirectRecord WithProbe(RedirectRecord record, string engine, BoundaryProbe? probe) =>
+        new([.. record.Engines.Select(each => each.Engine == engine ? each with { Probe = probe } : each)]);
+
+    /// <summary>The good record with one engine's uninterrupted run at N = 6, and the probe it is judged against.</summary>
+    private static RedirectRecord AtSix(string engine, int length, bool reached, BoundaryProbe? probe) =>
+        WithProbe(WithRun(GoodRedirects(), engine, 6, run => run with { Uninterrupted = [Redirects(length)], ReachedReturnUrl = reached }), engine, probe);
+
+    [Fact]
+    public void O1_a_run_as_long_as_the_engines_probe_stopped_at_passes_when_its_navigation_did_not_finish()
     {
-        // Mutation: deleting the FetchRedirectLimit check in FragmentsObserver.Redirects makes this pass the row.
-        RowResult result = FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 6, run => run with { Uninterrupted = [Redirects(22)], ReachedReturnUrl = reached }));
+        // Firefox at N = 6 on the cell: 21 redirects received, the 21st not followed (#1011 row 1).
+        // Mutation: judging a run against the Fetch standard's 20, as before #1933, or against the probe's Followed fails
+        // this test.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", 21, reached: false, new BoundaryProbe(20, 21)));
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        Assert.Contains("the cap is 5", result.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("firefox", 22, 20, 21, false)]
+    [InlineData("firefox", 22, 20, 21, true)]
+    [InlineData("chromium", 21, 19, 20, false)]
+    public void O1_a_run_longer_than_the_engines_probe_stopped_at_fails(string engine, int length, int followed, int stoppedAt, bool reached)
+    {
+        // Mutation: deleting the StoppedAt check in FragmentsObserver.Redirects passes the two runs that did not reach
+        // returnUrl; judging every engine by the longest probe passes Chromium's 21.
+        RowResult result = FragmentsObserver.Redirects(AtSix(engine, length, reached, new BoundaryProbe(followed, stoppedAt)));
 
         Assert.Equal(Verdict.Failed, result.Verdict);
-        AssertNotPassed(result, "redirect run of 22, past the Fetch standard's 20");
+        AssertNotPassed(result, $"{engine} at N=6 recorded a redirect run of {length}, longer than the {stoppedAt} at which its own probe stopped");
+    }
+
+    [Fact]
+    public void O1_an_interactive_run_or_a_hop_longer_than_the_probe_stopped_at_fails()
+    {
+        // Mutation: taking the longest of the uninterrupted runs alone in FragmentsObserver.Redirects passes both.
+        AssertNotPassed(FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 6, run => run with { Interactive = [Redirects(22)] })), "redirect run of 22");
+        AssertNotPassed(FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 1, run => run with { Hops = [[Redirects(22)]] })), "redirect run of 22");
+    }
+
+    [Fact]
+    public void O1_an_uninterrupted_run_as_long_as_the_probe_stopped_at_that_reached_returnUrl_fails()
+    {
+        // Mutation: deleting the reached check in FragmentsObserver.Redirects passes this record, and caps O1 at 6.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", 21, reached: true, new BoundaryProbe(20, 21)));
+
+        Assert.Equal(Verdict.Failed, result.Verdict);
+        AssertNotPassed(result, "firefox at N=6 reached returnUrl over a redirect run of 21, the length at which its own probe stopped");
+    }
+
+    [Theory]
+    [InlineData(19, 5, false, true)]
+    [InlineData(19, 4, false, false)]
+    [InlineData(19, 0, false, false)]
+    [InlineData(18, 5, false, false)]
+    [InlineData(19, 5, true, false)]
+    [InlineData(19, 7, false, false)]
+    public void O1_a_navigation_stopped_at_the_engines_limit_may_record_one_hop_fewer_than_N_and_no_other_may(int length, int hops, bool reached, bool passes)
+    {
+        // Chromium at N = 6 on the cell: 19 redirects followed, the last the sixth step, so five hops (#1011 row 1, E1-rerun).
+        // Mutation: requiring N hops of every run in FragmentsObserver.Redirects, as before #1933, fails the first case;
+        // letting any number of hops be missing passes the second and third, a sign-in that looped to the limit among them;
+        // dropping the length, the reached or the "fewer" condition passes the fourth, fifth or sixth.
+        IReadOnlyList<IReadOnlyList<Redirect>>[] recorded = [.. Enumerable.Range(0, hops).Select(_ => (IReadOnlyList<IReadOnlyList<Redirect>>)[Redirects(3)])];
+        RowResult result = FragmentsObserver.Redirects(WithRun(AtSix("chromium", length, reached, new BoundaryProbe(19, 20)), "chromium", 6, run => run with { Hops = recorded }));
+
+        Assert.True(result.Verdict == (passes ? Verdict.Passed : Verdict.NotProved), result.Message);
+        if (!passes)
+        {
+            AssertNotPassed(result, $"chromium at N=6 records {hops} hop counts of 6");
+        }
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(30)]
+    public void O1_an_engine_with_no_probe_is_not_proved_whatever_the_length_of_its_runs(int length)
+    {
+        // Mutation: judging an engine that has no probe against 20 fails the two longer records.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", length, reached: false, probe: null));
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        AssertNotPassed(result, "firefox has no boundary probe");
     }
 
     [Fact]
@@ -126,7 +204,7 @@ public sealed class FragmentsObserverTests
     public void O2_a_complete_record_passes_confirming_the_gates_and_setting_MergeBudget()
     {
         // Mutation: changing MergeBudget's `attempts.Max() + 1` to `attempts.Max()` reads 3 and fails this test.
-        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB], [1, 3, 2], 0, 1) });
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB], [1, 3, 2], 0, 1) });
 
         Assert.Equal(Verdict.Passed, result.Verdict);
         Assert.Contains("the gates and leases are confirmed; MergeBudget 4", result.Reason, StringComparison.Ordinal);
@@ -153,7 +231,7 @@ public sealed class FragmentsObserverTests
             _ => good with { Callbacks = null },
         };
 
-        RowResult result = FragmentsObserver.Contention(broken);
+        RowResult result = FragmentsObserver.Contention([], broken);
         Assert.Equal(Verdict.NotProved, result.Verdict);
         AssertNotPassed(result, reason);
     }
@@ -175,9 +253,51 @@ public sealed class FragmentsObserverTests
             _ => good with { Callbacks = new CallbackOverlap([TaskA, TaskB], [4], 1, 3) },
         };
 
-        RowResult result = FragmentsObserver.Contention(flagged);
+        RowResult result = FragmentsObserver.Contention([], flagged);
         Assert.Contains("not confirmed", result.Reason, StringComparison.Ordinal);
         Assert.Contains(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal) && line.Contains(flag, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void O2_a_complete_record_whose_callback_writes_all_took_one_attempt_is_not_proved()
+    {
+        // Mutation: removing the `attempts.Max() <= 1` return from FragmentsObserver.Contention passes this record with
+        // MergeBudget 3, the placeholder, as both runs of #1011 row 12 would have.
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 1, 1], 1, 3) });
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: the overlapping callbacks met no conflict", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void O2_one_callback_write_that_took_two_attempts_is_a_conflict_and_passes()
+    {
+        // Mutation: `attempts.Max() <= 2` in FragmentsObserver.Contention's conflict check fails this record.
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 2, 1], 1, 3) });
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        Assert.Contains("MergeBudget 3", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("callback write(s) ended exhausted", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void O2_a_callback_write_that_ran_out_of_attempts_makes_MergeBudget_a_lower_bound()
+    {
+        // Mutation: removing the `flags.Add` of the exhausted callback writes from FragmentsObserver.Contention leaves
+        // MergeBudget 4 standing as if measured. The second record, whose third attempt was written, carries no such flag:
+        // flagging on the attempt count instead of the outcome fails it.
+        RefreshContention exhausted = GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 3, 3], 0, 1) { ExhaustedWrites = 2 } };
+
+        RowResult result = FragmentsObserver.Contention([], exhausted);
+
+        string flag = Assert.Single(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
+        Assert.Contains("2 callback write(s) ended exhausted", flag, StringComparison.Ordinal);
+        Assert.Contains("MergeBudget 4 is a lower bound", flag, StringComparison.Ordinal);
+
+        RowResult written = FragmentsObserver.Contention([], exhausted with { Callbacks = exhausted.Callbacks! with { ExhaustedWrites = 0 } });
+        Assert.Contains("MergeBudget 4", written.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(written.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
     }
 
     // ---- O4, DynamoDB size and capacity (record), read through the AWS CLI ----
@@ -217,9 +337,9 @@ public sealed class FragmentsObserverTests
     private static async Task<RecordSize> RecordedSizeAsync(RecordedRunner runner, IReadOnlyList<string>? others = null)
     {
         FragmentsReaders readers = new(Cell, runner);
-        ItemSize size = await readers.ItemSizeAsync(Table, "ticket", Ct);
+        SessionItemSize item = Assert.Single(await readers.ItemSizesAsync(Table, "ticket", Ct));
         IReadOnlyList<CapacityPeriod> periods = await readers.WriteCapacityAsync(Table, Start.AddMinutes(-2), Stop.AddMinutes(2), Ct);
-        return new RecordSize(size, new CapacitySample("sign-ins", Start, Stop, 6, periods, others ?? [], []));
+        return new RecordSize(new ItemSize(item.StoredItemBytes, item.PayloadBytes), new CapacitySample("sign-ins", Start, Stop, 6, periods, others ?? [], []));
     }
 
     [Fact]
@@ -267,15 +387,15 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OtherWriters = ["spactl"] } }), "contaminated");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OverlappingWorkloads = null } }), "isolation was not checked");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = null }), "no capacity sample");
-        ItemSize none = await new FragmentsReaders(Cell, new CellAnswers().WithSessionItems().Runner()).ItemSizeAsync(Table, "ticket", Ct);
-        AssertNotPassed(FragmentsObserver.Size(new RecordSize(none, good.Capacity)), "no stored-item or serialized-payload size");
+        Assert.Empty(await new FragmentsReaders(Cell, new CellAnswers().WithSessionItems().Runner()).ItemSizesAsync(Table, "ticket", Ct));
+        AssertNotPassed(FragmentsObserver.Size(new RecordSize(null, good.Capacity)), "no stored-item or serialized-payload size");
     }
 
     /// <summary>The size rows' scan and capacity read, their whole argv pinned before #1700 moves them (Q12): the isolated table by name, in the cell's Region.</summary>
     [Fact]
     public async Task O4_reads_the_isolated_table_with_this_whole_scan_and_capacity_argv()
     {
-        // Mutation: adding "--consistent-read" to FragmentsReaders.ItemSizeAsync's scan, or naming another table in its
+        // Mutation: adding "--consistent-read" to FragmentsReaders.ItemSizesAsync's scan, or naming another table in its
         // capacity read's dimension, fails this test.
         RecordedRunner runner = Aws(Scan(), Datapoints((10, 2)));
 
@@ -386,10 +506,24 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.Fallback(GoodFallback() with { After = new FallbackHalf(SignedIn.AddMinutes(62), false, false) }), "did not prompt");
     }
 
+    [Fact]
+    public void O8_a_fragment_that_left_the_live_entry_is_not_proved_unless_the_first_half_showed_a_page()
+    {
+        // Mutation: removing the LeftLiveEntry return from FragmentsObserver.Fallback gives the missing second half's
+        // reason; moving it above the `if (showed)` return makes the second record not proved. Each fails this test.
+        FallbackRecord gone = GoodFallback() with { After = null, LeftLiveEntry = "alerts" };
+
+        RowResult result = FragmentsObserver.Fallback(gone);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: alerts left the live entry during the hour", result.Message, StringComparison.Ordinal);
+
+        Assert.Equal(Verdict.Failed, FragmentsObserver.Fallback(gone with { Inside = new FallbackHalf(SignedIn.AddMinutes(5), true, false) }).Verdict);
+    }
+
     // ---- O9, header limits (record) ----
 
     internal static HeaderLimitRecord GoodHeaders() =>
-        new(5, 3100, 16_000, 32_000, [.. Agents.Select(agent => new BrowserHeaderLimit(agent, 250_000))]);
+        new(5, 3100, 16_000, "SomeTests.A_cited_test", 32_000, [.. Agents.Select(agent => new BrowserHeaderLimit(agent, 250_000))]);
 
     [Fact]
     public void O9_a_complete_header_record_passes_and_an_incomplete_one_is_not_proved()
@@ -398,8 +532,36 @@ public sealed class FragmentsObserverTests
         Assert.Equal(Verdict.Passed, FragmentsObserver.HeaderLimits(GoodHeaders(), Agents).Verdict);
 
         AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { Browsers = [GoodHeaders().Browsers[0]] }, Agents), "missing firefox 133's limit");
-        AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { KestrelLargestAcceptedBytes = null }, Agents), "missing Kestrel's limit");
         AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { MergedCspBytes = null }, Agents), "missing the merged CSP's size");
+
+        // Mutation: removing the ALB's check from the missing list passes this case.
+        AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = null }, Agents), "missing the ALB's limit");
+    }
+
+    [Fact]
+    public void O9_a_record_without_the_cited_test_or_its_size_is_not_proved_and_names_what_is_missing()
+    {
+        // Mutations: removing either check from FragmentsObserver.HeaderLimits's missing list passes its case.
+        RowResult noTest = FragmentsObserver.HeaderLimits(GoodHeaders() with { CitedTest = null }, Agents);
+        Assert.Equal(Verdict.NotProved, noTest.Verdict);
+        Assert.Equal("O9's header record is incomplete, missing the cited local test", noTest.Reason);
+
+        RowResult noSize = FragmentsObserver.HeaderLimits(GoodHeaders() with { CitedTestBytes = null }, Agents);
+        Assert.Equal(Verdict.NotProved, noSize.Verdict);
+        Assert.Equal("O9's header record is incomplete, missing the size the cited local test sends", noSize.Reason);
+    }
+
+    [Fact]
+    public void O9_an_alb_limit_past_the_cited_test_s_size_is_not_proved_and_one_at_it_passes()
+    {
+        // Mutations: removing the comparison from FragmentsObserver.HeaderLimits passes the first record; refusing an
+        // equal size fails the second.
+        RowResult past = FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = 32_001, CitedTestBytes = 32_000 }, Agents);
+        Assert.Equal(Verdict.NotProved, past.Verdict);
+        Assert.Contains("32001", past.Message, StringComparison.Ordinal);
+        Assert.Contains("32000", past.Message, StringComparison.Ordinal);
+
+        Assert.Equal(Verdict.Passed, FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = 32_000, CitedTestBytes = 32_000 }, Agents).Verdict);
     }
 
     // ---- O12, entry import (F-41) ----
@@ -602,6 +764,32 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.PublishRaces(new([different with { Runs = [different.Runs[0] with { Completed = false, RefusedWith = 409 }, different.Runs[1]] }, same])), "neither racing publish completed");
     }
 
+    [Fact]
+    public void FT5_a_part_that_was_not_read_is_not_proved_naming_the_part()
+    {
+        // Mutation: one message for every missing part in FragmentsObserver.PublishRaces, as before #1938, fails each case.
+        PublishRace different = GoodRaces().Variants[0];
+        PublishRace unserved = different with { ServedSha256 = null };
+        (PublishRace Race, string Reason)[] cases =
+        [
+            (different with { StoredSha256 = null }, "the stored object was not read"),
+            (unserved with { LastStatus = 401 }, "the winner's URL last answered 401"),
+            (unserved with { ActivationFailed = new FailedActivation(1) }, "the winner's activation exited 1; spactl's error is in spactl-errors.txt"),
+            (unserved with { ActivationFailed = new FailedActivation(null) }, "the winner's activation stopped by an exception; spactl's error is in spactl-errors.txt"),
+            (unserved with { StoredSha256 = null, LastStatus = 404 }, "the stored object was not read; the winner's URL last answered 404"),
+
+            // A record written before the row kept either.
+            (unserved, "the winner's URL was not read"),
+        ];
+
+        foreach ((PublishRace race, string reason) in cases)
+        {
+            RowResult result = FragmentsObserver.PublishRaces(new([race, GoodRaces().Variants[1]]));
+
+            Assert.Equal((Verdict.NotProved, reason), (result.Verdict, result.Reason));
+        }
+    }
+
     // ---- the gateway's lines, as CloudWatch answers them (F-31 and N-38) ----
 
     /// <summary>A gateway line on the task's stream, ingested three seconds after it was written, as the cell's recorded answers give it.</summary>
@@ -776,11 +964,11 @@ public sealed class FragmentsObserverTests
         string logoutOutcome = "revoked", string write = "missing", string orphan = "revoked")
     {
         Step logout = At("logout", 0) with { Route = "bff" };
-        Step refresh = At("refresh", 0) with { Route = "api" };
+        Step refresh = At("refresh", 0);
         CellLine[] lines =
         [
             Line(TaskA, logout.At, RequestLine(logout, sessionRef: SessionRef)),
-            Line(TaskB, refresh.At, RequestLine(refresh, "api", SessionRef)),
+            Line(TaskB, refresh.At, RequestLine(refresh, "asset", SessionRef)),
             Logged(TaskB, refresh.At.AddSeconds(1), RefreshedTemplate),
             Logged(TaskA, logout.At.AddSeconds(2), ShellRevocationTemplate, "revoked"),
             Logged(TaskA, logout.At.AddSeconds(2), RevocationTemplate, logoutOutcome),
@@ -913,7 +1101,7 @@ public sealed class FragmentsObserverTests
         DateTimeOffset refreshedAt = refresh.At.AddSeconds(1);
         // As contracts/telemetry.md (#986) writes them: fragment_id on the request line only, trace_id on both.
         CellLine refreshed = Line(TaskB, refreshedAt, new JsonObject { ["msg"] = "Refreshed the access token", ["session_ref"] = SessionRef, ["trace_id"] = refresh.TraceId, ["ts"] = refreshedAt.ToString("O") });
-        JsonObject fragmentRequest = RequestLine(refresh, "api", SessionRef);
+        JsonObject fragmentRequest = RequestLine(refresh, "asset", SessionRef);
         fragmentRequest["fragment_id"] = "orders";
 
         RowResult fragments = FragmentsObserver.Successor(steps, record, await CaptureAsync([lines[0], Line(TaskB, refresh.At, fragmentRequest), refreshed, .. lines[3..]]));
