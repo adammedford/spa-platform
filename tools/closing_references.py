@@ -5,9 +5,9 @@ closes a ticket no non-merge commit names.
 Owner: integrator. Moved out of tools/land.sh by #1741, ticket 1 of the spec #1701, whose
 interface, statuses and sentences are #1701's "Implementation Decisions" and whose answers Adam
 gave on 2026-12-14 (#1701, "Decided in a session: the open questions", Q1 to Q11). It is the
-closing-reference rule's one implementation; .claude/workflows/review-queue.js still holds a
-JavaScript copy until #1694's commit-message ticket retires it (#745). Two forms, which give the
-same answer for the same input (the shape #488 gave tools/review_record.py):
+closing-reference rule's one implementation: tools/land.sh runs the lookup form, and
+tools/commit_messages.py the stdin form for .claude/workflows/review-queue.js (#1742). Two forms,
+which give the same answer for the same input (the shape #488 gave tools/review_record.py):
 
     python3 -I tools/closing_references.py --pr <number> --base <branch> --head <40-hex head>
     python3 -I tools/closing_references.py  < {"description": "<text>", "commits": ["<message>", ...]}
@@ -107,7 +107,7 @@ digit, and a CR or VT between the keyword and `#` is whitespace, as rows 69 to 7
 
 The table's rows run through the stdin form in tools/closing_references_tests.py, and through
 land.sh, so through the lookup form, in tools/land_tests.py. A change to the rule changes this
-reader, the table and review-queue.js's copy while it remains, in one commit, or a companion fails.
+reader and the table in one commit, or a companion fails.
 Python 3.9 compatible, run under `python3 -I` (D-3 in docs/dependencies.md).
 """
 

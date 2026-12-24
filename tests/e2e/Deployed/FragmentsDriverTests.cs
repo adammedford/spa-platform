@@ -7,7 +7,8 @@ namespace Gateway.E2ETests.Deployed;
 /// F-31's ready signal (#1902): the line E10 of wiz sitting E waits for before the first fragment write
 /// (#1903), written once, the first time a read of the service's tasks finds every one on the
 /// pre-fragments digest. Proved on <see cref="FragmentsDriver.PollRollingAsync"/>, the drive's polling,
-/// with the reads scripted or answered by a <see cref="RecordedRunner"/>.
+/// with the reads scripted or answered by a <see cref="RecordedRunner"/>. And the raw call of O2 and O3
+/// (<see cref="FragmentsDriver.RawCallAsync"/>, #1931), found in the gateway's lines over a stand-in sender.
 /// </summary>
 public sealed class FragmentsDriverTests
 {
@@ -43,6 +44,23 @@ public sealed class FragmentsDriverTests
             output,
             Ct);
         return (output, read);
+    }
+
+    /// <summary>The raw client with its sender stood in for: every request answered 200 and kept nowhere.</summary>
+    internal static TracedClient Answering200 { get; } = new((_, _) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)));
+
+    [Fact]
+    public async Task A_raw_call_to_a_fragments_api_is_found_by_its_trace_id_on_the_line_the_gateway_labels_asset()
+    {
+        // Mutation: marking the call "api" in FragmentsDriver.RawCallAsync, as before #1931, finds no line and fails this
+        // test: RequestTelemetry.RouteOf labels a path under /fragments "asset" (RequestLineTests pins it).
+        Step call = await FragmentsDriver.RawCallAsync(Answering200, "refresh", new Uri("https://app1.example.test/fragments/orders/api/orders/whoami"), new SessionCookies("a=b"), Ct);
+
+        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, FragmentsObserverTests.SignedIn, FragmentsObserverTests.RequestLine(call, "asset")));
+
+        Assert.Equal(200, call.Status);
+        Assert.Equal(new Placement(PlacementKind.OnTask, FragmentsObserverTests.TaskB), capture.Locate(call));
     }
 
     [Fact]

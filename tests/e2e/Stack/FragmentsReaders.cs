@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Platform.Abstractions;
 
 namespace Gateway.E2ETests.Stack;
 
@@ -9,7 +10,7 @@ namespace Gateway.E2ETests.Stack;
 /// What the fragments rows read through the AWS CLI (<see cref="ICommandRunner"/>), each turned into a
 /// figure the observer judges and the evidence file can hold: N from the live registry, the session
 /// item's sizes, the table's consumed write capacity, and the gateway tasks with their image digests.
-/// No attribute value, key or object body read here is returned.
+/// No attribute value, whole key or object body read here is returned.
 /// </summary>
 public sealed class FragmentsReaders(Cell cell, ICommandRunner runner)
 {
@@ -44,28 +45,34 @@ public sealed class FragmentsReaders(Cell cell, ICommandRunner runner)
         [.. ((entry["fragments"] as JsonArray) ?? []).OfType<JsonObject>().Select(fragment => new LiveFragment(
             fragment["fragmentId"]!.GetValue<string>(),
             fragment["release"]!.GetValue<string>(),
-            fragment["entry"]?.GetValue<string>() ?? Platform.Abstractions.PlatformPaths.DefaultEntry,
+            fragment["entry"]?.GetValue<string>() ?? PlatformPaths.DefaultEntry,
             [.. ((fragment["apis"] as JsonArray) ?? []).OfType<JsonObject>().Select(api => api["name"]!.GetValue<string>())]))];
 
     /// <summary>
-    /// O4's sizes from one <c>aws dynamodb scan</c> of the isolated table: the largest item that holds
+    /// O4's sizes from one <c>aws dynamodb scan</c> of the isolated table: for each item that holds
     /// <paramref name="payload"/> (the session record's protected ticket, DynamoDbSessionStore's
-    /// <c>ticket</c>), its stored bytes by <see cref="StoredBytes"/>, and the payload's raw bytes.
+    /// <c>ticket</c>), its key's <c>session_ref</c>, its stored bytes by <see cref="StoredBytes"/>, and the
+    /// payload's raw bytes. Whose items they are is not known here (<see cref="FragmentsWorkloads.Measured"/>).
     /// </summary>
-    public async Task<ItemSize> ItemSizeAsync(string table, string payload, CancellationToken ct)
+    public async Task<IReadOnlyList<SessionItemSize>> ItemSizesAsync(string table, string payload, CancellationToken ct)
     {
         string text = await runner.RunAsync("aws", ["dynamodb", "scan", "--table-name", table, "--output", "json", "--region", cell.Region], ct);
-        return ItemSizeOf(text, payload);
+        return ItemSizesOf(text, payload);
     }
 
-    public static ItemSize ItemSizeOf(string scan, string payload)
+    public static IReadOnlyList<SessionItemSize> ItemSizesOf(string scan, string payload)
     {
         using JsonDocument answer = JsonDocument.Parse(scan);
-        (long Stored, long Payload)[] sized = [.. answer.RootElement.GetProperty("Items").EnumerateArray()
+        return [.. answer.RootElement.GetProperty("Items").EnumerateArray()
             .Where(item => item.TryGetProperty(payload, out _))
-            .Select(item => (StoredBytes(item), (long)ValueBytes(item.GetProperty(payload))))];
-        return sized.Length == 0 ? new ItemSize(null, null) : new ItemSize(sized.Max(each => each.Stored), sized.MaxBy(each => each.Stored).Payload);
+            .Select(item => new SessionItemSize(RefOf(item.GetProperty("pk").GetProperty("S").GetString()!), StoredBytes(item), ValueBytes(item.GetProperty(payload))))];
     }
+
+    /// <summary>The <c>session_ref</c> a key begins with (<see cref="SessionVersions"/>); a key no longer than one is refused, since its reference would be the whole key.</summary>
+    private static string RefOf(string key) =>
+        key.Length > SessionRef.Length
+            ? key[..SessionRef.Length]
+            : throw new InvalidOperationException($"a session item's key has {key.Length} characters, no more than a session_ref's {SessionRef.Length}, so it is not the hash the session table is keyed by.");
 
     /// <summary>
     /// An item's stored size by DynamoDB's rules by attribute type

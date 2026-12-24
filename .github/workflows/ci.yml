@@ -348,6 +348,15 @@ jobs:
         # the rows again through the lookup form.
         run: python3 -I tools/closing_references_tests.py
 
+      - name: The commit-message reader finds later dates and carries the closing-reference answer whole
+        # A review reads a pull request's description and commit messages through a courier that runs
+        # tools/commit_messages.py (#1742): the dates later than the run's (#525) and the
+        # closing-reference reader's answer (#688). Its companion puts a strict gh double alone on PATH,
+        # builds a throwaway git repository for each case, runs the real closing-reference reader, and
+        # holds the fixture review-queue_tests.mjs serves as the courier's return to the keys the reader
+        # prints, so the reader and the script cannot drift.
+        run: python3 -I tools/commit_messages_tests.py
+
       - name: The ticket-shape check fails each rule's breach and passes the bodies it must pass
         # When tools/ticket_shape.py rejects a ready-for-agent ticket, ticket-shape.yml
         # relabels it needs-triage (#247). tools/overnight_collect.py imports the checker,
@@ -529,6 +538,14 @@ jobs:
         # line and deploy.sh's exit kept, and on the pass line the old tunnel stopped, a new one started
         # and the times and the task id recorded, with nothing printed that names an account or a session.
         run: python3 -I tools/wiz_d6_tests.py
+
+      - name: A deployed row's script keeps the row's own exit, passes only one passed test, and prints no credential
+        # tools/wiz_row.sh (#1939) runs one deployed row with the browser home and AWS configuration it
+        # needs, and --check launches each engine first. In sitting E a row was spent on a Firefox that did
+        # not launch, and the untracked script that fixed it returned `tail`'s exit. Its companion runs the
+        # real script under /bin/bash against doubles of dotnet, aws and the Playwright driver: the exits, the
+        # refusals, the switches, the private directory's removal, and the wiz skill's own lines.
+        run: python3 -I tools/wiz_row_tests.py
 
       - name: A continuity row's draft post names its verdict as the evidence file does and leaves out session ids
         # tools/wiz_row_post.py (#1204) drafts rows 3 to 9's posts from the bundle. Its companion runs it on

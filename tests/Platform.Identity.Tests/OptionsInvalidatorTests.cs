@@ -214,6 +214,57 @@ public sealed class OptionsInvalidatorTests
     }
 
     [Fact]
+    public async Task An_app_moved_to_a_new_issuer_under_the_same_client_id_has_its_sessions_purged_and_a_fresh_login_works()
+    {
+        // #1861: the old session's tokens are the old issuer's. The client id string is the same, so the
+        // ticket store's client binding would still admit the session: the purge is what ends it.
+        CapturedLog log = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [App1, App2], services => services.AddSingleton(log.Provider), secondIssuer: true);
+        IdentityGateway.Login old = await gateway.LoginAsync(App1);
+        IdentityGateway.Login other = await gateway.LoginAsync(App2);
+
+        AppDefinition moved = App1 with
+        {
+            OAuth = App1.OAuth with { Issuer = IdentityGateway.SecondIssuerName },
+            Fingerprint = "sha256:app1-second-issuer",
+        };
+        await gateway.SwapAsync(moved, App2);
+
+        Assert.Null(await gateway.Sessions.GetAsync(gateway.Sessions.Created[0], Ct));
+        Assert.Equal(401, (await gateway.SendAsync(moved, IdentityGateway.ApiPath, old.Jar)).Status);
+        Assert.Equal(200, (await gateway.SendAsync(App2, IdentityGateway.ApiPath, other.Jar)).Status);
+        CapturedLine purged = Assert.Single(log.Lines, l => l.EventId.Id == 3602);
+        Assert.Contains("the sessions of app app1 (new issuer)", purged.Message, StringComparison.Ordinal);
+
+        IdentityGateway.Login fresh = await gateway.LoginAsync(moved);
+        Assert.Equal("/", fresh.Callback.Location);
+        Assert.Equal(200, (await gateway.SendAsync(moved, IdentityGateway.ApiPath, fresh.Jar)).Status);
+    }
+
+    [Fact]
+    public async Task A_swap_that_changes_neither_issuer_nor_client_purges_nothing_whichever_issuer_the_app_names()
+    {
+        // #1861: one app on each configured issuer, both entries changed. The invalidator's eviction
+        // line for each app shows that it judged both entries changed, so it chose to keep the sessions.
+        CapturedLog log = new();
+        AppDefinition second = TestApps.Entry("app2", issuer: IdentityGateway.SecondIssuerName);
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [App1, second], services => services.AddSingleton(log.Provider), secondIssuer: true);
+        IdentityGateway.Login app1 = await gateway.LoginAsync(App1);
+        IdentityGateway.Login app2 = await gateway.LoginAsync(second);
+
+        AppDefinition app1Released = App1 with { Release = "2026-10-16-def5678", Fingerprint = "sha256:app1-released" };
+        AppDefinition app2Released = second with { Release = "2026-10-16-def5678", Fingerprint = "sha256:app2-released" };
+        await gateway.SwapAsync(app1Released, app2Released);
+
+        Assert.Equal(["app1", "app2"], log.Lines.Where(l => l.EventId.Id == 3601)
+            .Select(l => l.State.Single(p => p.Key == "AppId").Value as string).Order(StringComparer.Ordinal));
+        Assert.Equal(200, (await gateway.SendAsync(app1Released, IdentityGateway.ApiPath, app1.Jar)).Status);
+        Assert.Equal(200, (await gateway.SendAsync(app2Released, IdentityGateway.ApiPath, app2.Jar)).Status);
+    }
+
+    [Fact]
     public async Task A_removed_app_answers_404_its_sessions_are_purged_and_other_apps_are_unaffected()
     {
         // S-D7, R-C5 and N-22. The 404 for the host and its callback is host resolution's, stood in for by

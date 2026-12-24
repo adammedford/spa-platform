@@ -188,8 +188,8 @@ public sealed class RowRefusedException(string message) : InvalidOperationExcept
 /// <summary>
 /// The raw client's requests as a continuity row sends them (Q137): each with a fresh sampled
 /// <c>traceparent</c>, the fetch metadata of <see cref="FetchMetadata"/>, the session's cookies when it
-/// has one, and nothing kept of the answer but its status. A connection error becomes missing coverage
-/// (<see cref="Step.Failed"/>).
+/// has one, and nothing kept of the answer but its status and, for a refusal, the code its body names
+/// (<see cref="Step.Refusal"/>). A connection error becomes missing coverage (<see cref="Step.Failed"/>).
 /// </summary>
 public sealed class TracedClient(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
 {
@@ -202,6 +202,11 @@ public sealed class TracedClient(Func<HttpRequestMessage, CancellationToken, Tas
     /// </summary>
     public static readonly IReadOnlyList<(string Name, string Value)> FetchMetadata =
         [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Mode", "cors"), ("Sec-Fetch-Dest", "empty")];
+
+    /// <summary>The largest refusal body read for its code: a gateway problem or the mock API's refusal is under 100 bytes.</summary>
+    private const int MaxRefusalBytes = 4096;
+
+    private const int MaxCodeLength = 64;
 
     public async Task<Step> SendAsync(string name, HttpMethod method, Uri url, SessionCookies? cookies, int? expect, CancellationToken ct, string? route = null)
     {
@@ -222,12 +227,64 @@ public sealed class TracedClient(Func<HttpRequestMessage, CancellationToken, Tas
         try
         {
             using HttpResponseMessage response = await send(request, ct);
-            return new Step(name, trace.TraceId, at, (int)response.StatusCode) { Expect = expect, Route = route };
+            return new Step(name, trace.TraceId, at, (int)response.StatusCode) { Expect = expect, Route = route, Refusal = await RefusalAsync(response, ct) };
         }
         catch (Exception failed) when (failed is HttpRequestException or IOException or SocketException
                                        || (failed is TaskCanceledException && !ct.IsCancellationRequested))
         {
             return Step.Failed(name, trace, at, failed) with { Expect = expect, Route = route };
+        }
+    }
+
+    /// <summary>
+    /// The code of an answer of 400 or above: the top-level <c>code</c> of the gateway's own
+    /// <c>application/problem+json</c> (<see cref="Platform.Abstractions.Problems"/>), or the top-level <c>error</c> of the
+    /// mock API's <c>application/json</c> (fixtures/MockApi/Routes.cs). Nothing else of the body is kept, and the body of an
+    /// answer under 400 is never read: <c>/whoami</c> answers with claims (N-16). The value must be small letters and
+    /// <c>_</c> throughout, which every credential's shape breaks. A body that cannot be read or parsed names no code and
+    /// leaves the step its status; a cancelled row's read is the row's cancellation.
+    /// </summary>
+    private static async Task<string?> RefusalAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if ((int)response.StatusCode < 400)
+        {
+            return null;
+        }
+
+        try
+        {
+            string? property = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() switch
+            {
+                "application/problem+json" => "code",
+                "application/json" => "error",
+                _ => null,
+            };
+            if (property is null)
+            {
+                return null;
+            }
+
+            // Read to one byte past the limit, whatever length the answer declares.
+            byte[] body = new byte[MaxRefusalBytes + 1];
+            await using Stream stream = await response.Content.ReadAsStreamAsync(ct);
+            int read = await stream.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, ct);
+            if (read > MaxRefusalBytes)
+            {
+                return null;
+            }
+
+            using JsonDocument document = JsonDocument.Parse(body.AsMemory(0, read));
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty(property, out JsonElement value)
+                && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 and <= MaxCodeLength } code
+                && code.All(letter => letter is (>= 'a' and <= 'z') or '_')
+                    ? code
+                    : null;
+        }
+        catch (Exception failed) when (failed is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
         }
     }
 }

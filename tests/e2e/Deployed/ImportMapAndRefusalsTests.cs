@@ -182,8 +182,10 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
     /// <summary>The cell's answers hold only the live registry, so any other read fails as unscripted.</summary>
     private static RecordedRunner RegistryRunner() => new CellAnswers().WithRegistry(Registry()).Runner();
 
-    private static O5Lever Lever(Spactl spactl, RecordedRunner runner) =>
-        new(spactl.RunAsync, new InMemoryObjectStore(), new FragmentsReaders(Cell, runner), "shell", Definition(),
+    private static O5Lever Lever(Spactl spactl, RecordedRunner runner) => Lever(spactl.RunAsync, runner);
+
+    private static O5Lever Lever(SpactlRun spactl, RecordedRunner runner) =>
+        new(spactl, new InMemoryObjectStore(), new FragmentsReaders(Cell, runner), "shell", Definition(),
             Path.Combine(Gateway.TestHarness.FixtureFiles.RepositoryRoot, "fixtures", "spa", "shell"), "o5-20261129120000", "platform.json", "outputs.json", TimeSpan.Zero);
 
     [Fact]
@@ -259,6 +261,26 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
         InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.ImportMapAsync(Lever(refusing, RegistryRunner()), Ct));
         Assert.Contains("exited 1", failed.Message, StringComparison.Ordinal);
         Assert.Equal(["app", "add", refusing.Commands[^1][2], "--release", StartRelease, "--config", "platform.json", "--outputs", "outputs.json"], refusing.Commands[^1]);
+    }
+
+    [Fact]
+    public async Task O5s_failure_names_the_command_its_exit_and_the_file_and_never_the_arn_spactls_error_holds()
+    {
+        // Mutation: PublishRaceSetup.Keeping throwing spactl's text in place of answering its exit puts the ARN in the failure;
+        // dropping SpactlErrors.Where from O5Lever.RunAsync's failure leaves the file unnamed. Each fails this test.
+        using KeptErrors kept = new();
+        SpactlRun refusing = PublishRaceSetup.Keeping(async (_, _, error, _) =>
+        {
+            await error.WriteLineAsync(KeptErrors.ArnError);
+            return 1;
+        }, kept.Errors);
+        O5Lever lever = Lever(refusing, RegistryRunner());
+        await lever.StartAsync(Ct);
+
+        InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(() => lever.RestoreAsync(Ct));
+
+        Assert.StartsWith($"spactl app add of shell at release {StartRelease} exited 1; ", failed.Message, StringComparison.Ordinal);
+        kept.AssertKeptTheArnAndNamedTheFile(failed);
     }
 
     [Fact]

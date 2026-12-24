@@ -28,7 +28,8 @@ namespace Platform.Identity.Tests;
 /// task 2.4), an anonymous request to <see cref="ApiPath"/> gets 401 and an authenticated one 200 (the
 /// API's answer, task 4.2), and every other path is 404, as routing answers a path nothing claims.
 /// <see cref="FakeCsrfTokens"/> stands in for the antiforgery tokens of task 4.4. Platform configuration carries one issuer, <see cref="IssuerName"/>,
-/// whose authority is the provider's loopback origin. Sessions go to <see cref="Sessions"/>, the
+/// whose authority is the provider's loopback origin, and <see cref="SecondIssuerName"/> beside it only
+/// when a test asks for one. Sessions go to <see cref="Sessions"/>, the
 /// Platform.Testing store behind a recorder, and every request carries a
 /// <see cref="SettableRequestTelemetryFeature"/> in place of <c>UsePlatformTelemetry</c>.
 ///
@@ -48,6 +49,13 @@ namespace Platform.Identity.Tests;
 internal sealed class IdentityGateway : IAsyncDisposable
 {
     public const string IssuerName = "primary";
+
+    /// <summary>
+    /// The second issuer of a gateway started with <c>secondIssuer</c>: another name for the same provider,
+    /// with the same profile. The name is what an entry's <c>oauth.issuer</c> gives, so moving an entry
+    /// between the two names a new issuer while its client id still exists at the provider (#1861).
+    /// </summary>
+    public const string SecondIssuerName = "secondary";
 
     /// <summary>A path standing in for an upstream API: 401 when anonymous, 200 when authenticated.</summary>
     public const string ApiPath = "/api/probe";
@@ -261,6 +269,7 @@ internal sealed class IdentityGateway : IAsyncDisposable
     /// whose provider cannot be reached (<see cref="UnreachableIssuer"/>). The provider still starts, and
     /// is still the issuer's browser origin.
     /// </param>
+    /// <param name="secondIssuer">True to configure <see cref="SecondIssuerName"/> beside <see cref="IssuerName"/>.</param>
     public static async Task<IdentityGateway> StartAsync(
         IEnumerable<AppDefinition> apps,
         Action<IServiceCollection>? services = null,
@@ -271,7 +280,8 @@ internal sealed class IdentityGateway : IAsyncDisposable
         IdentityGateway? beside = null,
         RecordingSessionStore? sessions = null,
         IRefreshLeases? leases = null,
-        Uri? authority = null)
+        Uri? authority = null,
+        bool secondIssuer = false)
     {
         AppDefinition[] entries = [.. apps];
         TestIdentityProvider idp = beside?.Idp ?? new(idpClock);
@@ -300,12 +310,13 @@ internal sealed class IdentityGateway : IAsyncDisposable
         StubIdpProfile profile = new(stubProfile ? issuerProfile : "stub-unused");
 
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        string[] issuers = secondIssuer ? [IssuerName, SecondIssuerName] : [IssuerName];
+        builder.Configuration.AddInMemoryCollection(issuers.SelectMany(issuer => new Dictionary<string, string?>
         {
-            [$"Issuers:{IssuerName}:Authority"] = authority?.AbsoluteUri ?? idp.BaseUrl,
-            [$"Issuers:{IssuerName}:Profile"] = issuerProfile,
-            [$"Issuers:{IssuerName}:BrowserOrigin"] = idp.BaseUrl,
-        });
+            [$"Issuers:{issuer}:Authority"] = authority?.AbsoluteUri ?? idp.BaseUrl,
+            [$"Issuers:{issuer}:Profile"] = issuerProfile,
+            [$"Issuers:{issuer}:BrowserOrigin"] = idp.BaseUrl,
+        }));
         builder.Services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace));
         builder.Services.AddSingleton<IRegistry>(registry);
         builder.Services.AddSingleton<IClientSecretSource>(secrets);
