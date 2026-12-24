@@ -62,6 +62,7 @@ public sealed class SuccessorRaceTests
     {
         // Mutation: awaiting the refresh before the logout is sent in SuccessorRace.RunAsync leaves the double's refresh
         // waiting on a logout that never comes, and this fails. Mutation: dropping the DueAfter wait fails the waits.
+        // Mutation: the path put back to /whoami, where the cell's mock API refuses a fragment's client (#1932), fails the paths.
         Sessions sessions = new();
         List<TimeSpan> waits = [];
         SuccessorRace race = new(sessions) { Delay = (wait, _) => { waits.Add(wait); return Task.CompletedTask; } };
@@ -70,7 +71,7 @@ public sealed class SuccessorRaceTests
 
         Assert.Equal(["o3-sign-in", SuccessorRace.BeforeStep, "refresh", "logout"], sessions.Sent);
         Assert.Equal(["o3-sign-in", SuccessorRace.BeforeStep, "refresh", "logout"], steps.Select(step => step.Name));
-        Assert.All(sessions.Paths, path => Assert.Equal("/fragments/orders/api/orders/whoami", path));
+        Assert.Equal(["/fragments/orders/api/orders/pad?bytes=1", "/fragments/orders/api/orders/pad?bytes=1"], sessions.Paths);
         Assert.Equal([FragmentsWorkloads.DueAfter, SuccessorRace.LogoutLags[0]], waits);
         Assert.Equal(new SuccessorRecord("", "orders"), record);
     }

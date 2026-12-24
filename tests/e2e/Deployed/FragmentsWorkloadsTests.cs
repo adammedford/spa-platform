@@ -255,13 +255,15 @@ public sealed partial class FragmentsWorkloadsTests
         // time and fails the second assertion; reading writes from the wrong topology's steps fails the verdict. Reading
         // a step's session only when its lines are on one task (GatewayCapture.SessionRefOf in FragmentsLines.SessionsOf,
         // as before #1931) finds no overlap session, so the record has no attempts and the last two assertions fail.
+        // Either form of O2's path put back to /whoami, FragmentsWorkloads.ShellCallPath or FragmentCallPath, fails the
+        // six paths: the cell's mock API admits these clients on /pad alone (#1932).
         (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
 
         Assert.Equal(2 * FragmentsWorkloads.Repetitions * FragmentsObserver.DueSets, sessions.Calls.Count);
         DateTimeOffset lastSignIn = sessions.SignIns.Where(each => each.Step.Name.StartsWith("o2-t1-", StringComparison.Ordinal)).Max(each => each.Step.At);
         Assert.All(sessions.Calls.Where(call => call.Step.Name.StartsWith("o2-t1-", StringComparison.Ordinal)), call => Assert.True(call.Step.At >= lastSignIn + FragmentsWorkloads.DueAfter));
         Assert.Equal(
-            new[] { "/api/orders/whoami", "/fragments/orders/api/orders/whoami", "/fragments/profile/api/profile/whoami", "/fragments/alerts/api/alerts/whoami", "/fragments/reports/api/reports/whoami", "/fragments/history/api/history/whoami" }.Order(StringComparer.Ordinal),
+            new[] { "/api/orders/pad?bytes=1", "/fragments/orders/api/orders/pad?bytes=1", "/fragments/profile/api/profile/pad?bytes=1", "/fragments/alerts/api/alerts/pad?bytes=1", "/fragments/reports/api/reports/pad?bytes=1", "/fragments/history/api/history/pad?bytes=1" }.Order(StringComparer.Ordinal),
             sessions.Calls.Where(call => call.Step.Name.StartsWith("o2-t1-r1-", StringComparison.Ordinal)).Select(call => call.Path).Order(StringComparer.Ordinal));
         Assert.All(sessions.Calls.GroupBy(call => call.Step.Name[..call.Step.Name.LastIndexOf('-')]), round => Assert.Single(round.Select(call => call.Session).Distinct()));
 

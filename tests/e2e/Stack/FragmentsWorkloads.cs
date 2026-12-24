@@ -48,6 +48,19 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// <summary>What O2's calls on one topology are named from, its sign-ins not among them.</summary>
     public static string CallsOf(int tasks) => $"o2-t{tasks}-r";
 
+    /// <summary>
+    /// The route of O2's and O3's API calls: the one the cell's mock API admits a shell's and its fragments'
+    /// clients on (#1932), with the smallest padding it answers. <see cref="ContinuityDriver.ApiPath"/> is
+    /// app 1's, whose client the cell admits on <c>/whoami</c>.
+    /// </summary>
+    private const string CallRoute = "pad?bytes=1";
+
+    /// <summary>O2's call on the shell's own set.</summary>
+    public const string ShellCallPath = "/api/orders/" + CallRoute;
+
+    /// <summary>O2's and O3's call on a fragment's set, through its first API.</summary>
+    public static string FragmentCallPath(LiveFragment fragment) => $"/fragments/{fragment.FragmentId}/api/{fragment.Apis[0]}/{CallRoute}";
+
     /// <summary>O4's named workload: this many sign-ins, each creating one session record at least.</summary>
     public const int SignIns = 5;
 
@@ -88,8 +101,8 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// </summary>
     public async Task<(RefreshContention Record, IReadOnlyList<Step> Steps)> ContentionAsync(IReadOnlyList<LiveFragment> fragments, CancellationToken ct)
     {
-        string[] paths = [ContinuityDriver.ApiPath, .. fragments.Where(fragment => fragment.Apis.Count > 0).Take(FragmentsObserver.DueSets - 1)
-            .Select(fragment => $"/fragments/{fragment.FragmentId}/api/{fragment.Apis[0]}/whoami")];
+        string[] paths = [ShellCallPath, .. fragments.Where(fragment => fragment.Apis.Count > 0).Take(FragmentsObserver.DueSets - 1)
+            .Select(FragmentCallPath)];
         int desired = await DesiredCountAsync(ct);
         List<Step> steps = [];
         return await Restoring.RunAsync(async () =>

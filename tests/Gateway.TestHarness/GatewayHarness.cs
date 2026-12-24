@@ -1155,9 +1155,9 @@ public sealed class GatewayHarness : IAsyncDisposable
     /// <summary>
     /// The mock API's configuration under <see cref="GatewayHarnessOptions.ConfiguredMockApiAdmission"/>:
     /// the keys the platform root gives the container, <c>__</c> read as <c>:</c>, and no other. As there,
-    /// <c>MockApi:FragmentClients</c> is present and empty with no fragment, and the metadata address is
-    /// left for the mock API to derive from the issuer. Harness/MockApiAdmissionTests holds the keys to the
-    /// root's.
+    /// <c>MockApi:FragmentClients</c> lists the own client of each app that has fragments beside its
+    /// fragments' (#1932) and is present and empty with no fragment, and the metadata address is left for the
+    /// mock API to derive from the issuer. Harness/MockApiAdmissionTests holds the keys to the root's.
     /// </summary>
     internal static Dictionary<string, string?> MockApiConfiguration(string issuer, GatewayHarnessOptions options) =>
         new(StringComparer.Ordinal)
@@ -1166,7 +1166,9 @@ public sealed class GatewayHarness : IAsyncDisposable
             ["MockApi:App1Client"] = ClientIdFor("app1"),
             ["MockApi:App2Client"] = ClientIdFor("app2"),
             ["MockApi:FragmentClients"] = string.Join(
-                ',', options.Fragments.SelectMany(app => app.Value.Select(fragmentId => ClientIdFor(app.Key, fragmentId)))),
+                ',',
+                options.Fragments.Where(app => app.Value.Count > 0).SelectMany(
+                    app => app.Value.Select(fragmentId => ClientIdFor(app.Key, fragmentId)).Prepend(ClientIdFor(app.Key)))),
         };
 
     /// <summary>
