@@ -1034,6 +1034,8 @@ class SkillKeepsRow6sHourFreeOfFragmentWrites(unittest.TestCase):
 class SkillHoldsItsTunnelsOpenWhileIdle(unittest.TestCase):
     """Session Manager ends a session idle for 20 minutes; `--keepalive` under that holds it open (#1940)."""
 
+    # Session Manager's default; tools/scripts/tunnel.sh's header explains it and how an account changes it.
+    # https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html
     IDLE_TIMEOUT_SECONDS = 1200
 
     def held_open(self, command: str) -> None:
