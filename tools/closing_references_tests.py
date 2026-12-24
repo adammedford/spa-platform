@@ -11,7 +11,8 @@ fields, `{"description": ..., "commits": [...]}`. It asserts the exit status, th
 standard output and the fragment of standard error that names a refusal or why the reader could
 not judge. Nothing is imported from the reader, so no case can reach a part of it that its callers
 cannot. The lookup form, which reads gh and git, is proved where its caller runs it: in
-tools/land_tests.py, through tools/land.sh.
+tools/land_tests.py, through tools/land.sh, and with it the check against GitHub's own list of the
+tickets a description closes, which only that form makes (#1713).
 
 **Every row of the shared table runs here** (#745, #1701). .claude/workflows/fixtures/
 closing-references.json holds descriptions, the messages of the non-merge commits between the base
