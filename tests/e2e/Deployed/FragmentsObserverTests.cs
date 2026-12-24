@@ -523,7 +523,7 @@ public sealed class FragmentsObserverTests
     // ---- O9, header limits (record) ----
 
     internal static HeaderLimitRecord GoodHeaders() =>
-        new(5, 3100, 16_000, 32_000, [.. Agents.Select(agent => new BrowserHeaderLimit(agent, 250_000))]);
+        new(5, 3100, 16_000, "SomeTests.A_cited_test", 32_000, [.. Agents.Select(agent => new BrowserHeaderLimit(agent, 250_000))]);
 
     [Fact]
     public void O9_a_complete_header_record_passes_and_an_incomplete_one_is_not_proved()
@@ -532,8 +532,36 @@ public sealed class FragmentsObserverTests
         Assert.Equal(Verdict.Passed, FragmentsObserver.HeaderLimits(GoodHeaders(), Agents).Verdict);
 
         AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { Browsers = [GoodHeaders().Browsers[0]] }, Agents), "missing firefox 133's limit");
-        AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { KestrelLargestAcceptedBytes = null }, Agents), "missing Kestrel's limit");
         AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { MergedCspBytes = null }, Agents), "missing the merged CSP's size");
+
+        // Mutation: removing the ALB's check from the missing list passes this case.
+        AssertNotPassed(FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = null }, Agents), "missing the ALB's limit");
+    }
+
+    [Fact]
+    public void O9_a_record_without_the_cited_test_or_its_size_is_not_proved_and_names_what_is_missing()
+    {
+        // Mutations: removing either check from FragmentsObserver.HeaderLimits's missing list passes its case.
+        RowResult noTest = FragmentsObserver.HeaderLimits(GoodHeaders() with { CitedTest = null }, Agents);
+        Assert.Equal(Verdict.NotProved, noTest.Verdict);
+        Assert.Equal("O9's header record is incomplete, missing the cited local test", noTest.Reason);
+
+        RowResult noSize = FragmentsObserver.HeaderLimits(GoodHeaders() with { CitedTestBytes = null }, Agents);
+        Assert.Equal(Verdict.NotProved, noSize.Verdict);
+        Assert.Equal("O9's header record is incomplete, missing the size the cited local test sends", noSize.Reason);
+    }
+
+    [Fact]
+    public void O9_an_alb_limit_past_the_cited_test_s_size_is_not_proved_and_one_at_it_passes()
+    {
+        // Mutations: removing the comparison from FragmentsObserver.HeaderLimits passes the first record; refusing an
+        // equal size fails the second.
+        RowResult past = FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = 32_001, CitedTestBytes = 32_000 }, Agents);
+        Assert.Equal(Verdict.NotProved, past.Verdict);
+        Assert.Contains("32001", past.Message, StringComparison.Ordinal);
+        Assert.Contains("32000", past.Message, StringComparison.Ordinal);
+
+        Assert.Equal(Verdict.Passed, FragmentsObserver.HeaderLimits(GoodHeaders() with { AlbLargestAcceptedBytes = 32_000, CitedTestBytes = 32_000 }, Agents).Verdict);
     }
 
     // ---- O12, entry import (F-41) ----

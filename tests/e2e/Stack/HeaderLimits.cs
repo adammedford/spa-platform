@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Gateway.TestHarness;
 using Platform.Abstractions;
 
 namespace Gateway.E2ETests.Stack;
@@ -173,7 +174,7 @@ public interface IHeaderLimitCell
 /// mock API's <c>/pad</c> route (#1545) can send through a fragment's API route to the driver's client
 /// and to a <c>fetch</c> in each engine, each found by bisection, with the hop that refused each one
 /// past it. Every response the cell answers crosses the ALB, so an engine's figure is what it accepts
-/// behind the ALB; Kestrel's is left empty (<see cref="KestrelPath"/>).
+/// behind the ALB; for the gateway's own host the record cites a local test (<see cref="KestrelPath"/>).
 /// </summary>
 public sealed class HeaderLimitDrive(IHeaderLimitCell cell, IEngines engines, HarnessAppUrl shell)
 {
@@ -198,13 +199,14 @@ public sealed class HeaderLimitDrive(IHeaderLimitCell cell, IEngines engines, Ha
     public const int BlockBound = 1_024;
 
     /// <summary>
-    /// Why Kestrel's figure stays empty: the ticket asks for it over a request that does not cross the
-    /// ALB, and the cell offers none.
+    /// Why the record has no Kestrel figure: it needs a request that does not cross the ALB, and the cell
+    /// offers none. <see cref="ResponseHeaderProof"/>'s test stands in its place (#1947, decided on #1934).
     /// </summary>
     public const string KestrelPath =
         "Kestrel's limit is not measured: the cell offers no request to the gateway task that does not cross the ALB. "
         + "Exec is off on the gateway's service (infra/modules/cell/ecs.tf, #787), and the task security group admits the gateway port "
-        + "from the ALB's group alone (infra/modules/cell/network.tf, task_from_alb)";
+        + "from the ALB's group alone (infra/modules/cell/network.tf, task_from_alb). "
+        + "A local test of the gateway's host stands in its place";
 
     /// <summary>
     /// The page's own same-origin <c>fetch</c> of a padding path, answering what <see cref="PadResponse.FromScript"/>
@@ -278,7 +280,7 @@ public sealed class HeaderLimitDrive(IHeaderLimitCell cell, IEngines engines, Ha
 
         (IReadOnlyList<BrowserHeaderLimit> browsers, IReadOnlyList<string> agents) = await EnginesAsync(fragment, lines, ct);
         lines.Add(KestrelPath);
-        return (new HeaderLimitRecord(cell.Cap, csp, alb, null, browsers) { Lines = lines }, steps, agents);
+        return (new HeaderLimitRecord(cell.Cap, csp, alb, ResponseHeaderProof.Test, ResponseHeaderProof.ValueBytes, browsers) { Lines = lines }, steps, agents);
     }
 
     /// <summary>

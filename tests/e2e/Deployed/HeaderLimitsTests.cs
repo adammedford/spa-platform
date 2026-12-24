@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Gateway.E2ETests.Stack;
+using Gateway.TestHarness;
 
 namespace Gateway.E2ETests.Deployed;
 
@@ -194,19 +195,25 @@ public sealed class HeaderLimitsTests
         Assert.Equal(16_350, record.AlbLargestAcceptedBytes);
         Assert.Equal(2, record.Cap);
         Assert.Equal(3_100, record.MergedCspBytes);
-        Assert.Null(record.KestrelLargestAcceptedBytes);
         Assert.All(record.Browsers, browser => Assert.Equal(16_350, browser.LargestAcceptedBytes));
         Assert.Equal(["chromium 1.0", "firefox 1.0", "webkit 1.0"], agents);
         Assert.Contains(record.Lines, line => line.StartsWith("the driver's client, the whole block of 1000-byte padding headers: largest accepted 30 headers", StringComparison.Ordinal));
         Assert.Contains(HeaderLimitDrive.KestrelPath, record.Lines);
         Assert.All(steps.Skip(2), step => Assert.StartsWith("o9-", step.Name, StringComparison.Ordinal));
 
-        // The figures but Kestrel's are complete, so the row reports Kestrel's alone missing, with the path in its seen lines.
+        // The drive's own record passes as it is: nothing is written into it after the drive (#1947).
+        // Mutation: the judge asking for a Kestrel figure again, which no drive can fill, fails this test.
         RowResult result = FragmentsObserver.HeaderLimits(record, agents);
-        Assert.Equal(Verdict.NotProved, result.Verdict);
-        Assert.Equal("O9's header record is incomplete, missing Kestrel's limit", result.Reason);
-        Assert.Contains(HeaderLimitDrive.KestrelPath, result.Observations);
-        Assert.Equal(Verdict.Passed, FragmentsObserver.HeaderLimits(record with { KestrelLargestAcceptedBytes = 65_536 }, agents).Verdict);
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+
+        // Its observations cite the local test that stands in for the host's figure, with the size it sends, and say why
+        // the cell gives none. Mutations: the drive no longer adding KestrelPath, and the summary line without the
+        // citation, each fail this test.
+        Assert.Equal(ResponseHeaderProof.Test, record.CitedTest);
+        Assert.Equal(ResponseHeaderProof.ValueBytes, record.CitedTestBytes);
+        Assert.Contains(result.Observations, line => line.Contains($"{ResponseHeaderProof.Test} sends {ResponseHeaderProof.ValueBytes} bytes", StringComparison.Ordinal));
+        Assert.Contains(result.Observations, line => line.StartsWith("Kestrel's limit is not measured", StringComparison.Ordinal)
+            && line.EndsWith("A local test of the gateway's host stands in its place", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -246,7 +253,7 @@ public sealed class HeaderLimitsTests
         (HeaderLimitRecord record, _, IReadOnlyList<string> agents) = await DriveAsync(new FakeCell(16_350, PadHop.Alb), "chromium");
 
         Assert.Equal(["chromium 1.0", "firefox", "webkit"], agents);
-        RowResult result = FragmentsObserver.HeaderLimits(record with { KestrelLargestAcceptedBytes = 65_536 }, agents);
+        RowResult result = FragmentsObserver.HeaderLimits(record, agents);
         Assert.Equal(Verdict.NotProved, result.Verdict);
         Assert.Contains("firefox's limit; webkit's limit", result.Message, StringComparison.Ordinal);
     }
