@@ -35,6 +35,22 @@ internal static class UpstreamHeaders
     /// </summary>
     private static readonly string[] ForbiddenRequestPrefixes = ["X-Forwarded-", "X-Original-"];
 
+    /// <summary>
+    /// Response headers an upstream may not send the browser, by exact name (upstream contract ->
+    /// Returned to the browser). Beside the cookie are the ones a browser applies to the whole origin,
+    /// which is the app's and not the API's: clearing its site data, widening a service worker's scope,
+    /// and the two that set a lasting reporting policy (#1680). <c>Reporting-Endpoints</c> is absent on
+    /// purpose: it lasts as long as its document, so it stays the upstream's to send.
+    /// </summary>
+    private static readonly string[] ForbiddenResponseHeaders =
+    [
+        HeaderNames.SetCookie,
+        "Clear-Site-Data",
+        "Service-Worker-Allowed",
+        "NEL",
+        "Report-To",
+    ];
+
     internal static void Apply(TransformBuilderContext context)
     {
         // Strip first, then let the gateway set its own three. The order is the point: the
@@ -55,12 +71,15 @@ internal static class UpstreamHeaders
         context.AddXForwardedProto(action: ForwardedTransformActions.Set);
         context.AddXForwardedHost(action: ForwardedTransformActions.Set);
 
-        // Returned to the browser: never Set-Cookie and never Access-Control-*, "whatever the
+        // Returned to the browser: none of these names and never Access-Control-*, "whatever the
         // upstream's status". YARP's header removal acts on successful responses only unless told
         // otherwise, and an upstream's 500 then delivered its cookie (findings T-C7, T-C20), so the
         // condition is Always.
         // https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Transforms/ResponseHeaderRemoveTransform.cs
-        context.AddResponseHeaderRemove(HeaderNames.SetCookie, ResponseCondition.Always);
+        foreach (string name in ForbiddenResponseHeaders)
+        {
+            context.AddResponseHeaderRemove(name, ResponseCondition.Always);
+        }
 
         // Access-Control-* is a prefix, which the built-in removal cannot express. A response transform
         // of one's own carries no condition and runs on every response YARP received, so it needs no
