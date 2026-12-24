@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Gateway.TestHarness;
 using Microsoft.Playwright;
 
@@ -79,7 +80,7 @@ public interface IEngine
 /// <summary>
 /// The engines a row runs in. <see cref="LaunchAsync"/> answers the ones that launched and the reason
 /// each other did not: an engine that does not launch is missing from the record, which the observer
-/// reports, never a pass on the others.
+/// reports, never a pass on the others. O1 alone is refused instead (<see cref="FragmentsBrowserRows.RedirectsAsync"/>).
 /// </summary>
 public interface IEngines : IAsyncDisposable
 {
@@ -233,7 +234,7 @@ public sealed record EngineTarget(string Domain, int LocalPort, string ProviderH
 /// <see cref="EngineTarget.TrustedKeys"/>, and none ignores a certificate error. Installed and launched only
 /// by <see cref="LaunchAsync"/>, which a deployed row calls after its skip.
 /// </summary>
-public sealed class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
+public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
 {
     private readonly List<IBrowser> browsers = [];
     private IPlaywright? playwright;
@@ -274,8 +275,7 @@ public sealed class PlaywrightEngines(EngineTarget target, HarnessApp shell) : I
             }
             catch (PlaywrightException failed)
             {
-                // The launch error names the engine's executable and profile directory, never a URL of the cell.
-                string reason = $"{name}: {Redacted.Text(failed.Message.Split('\n')[0], [])}";
+                string reason = ReasonOf(name, failed.Message);
                 refused.Add(reason);
                 Console.WriteLine($"not launched: {reason}");
             }
@@ -283,6 +283,39 @@ public sealed class PlaywrightEngines(EngineTarget target, HarnessApp shell) : I
 
         return (launched, refused);
     }
+
+    /// <summary>
+    /// Why an engine did not launch, from Playwright's message (#1935): its first line and, where the browser wrote to
+    /// its standard error, those lines after the code or signal it exited with. Playwright lists the browser's log under
+    /// the first line, then repeats it under <c>Call log:</c>; the rest of it, the <c>&lt;launching&gt;</c> command line
+    /// among it, is left out. A row's output prints the reason and a refusal's message carries it, so the home directory
+    /// is printed as <c>~</c> and the whole passes <see cref="FragmentsEvidence.Screened"/>.
+    /// </summary>
+    public static string ReasonOf(string name, string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        string[] lines = [.. message.Split('\n').Select(line => line.TrimEnd('\r'))];
+        string reason = lines[0];
+        string[] errors = [.. lines.Select(line => BrowserError().Match(line)).Where(match => match.Success).Select(match => match.Groups["text"].Value)];
+        if (errors.Length > 0)
+        {
+            Match exit = lines.Select(line => BrowserExit().Match(line)).FirstOrDefault(match => match.Success) ?? Match.Empty;
+            string ended = !exit.Success ? "" : exit.Groups["code"].Value == "null" ? $" (signal {exit.Groups["signal"].Value})" : $" (exit code {exit.Groups["code"].Value})";
+            reason += ended + string.Concat(errors.Select(error => " [err] " + error));
+        }
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return $"{name}: {FragmentsEvidence.Screened(home.Length > 1 ? reason.Replace(home, "~", StringComparison.Ordinal) : reason)}";
+    }
+
+    // The log lines as Playwright 1.63.0's processLauncher writes them: [pid=N][err] text, and
+    // [pid=N] <process did exit: exitCode=N, signal=S>, either value null.
+    // Anchored, since the repeat under "Call log:" is the same lines, each after "  - ".
+    [GeneratedRegex(@"^\[pid=[^\]]*\]\[err\] (?<text>.*)$", RegexOptions.ExplicitCapture, RegexTimeout.Milliseconds)]
+    private static partial Regex BrowserError();
+
+    [GeneratedRegex(@"^\[pid=[^\]]*\] <process did exit: exitCode=(?<code>[^,]*), signal=(?<signal>[^>]*)>$", RegexOptions.ExplicitCapture, RegexTimeout.Milliseconds)]
+    private static partial Regex BrowserExit();
 
     public async ValueTask DisposeAsync()
     {

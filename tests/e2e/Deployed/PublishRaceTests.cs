@@ -17,8 +17,12 @@ namespace Gateway.E2ETests.Deployed;
 /// <see cref="S3Statuses"/>), the activation and restore recorded, and the winner's URL served from
 /// whichever release was last activated. Each test names in its body the mutation that turns it red.
 /// </summary>
-public sealed class PublishRaceTests
+public sealed class PublishRaceTests : IDisposable
 {
+    private readonly KeptErrors kept = new();
+
+    public void Dispose() => kept.Dispose();
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private const string AppId = "shell";
@@ -231,7 +235,7 @@ public sealed class PublishRaceTests
         const string rival = "race-20261124120000-different-b";
         (PublishRaceSetup setup, _, _) = World(TimeSpan.Zero,
             args => args is ["fragment", "publish", _, _, _, string release, ..] && release == rival ? 1 : null);
-        setup = setup with { Spactl = PublishRaceSetup.Stopping(setup.Spactl), Barrier = TimeSpan.FromMilliseconds(100) };
+        setup = setup with { Spactl = PublishRaceSetup.Stopping(setup.Spactl, kept.Errors), Barrier = TimeSpan.FromMilliseconds(100) };
 
         PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
 
@@ -291,9 +295,201 @@ public sealed class PublishRaceTests
         Assert.Null(statuses.RefusalOf(claim, "race-a"));
     }
 
+    // ---- spactl's own error, kept (#1935) ----
+
+    /// <summary>A store whose every read throws what spactl does not handle.</summary>
+    private sealed class ThrowingStore(Exception thrown) : IObjectStore
+    {
+        public Task<StoredObject?> GetAsync(string key, string? ifNoneMatch, CancellationToken ct) => throw thrown;
+
+        public Task<bool> PutAsync(string key, Stream body, string? ifMatch, CancellationToken ct) => throw thrown;
+    }
+
+    private sealed class StoreBrokeException(string message) : Exception(message);
+
+    [Fact]
+    public async Task A_command_spactl_refuses_leaves_spactls_own_message_its_first_two_words_and_its_exit_in_the_file()
+    {
+        // Mutation: giving spactl TextWriter.Null for its error writer in PublishRaceSetup.SpactlAsync loses its message.
+        int? exit = await PublishRaceSetup.InProcess(kept.Errors)(["app", "show", "shell", "--bucket", "cell-bucket"], new InMemoryObjectStore(), Ct);
+
+        Assert.Equal(1, exit);
+        Assert.Matches(@"\A\d{4}-\d\d-\d\dT\S+\+00:00 spactl app show exited 1\nThere is no live registry at registry/registry\.json: nothing to read back\. Write the first one with registry apply or app add\.\n\n\z", kept.Text);
+        Assert.DoesNotContain("cell-bucket", kept.Text, StringComparison.Ordinal);
+        Assert.Equal("", kept.Output.ToString());
+    }
+
+    [Fact]
+    public async Task A_command_spactl_completes_leaves_no_entry()
+    {
+        // Mutation: dropping `and not 0` from PublishRaceSetup.Keeping writes an entry for a run that exited 0.
+        SpactlRun run = PublishRaceSetup.Keeping((_, _, _, _) => Task.FromResult<int?>(0), kept.Errors);
+
+        Assert.Equal(0, await run(["app", "add"], new InMemoryObjectStore(), Ct));
+
+        Assert.False(File.Exists(kept.Path));
+    }
+
+    [Fact]
+    public async Task A_run_that_throws_leaves_its_type_and_screened_message_in_the_file_and_its_type_alone_on_the_output()
+    {
+        // Mutation: printing stopped.Message after the type in SpactlErrors.StoppedAsync fails the output's assertion.
+        const string message = "the read of https://bucket.example.test/registry.json?state=canary-state stopped";
+
+        int? exit = await PublishRaceSetup.InProcess(kept.Errors)(["app", "show", "shell", "--bucket", "cell-bucket"], new ThrowingStore(new StoreBrokeException(message)), Ct);
+
+        Assert.Null(exit);
+        Assert.EndsWith(" spactl app show stopped with StoreBrokeException\nthe read of https://bucket.example.test/registry.json stopped\n\n", kept.Text, StringComparison.Ordinal);
+        Assert.Equal("spactl app show stopped with StoreBrokeException" + Environment.NewLine, kept.Output.ToString());
+    }
+
+    [Theory]
+    [InlineData("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.Y2FuYXJ5", "eyJhbGciOiJSUzI1NiJ9", "[redacted]")]
+    [InlineData("CfDJ8canary-continuation", "canary", "withheld: the text held a data-protection payload")]
+    [InlineData("__Host-spa-session=canary", "canary", "withheld: the text held a __Host- cookie")]
+    [InlineData("https://shell.example.test/signin-oidc?code=canary-code&state=canary-state", "canary", "https://shell.example.test/signin-oidc")]
+    [InlineData("/signin-oidc?code=canary-code&state=canary-state", "canary", "withheld: the text held a query parameter")]
+    [InlineData("AKIA" + "CANARY234567", "CANARY234567", "withheld: the text held an AWS access key id")]
+    [InlineData("ASIA" + "CANARY234567CANARY", "CANARY234567", "withheld: the text held an AWS access key id")]
+    public async Task No_canary_in_spactls_error_reaches_the_file_the_output_or_the_levers_failure(string leaked, string canary, string left)
+    {
+        // Mutation: writing the text without FragmentsEvidence.Screened in SpactlErrors.KeepAsync puts every canary in the file.
+        SpactlRun run = PublishRaceSetup.Keeping(async (_, _, error, _) =>
+        {
+            await error.WriteLineAsync($"refused over {leaked} here");
+            return 1;
+        }, kept.Errors);
+        O1Lever lever = new(run, new InMemoryObjectStore(), [], new Dictionary<string, string>(StringComparer.Ordinal), 0, "platform.json", "outputs.json", TimeSpan.Zero);
+
+        InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(() => lever.WriteAsync(0, Ct));
+
+        Assert.Contains(" spactl app add exited 1\n", kept.Text, StringComparison.Ordinal);
+        Assert.Contains(left, kept.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(canary, kept.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(canary, kept.Output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(canary, failed.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Two_runs_that_fail_at_the_same_time_leave_two_whole_entries()
+    {
+        // Mutation: dropping the lock from FragmentsEvidence.Append loses or mixes an entry in some of the rounds.
+        const int rounds = 100;
+        using Barrier together = new(2);
+        SpactlErrors errors = new(new FragmentsEvidence(kept.Directory, new Meeting(together)), kept.Output);
+        string[] texts = [new('a', 1900), new('b', 1900)];
+        async Task FailAsync(string text)
+        {
+            SpactlRun run = PublishRaceSetup.Keeping(async (_, _, error, _) =>
+            {
+                await error.WriteAsync(text);
+                return 1;
+            }, errors);
+            for (int round = 0; round < rounds; round++)
+            {
+                Assert.Equal(1, await run(["fragment", "publish"], new InMemoryObjectStore(), Ct));
+            }
+        }
+
+        await Task.WhenAll(texts.Select(text => Task.Factory.StartNew(() => FailAsync(text), Ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap()));
+
+        Assert.Equal("", kept.Output.ToString());
+        string[] entries = kept.Text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2 * rounds, entries.Length);
+        Assert.All(entries, entry => Assert.Matches(@"\A\S+ spactl fragment publish exited 1\n(a{1900}|b{1900})\z", entry));
+        Assert.All(texts, text => Assert.Equal(rounds, entries.Count(entry => entry.EndsWith(text, StringComparison.Ordinal))));
+    }
+
+    /// <summary><c>git check-ignore</c> answering ignored to both runs at the same moment, so their appends start together.</summary>
+    private sealed class Meeting(Barrier together) : ICommandRunner
+    {
+        public Task<CommandResult> RunAsync(Command command, CancellationToken ct)
+        {
+            together.SignalAndWait(TimeSpan.FromSeconds(30), ct);
+            return Task.FromResult(new CommandResult(0, ""));
+        }
+    }
+
+    [Fact]
+    public async Task A_directory_git_does_not_ignore_gets_no_file_and_the_failed_append_leaves_the_exit_and_prints_its_type()
+    {
+        // Mutation: dropping RefuseUnlessIgnoredAsync from FragmentsEvidence.AppendAsync writes the file here; dropping the
+        // catch from SpactlErrors.KeepAsync throws in place of the exit.
+        using KeptErrors unignored = new(ignored: false);
+
+        int? exit = await PublishRaceSetup.InProcess(unignored.Errors)(["app", "show", "shell", "--bucket", "cell-bucket"], new InMemoryObjectStore(), Ct);
+
+        Assert.Equal(1, exit);
+        Assert.Empty(Directory.GetFileSystemEntries(unignored.Directory));
+        Assert.Equal("spactl's error was not kept in spactl-errors.txt: InvalidOperationException" + Environment.NewLine, unignored.Output.ToString());
+
+        // A run that throws keeps its own answer too.
+        Assert.Null(await PublishRaceSetup.InProcess(unignored.Errors)(["app", "show", "shell", "--bucket", "cell-bucket"], new ThrowingStore(new StoreBrokeException("gone")), Ct));
+    }
+
+    [Fact]
+    public async Task The_restores_failure_names_the_file_and_never_the_arn_spactls_error_holds()
+    {
+        // Mutation: PublishRaceSetup.Keeping throwing spactl's text in place of answering its exit puts the ARN in the failure;
+        // dropping SpactlErrors.Where from the restore's failure leaves the file unnamed. Each fails this test.
+        (PublishRaceSetup setup, _, Spactl spactl) = World(TimeSpan.Zero);
+        setup = setup with
+        {
+            Spactl = PublishRaceSetup.Keeping(async (arguments, store, error, ct) =>
+            {
+                if (arguments is ["fragment", "activate", _, _, string release, ..] && release == Orders.Release)
+                {
+                    await error.WriteLineAsync(KeptErrors.ArnError);
+                    return 1;
+                }
+
+                return await spactl.RunAsync(arguments, store, ct);
+            }, kept.Errors),
+        };
+
+        InvalidOperationException failed = await Assert.ThrowsAsync<InvalidOperationException>(() => new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct));
+
+        Assert.Contains("spactl fragment activate to release f1 exited 1", failed.Message, StringComparison.Ordinal);
+        kept.AssertKeptTheArnAndNamedTheFile(failed);
+    }
+
     private sealed class Answering(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(answer(request));
+    }
+}
+
+/// <summary>A recorder of spactl's errors over a directory of the test's own, which git answers as ignored or not (#1935).</summary>
+internal sealed class KeptErrors : IDisposable
+{
+    /// <summary>An AWS refusal of the kind spactl prints: it names an ARN, which the screen leaves in.</summary>
+    public const string ArnError = "S3 refused the request: AccessDenied User: arn:aws:sts::123456789012:assumed-role/sitting/adopter is not authorized";
+
+    public KeptErrors(bool ignored = true) =>
+        Errors = new SpactlErrors(new FragmentsEvidence(Directory, RecordedRunner.WithExits(_ => new CommandResult(ignored ? 0 : 1, ""))), Output);
+
+    public string Directory { get; } = System.IO.Directory.CreateTempSubdirectory("spa-e2e-spactl-errors-").FullName;
+
+    public string Path => System.IO.Path.Combine(Directory, "spactl-errors.txt");
+
+    public StringWriter Output { get; } = new();
+
+    public SpactlErrors Errors { get; }
+
+    public string Text => File.ReadAllText(Path);
+
+    public void AssertKeptTheArnAndNamedTheFile(Exception failed)
+    {
+        Assert.Contains(ArnError, Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("arn:", failed.ToString(), StringComparison.Ordinal);
+        Assert.Contains("spactl's error is in spactl-errors.txt", failed.Message, StringComparison.Ordinal);
+        Assert.Equal("", Output.ToString());
+    }
+
+    public void Dispose()
+    {
+        Output.Dispose();
+        System.IO.Directory.Delete(Directory, recursive: true);
     }
 }

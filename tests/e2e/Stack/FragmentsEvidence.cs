@@ -114,12 +114,14 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    private readonly Lock appending = new();
+
     public string PathOf(string row) => Path.Combine(Path.GetFullPath(directory), row + ".json");
 
     public async Task<FragmentsRowEvidence?> EarlierAsync(string row, CancellationToken ct)
     {
-        await RefuseUnlessIgnoredAsync(row, ct);
         string path = PathOf(row);
+        await RefuseUnlessIgnoredAsync(path, ct);
         return File.Exists(path)
             ? JsonSerializer.Deserialize<FragmentsRowEvidence>(await File.ReadAllTextAsync(path, ct), Json)
                 ?? throw new InvalidOperationException($"{path} holds no evidence.")
@@ -167,21 +169,59 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
     }
 
     /// <summary>
+    /// Appends <paramref name="entry"/> to <paramref name="file"/> beside the rows' files, under the same
+    /// <c>git check-ignore</c> refusal. One entry is written at a time, since F-T5's two runs may fail together (#1935).
+    /// The caller screens the text first (<see cref="Screened"/>).
+    /// </summary>
+    public async Task AppendAsync(string file, string entry, CancellationToken ct)
+    {
+        string path = Path.Combine(Path.GetFullPath(directory), file);
+        await RefuseUnlessIgnoredAsync(path, ct);
+        Append(path, entry);
+    }
+
+    private void Append(string path, string entry)
+    {
+        lock (appending)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(path, entry);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> as it may be kept or printed (N-16): through <see cref="Redacted.Text"/>, and with the
+    /// kind in its place when <see cref="Unsafe"/> still finds a credential's shape. It finds shapes only: an opaque
+    /// secret that has none passes.
+    /// </summary>
+    public static string Screened(string text)
+    {
+        string redacted = Redacted.Text(text, []);
+        return Unsafe(redacted) is { } kind ? $"withheld: the text held {kind}" : redacted;
+    }
+
+    /// <summary>
     /// The kind of credential whose shape <paramref name="text"/> holds, or null: a JWT
     /// (<see cref="TokenShape.Jwt"/>), an ASP.NET Core data-protection payload, which every session
     /// cookie, ticket and continuation the gateway issues is (its base64url form starts <c>CfDJ8</c>,
     /// the magic header 0x09F0C9F0 of
     /// https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/authenticated-encryption-details),
     /// a query parameter that carries a code, state, continuation or token (its <c>&amp;</c> as System.Text.Json
-    /// escapes it, <c>\u0026</c>, too), or a <c>__Host-</c> cookie
-    /// with a value. Printed and written text alike passes through this (N-16's canaries).
+    /// escapes it, <c>\u0026</c>, too), a <c>__Host-</c> cookie
+    /// with a value, or an AWS access key id (<c>AKIA</c> or <c>ASIA</c>,
+    /// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html#identifiers-prefixes, and at least 16
+    /// characters, https://docs.aws.amazon.com/IAM/latest/APIReference/API_AccessKey.html). Printed and written text alike passes through this (N-16's canaries).
     /// </summary>
     public static string? Unsafe(string text) =>
         TokenShape.Jwt().IsMatch(text) ? "a JWT-shaped value"
         : text.Contains("CfDJ8", StringComparison.Ordinal) ? "a data-protection payload (a cookie, ticket or continuation)"
         : SecretParameter().IsMatch(text) ? "a query parameter carrying a code, state, continuation or token"
         : HostCookie().IsMatch(text) ? "a __Host- cookie with its value"
+        : AccessKeyId().IsMatch(text) ? "an AWS access key id"
         : null;
+
+    [GeneratedRegex("(?:AKIA|ASIA)[A-Z0-9]{12,}", RegexOptions.None, RegexTimeout.Milliseconds)]
+    private static partial Regex AccessKeyId();
 
     [GeneratedRegex(@"(?:[?&#]|\\u0026)(code|state|session_state|continuation|c|token|access_token|refresh_token|id_token)=", RegexOptions.IgnoreCase, RegexTimeout.Milliseconds)]
     private static partial Regex SecretParameter();
@@ -191,9 +231,8 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
     [GeneratedRegex(@"__Host-[A-Za-z0-9_.-]+=[^;\s""]", RegexOptions.None, RegexTimeout.Milliseconds)]
     private static partial Regex HostCookie();
 
-    private async Task RefuseUnlessIgnoredAsync(string row, CancellationToken ct)
+    private async Task RefuseUnlessIgnoredAsync(string path, CancellationToken ct)
     {
-        string path = PathOf(row);
         string from = Path.GetDirectoryName(path)!;
         while (!Directory.Exists(from) && Path.GetDirectoryName(from) is { } parent)
         {

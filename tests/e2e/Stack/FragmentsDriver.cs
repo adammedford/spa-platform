@@ -40,6 +40,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
     private readonly DeployedStack stack;
     private readonly TracedClient raw;
     private readonly Func<string, string?> environment;
+    private readonly SpactlErrors errors;
 
     private FragmentsDriver(DeployedStack stack, ICommandRunner runner, Func<string, string?> environment)
     {
@@ -50,7 +51,9 @@ public sealed class FragmentsDriver : IAsyncDisposable
         string directory = environment(FragmentsEvidence.Variable) is { Length: > 0 } named
             ? named
             : throw new InvalidOperationException($"{FragmentsEvidence.Variable} names no directory: a fragments row writes its evidence there, under .scratch/sitting/log/<UTC date>/.");
-        Run = new FragmentsRun(new FragmentsEvidence(directory, runner), new ContinuityLog(stack.Cell, runner));
+        FragmentsEvidence evidence = new(directory, runner);
+        errors = new SpactlErrors(evidence, Console.Out);
+        Run = new FragmentsRun(evidence, new ContinuityLog(stack.Cell, runner));
     }
 
     public FragmentsRun Run { get; }
@@ -306,7 +309,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
             ? fragments[0]
             : throw new InvalidOperationException($"F-T5 races one fragment's assets/ key, and {Shell}'s live entry names no fragment.");
         S3Statuses statuses = new();
-        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, statuses);
+        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, statuses, errors);
         PublishRaceSetup setup = new(spactl, store, statuses, new HarnessAppUrl(stack.App(Shell).Origin), ReadAsync,
             OutputsPath, PlatformConfig("F-T5 activates the winning release with spactl fragment activate"), stack.RegistryPropagation);
         PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(Shell, fragment, Stamp(), ct);
@@ -388,14 +391,14 @@ public sealed class FragmentsDriver : IAsyncDisposable
     /// <summary>
     /// O1 (<see cref="FragmentsBrowserRows.RedirectsAsync"/>): the shell's entry written at each N by spactl in this
     /// process over the cell's bucket, from the fixture definition the seed's fragment step writes, and put back
-    /// at the N the live registry gave it.
+    /// at the N the live registry gave it. An engine that does not launch refuses the row before the first write.
     /// </summary>
     public async Task<Driven<RedirectRecord>> RedirectsAsync(CancellationToken ct)
     {
         string path = Path.Combine(FixtureFiles.RepositoryRoot, "fixtures", "fragments", Shell + ".json");
         System.Text.Json.Nodes.JsonObject definition = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, ct)) as System.Text.Json.Nodes.JsonObject
             ?? throw new InvalidOperationException($"{path} is not an app definition.");
-        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, new S3Statuses());
+        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, new S3Statuses(), errors);
         IReadOnlyList<LiveFragment> live = await Readers.LiveFragmentsAsync(Shell, ct);
         O1Lever lever = new(spactl, store, definition, live.ToDictionary(fragment => fragment.FragmentId, fragment => fragment.Release, StringComparer.Ordinal), live.Count,
             PlatformConfig("O1 writes the shell's entry at each N with spactl app add"), OutputsPath, stack.RegistryPropagation);
@@ -413,7 +416,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
         string path = Path.Combine(FixtureFiles.RepositoryRoot, "fixtures", "fragments", Shell + ".json");
         System.Text.Json.Nodes.JsonObject definition = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path, ct)) as System.Text.Json.Nodes.JsonObject
             ?? throw new InvalidOperationException($"{path} is not an app definition.");
-        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, new S3Statuses());
+        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, new S3Statuses(), errors);
         O5Lever lever = new(spactl, store, Readers, Shell, definition, Path.Combine(FixtureFiles.RepositoryRoot, "fixtures", "spa", Shell), $"o5-{Stamp()}",
             PlatformConfig("O5 writes the shell's entry with spactl app add"), OutputsPath, stack.RegistryPropagation);
         (ImportMapRecord record, IReadOnlyList<string> agents) = await Browsers.ImportMapAsync(lever, ct);

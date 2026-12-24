@@ -15,6 +15,55 @@ namespace Gateway.E2ETests.Stack;
 /// <summary>spactl run in this process over the store the caller gives it, answering its exit; a run that throws past spactl's own handlers answers null.</summary>
 public delegate Task<int?> SpactlRun(IReadOnlyList<string> arguments, IObjectStore store, CancellationToken ct);
 
+/// <summary>A <see cref="SpactlRun"/> as it is before its error text is kept: spactl writes that text to <paramref name="error"/>.</summary>
+public delegate Task<int?> SpactlCommand(IReadOnlyList<string> arguments, IObjectStore store, TextWriter error, CancellationToken ct);
+
+/// <summary>
+/// spactl's own errors, kept in <see cref="FileName"/> in the evidence directory (#1935): one entry for each run that
+/// exits other than 0 or throws, with the UTC time, the command's first two words, how it ended and the screened text
+/// (<see cref="FragmentsEvidence.Screened"/>). An AWS message may name an ARN or an account, which the screen leaves
+/// in, so the text goes to that private file alone, and a lever's failure points to it (<see cref="Where"/>). F-T5's
+/// loser exits non-zero by design, so its entry is no fault.
+/// </summary>
+public sealed class SpactlErrors(FragmentsEvidence evidence, TextWriter output)
+{
+    public const string FileName = "spactl-errors.txt";
+
+    /// <summary>What a lever's failure says of spactl's own error.</summary>
+    public const string Where = "spactl's error is in " + FileName;
+
+    public Task ExitedAsync(IReadOnlyList<string> arguments, int exit, string error) =>
+        KeepAsync(arguments, $"exited {exit.ToString(CultureInfo.InvariantCulture)}", error);
+
+    /// <summary>A run that threw past spactl's handlers: its type and message in the file, its type alone on the output, since a row's output is its verdict.</summary>
+    public async Task StoppedAsync(IReadOnlyList<string> arguments, Exception stopped)
+    {
+        ArgumentNullException.ThrowIfNull(stopped);
+        string ended = $"stopped with {stopped.GetType().Name}";
+        await output.WriteLineAsync($"spactl {Command(arguments)} {ended}");
+        await KeepAsync(arguments, ended, stopped.Message);
+    }
+
+    /// <summary>The first two words: every later argument may name a path, a bucket or a release.</summary>
+    private static string Command(IReadOnlyList<string> arguments) => string.Join(' ', arguments.Take(2));
+
+    /// <summary>Never throws: a failed append must change neither the run's exit nor the drive. It is not cancelled with the row, whose error it is.</summary>
+    private async Task KeepAsync(IReadOnlyList<string> arguments, string ended, string text)
+    {
+        try
+        {
+            await evidence.AppendAsync(
+                FileName,
+                $"{DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)} spactl {Command(arguments)} {ended}\n{FragmentsEvidence.Screened(text).TrimEnd()}\n\n",
+                CancellationToken.None);
+        }
+        catch (Exception unkept)
+        {
+            await output.WriteLineAsync($"spactl's error was not kept in {FileName}: {unkept.GetType().Name}");
+        }
+    }
+}
+
 /// <summary>
 /// F-T5's drive (#1005 F-T5; #961's traces comment, F-T2 against the cell's bucket). Two
 /// <c>spactl fragment publish</c> runs of one <c>assets/</c> key, in this process, each holding its claim
@@ -133,7 +182,7 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
                 if (restored != 0)
                 {
                     throw new InvalidOperationException(
-                        $"the restore of {appId}/{fragment.FragmentId} to release {fragment.Release} exited {restored?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}: activate it by hand before the next row.");
+                        $"the restore of {appId}/{fragment.FragmentId} by spactl fragment activate to release {fragment.Release} exited {restored?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}: activate it by hand before the next row; {SpactlErrors.Where}.");
                 }
             },
             Restore);
@@ -189,11 +238,11 @@ public sealed record PublishRaceSetup(
     /// <summary>How long a run waits at the claim for its rival: <see cref="PublishRaceDrive.Barrier"/>, shorter in a test.</summary>
     public TimeSpan Barrier { get; init; } = PublishRaceDrive.Barrier;
 
-    /// <summary>The live path: spactl's own environment with its store replaced, over an S3 client whose responses <paramref name="statuses"/> sees.</summary>
-    public static (SpactlRun Spactl, IObjectStore Store) Live(Cell cell, S3Statuses statuses)
+    /// <summary>The live path: spactl's own environment with its store replaced, over an S3 client whose responses <paramref name="statuses"/> sees, its errors kept by <paramref name="errors"/>.</summary>
+    public static (SpactlRun Spactl, IObjectStore Store) Live(Cell cell, S3Statuses statuses, SpactlErrors errors)
     {
         AmazonS3Client client = new(Config(cell.Region, statuses));
-        return (Stopping(InProcess), new S3ObjectStore(client, cell.Bucket));
+        return (InProcess(errors), new S3ObjectStore(client, cell.Bucket));
     }
 
     /// <summary>The S3 client's configuration: the cell's Region, and its HTTP clients from <paramref name="statuses"/>, which is how a refusal's status is seen.</summary>
@@ -203,9 +252,9 @@ public sealed record PublishRaceSetup(
     /// <summary>
     /// <paramref name="run"/>, answering null when it throws past spactl's own handlers, as a run stopped at the
     /// barrier (<see cref="ClaimHold"/>'s <see cref="TimeoutException"/>) does: the drive records such a run's
-    /// outcome as unknown, never as completed.
+    /// outcome as unknown, never as completed. <paramref name="errors"/> keeps the exception.
     /// </summary>
-    public static SpactlRun Stopping(SpactlRun run) => async (arguments, store, ct) =>
+    public static SpactlRun Stopping(SpactlRun run, SpactlErrors errors) => async (arguments, store, ct) =>
     {
         try
         {
@@ -213,17 +262,32 @@ public sealed record PublishRaceSetup(
         }
         catch (Exception stopped) when (stopped is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // The type alone: an SDK or barrier message may name a key, never a secret, but a row's output is its verdict.
-            Console.WriteLine($"spactl {string.Join(' ', arguments.Take(2))} stopped with {stopped.GetType().Name}");
+            await errors.StoppedAsync(arguments, stopped);
             return null;
         }
     };
 
+    /// <summary><paramref name="command"/> with the error text of each exit other than 0 kept by <paramref name="errors"/>; the exit is answered as it came.</summary>
+    public static SpactlRun Keeping(SpactlCommand command, SpactlErrors errors) => async (arguments, store, ct) =>
+    {
+        await using StringWriter error = new(CultureInfo.InvariantCulture);
+        int? exit = await command(arguments, store, error, ct);
+        if (exit is { } refused and not 0)
+        {
+            await errors.ExitedAsync(arguments, refused, error.ToString());
+        }
+
+        return exit;
+    };
+
+    /// <summary>spactl itself in this process, as <see cref="Live"/> runs it, over whatever store the caller gives.</summary>
+    public static SpactlRun InProcess(SpactlErrors errors) => Stopping(Keeping(SpactlAsync, errors), errors);
+
     /// <summary>
-    /// <see cref="SpactlApp.RunAsync"/> over the given store, with spactl's own history and HTTP handler, and its
-    /// output kept from the test's: it names keys and releases only, but a row's output is its verdict.
+    /// <see cref="SpactlApp.RunAsync"/> over the given store, with spactl's own history and HTTP handler. Its
+    /// standard output is dropped: it names keys and releases only, but a row's output is its verdict.
     /// </summary>
-    private static async Task<int?> InProcess(IReadOnlyList<string> arguments, IObjectStore store, CancellationToken ct)
+    private static async Task<int?> SpactlAsync(IReadOnlyList<string> arguments, IObjectStore store, TextWriter error, CancellationToken ct)
     {
         SpactlEnvironment live = SpactlEnvironment.Live();
         return await SpactlApp.RunAsync(arguments, new SpactlEnvironment
@@ -232,7 +296,7 @@ public sealed record PublishRaceSetup(
             History = live.History,
             Http = live.Http,
             Out = TextWriter.Null,
-            Error = TextWriter.Null,
+            Error = error,
         }, ct);
     }
 }
