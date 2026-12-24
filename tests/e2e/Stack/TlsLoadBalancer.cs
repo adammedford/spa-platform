@@ -224,7 +224,9 @@ public sealed class TlsLoadBalancer : IAsyncDisposable
             exchanges.Add(new Exchange(request.Method, url, sent, (int)response.StatusCode, received, body));
         }
 
-        // Kestrel refuses any write to a 304 or a 204, an empty one too, and the refusal resets the browser's stream.
+        // Kestrel refuses any write to a 304 or a 204, an empty one too, and the refusal resets the browser's stream
+        // (HttpProtocol.CanWriteResponseBody and HandleNonBodyResponseWrite,
+        // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs).
         if (body.Length > 0)
         {
             await context.Response.Body.WriteAsync(body, context.RequestAborted);

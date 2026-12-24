@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Gateway.E2ETests.Stack;
 using Gateway.TestHarness;
 using Platform.Abstractions;
@@ -86,13 +88,15 @@ public sealed class FragmentsRehearsalTests
     {
         // Mutation: dropping the Cookie header in FragmentsDriver.ReadAsync, as before #1937, gets 401 for the winner's URL
         // until the polls run out; activating the winner again in the restore of PublishRaceDrive.ServeWinnerAsync leaves
-        // it live and fails the comparison with the release before.
+        // it live and fails the comparison with the release before; naming the sign-in's step in PublishRaceDrive.RunAsync
+        // with cookies.Reveal(), or writing that to the evidence directory in FragmentsDriver.ReadAsync, prints a cookie.
         await using Rehearsal rehearsal = await Rehearsal.StartAsync(fresh: TimeSpan.FromMinutes(4));
         rehearsal.SetSeams();
         await using FragmentsDriver driver = await FragmentsDriver.StartAsync();
         string before = rehearsal.LiveRelease();
 
         Driven<PublishRaceRecord> driven = await driver.PublishRaceAsync(Ct);
+        await rehearsal.AssertNoCookieKeptAsync(driven, Ct);
 
         PublishRace different = driven.Record.Variants.Single(each => each.Variant == "different");
         PublishRun winner = Assert.Single(different.Runs, run => run.Completed == true);
@@ -157,6 +161,8 @@ public sealed class FragmentsRehearsalTests
 
         /// <summary>The most polls of the winner's URL: the first one refreshes the registry, so a later read finds it.</summary>
         private const int MostPolls = 5;
+
+        private static readonly JsonSerializerOptions Unescaped = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         private readonly StandInCell cell;
         private readonly TimeSpan fresh;
@@ -251,6 +257,32 @@ public sealed class FragmentsRehearsalTests
         {
             Assert.NotEmpty(waited);
             Assert.All(waited, took => Assert.True(took < LongestWait, $"a drive's wait took {took}"));
+        }
+
+        /// <summary>
+        /// None of the values of the cookies sent for a fragment's asset is in what the drive recorded or in any file of
+        /// its evidence directory (N-16). The canaries are the session's own, read off the request the stand-in carried.
+        /// </summary>
+        public async Task AssertNoCookieKeptAsync<T>(Driven<T> driven, CancellationToken ct)
+        {
+            string[] values = [.. cell.Tunnel.Exchanges
+                .Where(exchange => exchange.Status == 200 && exchange.Url.AbsolutePath.Contains("/assets/race-", StringComparison.Ordinal))
+                .SelectMany(exchange => exchange.RequestHeaders["Cookie"].Split("; "))
+                .Select(cookie => cookie[(cookie.IndexOf('=', StringComparison.Ordinal) + 1)..])
+                .Distinct(StringComparer.Ordinal)];
+            Assert.NotEmpty(values);
+            Assert.All(values, value => Assert.True(value.Length > 8, "a cookie sent has no value to search for"));
+
+            string[] files = Directory.GetFiles(directory, "*", SearchOption.AllDirectories);
+            Assert.Contains(files, file => Path.GetFileName(file) == SpactlErrors.FileName); // The loser's refusal, so the directory was written to.
+            List<(string Where, string Text)> kept = [("the drive's record and steps", JsonSerializer.Serialize(driven, Unescaped))];
+            foreach (string file in files)
+            {
+                kept.Add((Path.GetFileName(file), await File.ReadAllTextAsync(file, ct)));
+            }
+
+            // The place alone is named: a failure message is output too.
+            Assert.All(kept, each => Assert.False(values.Any(value => each.Text.Contains(value, StringComparison.Ordinal)), $"{each.Where} holds a cookie of the session"));
         }
 
         /// <summary>The release the gateway's live registry gives the shell's first fragment.</summary>
