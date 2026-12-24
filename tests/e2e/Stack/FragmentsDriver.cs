@@ -42,10 +42,12 @@ public sealed class FragmentsDriver : IAsyncDisposable
     private readonly Func<string, string?> environment;
     private readonly SpactlErrors errors;
 
-    private FragmentsDriver(DeployedStack stack, ICommandRunner runner, Func<string, string?> environment)
+    private FragmentsDriver(DeployedStack stack, ICommandRunner runner, Func<string, string?> environment, Func<TimeSpan, CancellationToken, Task> delay, PublishRaceBucket bucket)
     {
         this.stack = stack;
         this.environment = environment;
+        Delay = delay;
+        Bucket = bucket;
         raw = ContinuityDriver.RawOf(stack);
         Readers = new FragmentsReaders(stack.Cell, runner);
         string directory = environment(FragmentsEvidence.Variable) is { Length: > 0 } named
@@ -55,6 +57,12 @@ public sealed class FragmentsDriver : IAsyncDisposable
         errors = new SpactlErrors(evidence, Console.Out);
         Run = new FragmentsRun(evidence, new ContinuityLog(stack.Cell, runner));
     }
+
+    /// <summary>What O2, O3, O4 and F-T5 wait through: <see cref="Task.Delay(TimeSpan, CancellationToken)"/> unless <see cref="FragmentsStack.Delay"/> is set.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; }
+
+    /// <summary>F-T5's spactl run and bucket: <see cref="PublishRaceSetup.Live"/>, spactl in this process over S3, unless <see cref="FragmentsStack.Bucket"/> is set.</summary>
+    internal PublishRaceBucket Bucket { get; }
 
     public FragmentsRun Run { get; }
 
@@ -68,7 +76,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
         FragmentsStack.SkipUnlessDeployed();
         DeployedPath path = FragmentsStack.Deployed.Value ?? new DeployedPath(DeployedStack.StartAsync, new ProcessCommandRunner());
         Func<string, string?> environment = FragmentsStack.Environment.Value ?? Environment.GetEnvironmentVariable;
-        return new FragmentsDriver(await path.Start(), path.Runner, environment);
+        return new FragmentsDriver(await path.Start(), path.Runner, environment, FragmentsStack.Delay.Value ?? Task.Delay, FragmentsStack.Bucket.Value ?? PublishRaceSetup.Live);
     }
 
     /// <summary>The control (#358 Q143): one raw request to the shell's <c>/healthz</c>, which must be found in exactly one gateway stream.</summary>
@@ -190,12 +198,15 @@ public sealed class FragmentsDriver : IAsyncDisposable
 
         LiveFragment fragment = (await Readers.LiveFragmentsAsync(Shell, ct)).FirstOrDefault(each => each.Apis.Count > 0)
             ?? throw new InvalidOperationException($"O3 refreshes a fragment's set through its API, and {Shell}'s live entry names no fragment with one.");
-        (SuccessorRecord record, IReadOnlyList<Step> steps) = await new SuccessorRace(new CellSessions(this)).RunAsync(fragment, attempt, ct);
+        (SuccessorRecord record, IReadOnlyList<Step> steps) = await Race.RunAsync(fragment, attempt, ct);
         return new Driven<SuccessorRecord>(await ContextAsync([], [], ct), steps, record);
     }
 
     /// <summary>O2's and O4's workloads over the cell's browser and tunnel.</summary>
-    public FragmentsWorkloads Workloads => new(stack.Cell, Readers.Runner, new CellSessions(this));
+    public FragmentsWorkloads Workloads => new(stack.Cell, Readers.Runner, new CellSessions(this)) { Delay = Delay };
+
+    /// <summary>O3's race over the same.</summary>
+    internal SuccessorRace Race => new(new CellSessions(this)) { Delay = Delay };
 
     /// <summary>
     /// One raw GET of O2 or O3 with the session's cookies. The step names no route: it is one request with a
@@ -271,9 +282,9 @@ public sealed class FragmentsDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// F-T5's drive (<see cref="PublishRaceDrive"/>) on the shell's first live fragment: spactl in this
-    /// process, over the cell's bucket through an S3 client whose statuses it reads, and the winner's URL
-    /// through the tunnel.
+    /// F-T5's drive (<see cref="PublishRaceDrive"/>) on the shell's first live fragment: a sign-in to the
+    /// shell, spactl in this process, over the cell's bucket through an S3 client whose statuses it reads, and
+    /// the winner's URL through the tunnel with that session's cookies.
     /// </summary>
     public async Task<Driven<PublishRaceRecord>> PublishRaceAsync(CancellationToken ct)
     {
@@ -281,12 +292,18 @@ public sealed class FragmentsDriver : IAsyncDisposable
         LiveFragment fragment = fragments.Count > 0
             ? fragments[0]
             : throw new InvalidOperationException($"F-T5 races one fragment's assets/ key, and {Shell}'s live entry names no fragment.");
+        (PublishRaceRecord record, IReadOnlyList<Step> steps) = await new PublishRaceDrive(RaceSetup()).RunAsync(Shell, fragment, Stamp(), ct);
+        return new Driven<PublishRaceRecord>(await ContextAsync([], [], ct), steps, record);
+    }
+
+    /// <summary>What F-T5 drives through, over this driver's sessions, raw client, <see cref="Bucket"/> and <see cref="Delay"/>.</summary>
+    internal PublishRaceSetup RaceSetup()
+    {
         S3Statuses statuses = new();
-        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = PublishRaceSetup.Live(stack.Cell, statuses, errors);
-        PublishRaceSetup setup = new(spactl, store, statuses, new HarnessAppUrl(stack.App(Shell).Origin), ReadAsync,
-            OutputsPath, PlatformConfig("F-T5 activates the winning release with spactl fragment activate"), stack.RegistryPropagation);
-        PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(Shell, fragment, Stamp(), ct);
-        return new Driven<PublishRaceRecord>(await ContextAsync([], [], ct), [], record);
+        (SpactlRun spactl, Platform.Abstractions.IObjectStore store) = Bucket(stack.Cell, statuses, errors);
+        return new(spactl, store, statuses, new HarnessAppUrl(stack.App(Shell).Origin), new CellSessions(this).SignInAsync, ReadAsync,
+            OutputsPath, PlatformConfig("F-T5 activates the winning release with spactl fragment activate"), stack.RegistryPropagation)
+        { Delay = Delay };
     }
 
     /// <summary>A name no earlier attempt used: the UTC second, as spactl's release names allow.</summary>
@@ -301,11 +318,15 @@ public sealed class FragmentsDriver : IAsyncDisposable
         ? named
         : throw new InvalidOperationException($"{why}, which needs {DeployedStack.PlatformConfigVariable}: the platform configuration the gateway runs with.");
 
-    /// <summary>One GET through the tunnel with a fresh <c>traceparent</c>, answering its status and body: an asset, which no gate asks fetch metadata of.</summary>
-    private async Task<(int Status, byte[] Body)> ReadAsync(Uri url, CancellationToken ct)
+    /// <summary>
+    /// One GET through the tunnel with a fresh <c>traceparent</c> and the session's cookies, answering its status and
+    /// body: an asset, which no gate asks fetch metadata of, and which the gateway serves to a session alone (ADR-0008).
+    /// </summary>
+    private async Task<(int Status, byte[] Body)> ReadAsync(Uri url, SessionCookies cookies, CancellationToken ct)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, url);
         request.Headers.TryAddWithoutValidation(ClientTrace.Header, ClientTrace.Fresh().Traceparent);
+        request.Headers.TryAddWithoutValidation("Cookie", cookies.Reveal());
         using HttpResponseMessage response = await stack.SendRawCancellableAsync(request, ct);
         return ((int)response.StatusCode, await response.Content.ReadAsByteArrayAsync(ct));
     }
@@ -433,6 +454,15 @@ public static class FragmentsStack
 
     /// <summary>A test's own way to AWS, which the skip test watches; unset everywhere else.</summary>
     internal static readonly AsyncLocal<DeployedPath?> Deployed = new();
+
+    /// <summary>
+    /// A rehearsal's own waits (#1937), in place of <see cref="Task.Delay(TimeSpan, CancellationToken)"/> in the
+    /// drives' workloads, races and polls; unset everywhere else, so a row on the cell waits as it asks to.
+    /// </summary>
+    internal static readonly AsyncLocal<Func<TimeSpan, CancellationToken, Task>?> Delay = new();
+
+    /// <summary>A rehearsal's own spactl run and bucket for F-T5 (#1937), in place of S3; unset everywhere else.</summary>
+    internal static readonly AsyncLocal<PublishRaceBucket?> Bucket = new();
 
     public static string SkipReason =>
         $"{StackSwitch.Variable} is unset or 'local': the fragments rows drive the deployed cell only, with {StackSwitch.Variable}=deployed";

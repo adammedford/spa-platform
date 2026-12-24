@@ -126,7 +126,8 @@ public sealed class PublishRaceTests : IDisposable
         Bucket bucket = new(seeStatuses ? statuses : new S3Statuses());
         Spactl spactl = new(lag) { Answer = answer };
         PublishRaceSetup setup = new(spactl.RunAsync, bucket, statuses, Shell,
-            async (url, ct) =>
+            (name, _) => Task.FromResult<(Step, SessionCookies?)>((new Step(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, 302), new SessionCookies("a=b"))),
+            async (url, _, ct) =>
             {
                 string file = url.AbsolutePath[$"/fragments/{Orders.FragmentId}/".Length..];
                 StoredObject? stored = await bucket.Inner.GetAsync($"{PublishRaceDrive.Namespace(AppId, Orders.FragmentId)}releases/{spactl.Active}/{file}", null, ct);
@@ -151,7 +152,7 @@ public sealed class PublishRaceTests : IDisposable
         // run claim before the second has started (it starts 300 ms late here), and fails the first assertion.
         (PublishRaceSetup setup, Bucket bucket, Spactl spactl) = World(TimeSpan.FromMilliseconds(300));
 
-        PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
 
         Assert.True(bucket.Claims.Min() >= spactl.Starts.Take(2).Max(), "a claim reached the bucket before both publishes had started");
         RowResult result = FragmentsObserver.PublishRaces(record);
@@ -184,7 +185,7 @@ public sealed class PublishRaceTests : IDisposable
         // Mutation: running the restore only after a work that answered (Restoring.RunAsync's catch dropped) leaves the
         // winner live here and fails the last assertion.
         (PublishRaceSetup setup, _, Spactl spactl) = World(TimeSpan.Zero);
-        PublishRaceSetup failing = setup with { Read = (_, _) => throw new HttpRequestException("the tunnel closed") };
+        PublishRaceSetup failing = setup with { Read = (_, _, _) => throw new HttpRequestException("the tunnel closed") };
 
         await Assert.ThrowsAsync<HttpRequestException>(() => new PublishRaceDrive(failing).RunAsync(AppId, Orders, "20261124120000", Ct));
 
@@ -209,7 +210,7 @@ public sealed class PublishRaceTests : IDisposable
         // Mutation: dropping the loser's read from PublishRaceDrive.RunAsync records the winner's digest here and passes.
         (PublishRaceSetup setup, Bucket bucket, _) = World(TimeSpan.Zero);
         setup = setup with { Store = new StrayLoser(bucket) };
-        PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
 
         Assert.Equal(Verdict.Failed, FragmentsObserver.PublishRaces(record).Verdict);
     }
@@ -221,7 +222,7 @@ public sealed class PublishRaceTests : IDisposable
         // record here, where S3's answer was never seen, and fails this test.
         (PublishRaceSetup setup, _, _) = World(TimeSpan.Zero, seeStatuses: false);
 
-        PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
 
         Assert.Contains(record.Variants.Single(each => each.Variant == "different").Runs, run => run is { Completed: false, RefusedWith: null });
         Assert.Equal(Verdict.NotProved, FragmentsObserver.PublishRaces(record).Verdict);
@@ -237,7 +238,7 @@ public sealed class PublishRaceTests : IDisposable
             args => args is ["fragment", "publish", _, _, _, string release, ..] && release == rival ? 1 : null);
         setup = setup with { Spactl = PublishRaceSetup.Stopping(setup.Spactl, kept.Errors), Barrier = TimeSpan.FromMilliseconds(100) };
 
-        PublishRaceRecord record = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
 
         PublishRace different = record.Variants.Single(each => each.Variant == "different");
         Assert.Null(different.Runs[0].Completed);
