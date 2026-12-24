@@ -93,7 +93,8 @@ public sealed class CspMergeTests
         return [.. policies];
     }
 
-    private static Dictionary<string, string[]> Policy(string header) =>
+    /// <summary>A policy's sources by directive, in the order sent.</summary>
+    internal static Dictionary<string, string[]> Policy(string header) =>
         header.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(directive => directive.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
