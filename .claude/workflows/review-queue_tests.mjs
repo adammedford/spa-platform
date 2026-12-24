@@ -5,7 +5,7 @@
 //
 // Runs review-queue.js end to end with agent, parallel, log and phase stubbed, and with gh stubbed
 // where the script reaches it: through the inventory agent, which serves canned pull requests as gh
-// would list them, each comment and review without its body, the body agents, which serve each body
+// would list them, each comment and review as the prompt's own jq prints it, without its body, the body agents, which serve each body
 // whole or as a check says (#1018) from the endpoint their prompt names, a 404 from any other (#1073), and the post agent, which records the comment it was asked to post instead of
 // posting it. A check that needs more of GitHub gives the run ghStub(): a store of posted comments
 // that outlives one run, a head that moves before posting, and a GitHub that cannot be reached at
@@ -19,7 +19,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -28,9 +28,16 @@ const top = path.resolve(here, '..', '..')
 
 const sha = (c) => c.repeat(40)
 // The path a body prompt's gh api line asks for, below repos/{owner}/{repo}/, or '' when it has none.
-const ghEndpoint = (prompt) => (/gh api repos\/\{owner\}\/\{repo\}\/(\S+?)`/.exec(prompt) || [])[1] || ''
-// The inventory's jq test for a body that may carry a record, as the script's RECORD_TEST spells it.
-const RECORD_TEXT = /Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)/
+const ghEndpoint = (prompt) => (/gh api repos\/\{owner\}\/\{repo\}\/(\S+) --jq /.exec(prompt) || [])[1] || ''
+// The URL a body prompt names as the comment or review to read.
+const bodyUrl = (prompt) => (/^1\. Read the (?:review|comment) at (\S+)$/m.exec(prompt) || [])[1] || ''
+// What jq prints for a program and an input, one parsed value a line. gh's --jq is gojq, which reads the
+// programs these prompts hold as jq does; CI and the morning's companion run jq too.
+const jqLines = (program, input) => {
+  const r = spawnSync('jq', ['-c', program], { input: JSON.stringify(input), encoding: 'utf8' })
+  if (r.error || r.status !== 0) throw new Error(`jq did not run ${program}: ${r.error ? r.error.message : r.stderr}`)
+  return r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l))
+}
 const FORK = sha('b')
 // What the launch agent reports by default (#687): repo's script is origin/main's, on a clean main.
 const LAUNCH_OK = { baseTip: sha('c'), differs: false, branch: 'main', behind: 0, trackedChanges: false, scriptEdited: false, error: '' }
@@ -132,28 +139,27 @@ function run(scriptArgs, served, behave = {}) {
   // The comments and reviews the inventories served, by the id each is given (#1018): an entry keeps
   // the one id across the run, as a GitHub comment does.
   const ids = new Map()
-  const byId = new Map()
   const servedAt = new Map()   // id -> the one endpoint that serves it, as ghEndpoint below reads a prompt
   const bodyReads = new Map()  // a body's URL -> how many body agents read it (#1423)
   const messageReads = new Map()  // a commit's sha -> how many message agents read it (#1522)
-  const projected = (trim, at) => (e) => {
-    if (!ids.has(e)) { ids.set(e, ids.size + 1); byId.set(ids.get(e), e) }
-    servedAt.set(ids.get(e), `${at}/${ids.get(e)}`)
-    const { body, ...rest } = e
-    return { ...rest, id: ids.get(e), length: Array.from((body || '').replace(trim, '')).length, record: RECORD_TEXT.test(body || '') }
-  }
-  // What one list's --jq in the inventory prompt strips before it counts (#1072): the stub projects
-  // with the class the script asks jq to use, so it holds no copy of its own that could agree with
-  // one side while the other drifts. The prompt's \t, \r and \n mean the same in jq and in RegExp:
-  // a jq regex is a jq string read by Oniguruma (https://jqlang.org/manual/v1.7/#regular-expressions),
-  // so each is one character there as here. The companion does not call jq, so this rests on that.
-  const jqTrim = (prompt, list) => {
-    const m = new RegExp(`/${list} --jq '[^']*sub\\("([^"]+)"; ""\\)`).exec(prompt)
-    if (!m) throw new Error(`the inventory prompt's ${list} --jq has no sub(...; "") to count a body's length by`)
-    return new RegExp(m[1])
+  const byUrl = new Map()
+  // One list as the inventory prompt's own --jq prints it, run by jq on the entries as gh serves them, so
+  // the stub holds no copy of the program that could agree with one side while the other drifts.
+  // behave.index: { [url]: a function of an entry, for an inventory that returns another }.
+  const projected = (prompt, list, at, entries) => {
+    const m = new RegExp(`/${list} --jq '([^']*)'`).exec(prompt)
+    if (!m) throw new Error(`the inventory prompt's ${list} has no --jq`)
+    if (!entries.length) return []
+    const served = entries.map((e) => {
+      if (!ids.has(e)) ids.set(e, ids.size + 1)
+      byUrl.set(e.html_url, e)
+      servedAt.set(ids.get(e), `${at}/${ids.get(e)}`)
+      return { ...e, id: ids.get(e) }
+    })
+    return jqLines(m[1], served).map((e) => ((behave.index || {})[e.html_url] || ((x) => x))(e))
   }
   // What the inventory prompt asks of the commit messages: the class its jq strips before it counts
-  // one, read from the prompt as jqTrim reads a list's, and the sum of lengths past which the
+  // one, read from the prompt, and the sum of lengths past which the
   // inventory returns no message.
   const messageRule = (prompt) => {
     const trim = /--format=%B "\$s" \| jq -Rs 'sub\("([^"]+)"; ""\) \| length'/.exec(prompt)
@@ -199,16 +205,17 @@ function run(scriptArgs, served, behave = {}) {
       return behave.queue === 'null' ? null : (behave.queue || { baseTip: sha('c'), prs: [], error: '' })
     }
     if (kind === 'inventory' && opts.label.split(':')[2] === 'body') {
-      // A body agent (#1018): the one comment or review its label names by id, its body as gh serves
-      // it, or what behave.bodies says of its URL: 'null' for an agent that dies returning nothing,
-      // { throws } for one that dies throwing that value, whose message the harness wrote and so need
-      // not name the URL (#1076), a function of the body for the body it returns instead, or { error }
-      // for a gh it cannot reach, with the whole body beside it when whole is true, or the stand-in
-      // beside it when standIn is given (#1522). An array says one
-      // of those per read of that body, in the order the agents ran, its last entry for every read
-      // past its end (#1423); bodyReads counts the reads of each URL.
-      const e = byId.get(Number(opts.label.split(':')[3]))
-      if (!e) throw new Error(`a body agent for an id the inventory never gave: ${opts.label}`)
+      // A body agent (#1018): the one comment or review its prompt names by URL, as an item of the
+      // verified read (#1694), its text as gh serves it, or what behave.bodies says of its URL: 'null' for
+      // an agent that dies returning nothing, { throws } for one that dies throwing that value, whose
+      // message the harness wrote and so need not name the URL (#1076), a function of the body for the
+      // text it returns instead, { error } for a gh it cannot reach, with the whole body beside it when
+      // whole is true, or the stand-in beside it when standIn is given (#1522), 'empty' for a return of no
+      // item and no error, 'leftout' for one holding only a key nobody asked for, or 'stranger' for that
+      // key beside the body. An array says one of those per read of that body, in the order the agents
+      // ran, its last entry for every read past its end (#1423); bodyReads counts the reads of each URL.
+      const e = byUrl.get(bodyUrl(prompt))
+      if (!e) throw new Error(`a body agent for a URL the inventory never gave: ${opts.label} ${bodyUrl(prompt)}`)
       bodyReads.set(e.html_url, (bodyReads.get(e.html_url) || 0) + 1)
       const said = (behave.bodies || {})[e.html_url]
       const b = Array.isArray(said) ? said[Math.min(bodyReads.get(e.html_url), said.length) - 1] : said
@@ -219,9 +226,13 @@ function run(scriptArgs, served, behave = {}) {
       // on 2026-11-07 against #76 and #1021, and the two pages are
       // https://docs.github.com/rest/pulls/reviews#get-a-review-for-a-pull-request and
       // https://docs.github.com/rest/issues/comments#get-an-issue-comment.
-      if (ghEndpoint(prompt) !== servedAt.get(ids.get(e))) return { body: '', error: 'gh: Not Found (HTTP 404)' }
-      if (b && b.error) return { body: b.whole ? e.body : (b.standIn ?? ''), error: b.error }
-      return { body: typeof b === 'function' ? b(e.body) : e.body, error: '' }
+      if (ghEndpoint(prompt) !== servedAt.get(ids.get(e))) return { items: [], error: 'gh: Not Found (HTTP 404)' }
+      const item = (text) => ({ key: e.html_url, text })
+      const stranger = { key: 'https://github.com/o/r/pull/1#issuecomment-0', text: e.body }
+      if (b && b.error) return { items: b.whole ? [item(e.body)] : b.standIn === undefined ? [] : [item(b.standIn)], error: b.error }
+      if (b === 'empty') return { items: [], error: '' }
+      if (b === 'leftout') return { items: [stranger], error: '' }
+      return { items: [...(b === 'stranger' ? [stranger] : []), item(typeof b === 'function' ? b(e.body) : e.body)], error: '' }
     }
     if (kind === 'inventory' && opts.label.split(':')[2] === 'messages') {
       // A message agent: the commits its prompt lists, each with its message as the pull request
@@ -257,9 +268,6 @@ function run(scriptArgs, served, behave = {}) {
       // The store is read when the inventory runs, as gh would serve it; serveStore false is a resumed
       // run whose inventory was replayed from before the post.
       const comments = gh && gh.serveStore !== false ? [...inv.comments, ...gh.store.filter((c) => c.n === Number(n)).map((c) => c.entry)] : inv.comments
-      // Each entry as the inventory's jq projection prints it (#1018): no body, its length in code
-      // points, as jq's length counts a string, once what that list's --jq strips is removed (#1030,
-      // #1072), and whether the record's text is anywhere in it.
       // Each commit message as the prompt's loop prints it, its length counted once what the jq
       // strips is removed, and its text only when the lengths sum to no more than the prompt allows.
       // behave.inventoryMessages: a function of those entries, for an inventory that returns others.
@@ -267,7 +275,7 @@ function run(scriptArgs, served, behave = {}) {
       const counted = (inv.commitMessages || []).map((c) => ({ ...c, length: Array.from((c.message || '').replace(rule.trim, '')).length }))
       const over = counted.reduce((sum, c) => sum + c.length, 0) > rule.most
       const commitMessages = over ? counted.map((c) => ({ ...c, message: '' })) : counted
-      return { ...inv, commitMessages: behave.inventoryMessages ? behave.inventoryMessages(commitMessages) : commitMessages, comments: comments.map(projected(jqTrim(prompt, 'comments'), 'issues/comments')), reviews: (inv.reviews || []).map(projected(jqTrim(prompt, 'reviews'), `pulls/${n}/reviews`)) }
+      return { ...inv, commitMessages: behave.inventoryMessages ? behave.inventoryMessages(commitMessages) : commitMessages, comments: projected(prompt, 'comments', 'issues/comments', comments), reviews: projected(prompt, 'reviews', `pulls/${n}/reviews`, inv.reviews || []) }
     }
     if (kind === 'range') {
       const r = (behave.range || {})[n]
@@ -2574,9 +2582,9 @@ try {
 
   // #796's history (#1018): six record comments of 11 to 21 KB, which the inventory agent would not
   // copy into one return. On 2026-11-04 it returned stand-ins for bodies 2 to 6 and the review failed
-  // at inventory, twice. The inventory now reports each entry's length and whether it carries a record,
+  // at inventory, twice. The inventory now reports each entry's bytes, tail and whether it carries a record,
   // and each record-bearing body comes back from an agent of its own. Each body here runs about 20 KB,
-  // ends in an astral character as a posted comment does, and holds a record of an earlier head, two
+  // ends in an astral character as a posted comment does, holds others that are not ASCII, and holds a record of an earlier head, two
   // follow-up rows and two did-not-fail mutation rows; the latest record holds. Every record, row and
   // held test must reach the parsers, through one body agent per record and none for the human's
   // comment or the approval beside them.
@@ -2585,7 +2593,7 @@ try {
   const U796 = (i) => `https://github.com/adammedford/spa-platform/pull/796#issuecomment-66${i}`
   const OLD796 = ['1', '2', '3', '4', '5', 'e'].map((c) => sha(c))
   const body796 = (i) => [
-    `## Review of ${OLD796[i]}`, '',
+    `## Réview \u{1F50E} of ${OLD796[i]}`, '',
     ...Array.from({ length: 160 }, (_, k) => `Finding ${i}.${k}: the axis read the diff and the guide, and what it found stands as written in this paragraph of the record.`), '',
     '## Follow-ups', '', '| Finding | Axis | Where | First carried by |', '| --- | --- | --- | --- |',
     `| Follow-up ${i}a carried by record ${i} | Standards | src/a${i}.cs | this record |`,
@@ -2619,11 +2627,11 @@ try {
     if (missing.length) fail(`#796's shape: mutationTableOf lost the held row(s) ${missing.join(', ')}; mutated ${JSON.stringify(mutated)}`)
     for (const b of bodies) {
       const p = env.prompts[b] || ''
-      const id = b.split(':')[3]
-      for (const w of [`gh api repos/{owner}/{repo}/issues/comments/${id}`, `OUTPUT FILE: ${env.repo}/.scratch/review-queue/log/2026-10-21/pr-796/body-${id}.json`]) if (!p.includes(w)) fail(`#796's shape: the body prompt ${b} lacks ${JSON.stringify(w)}`)
+      const id = ghEndpoint(p).split('/').pop()
+      for (const w of [`gh api repos/{owner}/{repo}/issues/comments/${id} --jq `, `OUTPUT FILE: ${env.repo}/.scratch/review-queue/log/2026-10-21/pr-796/body-${id}.json`]) if (!p.includes(w)) fail(`#796's shape: the body prompt ${b} lacks ${JSON.stringify(w)}`)
     }
     const inv = env.prompts['inventory:796'] || ''
-    if (/Copy bodies byte for byte/.test(inv) || !inv.includes('length: (.body // "" | sub("[ \\t\\r\\n]+$"; "") | length)') || !inv.includes('test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)")')) fail('#796\'s shape: the inventory prompt still asks for the bodies, or not for each entry\'s length and record flag through jq')
+    if (/Copy bodies byte for byte/.test(inv) || !inv.includes('test("Reviewed [0-9a-f]{40} against [0-9a-f]{40}: (merge|hold)")')) fail('#796\'s shape: the inventory prompt still asks for the bodies, or not for each entry\'s record flag through jq')
   }
 
   // A body that comes back other than whole fails the review at the inventory (#1018), with a stage
@@ -2679,11 +2687,11 @@ try {
     }
   }
 
-  // A body whose return differs from it only in whitespace at its end is whole (#1030): on 2026-11-05
+  // A body whose return differs from it only in newlines at its end is whole (#1030): on 2026-11-05
   // one of #796's body agents returned a record without its final newline, which its file kept, and
-  // the review failed at the inventory. No parser reads that whitespace, so a body returned whole with
-  // its final newline (the count the inventory gives leaves it out), without it, or with one added, is
-  // read, and its record, follow-up rows and held mutation rows reach the parsers as from the whole
+  // the review failed at the inventory. The index counts those newlines, and the verified read sets a
+  // returned body's to that count (#1694 Q1), so a body returned whole with its final newline, without
+  // it, or with one added, is read once, and its record, follow-up rows and held mutation rows reach the parsers as from the whole
   // body. The target here ends in a newline, as the live records on #796 do.
   checks++
   {
@@ -2700,6 +2708,7 @@ try {
       env = run({ prs: [796], maxMutationsPerPr: 20 }, SERVED_NL, { followUps: { 796: CARRIED796 }, bodies: { [target]: b } })
       result = await execute(env)
       const r = resultOf(796, result)
+      if (env.bodyReads.get(target) !== 1) fail(`a body returned ${what}: read ${env.bodyReads.get(target)} time(s), expected 1, since the index's count restores it`)
       if (r.outcome !== 'recorded') fail(`a body returned ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
       if ((r.earlierRecords || []).length !== RECORDS796.length) fail(`a body returned ${what}: ${(r.earlierRecords || []).length} earlier record(s) read, expected ${RECORDS796.length}`)
       const want = CARRIED796.map((f, k) => ({ axis: f.axis, title: f.title, where: f.where, firstCarried: RECORDS796[Math.floor(k / 2)].html_url, failsOn: f.failsOn }))
@@ -2737,10 +2746,10 @@ try {
       const mutated = env.mutations.filter((m) => m.n === 796).map((m) => m.test)
       const missing = HELD796.filter((t) => !mutated.includes(t))
       if (missing.length) fail(`#1423 a body read ${what}: mutationTableOf lost the held row(s) ${missing.join(', ')}`)
-      const again = env.calls.filter((c) => /^inventory:796:body:\d+:read-2$/.test(c))
+      const again = env.calls.filter((c) => /^inventory:796:body:\d+-retry1$/.test(c))
       if (again.length !== 1) fail(`#1423 a body read ${what}: second-read agents ${JSON.stringify(again)}, expected one`)
-      const id = (again[0] || '').split(':')[3]
       const p = env.prompts[again[0]] || ''
+      const id = ghEndpoint(p).split('/').pop()
       if (!p.includes(`OUTPUT FILE: ${env.repo}/.scratch/review-queue/log/2026-10-21/pr-796/body-${id}-read-2.json`) || !p.includes('This is read 2')) fail(`#1423 a body read ${what}: the second read's prompt names no file of its own or does not say it is read 2`)
     }
     const never = { 'short every time': short, 'long every time': long, 'short, long, short': [short, long, short] }
@@ -2776,9 +2785,9 @@ try {
       const r = resultOf(796, result)
       if (r.outcome !== 'recorded') fail(`#1522 a body whose first read returns ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
       if (env.bodyReads.get(target) !== 2) fail(`#1522 a body whose first read returns ${what}: read ${env.bodyReads.get(target)} time(s), expected 2`)
-      const again = env.calls.filter((c) => /^inventory:796:body:\d+:read-2$/.test(c))
+      const again = env.calls.filter((c) => /^inventory:796:body:\d+-retry1$/.test(c))
       const p = env.prompts[again[0]] || ''
-      if (again.length !== 1 || !p.includes('This is read 2') || /ran (null|undefined|NaN|\d+) characters/.test(p)) fail(`#1522 a body whose first read returns ${what}: second-read agents ${JSON.stringify(again)}, expected one whose prompt says it is read 2 and names no count of a copy`)
+      if (again.length !== 1 || !p.includes('This is read 2') || /\d+ bytes returned/.test(p)) fail(`#1522 a body whose first read returns ${what}: second-read agents ${JSON.stringify(again)}, expected one whose prompt says it is read 2 and names no count of a copy`)
     }
     env = run({ prs: [796], maxMutationsPerPr: 20 }, SERVED796, { followUps: { 796: CARRIED796 }, bodies: { [target]: [{ error: 'PLACEHOLDER', standIn: 'FILE' }, { error: 'gh: HTTP 502' }] } })
     result = await execute(env)
@@ -2790,18 +2799,15 @@ try {
     if (after.length || env.posted.length) fail(`#1522 a body that errors on every read: ${after.join(', ') || 'nothing'} ran after the inventory and ${env.posted.length} comment(s) were posted, expected none`)
   }
 
-  // The script's trim, and the jq on each of the inventory's two lists, strip one class of characters
-  // (#1072): spaces, tabs, carriage returns and newlines, in any run, and nothing else. The tails below
-  // are that class written down here, and each reaches the script as a body ending in it, so the class
-  // is held by what a review does and not by how the source spells it. A body returned whole is read
-  // whatever its tail, on a comment and on a COMMENTED review, only while the script's count and that
-  // list's --jq count (the stub projects with the prompt's own class) strip the same: either side
-  // losing or gaining a character fails it. A body returned without its tail then says which side of
-  // the class the tail is on, which holds the case where every copy drifted together.
+  // Of the whitespace a body ends in, the index's count gives back newlines and nothing else (#1072, narrowed
+  // by #1694 Q1). Each tail below reaches the script as a body ending in it, on a comment and on a COMMENTED
+  // review, since each list has a --jq of its own. A body returned whole is read once whatever its tail. One
+  // returned without its tail is read once when the tail is newlines; any other is a fault, read again and
+  // taken from a whole second read, and one that never comes back whole fails the review naming its URL.
   checks++
   {
-    const STRIPPED = [' ', '\t', '\r', '\n', ' \t\r\n']
-    const KEPT = ['\f', '\v', '\u00a0', '\u2028', '\ufeff']
+    const RESTORED = ['\n', '\n\n']
+    const FAULTS = [' ', '\t', '\r', ' \n', '\r\n', ' \t\r\n', '\f', '\v', '\u00a0', '\u2028', '\ufeff']
     const last = RECORDS796.length - 1
     const earlier = RECORDS796.slice(0, last)
     const url = RECORDS796[last].html_url
@@ -2815,15 +2821,124 @@ try {
       env = run({ prs: [796], maxMutationsPerPr: 20 }, servedWith(tail, onReview), { followUps: { 796: CARRIED796 }, bodies: { [url]: returned } })
       return resultOf(796, await execute(env))
     }
-    for (const tail of [...STRIPPED, ...KEPT]) {
+    const whole = (b) => b
+    for (const tail of [...RESTORED, ...FAULTS]) {
+      const cutTail = (b) => b.slice(0, -tail.length)
+      const reads = RESTORED.includes(tail) ? 1 : 2
       for (const onReview of [false, true]) {
-        const r = await reviewed(tail, onReview, (b) => b)
-        if (r.outcome !== 'recorded' || (r.earlierRecords || []).length !== RECORDS796.length) fail(`a body ending in ${JSON.stringify(tail)} on a ${onReview ? 'review' : 'comment'}, returned whole: outcome ${r.outcome} at ${JSON.stringify(r.stage)} with ${(r.earlierRecords || []).length} earlier record(s), expected recorded with ${RECORDS796.length}: the script's trim and that list's --jq strip different characters`)
+        const on = `a body ending in ${JSON.stringify(tail)} on a ${onReview ? 'review' : 'comment'}`
+        let r = await reviewed(tail, onReview, whole)
+        if (r.outcome !== 'recorded' || (r.earlierRecords || []).length !== RECORDS796.length || env.bodyReads.get(url) !== 1) fail(`${on}, returned whole: outcome ${r.outcome} at ${JSON.stringify(r.stage)} after ${env.bodyReads.get(url)} read(s), expected recorded after 1`)
+        r = await reviewed(tail, onReview, [cutTail, whole])
+        if (r.outcome !== 'recorded' || env.bodyReads.get(url) !== reads) fail(`${on}, returned without it and then whole: outcome ${r.outcome} at ${JSON.stringify(r.stage)} after ${env.bodyReads.get(url)} read(s), expected recorded after ${reads}`)
       }
-      const r = await reviewed(tail, false, (b) => b.slice(0, -tail.length))
-      if (STRIPPED.includes(tail) && r.outcome !== 'recorded') fail(`a body returned without its tail ${JSON.stringify(tail)}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded, since the class strips it`)
-      if (KEPT.includes(tail) && (r.outcome !== 'failed' || !String(r.stage).startsWith('inventory: ') || !String(r.stage).includes(url))) fail(`a body returned without its tail ${JSON.stringify(tail)}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at the inventory naming ${url}, since the class keeps it`)
+      if (RESTORED.includes(tail)) continue
+      const r = await reviewed(tail, false, cutTail)
+      if (r.outcome !== 'failed' || !String(r.stage).startsWith('inventory: ') || !String(r.stage).includes(url) || env.bodyReads.get(url) !== 3) fail(`a body returned without its tail ${JSON.stringify(tail)} every time: outcome ${r.outcome} at ${JSON.stringify(r.stage)} after ${env.bodyReads.get(url)} read(s), expected failed at the inventory naming ${url} after 3`)
     }
+  }
+
+  // The verified read's fault table (#1694), played through whole runs for the record bodies, its one
+  // caller here. Each row bends the first read of one body, and a whole second read is reviewed, that body
+  // read twice and the other five once. The same row on every read fails the review at the inventory after
+  // three reads, naming the body and its last fault, with nothing run or posted after. A row with no fault
+  // is taken from the first read. The body ends in a space and two newlines.
+  checks++
+  {
+    const target = { ...RECORDS796[3], body: `${RECORDS796[3].body} \n\n` }
+    const url = target.html_url
+    const served = { 796: { ...SERVED796[796], comments: [HUMAN796, ...RECORDS796.map((x, i) => (i === 3 ? target : x))] } }
+    const size = Buffer.byteLength(target.body, 'utf8')
+    const COUNT = /^\d+ bytes returned, (\d+ with its trailing newlines set to the index's 2, )?(\d+) in the index$/
+    const HEAD = /^its first characters differ from the index$/
+    const swap = (from, to) => (b) => { if (!b.includes(from)) fail(`#1694: the fault table's body holds no ${JSON.stringify(from)}`); return b.replace(from, to) }
+    // [row, the answer, the last fault named on every read, or null for no fault]
+    const ROWS = [
+      ['nothing', 'null', /^returned nothing$/],
+      ['a throw', { throws: new Error('the session ended') }, /^threw: the session ended$/],
+      ['an error', { error: 'HTTP 502 from gh' }, /^returned an error: HTTP 502 from gh$/],
+      ['the whole body beside an error', { error: 'the copy is in doubt', whole: true }, /^returned an error: the copy is in doubt$/],
+      ['empty but well-formed', 'empty', /^returned no item and no error$/],
+      ['the key left out, another in its place', 'leftout', /^was left out of the return$/],
+      ['a stand-in for the text', () => 'FILE', COUNT],
+      ['a short text', (b) => b.slice(0, 9000), COUNT],
+      ['a long text', (b) => `${b}xxxxxx`, COUNT],
+      ['a dropped trailing space', (b) => b.replace(/ (\n*)$/, '$1'), COUNT],
+      // The same number of code points, and other bytes: an ASCII letter for an astral character.
+      ['a character of other bytes', swap('\u{1F916}', 'x'), COUNT],
+      // The same bytes, and other first characters.
+      ['other first characters', swap('## R', '## Q'), HEAD],
+      ['a key not asked for beside it', 'stranger', null],
+      ['a short tail', (b) => b.replace(/\n+$/, ''), null],
+    ]
+    const others = () => RECORDS796.filter((x) => x.html_url !== url).map((x) => env.bodyReads.get(x.html_url))
+    const reviewed = async (answers, more = {}) => {
+      env = run({ prs: [796], maxMutationsPerPr: 20 }, served, { followUps: { 796: CARRIED796 }, bodies: { [url]: answers }, ...more })
+      return resultOf(796, await execute(env))
+    }
+    // The faults the stage names, each body's after its URL.
+    const faultOf = (r, u) => (new RegExp(`the body of ${u.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')} was not read whole: (.*?), on the last of 3 reads(?=;)`).exec(String(r.stage)) || [])[1] || ''
+    const stoppedAt = (r) => r.outcome === 'failed' && String(r.stage).startsWith('inventory: ') && !env.posted.length && !env.calls.some((c) => !c.startsWith('inventory:') && c !== 'launch')
+    for (const [row, answer, named] of ROWS) {
+      const once = await reviewed([answer, (b) => b])
+      if (once.outcome !== 'recorded' || (once.earlierRecords || []).length !== 6 || (once.followUps || []).length !== 12) fail(`#1694 ${row}, on the first read: outcome ${once.outcome} at ${JSON.stringify(once.stage)} with ${(once.earlierRecords || []).length} record(s) and ${(once.followUps || []).length} follow-up(s), expected recorded with 6 and 12`)
+      if (env.bodyReads.get(url) !== (named ? 2 : 1) || others().some((k) => k !== 1)) fail(`#1694 ${row}, on the first read: the body was read ${env.bodyReads.get(url)} time(s) and the others ${others().join(', ')}, expected ${named ? 2 : 1} and once each`)
+      if (!named) continue
+      const always = await reviewed(answer)
+      if (!stoppedAt(always)) fail(`#1694 ${row}, on every read: outcome ${always.outcome} at ${JSON.stringify(always.stage)}, expected failed at the inventory with nothing run or posted after`)
+      const fault = faultOf(always, url)
+      if (!named.test(fault) || (named === COUNT && Number(COUNT.exec(fault)[2]) !== size)) fail(`#1694 ${row}, on every read: the stage does not name ${url} with its last fault and its ${size} bytes: ${JSON.stringify(always.stage)}`)
+      if (env.bodyReads.get(url) !== 3 || others().some((k) => k !== 1)) fail(`#1694 ${row}, on every read: the body was read ${env.bodyReads.get(url)} time(s) and the others ${others().join(', ')}, expected 3 and once each`)
+    }
+    // Two bodies unread are each named with their own last fault.
+    {
+      const second = RECORDS796[5].html_url
+      const r = await reviewed('null', { bodies: { [url]: 'empty', [second]: [() => 'FILE', 'null'] } })
+      if (!stoppedAt(r) || faultOf(r, url) !== 'returned no item and no error' || faultOf(r, second) !== 'returned nothing') fail(`#1694: two bodies unread are not each named with their last fault: ${JSON.stringify(r.stage)}`)
+    }
+    // An index entry no reader could be held to stops the review before any body is read: bytes or a tail
+    // that is no count from 0 to the bytes, or no first characters beside a record flag.
+    for (const [what, bend] of Object.entries({
+      'no bytes': (e) => { const { bytes: _, ...rest } = e; return rest },
+      'a negative tail': (e) => ({ ...e, tail: -1 }),
+      'a tail past its bytes': (e) => ({ ...e, tail: e.bytes + 1 }),
+      'no first characters': (e) => ({ ...e, head: '' }),
+      'no id': (e) => ({ ...e, id: 0 }),
+    })) {
+      const r = await reviewed((b) => b, { index: { [url]: bend } })
+      if (!stoppedAt(r) || !String(r.stage).includes(url) || env.bodyReads.size) fail(`#1694 an index entry with ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)} after ${env.bodyReads.size} bod(ies) read, expected failed at the inventory naming ${url} with none read`)
+    }
+  }
+
+  // What the inventory's two --jq programs and the body prompt's print, run by jq on GitHub's own shape:
+  // bytes counted in UTF-8 and not in characters, the newlines at the end and no other whitespace, the
+  // record flag, and the first 200 characters of a flagged body alone, an astral character counted once.
+  // A body of null, as GitHub gives an empty review's, is an empty one.
+  checks++
+  {
+    env = run({ prs: [796], maxMutationsPerPr: 20 }, SERVED796, { followUps: { 796: CARRIED796 } })
+    await execute(env)
+    const LINE = `Reviewed ${sha('1')} against ${sha('2')}: hold`   // 104 characters
+    const flagged = `\u00e9\u{1F916}${'x'.repeat(300)}\n${LINE} \n\n`
+    const from = [flagged, 'Plain \u00e9.\r\n', null, '\n\n'].map((body, i) => ({ id: i + 1, html_url: `u${i + 1}`, author_association: 'OWNER', state: 'COMMENTED', created_at: 'c', submitted_at: 's', body, user: { login: 'someone' } }))
+    const wants = [
+      { bytes: 2 + 4 + 300 + 1 + 104 + 3, tail: 2, record: true, head: `\u00e9\u{1F916}${'x'.repeat(198)}` },
+      { bytes: 11, tail: 1, record: false, head: '' },
+      { bytes: 0, tail: 0, record: false, head: '' },
+      { bytes: 2, tail: 2, record: false, head: '' },
+    ]
+    const programOf = (prompt, at) => (new RegExp(`${at} --jq '([^']*)'`).exec(prompt) || [])[1] || 'empty'
+    const inv = env.prompts['inventory:796'] || ''
+    for (const [list, at, only] of [['comments', 'issues/796/comments', { created_at: 'c' }], ['reviews', 'pulls/796/reviews', { state: 'COMMENTED', submitted_at: 's' }]]) {
+      const printed = jqLines(programOf(inv, at), from)
+      const keyed = (o) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)))
+      wants.forEach((w, i) => {
+        const want = { id: i + 1, author_association: 'OWNER', html_url: `u${i + 1}`, ...only, ...w }
+        if (printed.length !== wants.length || keyed(printed[i]) !== keyed(want)) fail(`#1694: the inventory's ${list} --jq prints ${JSON.stringify(printed[i])}, expected ${JSON.stringify(want)}`)
+      })
+    }
+    const items = jqLines(programOf(env.prompts['inventory:796:body:1'] || '', 'issues/comments/\\d+'), from[0])
+    if (JSON.stringify(items) !== JSON.stringify([[{ key: 'u1', text: flagged }]])) fail(`#1694: the body prompt's --jq prints ${JSON.stringify(items)}, expected the one item with its URL and whole body`)
   }
 
   // Who a record is read from, and where (#1073). A body agent runs for a record on a comment or a
@@ -3080,10 +3195,17 @@ try {
       if (after.length || env.posted.length) fail(`a message with ${what}: ${after.join(', ') || 'nothing'} ran after the inventory and ${env.posted.length} comment(s) were posted, expected none`)
       if (r.recordUrl || r.verdict) fail(`a message with ${what}: verdict ${JSON.stringify(r.verdict)} with record ${JSON.stringify(r.recordUrl)}, expected none`)
     }
-    // A message whose return differs only in the whitespace at its end is whole, as a body's is (#1030).
-    env = run({ prs: [1175] }, served1175(), { messages: { [target]: (m) => m.replace(/[ \t\r\n]+$/, '') } })
-    const r = resultOf(1175, await execute(env))
-    if (r.outcome !== 'recorded') fail(`a message returned without its final newline: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
+    // A message whose return differs only in the whitespace at its end is whole (#1030): spaces, tabs,
+    // carriage returns and newlines, and nothing else (#1072). The tails are that class written down here,
+    // so it is held by what a review does and not by how the script's trim or the inventory's jq spells it.
+    for (const [tail, kept] of [['\n', false], [' ', false], ['\t', false], ['\r', false], [' \t\r\n', false], ['\f', true], ['\v', true], ['\u00a0', true], ['\u2028', true], ['\ufeff', true]]) {
+      const tailed = MESSAGES1175.map((c) => (c.sha === target ? { ...c, message: c.message.trimEnd() + tail } : c))
+      for (const [how, answer, want] of [['whole', (m) => m, 'recorded'], ['without it', (m) => m.slice(0, -tail.length), kept ? 'failed' : 'recorded']]) {
+        env = run({ prs: [1175] }, served1175(tailed), { messages: { [target]: answer } })
+        const r = resultOf(1175, await execute(env))
+        if (r.outcome !== want || (want === 'failed' && !String(r.stage).includes(target))) fail(`a message ending in ${JSON.stringify(tail)} returned ${how}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected ${want}`)
+      }
+    }
   }
 
   // A batch whose agent returns a stand-in is read again by a fresh agent (#1522). On 2026-11-24 the
