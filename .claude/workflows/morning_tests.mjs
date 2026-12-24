@@ -20,6 +20,12 @@
 // schema the script passed, so a fixture that drifts from the script's schemas fails here rather
 // than at a launch. Exits 0 when every check holds, 1 when one fails (each failure printed), 2 when
 // the script cannot run. Its last line is its verdict.
+//
+// Checkout inputs: .claude/workflows/review-queue.js
+//
+// That line names the script the twin check (18a) reads beside this one's own (#1694 Q6). tools/check.sh
+// matches such a line only for a companion under tools/ or .github/; this one it runs, with every
+// workflow companion, on any change under .claude/workflows/ (#276), which check 18a holds for that file.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -2523,6 +2529,56 @@ try {
     }
     const fn = (src) => (/^const followUpsOf = [\s\S]*?\n}\n/m.exec(src) || [''])[0]
     if (!fn(mine) || fn(mine) !== fn(theirs)) fail('the grammar: morning.js\'s followUpsOf is not review-queue.js\'s')
+  }
+
+  // 18a. The shared sections are twins (#1694): each is found by its heading and compared whole, the heading
+  //      and every line up to the next section's, as text. A script imports nothing (ADR-0026 decision 4),
+  //      so each carries a copy, and a lesson one learns fails here until the other carries it. A section
+  //      either script lacks fails too, so a renamed heading cannot leave two absences equal.
+  checks++
+  {
+    const SHARED = ['the verified read (#1694)']
+    const sharedOf = (src, heading) => {
+      const lines = src.split('\n')
+      const at = lines.findIndex((l) => /^\/\/ -{10,} /.test(l) && l.replace(/^\/\/ -+ /, '') === heading)
+      if (at < 0) return null
+      const next = lines.findIndex((l, i) => i > at && /^\/\/ -{10,} /.test(l))
+      return lines.slice(at, next < 0 ? lines.length : next).join('\n')
+    }
+    const twinFaults = (mine, theirs) => SHARED.flatMap((heading) => {
+      const [a, b] = [sharedOf(mine, heading), sharedOf(theirs, heading)]
+      const lacks = [[a, 'morning.js'], [b, 'review-queue.js']].filter(([s]) => s === null).map(([, name]) => `${name} has no section "${heading}"`)
+      if (lacks.length || a === b) return lacks
+      const [x, y] = [a.split('\n'), b.split('\n')]
+      const i = x.findIndex((l, k) => l !== y[k])
+      const k = i < 0 ? x.length : i
+      return [`the section "${heading}" differs at its line ${k + 1}: morning.js has ${JSON.stringify(x[k])}, review-queue.js ${JSON.stringify(y[k])}`]
+    })
+    const mine = fs.readFileSync(scriptPath, 'utf8')
+    const theirs = fs.readFileSync(path.join(here, 'review-queue.js'), 'utf8')
+    for (const f of twinFaults(mine, theirs)) fail(`the twin check: ${f}`)
+    // The check can fail: on a copy of either script with one character of a section changed, at its first
+    // line of code and at its last, and on a copy with the section removed, from one script or from both.
+    for (const heading of SHARED) {
+      const section = sharedOf(theirs, heading)
+      if (!section) continue
+      const bend = (src, from) => { const i = src.indexOf(section) + section.indexOf(from); return `${src.slice(0, i)}~${src.slice(i + 1)}` }
+      const lastLine = section.trimEnd().split('\n').pop()
+      const bentLast = (src) => { const i = src.indexOf(section) + section.trimEnd().length - lastLine.length; return `${src.slice(0, i)}~${src.slice(i + 1)}` }
+      const cut = (src) => src.replace(section, () => '')
+      for (const [what, a, b, says] of [
+        ['one character of review-queue.js\'s changed', theirs, bend(theirs, 'const '), 'differs at its line'],
+        ['one character of review-queue.js\'s last line changed', theirs, bentLast(theirs), 'differs at its line'],
+        ['one character of morning.js\'s changed', bend(theirs, 'const '), theirs, 'differs at its line'],
+        ['review-queue.js\'s removed', theirs, cut(theirs), 'review-queue.js has no section'],
+        ['morning.js\'s removed', cut(theirs), theirs, 'morning.js has no section'],
+        ['both removed', cut(theirs), cut(theirs), 'morning.js has no section'],
+      ]) if (!twinFaults(a, b).some((f) => f.includes(says))) fail(`the twin check passes with the section "${heading}" and ${what}: ${JSON.stringify(twinFaults(a, b))}`)
+    }
+    // What runs this companion on a change to review-queue.js alone: .github/touches.sh calls that a
+    // workflow change, on which tools/check.sh --full runs every workflow companion (#276).
+    const touched = spawnSync(path.join(top, '.github', 'touches.sh'), ['workflows'], { input: '.claude/workflows/review-queue.js\n', encoding: 'utf8' })
+    if (touched.status !== 0) fail(`a change to review-queue.js alone does not run this companion: .github/touches.sh workflows exited ${touched.status}: ${touched.error ? touched.error.message : touched.stderr}`)
   }
 
   // 19. A Replay field holding only a pair of quotes, or only whitespace, is empty (#299). On

@@ -3,7 +3,7 @@ export const meta = {
   description: 'Review every open pull request into main, or a named list, on the Standards and Spec axes, and post one comment per pull request ending in its review record',
   whenToUse: 'An integrator session, in the foreground, wants the open pull requests into main, or the ones it names, to carry a review record before tools/land.sh merges them; launched by scriptPath .claude/workflows/review-queue.js with args { repo, date, wt } and an optional prs list (the header comment has the full launch)',
   phases: [
-    { title: 'Inventory', detail: 'with no list, one queue agent lists the open pull requests into main; then one agent per pull request reads head, fork point, files, owner set, CI, citations and the comments and reviews already posted, and one agent per comment or COMMENTED review from a repository account whose body the inventory flags as holding the text of a record, a record line or a sentence quoting one, returns its body, read again by a fresh agent, a bounded number of times, when its copy comes back short or long or its agent returns an error or nothing, and, when the commit messages are more than the inventory returns in one piece, one agent per batch of them returns those messages, read again the same way; they judge nothing. When the latest record names another head, one range agent says whether it is an ancestor and what the commits since it touch, or, for a rebuilt head, which new commits have the tree of an old one' },
+    { title: 'Inventory', detail: 'with no list, one queue agent lists the open pull requests into main; then one agent per pull request reads head, fork point, files, owner set, CI, citations and the comments and reviews already posted, and one agent per comment or COMMENTED review from a repository account whose body the inventory flags as holding the text of a record, a record line or a sentence quoting one, returns its body, held to the bytes, trailing newlines and first characters the inventory counted, and read again by a fresh agent, a bounded number of times, when its copy differs or its agent returns an error or nothing, and, when the commit messages are more than the inventory returns in one piece, one agent per batch of them returns those messages, read again the same way; they judge nothing. When the latest record names another head, one range agent says whether it is an ancestor and what the commits since it touch, or, for a rebuilt head, which new commits have the tree of an old one' },
     { title: 'Review', detail: 'two fresh agents per pull request, Standards and Spec, read the branch through origin and rebuild nothing' },
     { title: 'Mutate', detail: 'one agent per mutation, up to the cap, breaks what a test guards in a throwaway worktree, runs that test\'s project, and removes the worktree' },
     { title: 'Verdict', detail: 'one agent per pull request re-takes the severity of every finding the axes report and says merge or hold, held to the mutation rows; one comment is posted, its last line the record' },
@@ -52,8 +52,8 @@ export const meta = {
 // mutations start while another is still under review. A run starts one launch agent (#687), then at
 // most one queue agent (none with a list), then per pull request one inventory, one body agent per
 // flagged body, a comment or a COMMENTED review from an account of the repository whose body
-// RECORD_TEST flags (#1018, #1073), and a fresh one for each read again after a copy short or long
-// or a return of an error or nothing, up to BODY_READS reads of a body in all (#1423, #1522), one
+// RECORD_TEST flags (#1018, #1073), and a fresh one for each read again after any fault the verified
+// read names, up to VERIFIED_READS reads of a body in all (#1423, #1522, #1694), one
 // range agent when an earlier head carries a record, two axes, up to maxMutationsPerPr mutations, one verdict and one post: 6 + the cap + the flagged bodies and their re-reads
 // each, 9 + those with the defaults, beside the run's launch and queue agents. RECORD_TEST
 // also flags a sentence quoting a record, so the flagged bodies can outnumber the records. A pull
@@ -264,8 +264,14 @@ const SKIP_RECORDED = A.skipRecorded !== false
 // of 11 to 21 KB whole (#1018), but on 2026-11-24 returns of 10,043 and 14,990 characters came back
 // as stand-ins (#1522), so a batch is kept under the smaller of those, at the cost of about twice
 // the message agents on a long landing. A body is one return at any size, so bodies are covered only
-// by being read again (BODY_READS).
+// by being read again (VERIFIED_READS).
 const MESSAGES_AT_ONCE = 8000
+// The bytes of record bodies one body agent is given, as the verified read packs them: none, so any two
+// flagged bodies, each at least a record line long, run past it and every body is read alone. A body is
+// one return at any size, since it cannot be cut, and a second beside it only makes that return larger:
+// one inventory agent asked for #796's six, of 11 to 21 KB, returned stand-ins for five (#1018), and one
+// body alone of 10,043 characters still came back as a stand-in (#1522).
+const BODY_BUDGET = 0
 // The run's directory under the git-ignored scratch log (.gitignore: .scratch/*/log/). It is the only
 // place the run writes in the main checkout, apart from git's own bookkeeping for fetches and worktrees.
 const LOG = `${REPO}/.scratch/review-queue/log/${DATE}`
@@ -449,6 +455,101 @@ const SCRATCH = '<<scratch directory>>'
 const scratchOf = (label) => `<scratchpad>/review-queue-${DATE}/${label.replace(/[^A-Za-z0-9._-]/g, '-')}/`
 const run = (prompt, opts) => slot(() => { agentsRun++; return agent(prompt.split(SCRATCH).join(scratchOf(opts.label)), opts) })
 
+// ---------------------------------------------------------------- the verified read (#1694)
+// A verified read holds each text a reader session returns to an index the script read separately
+// (GLOSSARY.md -> "Verified read"). The comments Apply reads and the night's earlier hand-overs are read
+// through it (#1694). It names nothing of this script but run and parallel, which every script here has,
+// so another script that reads text it cannot read itself can take it whole.
+//   verifiedRead({ entries, ask, schema, budget, label, phase }) -> { texts, extras, unread }
+// - entries: [{ key, bytes, tail, head, ...fields }] as an index's jq printed them: the text's UTF-8 bytes,
+//   how many newlines it ends in, and its first VERIFIED_HEAD characters ('' when the index carries none).
+// - ask(keys, read, missed) -> one reader's prompt for those keys. read counts from 1; missed is '' on the
+//   first read, and after it names, for each key, what the last read returned.
+// - A reader returns { items: [{ key, text, ...fields }], error, ...the caller's fields of the read }, as
+//   schema, the caller's, says.
+// - budget: the bytes one reader is given, the caller's argument, stated with its evidence. Entries are
+//   packed in order, and a text larger than the budget is read alone.
+// - texts: key -> { text, fields }, each held; extras: [{ keys, fields }], the caller's own fields of each
+//   well-formed return, untouched; unread: [{ key, fault }], one for every entry not held, naming its fault.
+// The hold. A returned text's trailing newlines are set to the index's tail (#1084: a reader drops a final
+// newline, and trailing newlines carry nothing); then its bytes and its first VERIFIED_HEAD characters must
+// equal the entry's (#724), an empty head skipping the second, and a field the item carries that the entry
+// carries too must equal it. The tail counts newlines only, so a dropped trailing space, tab or carriage
+// return is a fault (#1694 Q1). A rewrite past the head that keeps the byte count is not caught.
+// The faults. Nothing, a throw (#1076), an error, an empty return, a key left out, a stand-in for the text
+// and a text short or long are each read again; a key not asked for is ignored. Each entry is read at most
+// VERIFIED_READS times in all, the morning's two re-reads and review-queue's three reads (#1694), and a read
+// again asks only for the entries still missing, packed by the same budget. An entry whose bytes or tail is
+// not a count from 0 to its bytes is named before any reader runs, and then nothing is read (#1098).
+// Labels: the first read's k-th reader is <label>:<k>, and read r's is <label>:<k>-retry<r - 1>.
+const VERIFIED_READS = 3
+const VERIFIED_HEAD = 200
+const utf8Bytes = (s) => { let n = 0; for (const ch of String(s)) { const cp = ch.codePointAt(0); n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4 } return n }
+const verifiedCount = (n) => Number.isInteger(n) && n >= 0
+const verifiedEntryFault = (e) => (!verifiedCount(e.bytes) ? `its index entry has ${'bytes' in e ? `bytes ${JSON.stringify(e.bytes)}` : 'no bytes'}`
+  : !(verifiedCount(e.tail) && e.tail <= e.bytes) ? `its index entry has ${'tail' in e ? `tail ${JSON.stringify(e.tail)}` : 'no tail'}` : '')
+const verifiedPack = (entries, budget) => {
+  const out = []
+  let cur = null
+  for (const e of entries) {
+    if (!cur || cur.bytes + e.bytes > budget) { cur = { entries: [], bytes: 0 }; out.push(cur) }
+    cur.entries.push(e); cur.bytes += e.bytes
+  }
+  return out.map((b) => b.entries)
+}
+// The text held, or the fault. A count names what the reader returned as well as what the restore made of
+// it (#1097): a diagnosis reads that number (#1084), and 262 returned that restores to 261 is no "262, 262".
+const verifiedHold = (item, e) => {
+  if (typeof item.text !== 'string') return { fault: 'returned no text' }
+  const text = item.text.replace(/\n+$/, '') + '\n'.repeat(e.tail)
+  const bytes = utf8Bytes(text)
+  if (bytes !== e.bytes) {
+    const got = utf8Bytes(item.text)
+    return { fault: `${got} bytes returned, ${got === bytes ? '' : `${bytes} with its trailing newlines set to the index's ${e.tail}, `}${e.bytes} in the index` }
+  }
+  if (e.head && Array.from(text).slice(0, VERIFIED_HEAD).join('') !== e.head) return { fault: 'its first characters differ from the index' }
+  for (const [k, v] of Object.entries(item)) {
+    if (k !== 'key' && k !== 'text' && k in e && JSON.stringify(v) !== JSON.stringify(e[k])) return { fault: `its ${k} is ${JSON.stringify(v)}, not the index's ${JSON.stringify(e[k])}` }
+  }
+  return { fault: '', text }
+}
+const verifiedRead = async ({ entries, ask, schema, budget, label, phase: phaseName }) => {
+  const bent = new Map(entries.map((e) => [e.key, verifiedEntryFault(e)]).filter(([, f]) => f))
+  if (bent.size) {
+    const named = [...bent.keys()].join(', ')
+    return { texts: {}, extras: [], unread: entries.map((e) => ({ key: e.key, fault: bent.has(e.key) ? `${bent.get(e.key)}, so nothing was read` : `not read, since the index entry of ${named} is bent` })) }
+  }
+  const texts = {}
+  const extras = []
+  const last = new Map()
+  let missing = entries
+  for (let read = 1; read <= VERIFIED_READS && missing.length; read++) {
+    const batches = verifiedPack(missing, budget)
+    const missed = (b) => (read === 1 ? '' : b.map((e) => `${e.key}: ${last.get(e.key)}`).join('; '))
+    const got = await parallel(batches.map((b, k) => () => run(ask(b.map((e) => e.key), read, missed(b)), { label: read === 1 ? `${label}:${k + 1}` : `${label}:${k + 1}-retry${read - 1}`, phase: phaseName, schema })
+      .then((r) => ({ r }), (x) => ({ threw: x && x.message ? x.message : String(x) }))))
+    batches.forEach((b, k) => {
+      const g = got[k] || {}
+      const r = g.r
+      const whole = g.threw ? `threw: ${g.threw}` : !r ? 'returned nothing'
+        : r.error ? `returned an error: ${r.error}`
+          : !Array.isArray(r.items) || !r.items.length ? 'returned no item and no error' : ''
+      if (!whole) { const { items: _items, error: _error, ...fields } = r; extras.push({ keys: b.map((e) => e.key), fields }) }
+      for (const e of b) {
+        if (whole) { last.set(e.key, whole); continue }
+        const mine = r.items.find((i) => i && i.key === e.key)
+        if (!mine) { last.set(e.key, 'was left out of the return'); continue }
+        const held = verifiedHold(mine, e)
+        if (held.fault) { last.set(e.key, held.fault); continue }
+        const { key: _key, text: _text, ...fields } = mine
+        texts[e.key] = { text: held.text, fields }
+      }
+    })
+    missing = missing.filter((e) => !Object.hasOwn(texts, e.key))
+  }
+  return { texts, extras, unread: missing.map((e) => ({ key: e.key, fault: `${last.get(e.key)}, on the last of ${VERIFIED_READS} reads` })) }
+}
+
 // ---------------------------------------------------------------- shared rules
 const HOUSE = `House rules (a review run; you write nothing under review):
 - Your scratch directory is \`${SCRATCH}\`, whose part before \`/review-queue-\` is the directory your system prompt names for temporary files. Make it with \`mkdir -p\` before you write there. It is yours alone, since every agent of this run is handed that one directory: put every scratch file there (a saved gh or git output, a helper script, a draft), never at that directory's top nor in another agent's, and read back only what you wrote there in this session. On 2026-12-13 two inventory agents ran at once, each saved gh's output as pr.json at its top, and one pull request's inventory was built from the other's (#1671).
@@ -465,9 +566,10 @@ const HOUSE = `House rules (a review run; you write nothing under review):
 const AXIS_GUIDE = `Read docs/agents/review.md (at origin/main) before anything else: it is the review guide, with the sources each axis holds the diff to and the bar for a finding. CODING_STANDARDS.md is the standard. Read both yourself; this prompt does not transcribe them.`
 
 // ---------------------------------------------------------------- schemas
-// A comment or review as the inventory reports it: everything but its body, which is its length in
-// code points once its trailing whitespace is removed (#1030) and whether RECORD_TEST flags it, which
-// a record line and a sentence quoting one both earn (#1018). On #796 six record comments of 11 to 21 KB
+// A comment or review as the inventory reports it: everything but its body, which is its UTF-8 bytes,
+// the newlines it ends in, whether RECORD_TEST flags it, which a record line and a sentence quoting one
+// both earn (#1018), and, when it is flagged, its first VERIFIED_HEAD characters, "" otherwise, so an
+// entry nobody reads adds nothing to the return. On #796 six record comments of 11 to 21 KB
 // outgrew what one agent would copy into one return, and it returned stand-ins for bodies 2 to 6, so
 // each flagged body readBodies wants comes back from an agent of its own (BODY below).
 const ENTRY = {
@@ -475,14 +577,18 @@ const ENTRY = {
   properties: {
     id: { type: 'integer' }, author_association: { type: 'string' }, html_url: { type: 'string' },
     created_at: { type: 'string' }, submitted_at: { type: 'string' }, state: { type: 'string' },
-    length: { type: 'integer' }, record: { type: 'boolean' },
+    bytes: { type: 'integer' }, tail: { type: 'integer' }, record: { type: 'boolean' }, head: { type: 'string' },
   },
-  required: ['id', 'author_association', 'html_url', 'length', 'record'],
+  required: ['id', 'author_association', 'html_url', 'bytes', 'tail', 'record', 'head'],
 }
+// One body, in the verified read's shape: its item's key is the comment's or review's URL, its text the body.
 const BODY = {
   type: 'object',
-  properties: { body: { type: 'string' }, error: { type: 'string' } },
-  required: ['body', 'error'],
+  properties: {
+    items: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, text: { type: 'string' } }, required: ['key', 'text'] } },
+    error: { type: 'string' },
+  },
+  required: ['items', 'error'],
 }
 // What a message agent returns: each commit message of its batch, whole (MESSAGES_AT_ONCE above).
 const MESSAGES = {
@@ -700,6 +806,10 @@ OUTPUT FILE: ${LOG}/queue.json
 3. If gh or git cannot be reached, set error to say which and leave prs []. error is "" when nothing stopped you.
 4. Write the whole result as JSON to the OUTPUT FILE, then return it.`
 
+// The jq that prints a comment or review as ENTRY says, its fields the ones named and then the body's. The
+// tail's capture is the morning's (#1098), and the verified read holds a returned body to what this counted.
+const entryJq = (fields) => `.[] | (.body // "") as $b | ($b | test("${RECORD_TEST}")) as $r | {${fields}, bytes: ($b | utf8bytelength), tail: ($b | capture("(?<t>\\n*)\\\\z").t | length), record: $r, head: (if $r then $b[0:${VERIFIED_HEAD}] else "" end)}`
+
 const inventoryPrompt = (n) => `Inventory pull request #${n} for a review. Read and report; judge nothing.
 
 ${HOUSE}
@@ -716,21 +826,21 @@ OUTPUT FILE: ${DIR(n)}/inventory.json
 6a. statedHeads: one entry per sha the body gives as this pull request's head, the head it says it describes ("head \`76704c5\`"): sha exactly as written, full or abbreviated, and quote, the sentence that gives it. Leave out the fork point, the base, a listed commit, and a sha the body names as an earlier head or as history ("the earlier head \`ed8d063\`"). [] when the body gives none. Do not compare it with the head: the script does.
 6c. description: the body exactly as gh serves it, byte for byte ("" when it is empty). commitMessages: one entry per line \`git -C ${REPO} log --format=%H <forkPoint>..<head> | while read -r s; do echo "$s $(git -C ${REPO} log -1 --format=%P "$s" | wc -w | tr -d ' ') $(git -C ${REPO} log -1 --format=%B "$s" | jq -Rs 'sub("[ \\t\\r\\n]+$"; "") | length')"; done\` prints, in that order, its three fields exactly as printed: sha, parents (the commit's parent shas counted, 2 or more for a merge) and length (the characters its message runs before any whitespace at its end). message: when the lengths sum to at most ${MESSAGES_AT_ONCE}, \`git -C ${REPO} log -1 --format=%B <sha>\` copied byte for byte, every character and never a summary, an elision or a stand-in, since the script counts them against length; when they sum to more, "" for every commit, and the script has them read by agents of their own. Do not look for dates or Closes lines in them: the script does.
 6b. candidates: every candidate invariant test the diff adds or changes: each xUnit fact or theory (test = its class and method name, project = its test project's directory), each Terraform test file (project = its directory), each Python test companion (test and project = its path, and nothing added to the test). file: the repository path of the file the test is written in. guards: one sentence on what it guards. breaks: the source file it would take to break that, never the test itself.
-7. comments: one entry per line \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/issues/${n}/comments --jq '.[] | {id, author_association, html_url, created_at, length: (.body // "" | sub("[ \\t\\r\\n]+$"; "") | length), record: ((.body // "") | test("${RECORD_TEST}"))}'\` prints, its fields exactly as printed. reviews: the same for \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/pulls/${n}/reviews --jq '.[] | {id, state, author_association, html_url, submitted_at, length: (.body // "" | sub("[ \\t\\r\\n]+$"; "") | length), record: ((.body // "") | test("${RECORD_TEST}"))}'\`. Return no body: the script has each one it needs read by an agent of its own.
+7. comments: one entry per line \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/issues/${n}/comments --jq '${entryJq('id, author_association, html_url, created_at')}'\` prints, its fields exactly as printed. reviews: the same for \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/pulls/${n}/reviews --jq '${entryJq('id, state, author_association, html_url, submitted_at')}'\`. Return no more of a body than its head: the script has each one it needs read by an agent of its own, and holds it to these fields.
 8. Write the whole result as JSON to the OUTPUT FILE, then return it. error is "" when nothing stopped you.`
 
 // One flagged comment's or review's body, read whole by an agent of its own (#1018).
-// A read after the first (k > 1) follows one that did not return the body whole, which missed says
-// (missedBy below: a copy short or long, #1423, or an error or nothing, #1522), and writes a file of
-// its own.
-const bodyPrompt = (n, e, review, k = 1, missed = null) => `Read one ${review ? 'review' : 'comment'} on pull request #${n} and return its body whole. Read and report; judge nothing.${k > 1 ? ` This is read ${k}: the read before it ${missed}, so read the body from gh again and return it whole in the body field, not a pointer to the OUTPUT FILE.` : ''}
+// A read after the first (k > 1) follows one that did not return the body as the inventory counted it,
+// which missed says, as the verified read words it (#1423, #1522), and writes a file of its own.
+const bodyPrompt = (n, e, review, k = 1, missed = '') => `Read one ${review ? 'review' : 'comment'} on pull request #${n} and return its body whole. Read and report; judge nothing.${k > 1 ? ` This is read ${k}: the read before it did not return the body as gh prints it (${missed}), so read the body from gh again and return it whole as the item's text, not a pointer to the OUTPUT FILE.` : ''}
 
 ${HOUSE}
 
 OUTPUT FILE: ${DIR(n)}/body-${e.id}${k > 1 ? `-read-${k}` : ''}.json
 
-1. \`cd ${REPO} && gh api ${review ? `repos/{owner}/{repo}/pulls/${n}/reviews/${e.id}` : `repos/{owner}/{repo}/issues/comments/${e.id}`}\`, the ${review ? 'review' : 'comment'} at ${e.html_url}.
-2. body: the JSON's body field, its decoded value byte for byte, not --jq's printed form, which adds a newline. It runs ${e.length} characters before any whitespace at its end; copy every one, and never a summary, an elision or a stand-in: the script counts them and fails the review on a body that is short or long. If gh cannot be reached, body is "" and error says why.
+1. Read the ${review ? 'review' : 'comment'} at ${e.html_url}
+   with \`cd ${REPO} && gh api ${review ? `repos/{owner}/{repo}/pulls/${n}/reviews/${e.id}` : `repos/{owner}/{repo}/issues/comments/${e.id}`} --jq '[{key: .html_url, text: .body}]'\`.
+2. items is its output: that one item as {key, text}, text its decoded value byte for byte. It runs ${e.bytes} bytes of UTF-8, ending in ${e.tail} newline(s); copy every one, the whitespace at its end included, and never a summary, an elision or a stand-in: the script counts them and fails the review on a body that is short, long or changed. If gh cannot be reached, items is [] and error says why.
 3. Write the whole result as JSON to the OUTPUT FILE, then return it. error is "" when nothing stopped you.`
 
 // One batch of commit messages, read whole by an agent of its own (MESSAGES_AT_ONCE above). A read
@@ -1538,58 +1648,39 @@ const review = async (n) => {
 // The bodies recordsIn reads (#1018): each comment, and each COMMENTED review, by an account the
 // repository let in whose inventory entry RECORD_TEST flags, read by an agent of its own and written
 // into its entry, so a flagged body holding no record line costs an agent and reads as no record. Any
-// other entry keeps no body, and recordsIn passes over it as before. A body is taken only whole: one whose code points are fewer or
-// more than the inventory counted, or whose agent returned nothing or an error, or threw, is the
-// reason returned, naming its URL, so the review fails at the inventory and never reads a record with
-// fewer rows. A throw is caught per agent because what was thrown need not name the body, and past
-// here only review()'s catch sees it, whose stage names none, or the Workflow tool's parallel(), which
-// makes it a null and drops the reason (#1076). null when every body came back whole. Both counts
-// leave out the whitespace at the body's end, which no parser reads and a returned value can lose: on 2026-11-05 one of #796's body agents
-// returned a record without its final newline, which its file kept (#1030).
-// A copy short or long is a fault in the copy, not in the body (#1423): on #1421 a 13,718-character
-// record came back as 10,587 characters in one run and 13,724 in the next, so neither got past the
-// inventory. Such a body is read again by a fresh agent, up to BODY_READS reads in all, inside its
-// own task so each read takes a slot, and the reason above is returned only when no read came back
-// whole. A read whose agent returns nothing or an error, or throws, is read again the same way
-// (#1522): on 2026-11-24 #1521's 10,043-character record was read and written to its OUTPUT FILE
-// whole three times, and each agent returned {"body":"FILE","error":"PLACEHOLDER"} in place of it,
-// which the script cannot tell from a gh it could not reach. Each read after the first has a label
-// and OUTPUT FILE of its own, so the log keeps every copy.
-const BODY_READS = 3
+// other entry keeps no body, and recordsIn passes over it as before. The bodies come through the
+// verified read (#1694), each alone (BODY_BUDGET), held to the bytes, trailing newlines and first
+// characters the inventory's jq printed, so the review never reads a record with fewer rows. A body
+// still unheld after VERIFIED_READS reads is the reason returned, naming its URL and its last fault,
+// and the review fails at the inventory. null when every body was held.
+// What the reads have met: on 2026-11-05 one of #796's body agents returned a record without its final
+// newline, which its file kept, so the index's count gives it back (#1030); on #1421 a 13,718-character
+// record came back as 10,587 characters in one run and 13,724 in the next (#1423); and on 2026-11-24
+// #1521's 10,043-character record was written to its OUTPUT FILE whole three times while each agent
+// returned {"body":"FILE","error":"PLACEHOLDER"} in place of it (#1522). Each read has a label and
+// OUTPUT FILE of its own, so the log keeps every copy.
+// A flagged entry with no first characters is refused, since the verified read skips that comparison
+// for an empty head and a body holding a record's text is never empty. A fault is cut to its first line:
+// a thrown message can carry a stack (#1076).
 const TRAILING_SPACE = /[ \t\r\n]+$/
 const codePoints = (s) => Array.from(s.replace(TRAILING_SPACE, '')).length
-// What a read's agent gave in place of the text it was asked for, for the next read's prompt to
-// name: an error, nothing, or a copy of `got` characters where `want` were counted.
-const missedBy = (b, got, want) => (b && b.error ? `returned the error ${JSON.stringify(b.error)} in place of it` : !b || got === null ? 'returned nothing' : `ran ${got} characters, not ${want}`)
 const readBodies = async (n, inv) => {
   const wanted = [
     ...(inv.comments || []).map((e) => ({ e, review: false })),
     ...(inv.reviews || []).filter((r) => r && r.state === 'COMMENTED').map((e) => ({ e, review: true })),
   ].filter(({ e }) => e && e.record === true && REPOSITORY_ACCOUNTS.includes(e.author_association))
   for (const { e } of wanted) {
-    if (!Number.isInteger(e.id) || e.id <= 0 || !Number.isInteger(e.length) || e.length < 0) return `${e.html_url} has no id or length to read its body by`
+    if (!Number.isInteger(e.id) || e.id <= 0) return `${e.html_url} has no id to read its body by`
+    if (typeof e.head !== 'string' || !e.head) return `${e.html_url} has no first characters to hold its body to`
   }
-  const readOnce = async (e, review, k, missed) => {
-    const label = `inventory:${n}:body:${e.id}${k > 1 ? `:read-${k}` : ''}`
-    try { return await run(bodyPrompt(n, e, review, k, missed), { label, phase: 'Inventory', schema: BODY }) } catch (err) { return { body: '', error: `its agent threw: ${thrownReason(err)}` } }
-  }
-  const textOf = (b) => (b && typeof b.body === 'string' ? b.body : null)
-  const got = await parallel(wanted.map(({ e, review }) => async () => {
-    let b = null
-    for (let k = 1; k <= BODY_READS; k++) {
-      b = await readOnce(e, review, k, k > 1 ? missedBy(b, textOf(b) === null ? null : codePoints(textOf(b)), e.length) : null)
-      if (textOf(b) !== null && !b.error && codePoints(b.body) === e.length) return b
-    }
-    return b
-  }))
-  for (const [i, { e }] of wanted.entries()) {
-    const b = got[i]
-    if (!b || typeof b.body !== 'string') return `the body agent for ${e.html_url} returned nothing in ${BODY_READS} reads`
-    if (b.error) return `the body of ${e.html_url} could not be read in ${BODY_READS} reads, the last returning: ${b.error}`
-    const length = codePoints(b.body)
-    if (length !== e.length) return `the body of ${e.html_url} did not come back whole in ${BODY_READS} reads, the last ${length < e.length ? 'abridged' : 'altered'}: ${length} of the ${e.length} characters the inventory counted, so its record, follow-ups and mutation rows are not read from it`
-  }
-  for (const [i, { e }] of wanted.entries()) e.body = got[i].body
+  const byUrl = new Map(wanted.map((w) => [w.e.html_url, w]))
+  const { texts, unread } = await verifiedRead({
+    entries: wanted.map(({ e }) => ({ key: e.html_url, bytes: e.bytes, tail: e.tail, head: e.head })),
+    ask: ([url], read, missed) => bodyPrompt(n, byUrl.get(url).e, byUrl.get(url).review, read, missed),
+    schema: BODY, budget: BODY_BUDGET, label: `inventory:${n}:body`, phase: 'Inventory',
+  })
+  if (unread.length) return `${unread.map((u) => `the body of ${u.key} was not read whole: ${u.fault.replace(/\n[\s\S]*?(?=, on the last of \d+ reads$|$)/, '')}`).join('; ')}; no record, follow-up or mutation row is read from it`
+  for (const { e } of wanted) e.body = texts[e.html_url].text
   return null
 }
 // The commit messages laterDateFindings and closingReferences read ("Commit messages past one
