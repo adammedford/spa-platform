@@ -289,6 +289,10 @@ class Refusals(Case):
         self.assertRefused(self.row("E2", METHOD, TMPDIR=str(inside)), "inside the repository")
         self.assertEqual(list(inside.iterdir()), [])
 
+    def test_a_print_whose_settings_did_not_reach_the_terminal(self) -> None:
+        (self.repo / "tools" / "wiz_redact.py").write_text("raise SystemExit(1)\n")
+        self.assertRefused(self.row("--print", "E2", METHOD), "could not be printed")
+
     def test_no_aws_command(self) -> None:
         (self.bin / "aws").unlink()
         self.assertRefused(self.row("E2", METHOD), "no aws command")
@@ -392,6 +396,21 @@ class ThePrivateDirectory(Case):
                 self.assertLess(took, 9, "the signal waited for the row")
                 self.assertEqual(out.splitlines()[-1], f"wiz_row: fail: stopped by {name}")
                 self.assertStopped()
+
+    def test_a_signal_while_the_prelude_loads_is_a_stop_and_not_a_refusal(self) -> None:
+        # The prelude's first command is git, so a git that waits holds the script there.
+        called, git = self.dir / "git.called", (self.bin / "git").read_text()
+        self.executable(self.bin / "git", git.replace("exec ", f"touch {shlex.quote(str(called))}; sleep 1; exec ", 1))
+        running = subprocess.Popen(["/bin/bash", "tools/wiz_row.sh", "E2", METHOD], cwd=self.repo, env=self.env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=default_signals)
+        self.addCleanup(running.kill)
+        until = time.monotonic() + 30
+        while not called.exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        running.send_signal(signal.SIGTERM)
+        out, _ = running.communicate(timeout=45)
+        self.assertEqual((running.returncode, out), (143, "wiz_row: fail: stopped by TERM\n"))
+        self.assertIsNone(self.seen(), "dotnet was started")
 
     def test_a_row_that_ignores_the_signal_is_killed(self) -> None:
         self.dotnet(sleep=40, deaf=True)
@@ -532,6 +551,14 @@ class NoCanary(Case):
             for canary in CANARIES:
                 self.assertNotIn(canary, text)
         self.assertIn(CREDENTIALS, self.record.read_text())
+
+    def test_a_setting_the_caller_exported_is_redacted_on_the_terminal(self) -> None:
+        for args in (("--print", "E4", METHOD), ("E4", METHOD)):
+            with self.subTest(args=args):
+                done = self.row(*args, SPA_G9_O4_TABLE=f"table-{ACCOUNT}")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("SPA_G9_O4_TABLE=table-<account>\n", done.stdout)
+                self.assertNotIn(ACCOUNT, done.stdout + done.stderr)
 
 
 class SkillRunsTheScript(Case):

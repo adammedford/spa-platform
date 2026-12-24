@@ -96,6 +96,7 @@ stopped() {   # <signal's name> <its number>
   [ -z "$JOB" ] || stop_group "$JOB"
   # The drain ends when the last writer does. A browser that left the group may still be one.
   [ -z "$DRAIN" ] || ended "$DRAIN" || stop_group "$DRAIN"
+  trap clean_up EXIT   # while the prelude loads, the EXIT trap would call this stop a refusal
   say "fail: stopped by $1"
   exit $((128 + $2))
 }
@@ -276,6 +277,7 @@ settings() {   # <the private directory, or its placeholder>
 
 if [ "$MODE" = "print" ]; then
   settings "<private>" | redacted
+  [ "${PIPESTATUS[*]}" = "0 0" ] || refuse "the settings could not be printed"
   exit 0
 fi
 
