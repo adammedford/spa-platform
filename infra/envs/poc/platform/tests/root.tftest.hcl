@@ -601,9 +601,10 @@ run "the_mock_api_s_allowlists_come_from_the_apps_root_s_state" {
   # docs/plan/05-infrastructure-and-cost.md -> Terraform boundaries: this root reads two values from
   # the apps root's state, the client ids of apps 1 and 2. App 3 is not among them, which is what
   # keeps onboarding it out of this root's plan (F-07). #1663 widened the read by the fragment
-  # clients' ids, so applying a fragment-bearing definition to the apps root changes this root's
-  # plan; an app without fragments, app 3 among them, still does not
-  # (the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad).
+  # clients' ids, and #1932 by the own client of each app that has fragments, so applying a
+  # fragment-bearing definition to the apps root changes this root's plan; an app without fragments,
+  # app 3 among them, still does not
+  # (the_mock_api_admits_the_client_of_each_app_with_fragments_and_every_fragment_client_on_pad).
   assert {
     condition = local.mock_api_clients == {
       app1 = "1example23456789"
@@ -656,17 +657,20 @@ run "an_apps_root_state_with_no_clients_output_leaves_the_mock_api_s_allowlists_
 # #1663: O9's drive sends its /pad probes through a fragment's API route, which the gateway forwards
 # with the fragment's own client's token (contracts/upstream-contract.md -> Fragment routes). The
 # mock API admits that client on /pad only when MockApi__FragmentClients names it, in the format
-# fixtures/MockApi/Program.cs states: ids separated by commas, as "id1,id2". This root reads every
-# fragment client's id from the apps root's state, at clients.<appId>.fragments.<fragmentId>.clientId
+# fixtures/MockApi/Program.cs states: ids separated by commas, as "id1,id2". #1932 (option A) adds
+# the own client of each app that has fragments, so that the shell's own call can be admitted on
+# /pad too; the key keeps its name, which says less than it holds. This root reads both from the
+# apps root's state, at clients.<appId>.clientId and clients.<appId>.fragments.<fragmentId>.clientId
 # (infra/envs/poc/apps/outputs.tf), and passes them sorted, so the value does not depend on the
 # order the state lists them in. The override replaces the file's whole, so it restates the three
-# apps: app 1 with two fragments and app 2 with one, their ids declared out of sorted order, and
-# app 3 with none, present as F-07's state has it.
+# apps beside a shell: the shell with two fragments and app 2 with one, their ids out of sorted
+# order, app 1 with none, and app 3 with none, present as F-07's state has it.
 #
 # Mutations that turn this run red: the key left out of mock_api_configuration; a stray fifth
-# MockApi__ key; app clients selected in place of fragment clients; ", " as the separator; the
-# ids left unsorted.
-run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" {
+# MockApi__ key; fragment ids alone, without their app's client; app clients in place of fragment
+# clients; every app's client, whether or not it has fragments; ", " as the separator; the ids left
+# unsorted.
+run "the_mock_api_admits_the_client_of_each_app_with_fragments_and_every_fragment_client_on_pad" {
   command = plan
 
   override_data {
@@ -678,18 +682,6 @@ run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" 
             clientId        = "1example23456789"
             secretParameter = "/spa-platform/poc/apps/app1/client-secret"
             secretVersion   = 1
-            fragments = {
-              orders-widget = {
-                clientId        = "1fragmentzzzzzz"
-                secretParameter = "/spa-platform/poc/apps/app1/fragments/orders-widget/client-secret"
-                secretVersion   = 1
-              }
-              orders-summary = {
-                clientId        = "1fragmentaaaaaa"
-                secretParameter = "/spa-platform/poc/apps/app1/fragments/orders-summary/client-secret"
-                secretVersion   = 1
-              }
-            }
           }
           app2 = {
             clientId        = "2example23456789"
@@ -708,6 +700,23 @@ run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" 
             secretParameter = "/spa-platform/poc/apps/app3/client-secret"
             secretVersion   = 1
           }
+          shell = {
+            clientId        = "1shell123456789"
+            secretParameter = "/spa-platform/poc/apps/shell/client-secret"
+            secretVersion   = 1
+            fragments = {
+              orders = {
+                clientId        = "1fragmentzzzzzz"
+                secretParameter = "/spa-platform/poc/apps/shell/fragments/orders/client-secret"
+                secretVersion   = 1
+              }
+              reports = {
+                clientId        = "1fragmentaaaaaa"
+                secretParameter = "/spa-platform/poc/apps/shell/fragments/reports/client-secret"
+                secretVersion   = 1
+              }
+            }
+          }
         }
       }
     }
@@ -717,15 +726,15 @@ run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" 
     mock_api_image = "111122223333.dkr.ecr.us-east-1.amazonaws.com/spa-poc/mock-api@sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
   }
 
-  # The expected value is written out, not rebuilt from the override: the three fragment clients'
-  # ids, sorted, joined by a comma with no blank.
+  # The expected value is written out, not rebuilt from the override: the shell's and app 2's
+  # own clients' ids and the three fragment clients' ids, sorted, joined by a comma with no blank.
   assert {
     condition = one([
       for e in one([
         for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
       ]).environment : e if e.name == "MockApi__FragmentClients"
-    ]).value == "0fragmentmmmmmm,1fragmentaaaaaa,1fragmentzzzzzz"
-    error_message = "MockApi__FragmentClients must carry exactly the fragment clients' ids from the apps root's state, sorted and separated by commas, as fixtures/MockApi/Program.cs reads them."
+    ]).value == "0fragmentmmmmmm,1fragmentaaaaaa,1fragmentzzzzzz,1shell123456789,2example23456789"
+    error_message = "MockApi__FragmentClients must carry exactly the client id of each app that has fragments and every fragment client's id from the apps root's state, sorted and separated by commas (#1932), as fixtures/MockApi/Program.cs reads them."
   }
 
   # The app client keys are unchanged by fragments in the state.
@@ -741,6 +750,16 @@ run "the_mock_api_admits_every_fragment_client_in_the_apps_root_s_state_on_pad" 
       ]).value == expected
     ])
     error_message = "With fragments in the state, each listener's admitted client is still app 1's or app 2's."
+  }
+
+  # App 1 has no fragments here, so its id stays in its own listener's key and joins no other.
+  assert {
+    condition = [
+      for e in one([
+        for c in jsondecode(module.cell.container_definitions) : c if c.name == "mock-api"
+      ]).environment : e.name if strcontains(e.value, "1example23456789")
+    ] == ["MockApi__App1Client"]
+    error_message = "App 1 has no fragments in this state, so its client id is in MockApi__App1Client alone: only an app with fragments adds its own client to MockApi__FragmentClients (#1932)."
   }
 
   # App 3 is present in the state and reaches no value the mock API is given, neither the
