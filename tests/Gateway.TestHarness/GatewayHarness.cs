@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using MockApi;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -30,7 +31,8 @@ namespace Gateway.TestHarness;
 /// <item>The test identity provider (task 5.4) on a loopback port, with one client per app.</item>
 /// <item>The real mock API (task 5.3) on two loopback listeners, <c>orders</c> and <c>reports</c>,
 /// validating tokens against the test provider and admitting app 1's client and app 2's client
-/// respectively, as in the cell.</item>
+/// respectively, as in the cell. Who else it admits:
+/// <see cref="GatewayHarnessOptions.ConfiguredMockApiAdmission"/>.</item>
 /// <item>An echo upstream on a loopback listener, listed in every app as <see cref="GatewayHarnessOptions.EchoApi"/>.</item>
 /// </list>
 ///
@@ -247,7 +249,9 @@ public sealed class GatewayHarness : IAsyncDisposable
         await idp.StartAsync(ct);
 
         // The two listeners the plan fixes, on ports the system picks so suites can run side by side.
-        MockApiOptions fixedPair = MockApiOptions.Default(idp.Issuer, idp.DiscoveryUri, ClientIdFor("app1"), ClientIdFor("app2"));
+        MockApiOptions fixedPair = options.ConfiguredMockApiAdmission
+            ? MockApiOptions.FromConfiguration(new ConfigurationBuilder().AddInMemoryCollection(MockApiConfiguration(idp.Issuer, options)).Build())
+            : MockApiOptions.Default(idp.Issuer, idp.DiscoveryUri, ClientIdFor("app1"), ClientIdFor("app2"));
         MockApiHost mockApi = await MockApiHost.StartAsync(
             fixedPair with { Listeners = [.. fixedPair.Listeners.Select(listener => listener with { Port = 0 })] }, ct);
 
@@ -1081,7 +1085,8 @@ public sealed class GatewayHarness : IAsyncDisposable
     /// A shell with fragments has every one of its clients, the shell's included, admitted on each mock
     /// API listener its entry names, shell and fragments alike: one upstream serving the shell's and a
     /// fragment's clients (#998). A route-level admission a test adds
-    /// (<c>MockApi.AdmissionOf(name).Admit(clientId, route)</c>) then narrows one route.
+    /// (<c>MockApi.AdmissionOf(name).Admit(clientId, route)</c>) then narrows one route. Under
+    /// <see cref="GatewayHarnessOptions.ConfiguredMockApiAdmission"/> nothing is admitted here (#1930).
     /// </summary>
     private HarnessApp Register(string appId, IReadOnlyList<string>? fragmentIds = null)
     {
@@ -1131,7 +1136,9 @@ public sealed class GatewayHarness : IAsyncDisposable
                 .Select(api => api["name"]!.GetValue<string>())
                 .Where(MockApiListeners.Contains)
                 .Distinct(StringComparer.Ordinal);
-            foreach (string name in apiNames)
+
+            // Under the configured admission the mock API's own options decided who is admitted (#1930).
+            foreach (string name in Options.ConfiguredMockApiAdmission ? [] : apiNames)
             {
                 MockApi.AdmissionOf(name).Admit(app.ClientId);
                 foreach (HarnessFragment fragment in fragments)
@@ -1144,6 +1151,23 @@ public sealed class GatewayHarness : IAsyncDisposable
         apps[appId] = app;
         return app;
     }
+
+    /// <summary>
+    /// The mock API's configuration under <see cref="GatewayHarnessOptions.ConfiguredMockApiAdmission"/>:
+    /// the keys the platform root gives the container, <c>__</c> read as <c>:</c>, and no other. As there,
+    /// <c>MockApi:FragmentClients</c> is present and empty with no fragment, and the metadata address is
+    /// left for the mock API to derive from the issuer. Harness/MockApiAdmissionTests holds the keys to the
+    /// root's.
+    /// </summary>
+    internal static Dictionary<string, string?> MockApiConfiguration(string issuer, GatewayHarnessOptions options) =>
+        new(StringComparer.Ordinal)
+        {
+            ["MockApi:Issuer"] = issuer,
+            ["MockApi:App1Client"] = ClientIdFor("app1"),
+            ["MockApi:App2Client"] = ClientIdFor("app2"),
+            ["MockApi:FragmentClients"] = string.Join(
+                ',', options.Fragments.SelectMany(app => app.Value.Select(fragmentId => ClientIdFor(app.Key, fragmentId)))),
+        };
 
     /// <summary>
     /// The mock API's listeners, by the API names the fixture definitions give them, read from
