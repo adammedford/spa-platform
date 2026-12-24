@@ -159,7 +159,17 @@ public sealed record PublishRun(bool? Completed, int? RefusedWith, string BytesS
 /// One variant of F-T5 (#961's traces comment, F-T2 against the cell's bucket): <c>different</c> or
 /// <c>same</c> bytes, the two runs, the stored object's SHA-256, and the SHA-256 the URL served.
 /// </summary>
-public sealed record PublishRace(string Variant, IReadOnlyList<PublishRun> Runs, string? StoredSha256, string? ServedSha256);
+public sealed record PublishRace(string Variant, IReadOnlyList<PublishRun> Runs, string? StoredSha256, string? ServedSha256)
+{
+    /// <summary>The last status the winner's URL answered; null when it was never read (#1938).</summary>
+    public int? LastStatus { get; init; }
+
+    /// <summary>The winner's activation, when it failed: its URL was then never read. Null when it did not fail.</summary>
+    public FailedActivation? ActivationFailed { get; init; }
+}
+
+/// <summary>A failed <c>spactl fragment activate</c> and its exit, null for a run that threw past spactl's own handlers (<see cref="SpactlRun"/>).</summary>
+public sealed record FailedActivation(int? Exit);
 
 public sealed record PublishRaceRecord(IReadOnlyList<PublishRace> Variants);
 
@@ -348,8 +358,10 @@ public static partial class FragmentsObserver
     /// callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
     /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
     /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
+    /// The sample is judged before the writes, since a short one says what the topology's calls answered, from
+    /// <paramref name="steps"/> (#1938).
     /// </summary>
-    public static RowResult Contention(RefreshContention record)
+    public static RowResult Contention(IReadOnlyList<Step> steps, RefreshContention record)
     {
         List<string> seen = [];
         List<string> flags = [];
@@ -361,15 +373,15 @@ public static partial class FragmentsObserver
                 return RowResult.NotProved($"O2 has no {tasks}-task topology at 1 + 5 due sets", seen);
             }
 
-            if (sample.Writes is null || sample.Writes.Count == 0)
-            {
-                return RowResult.NotProved($"O2's {tasks}-task topology has no per-write counts", seen);
-            }
-
             int declared = sample.DeclaredSample * sample.Repetitions;
             if (declared <= 0 || sample.LatenciesMs is null || sample.LatenciesMs.Count != declared)
             {
-                return RowResult.NotProved($"O2's {tasks}-task latency sample holds {sample.LatenciesMs?.Count ?? 0} of the {declared} declared ({sample.DeclaredSample} x {sample.Repetitions})", seen);
+                return RowResult.NotProved($"O2's {tasks}-task latency sample holds {sample.LatenciesMs?.Count ?? 0} of the {declared} declared ({sample.DeclaredSample} x {sample.Repetitions}): {AnswersOf(steps, tasks)}", seen);
+            }
+
+            if (sample.Writes is null || sample.Writes.Count == 0)
+            {
+                return RowResult.NotProved($"O2's {tasks}-task topology has no per-write counts", seen);
             }
 
             int misses = sample.LatenciesMs.Count(ms => ms > WriteDeadline.TotalMilliseconds);
@@ -416,6 +428,18 @@ public static partial class FragmentsObserver
                 ? $"O2 recorded; the gates and leases are confirmed; MergeBudget {mergeBudget}"
                 : $"O2 recorded with {flags.Count} flag(s); the gates and leases are not confirmed by it",
             seen);
+    }
+
+    /// <summary>What one topology's calls answered, most frequent first: <c>30 of 30 answered 403 client_not_admitted</c>.</summary>
+    private static string AnswersOf(IReadOnlyList<Step> steps, int tasks)
+    {
+        Step[] calls = [.. steps.Where(step => step.Name.StartsWith(FragmentsWorkloads.CallsOf(tasks), StringComparison.Ordinal))];
+        return calls.Length == 0
+            ? "no call was sent"
+            : string.Join(", ", calls
+                .GroupBy(call => call.ConnectionError is { } error ? $"met {error}" : $"answered {call.Status}{(call.Refusal is { } code ? " " + code : "")}", StringComparer.Ordinal)
+                .OrderByDescending(answer => answer.Count())
+                .Select(answer => $"{answer.Count()} of {calls.Length} {answer.Key}"));
     }
 
     /// <summary>The nearest-rank 95th percentile.</summary>
@@ -805,9 +829,9 @@ public static partial class FragmentsObserver
             return RowResult.NotProved($"the losing publish stopped {(loser.RefusedWith is { } status ? $"with {status}" : "with no S3 status")}, not S3's 412 or 409", seen);
         }
 
-        if (different.StoredSha256 is null || different.ServedSha256 is null)
+        if (Unread(different) is { Count: > 0 } unread)
         {
-            return RowResult.NotProved("the stored object or the URL's bytes were not read", seen);
+            return RowResult.NotProved(string.Join("; ", unread), seen);
         }
 
         if (different.StoredSha256 != winner.BytesSha256)
@@ -828,6 +852,29 @@ public static partial class FragmentsObserver
 
         seen.Add("same bytes: both completed");
         return RowResult.Passed("the asset invariant held on the cell's bucket", seen);
+    }
+
+    /// <summary>What F-T5 did not read of the winner, each part with what stopped it (#1938).</summary>
+    private static List<string> Unread(PublishRace race)
+    {
+        List<string> unread = [];
+        if (race.StoredSha256 is null)
+        {
+            unread.Add("the stored object was not read");
+        }
+
+        if (race.ServedSha256 is null)
+        {
+            unread.Add(race switch
+            {
+                { ActivationFailed.Exit: { } exit } => $"the winner's activation exited {exit}; {SpactlErrors.Where}",
+                { ActivationFailed: not null } => $"the winner's activation stopped by an exception; {SpactlErrors.Where}",
+                { LastStatus: { } status } => $"the winner's URL last answered {status}",
+                _ => "the winner's URL was not read",
+            });
+        }
+
+        return unread;
     }
 
     /// <summary>

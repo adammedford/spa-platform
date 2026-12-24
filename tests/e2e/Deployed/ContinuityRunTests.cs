@@ -507,6 +507,151 @@ public sealed class ContinuityRunTests : IDisposable
         }
     }
 
+    // ---- the code of a refused call (#1938) ----
+
+    /// <summary>An answer of <paramref name="status"/> whose body is <paramref name="content"/>, sent through the traced client.</summary>
+    private static async Task<Step> AnsweredAsync(int status, HttpContent content) =>
+        await new TracedClient((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = content }))
+            .SendAsync("call", HttpMethod.Get, new Uri("https://app1.spa-poc.test:8443/api/orders/whoami"), null, null, Ct);
+
+    private static StringContent Json(string body, string type = "application/json") => new(body, System.Text.Encoding.UTF8, type);
+
+    /// <summary>A JSON body whose bytes come from <paramref name="body"/>, counting how often a reader asks for it.</summary>
+    private sealed class Watched(Func<Stream> body) : HttpContent
+    {
+        public int Reads { get; private set; }
+
+        public static Watched Of(Func<Stream> body)
+        {
+            Watched content = new(body);
+            content.Headers.ContentType = new("application/json");
+            return content;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            Reads++;
+            return Task.FromResult(body());
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            Reads++;
+            return body().CopyToAsync(stream);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    /// <summary>A body that breaks when it is read.</summary>
+    private sealed class BrokenBody(Exception broken) : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw broken;
+    }
+
+    [Theory]
+    [InlineData(403, "application/json", """{"api":"orders","error":"client_not_admitted"}""", "client_not_admitted")]
+    [InlineData(401, "application/problem+json", """{"status":401,"code":"unauthenticated"}""", "unauthenticated")]
+    [InlineData(400, "application/json", """{"api":"orders","error":"invalid_padding"}""", "invalid_padding")]
+    [InlineData(403, "Application/JSON", """{"error":"client_not_admitted"}""", "client_not_admitted")]
+    [InlineData(403, "application/json", """{"code":"the_gateways_name"}""", null)]
+    [InlineData(403, "application/problem+json", """{"error":"the_mock_apis_name"}""", null)]
+    [InlineData(403, "text/plain", """{"error":"client_not_admitted"}""", null)]
+    [InlineData(403, "application/json", """{"detail":{"error":"client_not_admitted"}}""", null)]
+    public async Task A_refused_calls_step_records_the_code_its_body_names(int status, string type, string body, string? code)
+    {
+        // Mutation: reading `error` whatever the media type in TracedClient.RefusalAsync, `code` for both, or
+        // matching the type's case, fails a case.
+        Step step = await AnsweredAsync(status, Json(body, type));
+
+        Assert.Equal((status, code, null), (step.Status!.Value, step.Refusal, step.ConnectionError));
+    }
+
+    [Theory]
+    [InlineData("Client_not_admitted")]
+    [InlineData("client_not_admitted2")]
+    [InlineData("client_not_admitted\\n")]
+    [InlineData("client not admitted")]
+    [InlineData("")]
+    public async Task A_value_that_is_not_all_small_letters_and_underscores_is_no_code(string value)
+    {
+        // Mutation: `Any` in place of `All`, or no lower bound on the length, in TracedClient.RefusalAsync keeps one of these.
+        Step step = await AnsweredAsync(403, Json($"{{\"error\":\"{value}\"}}"));
+
+        Assert.Equal((403, null, null), (step.Status!.Value, step.Refusal, step.ConnectionError));
+    }
+
+    [Fact]
+    public async Task A_code_has_at_most_64_characters_and_its_body_at_most_4_KiB()
+    {
+        // Mutation: a limit of 65 characters, or of 4097 bytes, in TracedClient keeps one over; one less loses the one at it.
+        string longest = new('a', 64);
+        Assert.Equal(longest, (await AnsweredAsync(403, Json($$"""{"error":"{{longest}}"}"""))).Refusal);
+        Assert.Null((await AnsweredAsync(403, Json($$"""{"error":"{{longest}}a"}"""))).Refusal);
+
+        // The bodies give no length, as a chunked answer gives none.
+        static byte[] Padded(int size) => System.Text.Encoding.UTF8.GetBytes("""{"error":"client_not_admitted"}""".PadRight(size));
+        Assert.Equal("client_not_admitted", (await AnsweredAsync(403, Watched.Of(() => new MemoryStream(Padded(4096))))).Refusal);
+        Step over = await AnsweredAsync(403, Watched.Of(() => new MemoryStream(Padded(4097))));
+        Assert.Equal((403, null, null), (over.Status!.Value, over.Refusal, over.ConnectionError));
+    }
+
+    [Fact]
+    public async Task A_body_that_is_not_json_or_whose_read_fails_leaves_the_step_its_status()
+    {
+        // Mutation: dropping the catch around the body in TracedClient.RefusalAsync turns the failed read into a connection
+        // error and throws for the text that is not JSON.
+        HttpContent[] bodies =
+        [
+            Json("client_not_admitted"),
+            Json("""["client_not_admitted"]"""),
+            Json("""{"error":403}"""),
+            Watched.Of(() => new BrokenBody(new IOException($"the connection closed on {Canary}"))),
+            Watched.Of(() => new BrokenBody(new TaskCanceledException())),
+        ];
+
+        foreach (HttpContent body in bodies)
+        {
+            Step step = await AnsweredAsync(403, body);
+            Assert.Equal((403, null, null), (step.Status!.Value, step.Refusal, step.ConnectionError));
+        }
+    }
+
+    [Fact]
+    public async Task An_answer_under_400_is_never_read()
+    {
+        // Mutation: `>= 200` in place of `>= 400` in TracedClient.RefusalAsync reads the 200 and the 302, whose bodies may hold claims.
+        foreach ((int status, int reads, string? code) in new[] { (200, 0, null), (302, 0, null), (399, 0, null), (400, 1, "client_not_admitted") })
+        {
+            Watched body = Watched.Of(() => new MemoryStream("""{"error":"client_not_admitted"}"""u8.ToArray()));
+
+            Step step = await AnsweredAsync(status, body);
+
+            Assert.Equal((status, reads, code), (step.Status!.Value, body.Reads, step.Refusal));
+        }
+    }
+
+    [Fact]
+    public async Task A_row_cancelled_while_a_refusals_body_is_read_is_cancelled()
+    {
+        // Mutation: catching every exception in TracedClient.RefusalAsync, a cancelled row's among them, answers a step here.
+        using CancellationTokenSource row = new();
+        TracedClient client = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            Content = Watched.Of(() =>
+            {
+                row.Cancel();
+                return new BrokenBody(new OperationCanceledException(row.Token));
+            }),
+        }));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync("call", HttpMethod.Get, new Uri("https://app1.spa-poc.test:8443/"), null, null, row.Token));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("local")]

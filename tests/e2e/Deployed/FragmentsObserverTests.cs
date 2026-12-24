@@ -204,7 +204,7 @@ public sealed class FragmentsObserverTests
     public void O2_a_complete_record_passes_confirming_the_gates_and_setting_MergeBudget()
     {
         // Mutation: changing MergeBudget's `attempts.Max() + 1` to `attempts.Max()` reads 3 and fails this test.
-        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB], [1, 3, 2], 0, 1) });
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB], [1, 3, 2], 0, 1) });
 
         Assert.Equal(Verdict.Passed, result.Verdict);
         Assert.Contains("the gates and leases are confirmed; MergeBudget 4", result.Reason, StringComparison.Ordinal);
@@ -231,7 +231,7 @@ public sealed class FragmentsObserverTests
             _ => good with { Callbacks = null },
         };
 
-        RowResult result = FragmentsObserver.Contention(broken);
+        RowResult result = FragmentsObserver.Contention([], broken);
         Assert.Equal(Verdict.NotProved, result.Verdict);
         AssertNotPassed(result, reason);
     }
@@ -253,7 +253,7 @@ public sealed class FragmentsObserverTests
             _ => good with { Callbacks = new CallbackOverlap([TaskA, TaskB], [4], 1, 3) },
         };
 
-        RowResult result = FragmentsObserver.Contention(flagged);
+        RowResult result = FragmentsObserver.Contention([], flagged);
         Assert.Contains("not confirmed", result.Reason, StringComparison.Ordinal);
         Assert.Contains(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal) && line.Contains(flag, StringComparison.Ordinal));
     }
@@ -263,7 +263,7 @@ public sealed class FragmentsObserverTests
     {
         // Mutation: removing the `attempts.Max() <= 1` return from FragmentsObserver.Contention passes this record with
         // MergeBudget 3, the placeholder, as both runs of #1011 row 12 would have.
-        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 1, 1], 1, 3) });
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 1, 1], 1, 3) });
 
         Assert.Equal(Verdict.NotProved, result.Verdict);
         Assert.StartsWith("not proved: the overlapping callbacks met no conflict", result.Message, StringComparison.Ordinal);
@@ -274,7 +274,7 @@ public sealed class FragmentsObserverTests
     public void O2_one_callback_write_that_took_two_attempts_is_a_conflict_and_passes()
     {
         // Mutation: `attempts.Max() <= 2` in FragmentsObserver.Contention's conflict check fails this record.
-        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 2, 1], 1, 3) });
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 2, 1], 1, 3) });
 
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
         Assert.Contains("MergeBudget 3", result.Reason, StringComparison.Ordinal);
@@ -289,13 +289,13 @@ public sealed class FragmentsObserverTests
         // flagging on the attempt count instead of the outcome fails it.
         RefreshContention exhausted = GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 3, 3], 0, 1) { ExhaustedWrites = 2 } };
 
-        RowResult result = FragmentsObserver.Contention(exhausted);
+        RowResult result = FragmentsObserver.Contention([], exhausted);
 
         string flag = Assert.Single(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
         Assert.Contains("2 callback write(s) ended exhausted", flag, StringComparison.Ordinal);
         Assert.Contains("MergeBudget 4 is a lower bound", flag, StringComparison.Ordinal);
 
-        RowResult written = FragmentsObserver.Contention(exhausted with { Callbacks = exhausted.Callbacks! with { ExhaustedWrites = 0 } });
+        RowResult written = FragmentsObserver.Contention([], exhausted with { Callbacks = exhausted.Callbacks! with { ExhaustedWrites = 0 } });
         Assert.Contains("MergeBudget 4", written.Reason, StringComparison.Ordinal);
         Assert.DoesNotContain(written.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
     }
@@ -734,6 +734,32 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.PublishRaces(new([different, same with { Runs = [same.Runs[0], new PublishRun(false, 412, Winner)] }])), "same-bytes publish did not complete");
         AssertNotPassed(FragmentsObserver.PublishRaces(new([different])), "both the different-bytes and the same-bytes variant");
         AssertNotPassed(FragmentsObserver.PublishRaces(new([different with { Runs = [different.Runs[0] with { Completed = false, RefusedWith = 409 }, different.Runs[1]] }, same])), "neither racing publish completed");
+    }
+
+    [Fact]
+    public void FT5_a_part_that_was_not_read_is_not_proved_naming_the_part()
+    {
+        // Mutation: one message for every missing part in FragmentsObserver.PublishRaces, as before #1938, fails each case.
+        PublishRace different = GoodRaces().Variants[0];
+        PublishRace unserved = different with { ServedSha256 = null };
+        (PublishRace Race, string Reason)[] cases =
+        [
+            (different with { StoredSha256 = null }, "the stored object was not read"),
+            (unserved with { LastStatus = 401 }, "the winner's URL last answered 401"),
+            (unserved with { ActivationFailed = new FailedActivation(1) }, "the winner's activation exited 1; spactl's error is in spactl-errors.txt"),
+            (unserved with { ActivationFailed = new FailedActivation(null) }, "the winner's activation stopped by an exception; spactl's error is in spactl-errors.txt"),
+            (unserved with { StoredSha256 = null, LastStatus = 404 }, "the stored object was not read; the winner's URL last answered 404"),
+
+            // A record written before the row kept either.
+            (unserved, "the winner's URL was not read"),
+        ];
+
+        foreach ((PublishRace race, string reason) in cases)
+        {
+            RowResult result = FragmentsObserver.PublishRaces(new([race, GoodRaces().Variants[1]]));
+
+            Assert.Equal((Verdict.NotProved, reason), (result.Verdict, result.Reason));
+        }
     }
 
     // ---- the gateway's lines, as CloudWatch answers them (F-31 and N-38) ----

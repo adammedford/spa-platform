@@ -129,8 +129,11 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
             storedSha = loserSha;
         }
 
-        string? servedSha = await ServeWinnerAsync(appId, fragment, winner, different.File, cookies, ct);
-        variants[0] = different with { Race = different.Race with { StoredSha256 = storedSha, ServedSha256 = servedSha } };
+        Served served = await ServeWinnerAsync(appId, fragment, winner, different.File, cookies, ct);
+        variants[0] = different with
+        {
+            Race = different.Race with { StoredSha256 = storedSha, ServedSha256 = served.Sha256, LastStatus = served.LastStatus, ActivationFailed = served.ActivationFailed },
+        };
         return (new PublishRaceRecord([.. variants.Select(each => each.Race)]), [signIn]);
     }
 
@@ -163,29 +166,33 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
         }
     }
 
+    /// <summary>What the winner's URL gave: its bytes' digest once it answered 200, the last status it answered, or the activation that failed before any read.</summary>
+    private sealed record Served(string? Sha256, int? LastStatus, FailedActivation? ActivationFailed);
+
     /// <summary>The winner activated for the fragment, its URL read until it answers, and the earlier release activated again.</summary>
-    private Task<string?> ServeWinnerAsync(string appId, LiveFragment fragment, string winner, string file, SessionCookies cookies, CancellationToken ct) =>
+    private Task<Served> ServeWinnerAsync(string appId, LiveFragment fragment, string winner, string file, SessionCookies cookies, CancellationToken ct) =>
         Restoring.RunAsync(
             async () =>
             {
-                if (await setup.Spactl(Activate(appId, fragment.FragmentId, winner), setup.Store, ct) != 0)
+                int? activated = await setup.Spactl(Activate(appId, fragment.FragmentId, winner), setup.Store, ct);
+                if (activated != 0)
                 {
-                    return null;
+                    return new Served(null, null, new FailedActivation(activated));
                 }
 
-                DateTimeOffset until = DateTimeOffset.UtcNow + setup.Propagation + TimeSpan.FromSeconds(30);
+                DateTimeOffset until = setup.Clock.GetUtcNow() + setup.Propagation + TimeSpan.FromSeconds(30);
                 Uri url = setup.Shell.Url($"/fragments/{fragment.FragmentId}/{file}");
                 while (true)
                 {
                     (int status, byte[] body) = await setup.Read(url, cookies, ct);
                     if (status == 200)
                     {
-                        return Convert.ToHexStringLower(SHA256.HashData(body));
+                        return new Served(Convert.ToHexStringLower(SHA256.HashData(body)), status, null);
                     }
 
-                    if (DateTimeOffset.UtcNow >= until)
+                    if (setup.Clock.GetUtcNow() >= until)
                     {
-                        return (string?)null;
+                        return new Served(null, status, null);
                     }
 
                     await setup.Delay(ServedPoll, ct);
@@ -250,6 +257,9 @@ public sealed record PublishRaceSetup(
     TimeSpan Propagation)
 {
     public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+    /// <summary>What the polls of the winner's URL are timed by.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     /// <summary>How long a run waits at the claim for its rival: <see cref="PublishRaceDrive.Barrier"/>, shorter in a test.</summary>
     public TimeSpan Barrier { get; init; } = PublishRaceDrive.Barrier;
