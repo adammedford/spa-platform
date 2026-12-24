@@ -413,7 +413,8 @@ const jsonAfter = (prompt, marker) => {
 //           returned under a key not asked for), 'short' or 'long' (each text a character short or long before
 //           its trailing newlines), 'tail' (each text's trailing newlines dropped), 'trim' (each text's
 //           trailing whitespace dropped), 'author' (each item under another account); a record reader's own
-//           (#1717): 'at' (each item at another time), 'association' (each item under another association) }
+//           (#1717): 'at' (each item at another time), 'association' (each item under another association), 'state'
+//           (each item in another state) }
 function stub(env, scriptArgs, served) {
   const calls = []
   const inFlight = {}
@@ -439,6 +440,7 @@ function stub(env, scriptArgs, served) {
     if (knob === 'author') return { items: items.map((i) => ({ ...i, author: 'someone-else' })), error: '' }
     if (knob === 'at') return { items: items.map((i) => ({ ...i, at: '2026-10-01T00:00:00Z' })), error: '' }
     if (knob === 'association') return { items: items.map((i) => ({ ...i, association: 'NONE' })), error: '' }
+    if (knob === 'state') return { items: items.map((i) => ({ ...i, state: 'DISMISSED' })), error: '' }
     if (knob) throw new Error(`readFault: no knob ${knob}`)
     return { items, error: '' }
   }
@@ -2935,6 +2937,7 @@ try {
       ['a dropped trailing space', 'trim', COUNT],
       ['another time', 'at', /: its at is "2026-10-01T00:00:00Z", not the index's "2026-10-29T13:00:00Z", on the last of 3 reads$/],
       ['another association', 'association', /: its association is "NONE", not the index's "OWNER", on the last of 3 reads$/],
+      ['another state', 'state', /: its state is "DISMISSED", not the index's "(COMMENTED)?", on the last of 3 reads$/],
       ['a key not asked for', 'stranger', null],
       ['a short tail', 'tail', null],
     ]) {
