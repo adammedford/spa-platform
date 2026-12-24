@@ -151,8 +151,9 @@ public sealed record GatewayHarnessOptions
     /// lists the own client of each app that has fragments (#1932); here it lists the fragments' clients
     /// alone, so the shell of <see cref="Shell"/> is admitted on no route (#1930).</para>
     ///
-    /// <para>The harness then admits nobody itself. A client registered or rotated after the start is
-    /// refused until the test admits it through <c>MockApi.AdmissionOf</c>. With a fragment configured,
+    /// <para>The harness then admits nobody itself. A client registered or rotated after the start, unless
+    /// those keys already name it (app 2's always do), is refused until the test admits it through
+    /// <c>MockApi.AdmissionOf</c>. With a fragment configured,
     /// <c>/pad</c> has an admission of its own, so a client is admitted there with
     /// <c>Admit(clientId, "/pad")</c> and not by the listener's list. The default is the wide admission of
     /// #998: a shell's client and its fragments' are each admitted on every route of each listener the
