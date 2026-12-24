@@ -72,6 +72,14 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(1, self.classify("build", ["tools/package_advisories_switch_tests.py.orig"]))
         self.assertEqual(1, self.classify("build", ["docs/tools/package_advisories_switch_tests.py"]))
 
+    def test_the_build_version_stamp_companion_triggers_the_build(self):
+        # The companion runs dotnet build, which only the build job can do, so a change to it alone
+        # must still run that job (#1769); a near name must not.
+        self.assertEqual(0, self.classify("build", ["tools/build_version_stamp_tests.py"]))
+        self.assertEqual(1, self.classify("terraform", ["tools/build_version_stamp_tests.py"]))
+        self.assertEqual(1, self.classify("build", ["tools/build_version_stamp_tests.py.orig"]))
+        self.assertEqual(1, self.classify("build", ["docs/tools/build_version_stamp_tests.py"]))
+
     def test_what_the_gateway_image_is_built_from_triggers_the_build(self):
         # The build half builds the gateway's image too, and .dockerignore decides its context (#210).
         self.assertEqual(0, self.classify("build", [".dockerignore"]))

@@ -90,7 +90,7 @@
        1; #1769). GLOSSARY.md's Build version is the grammar, and Platform.Abstractions' GatewayBuild
        reads it back. Two properties give it, -p:SpaVersion, a release version, and -p:SpaRevision, a
        commit of 12 or more hexadecimal characters, ending in -dirty or .dirty when its tree had
-       changes; either given as unset is the same as none.
+       changes. SpaVersion=unset is the same as no SpaVersion; SpaRevision=unset says there is no commit.
        With no SpaRevision, and only then, the target asks git for this checkout's HEAD and whether a
        tracked file differs from it, so a local build needs no argument and SpaRevision=unset probes
        nothing. It asks only when .git is beside this file: an archive unpacked inside some other

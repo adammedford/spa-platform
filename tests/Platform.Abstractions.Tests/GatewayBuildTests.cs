@@ -11,10 +11,11 @@ public sealed class GatewayBuildTests
     [Fact]
     public void The_current_build_is_the_one_stamped_into_Platform_Abstractions()
     {
-        string? stamped = typeof(AppDefinition).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string? stamped = InformationalVersionOf(typeof(AppDefinition).Assembly);
 
         Assert.False(string.IsNullOrWhiteSpace(stamped), "the build stamped no informational version to read.");
+        // This project's file stamps it apart, so a Current that read the entry assembly would show below.
+        Assert.NotEqual(stamped, InformationalVersionOf(Assembly.GetEntryAssembly()!));
         Assert.Equal(stamped, GatewayBuild.Current.Version);
     }
 
@@ -28,4 +29,7 @@ public sealed class GatewayBuildTests
     [InlineData(" ")]
     public void A_build_with_no_version_is_refused(string? version) =>
         Assert.ThrowsAny<ArgumentException>(() => new GatewayBuild(version!));
+
+    private static string? InformationalVersionOf(Assembly assembly) =>
+        assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 }

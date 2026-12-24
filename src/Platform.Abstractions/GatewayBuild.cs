@@ -25,7 +25,7 @@ public sealed class GatewayBuild
 
     /// <summary>
     /// The build this process runs, from the informational version of this type's own assembly. Not the
-    /// entry assembly's: under a test host that is the test runner, whose version is its own.
+    /// entry assembly's: under a test host that is the test project, which is not the gateway.
     /// </summary>
     public static GatewayBuild Current { get; } = new(Stamped());
 

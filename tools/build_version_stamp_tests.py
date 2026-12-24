@@ -3,9 +3,9 @@
 
 Directory.Build.props's `_SpaStampBuildVersion` target computes each assembly's informational version
 from `SpaVersion`, `SpaRevision` and, when no revision is given, the checkout's own commit; the
-glossary's Build version is the grammar. `GatewayBuild.Current` reports that string on /readyz, in
-the logs and to OpenTelemetry, so what matters is what the compiler wrote and not what a property
-evaluated to: the SDK appends its own source revision after evaluation, for one.
+glossary's Build version is the grammar. `GatewayBuild.Current` reads that string back from the
+binary, so what matters is what the compiler wrote and not what a property evaluated to: the SDK
+appends its own source revision after evaluation, for one.
 
 Each case copies the build files below into a throwaway tree outside the checkout, adds one project
 that prints its own assembly's informational version, runs `dotnet build` on it, runs the assembly
