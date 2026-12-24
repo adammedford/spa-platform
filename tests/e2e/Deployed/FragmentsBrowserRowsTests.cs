@@ -313,35 +313,117 @@ public sealed class FragmentsBrowserRowsTests
     }
 
     [Fact]
-    public async Task O1_puts_the_shell_back_when_an_N_is_refused_and_says_the_policy_must_be_raised()
+    public async Task O1_puts_the_shell_back_when_an_N_is_refused_and_names_N_the_exit_and_the_file()
     {
-        // Mutation: Restoring.RunAsync rethrowing before its restore leaves the shell at the last N written and fails this test.
-        Spactl spactl = new() { Exit = n => n == 6 ? 1 : 0 };
-        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
-        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19)], []), Shell) { Delay = (_, _) => Task.CompletedTask };
+        // Mutation: Restoring.RunAsync rethrowing before its restore leaves the shell at the last N written and fails the last
+        // two assertions; the cap given as the reason again in O1Lever.WriteAsync fails the message's.
+        using KeptErrors kept = new();
+        Spactl spactl = new() { Exit = n => n == 5 ? 1 : 0 };
+        SpactlRun run = PublishRaceSetup.Keeping(async (arguments, store, error, ct) =>
+        {
+            int? exit = await spactl.RunAsync(arguments, store, ct);
+            if (exit != 0)
+            {
+                await error.WriteLineAsync(KeptErrors.ArnError);
+            }
 
-        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.RedirectsAsync(lever, Ct));
-
-        Assert.Contains("Policy:FragmentsPerShell", refused.Message, StringComparison.Ordinal);
-        Assert.Equal(2, spactl.Fragments[^1]);
-        Assert.Equal(2, spactl.Live);
-    }
-
-    [Fact]
-    public async Task O1_with_an_engine_that_did_not_launch_is_not_proved_naming_it()
-    {
-        // Mutation: filling a missing engine's runs from another engine's in FragmentsBrowserRows.RedirectsAsync passes this record.
-        Spactl spactl = new();
-        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 6, "platform.json", "outputs.json", TimeSpan.Zero);
-        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19), new("webkit", () => spactl.Live, 20)], ["firefox: Failed to launch the browser process."]), Shell)
+            return exit;
+        }, kept.Errors);
+        O1Lever lever = new(run, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
+        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20), new("webkit", () => spactl.Live, 20)], []), Shell)
         {
             Delay = (_, _) => Task.CompletedTask,
         };
 
-        RowResult result = FragmentsObserver.Redirects(await rows.RedirectsAsync(lever, Ct));
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.RedirectsAsync(lever, Ct));
 
-        Assert.Equal(Verdict.NotProved, result.Verdict);
-        Assert.Contains("firefox has no run", result.Message, StringComparison.Ordinal);
+        Assert.Equal("spactl app add of the shell at N = 5 exited 1; spactl's error is in spactl-errors.txt. One thing to check is Policy:FragmentsPerShell.", refused.Message);
+        kept.AssertKeptTheArnAndNamedTheFile(refused);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 2], spactl.Fragments);
+        Assert.Equal(2, spactl.Live);
+    }
+
+    [Fact]
+    public async Task O1_with_an_engine_that_did_not_launch_is_refused_naming_it_before_any_write_or_navigation()
+    {
+        // Mutation: dropping the launch check from FragmentsBrowserRows.RedirectsAsync writes the entry at every N and answers a record.
+        const string reason = "firefox: Failed to launch the browser process. (exit code 1) [err] Could not find profile folder.";
+        Spactl spactl = new();
+        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 6, "platform.json", "outputs.json", TimeSpan.Zero);
+        Scripted[] launched = [new("chromium", () => spactl.Live, 19), new("webkit", () => spactl.Live, 20)];
+        FragmentsBrowserRows rows = new(new Engines(launched, [reason]), Shell) { Delay = (_, _) => Task.CompletedTask };
+
+        RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => rows.RedirectsAsync(lever, Ct));
+
+        Assert.Contains(reason, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("chromium:", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(spactl.Commands);
+        Assert.All(launched, engine => Assert.Empty(engine.Navigations));
+
+        // Every engine refused is named. Mutation: naming the first missing engine alone fails here.
+        RowRefusedException none = await Assert.ThrowsAsync<RowRefusedException>(() =>
+            new FragmentsBrowserRows(new Engines([], ["chromium: a", "firefox: b", "webkit: c"]), Shell).RedirectsAsync(lever, Ct));
+        Assert.All(["chromium: a", "firefox: b", "webkit: c"], each => Assert.Contains(each, none.Message, StringComparison.Ordinal));
+    }
+
+    private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>
+    /// The message Microsoft.Playwright 1.63.0 gave on 2026-12-24 for Firefox on macOS, refused its profile folder as in
+    /// #1011 row 1, with <paramref name="errors"/> as the browser's own lines.
+    /// </summary>
+    private static string LaunchMessage(params string[] errors)
+    {
+        string launching = $"<launching> {Home}/Library/Caches/ms-playwright/firefox-1543/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/x/T/playwright_firefoxdev_profile-XxFxem -juggler-pipe -silent";
+        string[] log = [launching, "<launched> pid=28326", .. errors.Select(error => $"[pid=28326][err] {error}"),
+            "[pid=28326] <process did exit: exitCode=1, signal=null>", "[pid=28326] starting temporary directories cleanup"];
+        return string.Join('\n', ["Failed to launch the browser process.", "Browser logs:", "", .. log, "Call log:", .. log.Select(line => $"  - {line}")]);
+    }
+
+    [Fact]
+    public void A_refused_engines_reason_is_the_browsers_own_lines_and_exit_code_without_its_command_line_or_the_home_directory()
+    {
+        // Mutation: keeping the message's first line alone in PlaywrightEngines.ReasonOf, as before #1935, fails the first
+        // assertion, and so does BrowserError without its anchor, which reads the repeat under "Call log:" too; dropping the home directory's replacement fails the second.
+        Assert.Equal(
+            "firefox: Failed to launch the browser process. (exit code 1) [err] *** You are running in headless mode. [err] Could not find profile folder.",
+            PlaywrightEngines.ReasonOf("firefox", LaunchMessage("*** You are running in headless mode.", "Could not find profile folder.")));
+
+        Assert.True(Home.Length > 1, "this machine names no home directory, so nothing here could show it left out");
+        Assert.Equal(
+            "firefox: Failed to launch the browser process. (exit code 1) [err] cannot open ~/Library/Application Support/Firefox",
+            PlaywrightEngines.ReasonOf("firefox", LaunchMessage($"cannot open {Home}/Library/Application Support/Firefox")));
+    }
+
+    [Fact]
+    public void A_refused_engine_with_no_line_of_its_own_gives_the_messages_first_line()
+    {
+        // Mutation: adding the exit code whether or not the browser wrote a line (PlaywrightEngines.ReasonOf) fails the first assertion.
+        Assert.Equal("firefox: Failed to launch the browser process.", PlaywrightEngines.ReasonOf("firefox", LaunchMessage()));
+        Assert.Equal("webkit: Executable doesn't exist at ~/ms-playwright/webkit", PlaywrightEngines.ReasonOf("webkit", $"Executable doesn't exist at {Home}/ms-playwright/webkit\nLooks like Playwright was just installed"));
+    }
+
+    [Fact]
+    public void A_refused_engine_killed_by_a_signal_names_the_signal()
+    {
+        // Mutation: reading a digit-only exit code in PlaywrightEngines.ReasonOf leaves the signal out.
+        string killed = LaunchMessage("Trace/BPT trap").Replace("exitCode=1, signal=null", "exitCode=null, signal=SIGTRAP", StringComparison.Ordinal);
+
+        Assert.Equal("chromium: Failed to launch the browser process. (signal SIGTRAP) [err] Trace/BPT trap", PlaywrightEngines.ReasonOf("chromium", killed));
+    }
+
+    [Theory]
+    [InlineData("CfDJ8canary-continuation")]
+    [InlineData("/signin-oidc?code=canary")]
+    [InlineData("__Host-spa-session=canary")]
+    public void A_refused_engines_line_holding_a_canary_gives_the_kind_alone(string leaked)
+    {
+        // Mutation: Redacted.Text in place of FragmentsEvidence.Screened in PlaywrightEngines.ReasonOf prints the canary.
+        string reason = PlaywrightEngines.ReasonOf("firefox", LaunchMessage($"stopped at {leaked}"));
+
+        Assert.StartsWith("firefox: withheld: the text held a", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("canary", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("[err]", reason, StringComparison.Ordinal);
     }
 
     [Fact]

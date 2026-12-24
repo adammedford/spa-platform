@@ -269,10 +269,13 @@ public sealed class FragmentsRunTests : IDisposable
     [InlineData("/signin-oidc?x=1\\u0026state=x", "a query parameter")]
     [InlineData("__Host-spa-csrf=abc", "a __Host- cookie")]
     [InlineData("__Host-spa-corr.Xk3vQ9=N", "a __Host- cookie")]
+    [InlineData("AKIA" + "ABCDEFGH2345", "an AWS access key id")]
+    [InlineData("ASIA" + "ABCDEFGH2345", "an AWS access key id")]
     public void The_guard_names_each_credential_shape_and_passes_a_clean_record(string text, string kind)
     {
         // Mutation: removing any one arm of FragmentsEvidence.Unsafe passes its case (M44 and M54 to M57 of the Task commit);
-        // taking the dot out of HostCookie's name class passes the correlation cookie's case.
+        // taking the dot out of HostCookie's name class passes the correlation cookie's case, and either prefix out of
+        // AccessKeyId passes that prefix's case.
         Assert.StartsWith(kind, FragmentsEvidence.Unsafe("{\"path\":\"" + text + "\"}"), StringComparison.Ordinal);
         Assert.Null(FragmentsEvidence.Unsafe(JsonSerializer.Serialize(FragmentsObserverTests.GoodRedirects())));
     }

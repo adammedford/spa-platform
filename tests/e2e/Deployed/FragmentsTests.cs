@@ -36,7 +36,9 @@ namespace Gateway.E2ETests.Deployed;
 /// <c>Session:TableName</c> names in <c>SPA_E2E_PLATFORM_CONFIG</c>. O1, O5 and F-T5 read <c>SPA_E2E_PLATFORM_CONFIG</c> and the outputs document
 /// <c>SPA_E2E_OUTPUTS</c> names (the repository's when unset); O2 reads neither. The browser rows launch Chromium, Firefox and
 /// WebKit through a loopback proxy to the tunnel; an engine that does not launch is named on standard output
-/// and missing from the record.</para>
+/// with the browser's own reason and missing from the record, except in O1, which needs all three and stops before its
+/// first write when one does not launch. A run of spactl that fails leaves its error in <c>spactl-errors.txt</c> in
+/// <c>SPA_E2E_EVIDENCE</c>'s directory.</para>
 /// </summary>
 public sealed class FragmentsTests
 {

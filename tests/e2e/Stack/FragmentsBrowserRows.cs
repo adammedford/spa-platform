@@ -334,11 +334,19 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
     /// with the managed-login session live and the gateway's cookies dropped, an uninterrupted one, whose
     /// chain hops are recorded and whose end must be <c>returnUrl</c>. Each engine's boundary probe follows
     /// a loopback redirect chain across <see cref="ProbeRange"/>. The shell's entry is written back at the N it
-    /// had, whatever happened.
+    /// had, whatever happened. O1 needs all three engines, so one that did not launch refuses the row before the
+    /// first write, outside the restore, which would write the entry too (#1935).
     /// </summary>
     public async Task<RedirectRecord> RedirectsAsync(O1Lever lever, CancellationToken ct)
     {
-        (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        (IReadOnlyList<IEngine> launched, IReadOnlyList<string> refused) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        string[] missing = [.. FragmentsObserver.Engines.Where(name => launched.All(engine => engine.Name != name))];
+        if (missing.Length > 0)
+        {
+            IEnumerable<string> reasons = missing.Select(name => refused.FirstOrDefault(reason => reason.StartsWith(name + ":", StringComparison.Ordinal)) ?? $"{name}: did not launch, with no reason given");
+            throw new RowRefusedException($"O1 runs in each of {string.Join(", ", FragmentsObserver.Engines)}, and wrote nothing because not every one launched: {string.Join("; ", reasons)}");
+        }
+
         Dictionary<string, List<RedirectRun>> runs = launched.ToDictionary(engine => engine.Name, _ => new List<RedirectRun>(), StringComparer.Ordinal);
         return await Restoring.RunAsync(async () =>
         {
@@ -450,7 +458,7 @@ public sealed class O1Lever(SpactlRun spactl, IObjectStore store, JsonObject def
             if (exit != 0)
             {
                 throw new InvalidOperationException(
-                    $"spactl app add of the shell at N = {n.ToString(CultureInfo.InvariantCulture)} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}; O1 needs Policy:FragmentsPerShell raised to 6 for its run (#1011 row 1).");
+                    $"spactl app add of the shell at N = {n.ToString(CultureInfo.InvariantCulture)} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}; {SpactlErrors.Where}. One thing to check is Policy:FragmentsPerShell.");
             }
         }
         finally
