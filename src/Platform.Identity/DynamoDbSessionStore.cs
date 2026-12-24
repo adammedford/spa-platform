@@ -194,10 +194,11 @@ internal sealed class DynamoDbSessionStore(DynamoDbSessionTable table) : ISessio
         ct.ThrowIfCancellationRequested();
 
         // The index is keys only and eventually consistent, so a session created in the same second may
-        // be missed; correctness does not rest on the purge, because AppSessions.OwnedBy already reads a
-        // record bound to a client the app has left as absent (change request P2-1, item 5). Each page
-        // and each batch is one operation under its own StoreDeadline, so a large purge is bounded per
-        // call, not as a whole.
+        // be missed. For a new client correctness does not rest on the purge, because AppSessions.OwnedBy
+        // already reads a record bound to a client the app has left as absent (change request P2-1, item
+        // 5). For a new issuer under the same client id it does: a record names no issuer, so a missed
+        // session stays usable (#1861). Each page and each batch is one operation under its own
+        // StoreDeadline, so a large purge is bounded per call, not as a whole.
         Dictionary<string, AttributeValue>? start = null;
         do
         {
@@ -315,9 +316,8 @@ internal sealed class DynamoDbSessionStore(DynamoDbSessionTable table) : ISessio
     /// The wait before the <paramref name="resend"/>th send of a batch, on the store's clock and under its
     /// deadline, whether the send before it left items unprocessed or ended unknown. No jitter: a gateway
     /// sends an app's batches one after another, each task purges on its own registry poll rather than
-    /// in step with the others, and the purge is hygiene (change request P2-1, item 5), so a fixed
-    /// schedule is enough and keeps the wait testable. The 5 s deadline leaves room for about eight
-    /// waits (#391's Answer, "Decided by implementer").
+    /// in step with the others, so a fixed schedule is enough and keeps the wait testable. The 5 s
+    /// deadline leaves room for about eight waits (#391's Answer, "Decided by implementer").
     /// </summary>
     private async Task BackOffAsync(int resend, CancellationToken deadline)
     {
