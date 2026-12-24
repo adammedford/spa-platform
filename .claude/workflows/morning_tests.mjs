@@ -2537,7 +2537,7 @@ try {
   //      either script lacks fails too, so a renamed heading cannot leave two absences equal.
   checks++
   {
-    const SHARED = ['the verified read (#1694)']
+    const SHARED = ['the courier read (#1694)', 'the verified read (#1694)']
     const sharedOf = (src, heading) => {
       const lines = src.split('\n')
       const at = lines.findIndex((l) => /^\/\/ -{10,} /.test(l) && l.replace(/^\/\/ -+ /, '') === heading)

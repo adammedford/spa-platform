@@ -6,7 +6,8 @@
 // Runs review-queue.js end to end with agent, parallel, log and phase stubbed, and with gh stubbed
 // where the script reaches it: through the inventory agent, which serves canned pull requests as gh
 // would list them, each comment and review as the prompt's own jq prints it, without its body, the body agents, which serve each body
-// whole or as a check says (#1018) from the endpoint their prompt names, a 404 from any other (#1073), and the post agent, which records the comment it was asked to post instead of
+// whole or as a check says (#1018) from the endpoint their prompt names, a 404 from any other (#1073), the commit-message
+// courier, which serves a record of fixtures/commit-messages.json (#1742), and the post agent, which records the comment it was asked to post instead of
 // posting it. A check that needs more of GitHub gives the run ghStub(): a store of posted comments
 // that outlives one run, a head that moves before posting, and a GitHub that cannot be reached at
 // posting time (#85). A stubbed range agent reports the delta range a check gives it. A stubbed mutation agent reports, per test, the result a check tells it to, or dies by
@@ -14,6 +15,9 @@
 // call is made. The main checkout the script is given is a
 // throwaway git repository with this repository's .gitignore, and a stubbed agent writes every file
 // a prompt names as an OUTPUT FILE into it, so the checkout's state after the run is evidence.
+// The fixture's records are what tools/commit_messages.py prints: tools/commit_messages_tests.py writes
+// them and holds their keys to that reader's, so the later-date and closing-reference rules are proved
+// there and this companion proves what a review does with each answer.
 // Exits 0 when every check holds, 1 when one fails (each failure printed), 2 when the script cannot
 // run. Its last line is its verdict.
 import fs from 'node:fs'
@@ -39,6 +43,10 @@ const jqLines = (program, input) => {
   return r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l))
 }
 const FORK = sha('b')
+// The records tools/commit_messages.py prints, by the name of the scenario that printed each (#1742).
+const { note: _note, ...MESSAGE_RECORDS } = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'commit-messages.json'), 'utf8'))
+// The command the commit-message courier is asked to run, and what each of its arguments names.
+const MESSAGES_COMMAND = /^`cd (\S+) && python3 -I tools\/commit_messages\.py --repo (\S+) --pr (\d+) --fork ([0-9a-f]{40}) --head ([0-9a-f]{40}) --date (\d{4}-\d{2}-\d{2})`$/m
 // What the launch agent reports by default (#687): repo's script is origin/main's, on a clean main.
 const LAUNCH_OK = { baseTip: sha('c'), differs: false, branch: 'main', behind: 0, trackedChanges: false, scriptEdited: false, error: '' }
 
@@ -51,7 +59,7 @@ const pr = (number, changedFiles, extra = {}) => ({
   ci: [{ name: 'Documents', state: 'success' }, { name: 'Build and test', state: 'skipped' }],
   cites: { planRow: '', issues: [], mergeSubject: '' }, bodyClaims: [],
   candidates: [], statedMutations: [], reviewCommits: [], statedHeads: [],
-  description: '', commitMessages: [],
+  description: '',
   comments: [], reviews: [], error: '', ...extra,
 })
 
@@ -129,9 +137,8 @@ function run(scriptArgs, served, behave = {}) {
   // Each task's return comes back as a JSON round trip. In #1576 the Workflow tool handed a Map
   // returned from a task back with none of its methods, which this models; how parallel() serialises a
   // return is undocumented (the workflow-authoring reference does not say), so whether the tool's round
-  // trip is exactly JSON is unverified. behave.dies: a predicate on a task's return, for a task the
-  // tool kills: the stub yields null in its place, as the tool's parallel() does for a task that dies.
-  globalThis.parallel = (fns) => Promise.all(fns.map(async (f) => { const v = await f(); return v === undefined || (behave.dies && behave.dies(v)) ? null : JSON.parse(JSON.stringify(v)) }))
+  // trip is exactly JSON is unverified.
+  globalThis.parallel = (fns) => Promise.all(fns.map(async (f) => { const v = await f(); return v === undefined ? null : JSON.parse(JSON.stringify(v)) }))
   // Agents in flight now and at most, across the run: what the slot count bounds.
   // events: every agent's start and end, in order, as `start <label>` and `end <label>`.
   const flight = { now: 0, max: 0 }
@@ -141,7 +148,7 @@ function run(scriptArgs, served, behave = {}) {
   const ids = new Map()
   const servedAt = new Map()   // id -> the one endpoint that serves it, as ghEndpoint below reads a prompt
   const bodyReads = new Map()  // a body's URL -> how many body agents read it (#1423)
-  const messageReads = new Map()  // a commit's sha -> how many message agents read it (#1522)
+  const messageReads = new Map()  // a pull request -> how many times its commit-message courier was asked
   const byUrl = new Map()
   // One list as the inventory prompt's own --jq prints it, run by jq on the entries as gh serves them, so
   // the stub holds no copy of the program that could agree with one side while the other drifts.
@@ -158,16 +165,6 @@ function run(scriptArgs, served, behave = {}) {
     })
     return jqLines(m[1], served).map((e) => ((behave.index || {})[e.html_url] || ((x) => x))(e))
   }
-  // What the inventory prompt asks of the commit messages: the class its jq strips before it counts
-  // one, read from the prompt, and the sum of lengths past which the
-  // inventory returns no message.
-  const messageRule = (prompt) => {
-    const trim = /--format=%B "\$s" \| jq -Rs 'sub\("([^"]+)"; ""\) \| length'/.exec(prompt)
-    const most = /when the lengths sum to at most (\d+),/.exec(prompt)
-    if (!trim || !most) throw new Error('the inventory prompt has no jq count of a commit message, or no sum past which it returns none')
-    return { trim: new RegExp(trim[1]), most: Number(most[1]) }
-  }
-  const batches = []   // {n, label, asked: [{sha, length}]}, every message agent's batch, as its prompt lists it
   globalThis.agent = async (prompt, opts) => {
     flight.now++
     flight.max = Math.max(flight.max, flight.now)
@@ -235,32 +232,25 @@ function run(scriptArgs, served, behave = {}) {
       return { items: [...(b === 'stranger' ? [stranger] : []), item(typeof b === 'function' ? b(e.body) : e.body)], error: '' }
     }
     if (kind === 'inventory' && opts.label.split(':')[2] === 'messages') {
-      // A message agent: the commits its prompt lists, each with its message as the pull request
-      // holds it, or what behave.messages says of a sha: 'null' for an agent that dies returning
-      // nothing, { throws } for one that dies throwing that value, { error } for a commit it cannot
-      // read, with no entry at all when none is true, as a stand-in return gives (#1522), 'missing' for
-      // an entry it leaves out, or a function of the message for what it returns instead. An array
-      // says one of those per read of that sha, its last entry for every read past its end, as
-      // behave.bodies does; messageReads counts the reads of each sha.
-      const asked = [...prompt.matchAll(/^COMMIT: ([0-9a-f]{40}) (\d+)$/gm)].map((m) => ({ sha: m[1], length: Number(m[2]) }))
-      batches.push({ n: Number(n), label: opts.label, asked })
-      const says = asked.map((c) => {
-        messageReads.set(c.sha, (messageReads.get(c.sha) || 0) + 1)
-        const said = (behave.messages || {})[c.sha]
-        return Array.isArray(said) ? said[Math.min(messageReads.get(c.sha), said.length) - 1] : said
-      })
-      for (const b of says) {
-        if (b && b.throws !== undefined) throw b.throws
-        if (b === 'null') return null
-      }
-      const error = (says.find((b) => b && b.error) || { error: '' }).error
-      if (says.some((b) => b && b.error && b.none)) return { messages: [], error }
-      const held = (s) => (served[n].commitMessages.find((c) => c.sha === s) || {}).message
-      const messages = asked.filter((c, i) => says[i] !== 'missing').map((c) => {
-        const b = says[asked.indexOf(c)]
-        return { sha: c.sha, message: typeof b === 'function' ? b(held(c.sha)) : held(c.sha) }
-      })
-      return { messages, error }
+      // The commit-message courier (#1742): the record behave.messages names for the pull request, a
+      // scenario of the fixture or a function of the plain one, "references" when it names none, under the
+      // pull request, fork point, head and date the command asks about. behave.courier bends what comes
+      // back: 'null' for a courier that returns nothing, { throws }, { error }, 'empty' for an empty
+      // record, or a function of the record. An array says one of those per read, its last entry for
+      // every read past its end; messageReads counts the reads.
+      const asked = MESSAGES_COMMAND.exec(prompt)
+      if (!asked) throw new Error(`the courier ${opts.label} is not asked to run the commit-message reader: ${prompt}`)
+      if (asked[1] !== repo || asked[2] !== repo) throw new Error(`the courier ${opts.label} runs the reader outside the main checkout: ${asked[0]}`)
+      messageReads.set(Number(n), (messageReads.get(Number(n)) || 0) + 1)
+      const named = (behave.messages || {})[n] || 'references'
+      const plain = { ...MESSAGE_RECORDS[typeof named === 'string' ? named : 'references'], pr: Number(asked[3]), fork: asked[4], head: asked[5], date: asked[6] }
+      const record = typeof named === 'function' ? named(plain) : plain
+      const said = (behave.courier || {})[n]
+      const b = Array.isArray(said) ? said[Math.min(messageReads.get(Number(n)), said.length) - 1] : said
+      if (b && b.throws !== undefined) throw b.throws
+      if (b === 'null') return null
+      if (b && b.error) return { record: {}, exit: -1, error: b.error }
+      return { record: b === 'empty' ? {} : typeof b === 'function' ? b(record) : record, exit: record.closing === 'references' ? 0 : 1, error: '' }
     }
     if (kind === 'inventory') {
       const inv = served[n]
@@ -268,14 +258,7 @@ function run(scriptArgs, served, behave = {}) {
       // The store is read when the inventory runs, as gh would serve it; serveStore false is a resumed
       // run whose inventory was replayed from before the post.
       const comments = gh && gh.serveStore !== false ? [...inv.comments, ...gh.store.filter((c) => c.n === Number(n)).map((c) => c.entry)] : inv.comments
-      // Each commit message as the prompt's loop prints it, its length counted once what the jq
-      // strips is removed, and its text only when the lengths sum to no more than the prompt allows.
-      // behave.inventoryMessages: a function of those entries, for an inventory that returns others.
-      const rule = messageRule(prompt)
-      const counted = (inv.commitMessages || []).map((c) => ({ ...c, length: Array.from((c.message || '').replace(rule.trim, '')).length }))
-      const over = counted.reduce((sum, c) => sum + c.length, 0) > rule.most
-      const commitMessages = over ? counted.map((c) => ({ ...c, message: '' })) : counted
-      return { ...inv, commitMessages: behave.inventoryMessages ? behave.inventoryMessages(commitMessages) : commitMessages, comments: projected(prompt, 'comments', 'issues/comments', comments), reviews: projected(prompt, 'reviews', `pulls/${n}/reviews`, inv.reviews || []) }
+      return { ...inv, comments: projected(prompt, 'comments', 'issues/comments', comments), reviews: projected(prompt, 'reviews', `pulls/${n}/reviews`, inv.reviews || []) }
     }
     if (kind === 'range') {
       const r = (behave.range || {})[n]
@@ -317,7 +300,7 @@ function run(scriptArgs, served, behave = {}) {
     }
     throw new Error(`unexpected agent label ${opts.label}`)
   }
-  return { repo, wt: args.wt, calls, posted, mutations, prompts, git, flight, events, batches, bodyReads, messageReads }
+  return { repo, wt: args.wt, calls, posted, mutations, prompts, git, flight, events, bodyReads, messageReads }
 }
 
 // A stubbed gh shared across runs. failPost: GitHub cannot be reached at posting time. headNow: the
@@ -1937,8 +1920,8 @@ try {
 
   // 20. The agent budget (#86). Three pull requests with four candidates each, a mutation cap of 2 and
   //     agents that take different times, so the pipelines overlap. Per pull request that is one
-  //     inventory, two axes, two mutations, one verdict and one post: 7, so 21, 22 with the launch
-  //     agent (#687) and 23 with the queue too. The return reports exactly the agents that ran, and no
+  //     inventory, one commit-message courier, two axes, two mutations, one verdict and one post: 8, so
+  //     24, 25 with the launch agent (#687) and 26 with the queue too. The return reports exactly the agents that ran, and no
   //     more than the slot count are ever in flight at once. One pull request's mutations start while
   //     another is still under review: with three or more slots the order is forced by holds, not by
   //     timers, since a loaded machine can fire the stub's timers out of their millisecond order (#1192).
@@ -1978,7 +1961,7 @@ try {
       }
       return { hold, gaveUp }
     }
-    for (const [slots, queued, want] of [[2, false, 22], [1, false, 22], [3, true, 23], [5, false, 22]]) {
+    for (const [slots, queued, want] of [[2, false, 25], [1, false, 25], [3, true, 26], [5, false, 25]]) {
       const order = slots >= 3 ? ordered() : { hold: undefined, gaveUp: [] }
       env = run({ prs: queued ? undefined : [301, 302, 303], maxParallel: slots, maxMutationsPerPr: 2 }, WIDE3,
         { delay, hold: order.hold, queue: { baseTip: sha('c'), prs: [301, 302, 303].map((n) => ({ number: n, head: WIDE3[n].head, baseRef: 'main' })), error: '' } })
@@ -2028,7 +2011,7 @@ try {
 
   // 22. The slot's hand-off (#86). Two agents that end in one macrotask, a few microtasks apart, while
   //     a third pull request waits for a slot: a waiter that takes its own slot on waking leaves a gap
-  //     between the free and the take, and the first pull request's axes, asked for in that gap, take
+  //     between the free and the take, and the first pull request's courier, asked for in that gap, takes
   //     the freed slot too. Two slots, three pull requests; the inventories of 501 and 502 hold the
   //     slots and end k microtasks apart, for each k up to 24, and no more than two agents are ever in
   //     flight. The agent stub's timers end one agent per macrotask, which is why check 20 cannot see it.
@@ -2209,151 +2192,74 @@ try {
     if (!(env.prompts['verdict:301'] || '').includes('ed8d063')) fail('PR 301: the verdict prompt does not carry the stale-head finding it is to weigh')
   }
 
-  // A date later than the run's (#525): #507's description said "#44's was re-checked on 2026-10-29"
-  // on a review run dated 2026-10-28, and neither axis noticed. The inventory hands over the
-  // description and each commit message since the fork point as written; the script finds every
-  // YYYY-MM-DD date in them later than the run's date (2026-10-21 here) and makes each a verified low
-  // Spec finding quoting its sentence, which the comment carries and the verdict does not hold on. A
-  // date on or before the run's date, or none, yields nothing. The review of #525 found the rules the
-  // search states untested: the quote is the sentence, not the line; the same date in one sentence
-  // counts once; a month past 12 or a day past 31 is no date; and a date inside a longer run of
-  // digits is none. PR 515 breaks each, and the quote is matched whole.
+  // A date later than the run's (#525): #507's description said "#44's was re-checked on 2026-10-29" on a
+  // review run dated 2026-10-28, and neither axis noticed. tools/commit_messages.py finds them (#1742);
+  // the script makes each entry of its record a verified low Spec finding quoting its sentence, which the
+  // comment carries and the verdict does not hold on. The outcome follows the record and never the
+  // description the inventory returned: 511's holds no date and its record two, 512's a later date and
+  // its record none.
   checks++
   {
-    const C1 = sha('e')
-    const LATER = '#44\'s was re-checked on 2026-10-22, a day after the run.'
     const SERVED = {
-      511: pr(511, ['docs/z.md'], { description: `Lands the fix.\n\nThe record holds. ${LATER} Nothing else changed.` }),
-      512: pr(512, ['docs/z.md'], { description: 'Checked on 2026-10-21, the run\'s own date. Filed 2026-10-20.', commitMessages: [{ sha: C1, message: 'Task x: done on 2026-10-19\n\nCo-Authored-By: t' }] }),
-      513: pr(513, ['docs/z.md'], { commitMessages: [{ sha: C1, message: 'Task x: lands it\n\nVerified green on 2027-01-02 by the check.\n' }] }),
-      514: pr(514, ['docs/z.md'], { description: 'No date at all.' }),
-      515: pr(515, ['docs/z.md'], { description: 'Ran it on 2026-10-25 and again on 2026-10-25. Not dates: 2026-13-01, 2026-11-32, 12026-10-30 and 2026-10-301.' }),
+      511: pr(511, ['docs/z.md'], { description: 'No date at all.' }),
+      512: pr(512, ['docs/z.md'], { description: 'Verified green on 2027-01-02 by the check.' }),
     }
-    const env = run({ prs: [511, 512, 513, 514, 515] }, SERVED)
+    const env = run({ prs: [511, 512] }, SERVED, { messages: { 511: 'laterDates' } })
     const result = await execute(env)
-    const want = { 511: [['2026-10-22', LATER, 'description']], 512: [], 513: [['2027-01-02', 'Verified green on 2027-01-02 by the check.', C1]], 514: [], 515: [['2026-10-25', 'Ran it on 2026-10-25 and again on 2026-10-25.', 'description']] }
-    for (const [n, list] of Object.entries(want).map(([k, v]) => [Number(k), v])) {
+    const { laterDates } = MESSAGE_RECORDS.laterDates
+    if (laterDates.length !== 2) fail(`the fixture's laterDates record holds ${laterDates.length} date(s), expected one from the description and one from a commit message`)
+    for (const [n, list] of [[511, laterDates], [512, []]]) {
       const r = resultOf(n, result)
       const verified = (r.findings || { verified: [] }).verified
-      if (verified.length !== list.length) fail(`PR ${n}: ${verified.length} verified finding(s), expected ${list.length} from dates later than the run's`)
-      for (const [i, [date, quote, where]] of list.entries()) {
+      if (verified.length !== list.length) fail(`PR ${n}: ${verified.length} verified finding(s), expected ${list.length} from its record's later dates`)
+      for (const [i, { date, quote, where }] of list.entries()) {
         const f = verified[i] || {}
         if (f.axis !== 'Spec' || f.status !== 'verified' || f.severity !== 'low') fail(`PR ${n}: the later-date finding is ${f.axis} ${f.status} ${f.severity}, expected a verified low Spec finding`)
         if (!String(f.title).includes(date) || !String(f.title).includes('2026-10-21')) fail(`PR ${n}: the later-date finding ${JSON.stringify(f.title)} does not name both ${date} and the run's date`)
         if (!String(f.checked).endsWith(JSON.stringify(quote))) fail(`PR ${n}: the later-date finding does not quote its sentence ${JSON.stringify(quote)}: ${JSON.stringify(f.checked)}`)
-        if (!String(f.where).includes(where)) fail(`PR ${n}: the later-date finding is at ${JSON.stringify(f.where)}, expected it to name ${where}`)
+        if (f.where !== where) fail(`PR ${n}: the later-date finding is at ${JSON.stringify(f.where)}, expected ${JSON.stringify(where)}`)
       }
       if (r.verdict !== 'merge') fail(`PR ${n}: verdict ${r.verdict}; a later date is carried, not held on`)
       const lines = commentOf(env, n).split('\n')
       const spec = lines.slice(lines.indexOf('## Spec') + 1, lines.indexOf("The author's claims:")).filter((l) => l.startsWith('- '))
-      if (list.length ? !(spec.length === list.length && list.every(([date, quote], i) => spec[i].includes(date) && spec[i].includes('(verified, low)') && spec[i].includes(quote))) : !(spec.length === 1 && spec[0] === '- None.')) fail(`PR ${n}: the comment's Spec section reads ${JSON.stringify(spec)}`)
+      if (list.length ? !(spec.length === list.length && list.every(({ date, quote }, i) => spec[i].includes(date) && spec[i].includes('(verified, low)') && spec[i].includes(quote))) : !(spec.length === 1 && spec[0] === '- None.')) fail(`PR ${n}: the comment's Spec section reads ${JSON.stringify(spec)}`)
     }
-    const inv = env.prompts['inventory:511'] || ''
-    if (!/description/.test(inv) || !/commitMessages/.test(inv)) fail('the inventory prompt does not ask for the description and the commit messages')
-    if (!(env.prompts['verdict:511'] || '').includes('2026-10-22')) fail('PR 511: the verdict prompt does not carry the later-date finding it is to weigh')
+    if (!(env.prompts['verdict:511'] || '').includes(laterDates[0].date)) fail('PR 511: the verdict prompt does not carry the later-date finding it is to weigh')
   }
 
-  // A Closes line no commit names (#688). tools/land.sh refuses a description whose Closes #n names a
-  // ticket no non-merge commit since the fork point names as #n or issue-n (#566), and #683's record
-  // cleared a head it then refused. The script applies the same rule after the skip of a recorded head
-  // and before the range agent: a ticket only a merge names (a), one named only inside a URL (b), 35
-  // beside commits naming 352 and reissue-35 (d), a commit with no parent count (h) and an indented
-  // lower-case closes line naming a ticket no commit names (i) stop the pull
-  // request at stage closes with no other agent run; issue-n in a one-parent commit (c), a lower-case closes line
-  // ending in a carriage return (e) and no Closes line (f) are reviewed; a recorded head is skipped (g).
-  // The numbers are built, not written: a literal hash-number here is a citation the steering check
-  // reads, and these name no issue of this repository.
+  // A closing reference tools/land.sh would refuse (#688). #683's record cleared a head land.sh then
+  // refused. After the skip of a recorded head and before the range agent, the commit-message record's
+  // answer from tools/closing_references.py decides (#1742): a refusal (601) and an answer that reader
+  // could not judge (602) each stop the pull request at stage closes in that reader's words, with no other
+  // agent run; references go on to a verdict (603), whatever the inventory's description says; and a head
+  // that already carries a record is skipped with no courier (604). 601 has an earlier record on another
+  // head, so its range agent would have run.
   checks++
   {
-    const C1 = sha('e')
-    const one = (message, parents = 1) => ({ sha: C1, message, parents })
-    const h = (n) => '#' + n
+    const closes = `Closes ${'#' + 41}`
     const SERVED = {
-      // (a) named only by a merge.
-      601: pr(601, ['docs/z.md'], { description: `Lands it.\n\nCloses ${h(41)}\n`, commitMessages: [one('Task x: lands it', 1), one(`Merge task x\n\nTicket: ${h(41)}`, 2)] }),
-      // (b) named only inside a URL.
-      602: pr(602, ['docs/z.md'], { description: `Closes ${h(42)}`, commitMessages: [one(`Task x: lands it\n\nAuthority: https://github.com/o/r/issues/42${h('issuecomment-9')}`)] }),
-      // (c) named as issue-n by a one-parent commit.
-      603: pr(603, ['docs/z.md'], { description: `Closes ${h(43)}`, commitMessages: [one('Task issue-43: lands it')] }),
-      // (d) 35 is not found inside 352, nor issue-35 after a letter, digit or underscore.
-      604: pr(604, ['docs/z.md'], { description: `Closes ${h(35)}`, commitMessages: [one(`Task x: lands it (${h(352)})`), one('Task issue-352: and the rest'), one('Task x: reissue-35, 0issue-35 and _issue-35')] }),
-      // (e) the keyword in any case, and a carriage return after the number.
-      605: pr(605, ['docs/z.md'], { description: `Lands it.\r\n\r\n  closes ${h(45)}\r\nCLOSES ${h(46)}\r\n`, commitMessages: [one(`Task x: lands it\n\nTicket: ${h(45)}, ${h(46)}`)] }),
-      // (f) no Closes line.
-      606: pr(606, ['docs/z.md'], { description: `Advances ${h(47)}.`, commitMessages: [one('Task x: lands it', 2)] }),
-      // (g) a head that already carries a record is skipped, whatever its Closes line.
-      607: pr(607, ['docs/z.md'], { head: H76, forkPoint: B76, commits: [H76], reviews: [CLEARED_76], description: `Closes ${h(48)}` }),
-      // (h) a commit with no parent count does not count.
-      608: pr(608, ['docs/z.md'], { description: `Closes ${h(49)}`, commitMessages: [{ sha: C1, message: `Task x: lands it (${h(49)})` }] }),
-      // (i) the keyword's case and the leading whitespace are read: an indented lower-case closes line
-      //     naming a ticket no commit names still stops the pull request. (e) alone cannot show it, since
-      //     its tickets are named, so a matcher reading only `Closes` at the line's start passed (e) (review of #737).
-      609: pr(609, ['docs/z.md'], { description: `Lands it.\r\n\r\n  closes ${h(50)}\r\n`, commitMessages: [one('Task x: lands it')] }),
+      601: pr(601, ['docs/z.md'], { reviews: [{ ...CLEARED_76, html_url: 'https://github.com/adammedford/spa-platform/pull/601#pullrequestreview-1' }] }),
+      602: pr(602, ['docs/z.md']),
+      603: pr(603, ['docs/z.md'], { description: closes }),
+      604: pr(604, ['docs/z.md'], { head: H76, forkPoint: B76, commits: [H76], reviews: [CLEARED_76] }),
     }
-    const env = run({ prs: [601, 602, 603, 604, 605, 606, 607, 608, 609] }, SERVED)
+    const env = run({ prs: [601, 602, 603, 604] }, SERVED, { messages: { 601: 'refused', 602: 'unjudged', 604: 'refused' } })
     const result = await execute(env)
-    const stopped = { 601: [41], 602: [42], 604: [35], 608: [49], 609: [50] }
-    for (const [n, tickets] of Object.entries(stopped).map(([k, v]) => [Number(k), v])) {
+    const { refused, unjudged } = MESSAGE_RECORDS
+    for (const [n, stage] of [[601, `closes: ${refused.closingSaid}`], [602, `closes: tools/closing_references.py could not judge the description: ${unjudged.closingSaid}`]]) {
       const r = resultOf(n, result)
-      if (r.outcome !== 'failed') fail(`PR ${n}: outcome ${r.outcome}, expected failed for a Closes line no non-merge commit names`)
-      if (!String(r.stage).startsWith('closes')) fail(`PR ${n}: stage ${JSON.stringify(r.stage)}, expected one starting closes`)
-      for (const t of tickets) if (!new RegExp(`#${t}(?!\\d)`).test(String(r.stage))) fail(`PR ${n}: the stage ${JSON.stringify(r.stage)} does not name ${h(t)}`)
-      if (!/Ticket: #n/.test(String(r.stage))) fail(`PR ${n}: the stage ${JSON.stringify(r.stage)} does not give land.sh's remedy`)
+      if (r.outcome !== 'failed' || r.stage !== stage) fail(`PR ${n}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at ${JSON.stringify(stage)}`)
       const ran = env.calls.filter((c) => c.split(':')[1] === String(n) && !c.startsWith('inventory:'))
       if (ran.length) fail(`PR ${n}: stopped at closes, but ${ran.join(', ')} ran`)
       if (env.posted.some((p) => p.n === n)) fail(`PR ${n}: stopped at closes, but a comment was posted`)
       if (r.verdict || r.recordUrl) fail(`PR ${n}: stopped at closes, but carries verdict ${JSON.stringify(r.verdict)} and record ${JSON.stringify(r.recordUrl)}`)
+      if (env.messageReads.get(n) !== 1) fail(`PR ${n}: its courier was asked ${env.messageReads.get(n)} time(s); a held verdict is asked for once`)
     }
-    if (String(resultOf(604, result).stage).includes(h(352))) fail(`PR 604: the stage names ${h(352)}, which a commit names: ${JSON.stringify(resultOf(604, result).stage)}`)
-    for (const n of [603, 605, 606]) {
-      const r = resultOf(n, result)
-      if (r.outcome === 'failed' || r.verdict !== 'merge') fail(`PR ${n}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, verdict ${r.verdict}, expected a review that reaches its verdict`)
-      for (const k of ['standards', 'spec', 'verdict', 'post']) if (!env.calls.includes(`${k}:${n}`)) fail(`PR ${n}: no ${k} agent ran`)
-    }
-    const g = resultOf(607, result)
-    if (g.outcome !== 'skipped' || !g.skippedBecauseRecorded) fail(`PR 607: outcome ${g.outcome} at ${JSON.stringify(g.stage)}, expected a recorded head skipped, not stopped`)
-    if (!/parents/.test(env.prompts['inventory:601'] || '') || !/--format=%P/.test(env.prompts['inventory:601'] || '')) fail('the inventory prompt does not ask for each commit\'s parent count from git log --format=%P')
-  }
-
-  // The closing-reference rule is land.sh's, row for row (#745). The script's copy was kept in step
-  // with tools/land.sh by a comment alone, and when #578 widened land.sh's rule to every closing
-  // keyword anywhere in a line and refused the owner/repo#n form, the copy still read only a Closes
-  // at a line's start, so a `Fixes #n` no commit names passed the review and was refused at the
-  // landing. fixtures/closing-references.json is the table both answer: tools/land_tests.py runs
-  // land.sh against every row, and this runs the script end to end on every row, one pull request
-  // each with its commits as one-parent commits. A row naming tickets stops its pull request at stage
-  // closes naming exactly those, in order, with no other agent run; a row of the owner/repo#n form,
-  // GH-n or a GitHub issue URL (#806, #1147) stops it naming that form and asking for Closes #n, and
-  // a row of a link form beside a GitHub issue URL (#1147) stops it naming the keyword and its
-  // bracket and asking the same; a row naming none is reviewed to its verdict.
-  checks++
-  {
-    const table = path.join(here, 'fixtures', 'closing-references.json')
-    let rows = []
-    try { rows = JSON.parse(fs.readFileSync(table, 'utf8')).rows } catch (e) { fail(`the shared table ${table} did not read: ${e.message}`) }
-    if (!Array.isArray(rows) || !rows.length) fail(`the shared table ${table} has no rows`)
-    const C1 = sha('e')
-    const SERVED = {}
-    const numbers = rows.map((_, i) => 700 + i)
-    rows.forEach((row, i) => {
-      SERVED[numbers[i]] = pr(numbers[i], ['docs/z.md'], { description: row.description, commitMessages: row.commits.map((message) => ({ sha: C1, message, parents: 1 })) })
-    })
-    const env = run({ prs: numbers }, SERVED)
-    const result = await execute(env)
-    rows.forEach((row, i) => {
-      const n = numbers[i]
-      const r = resultOf(n, result)
-      const what = `row ${i} (${row.why}) as PR ${n}`
-      const refused = row.otherRepository || row.link
-      const stops = row.otherRepository ? `closes: the description closes ${row.otherRepository}, the owner/repo#n form` : row.link ? `closes: the description closes through a link, ${row.link}, beside a GitHub issue URL` : row.unnamed.length ? `closes: the description closes ${row.unnamed.map((t) => '#' + t).join(', ')}, which` : ''
-      if (stops) {
-        if (r.outcome !== 'failed' || !String(r.stage).startsWith(stops)) fail(`${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected a stop beginning ${JSON.stringify(stops)}`)
-        if (refused && !/Write Closes #n/.test(String(r.stage))) fail(`${what}: the stage ${JSON.stringify(r.stage)} does not ask for Closes #n`)
-        const ran = env.calls.filter((c) => c.split(':')[1] === String(n) && !c.startsWith('inventory:'))
-        if (ran.length) fail(`${what}: stopped at closes, but ${ran.join(', ')} ran`)
-        if (env.posted.some((p) => p.n === n)) fail(`${what}: stopped at closes, but a comment was posted`)
-      } else if (r.outcome === 'failed' || r.verdict !== 'merge') fail(`${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, verdict ${r.verdict}, expected a review that reaches its verdict`)
-    })
+    const r = resultOf(603, result)
+    if (r.outcome !== 'recorded' || r.verdict !== 'merge') fail(`PR 603: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, verdict ${r.verdict}, expected a review that reaches its verdict`)
+    const g = resultOf(604, result)
+    if (g.outcome !== 'skipped' || !g.skippedBecauseRecorded) fail(`PR 604: outcome ${g.outcome} at ${JSON.stringify(g.stage)}, expected a recorded head skipped, not stopped`)
+    if (env.messageReads.has(604)) fail('PR 604: a courier ran for a head that already carries a record')
   }
 
   // The return leads with one line per request (#294): the completion notice cuts the return short,
@@ -2484,7 +2390,7 @@ try {
 
   // An inventory of another pull request (#1671). On 2026-12-13 one inventory agent read another's gh
   // output, and an inventory naming a pull request other than the one it was asked about is refused at
-  // the inventory, with both numbers, before any body, messages or review agent reads it: only the
+  // the inventory, with both numbers, before any body agent, courier or review agent reads it: only the
   // launch and the inventory agent itself run.
   checks++
   {
@@ -2500,11 +2406,11 @@ try {
     const after = env.calls.filter((c) => c !== 'launch' && c !== `inventory:${asked}`)
     if (after.length) fail(`#1671: agents ran after an inventory of another pull request: ${after.join(', ')}`)
     // The same pull request with its own number reaches its verdict, so the refusal is the number's,
-    // and its run sends a body or messages agent, so their absence above is the refusal's doing.
+    // and its run sends a body agent and a courier, so their absence above is the refusal's doing.
     const same = run({ prs: [asked] }, { [asked]: pr(asked, ['docs/x.md'], { reviews: [CLEARED_76] }) })
     const ok = resultOf(asked, await execute(same))
     if (ok.outcome !== 'recorded') fail(`#1671: an inventory of #${asked} itself gives outcome ${ok.outcome} at ${JSON.stringify(ok.stage)}, expected recorded`)
-    if (!same.calls.some((c) => c.startsWith(`inventory:${asked}:`))) fail(`#1671: the positive control sent no body or messages agent, so the refusal's run cannot show they were held back`)
+    if (!same.calls.some((c) => c.startsWith(`inventory:${asked}:`))) fail(`#1671: the positive control sent no body agent or courier, so the refusal's run cannot show they were held back`)
   }
 
   // A script that is not origin/main's (#687; ADR-0026 decision 3: no launch runs a scriptPath from an
@@ -3023,284 +2929,62 @@ try {
     if (String(inventory.detail).includes('carries a record line')) fail('meta\'s Inventory detail says a body agent runs per record line; it runs per flagged body')
   }
 
-  // Commit messages past one return. On 2026-11-12 the review of #1175, 79 commits whose messages
-  // run 95,615 characters, failed at the inventory, whose agent could not return them beside the
-  // rest. The fixture has that shape: 79 commits, every other one a merge, about 96 KB of messages.
-  // The inventory returns each message's length and no text, and message agents return the texts in
-  // batches that keep the commits' order and hold no more than the prompt's sum each. What only the
-  // messages hold is then read: the ticket the description closes, named by one non-merge commit, and
-  // a date later than the run's in the last commit's message.
-  const M1175 = 8000
-  const C1175 = Array.from({ length: 79 }, (_, i) => (i + 1).toString(16).padStart(40, 'a'))
-  const LATE1175 = 'Verified green on 2026-10-22 by the check.'
-  const T1175 = '#' + 77   // the ticket the description closes, spelled as the closes check's h() spells one
-  const message1175 = (i) => [
-    i % 2 ? `Merge task issue-${2000 + i} into the run branch` : `Task issue-${2000 + i}: what commit ${i} lands`, '',
-    ...Array.from({ length: 10 }, (_, k) => `Paragraph ${k} of commit ${i}: what it changed, why it changed it, and how that was checked, as its author left it.`),
-    ...(i === 70 ? ['', `Ticket: ${T1175}`] : []), ...(i === 78 ? ['', LATE1175] : []), '', 'Co-Authored-By: t', '',
-  ].join('\n')
-  const MESSAGES1175 = C1175.map((s, i) => ({ sha: s, message: message1175(i), parents: i % 2 ? 2 : 1 }))
-  const served1175 = (commitMessages = MESSAGES1175, extra = {}) => ({ 1175: pr(1175, ['docs/z.md'], { head: C1175[0], commits: C1175, description: `Lands the night.\n\nCloses ${T1175}\n`, commitMessages, ...extra }) })
-  const lengthOf = (c) => Array.from(c.message.replace(/[ \t\r\n]+$/, '')).length
-  // What every run's batches must be: the commits asked for, in order and once each, no batch over
-  // the sum unless it holds one commit, and no two neighbours that would have fitted in one.
-  const batchFaults = (env, wanted) => {
-    const faults = []
-    const asked = env.batches.flatMap((b) => b.asked.map((c) => c.sha))
-    if (JSON.stringify(asked) !== JSON.stringify(wanted.map((c) => c.sha))) faults.push(`the batches ask for ${asked.length} commit(s), expected the ${wanted.length} wanted, in the commits' order and once each`)
-    const sizes = env.batches.map((b) => b.asked.reduce((sum, c) => sum + c.length, 0))
-    for (const [i, b] of env.batches.entries()) {
-      if (sizes[i] > M1175 && b.asked.length > 1) faults.push(`batch ${i + 1} holds ${b.asked.length} messages of ${sizes[i]} characters, over ${M1175}`)
-      if (i && sizes[i - 1] + b.asked[0].length <= M1175) faults.push(`batch ${i + 1} opens with a message that fitted in batch ${i}`)
-      if (b.label !== `inventory:1175:messages:${i + 1}`) faults.push(`batch ${i + 1} ran as ${b.label}`)
-    }
-    return faults
-  }
+  // The commit-message courier's faults (#1694, #1742), each played through a whole review. A return the
+  // script cannot hold is asked again by a fresh courier, up to three reads in all: a fault on the first
+  // read or the first two and a whole record after it is a review recorded; a fault on every read fails
+  // the review at the inventory, naming the reader, the last fault and the command to run by hand, and
+  // nothing runs after it. A thrown fault is cut to its first line (#1076).
   checks++
   {
-    const total = MESSAGES1175.reduce((sum, c) => sum + lengthOf(c), 0)
-    if (total < 90000 || total > 100000) fail(`#1175's shape: the messages run ${total} characters, expected about 96,000`)
-    env = run({ prs: [1175] }, served1175())
-    result = await execute(env)
-    const r = resultOf(1175, result)
-    if (r.outcome !== 'recorded' || r.verdict !== 'merge') fail(`#1175's shape: outcome ${r.outcome} ${r.verdict} at ${JSON.stringify(r.stage)}, expected a recorded merge`)
-    if (env.batches.length < Math.ceil(total / M1175)) fail(`#1175's shape: ${env.batches.length} message agent(s) ran for ${total} characters, fewer than ${M1175} a batch allows`)
-    for (const f of batchFaults(env, MESSAGES1175)) fail(`#1175's shape: ${f}`)
-    for (const b of env.batches) for (const c of b.asked) if (c.length !== lengthOf(MESSAGES1175[C1175.indexOf(c.sha)])) fail(`#1175's shape: ${b.label} is given ${c.length} characters for ${c.sha}, not the length the inventory counted`)
-    const late = ((r.findings || {}).verified || []).filter((f) => String(f.title).includes('2026-10-22'))
-    if (late.length !== 1 || !String(late[0].where).includes(C1175[78]) || !String(late[0].checked).endsWith(JSON.stringify(LATE1175))) fail(`#1175's shape: the later date in the last commit's message gave ${JSON.stringify(late)}, expected one finding naming ${C1175[78]} and quoting its sentence`)
-    if (result.agents !== env.calls.length) fail(`#1175's shape: the return reports ${result.agents} agents, ${env.calls.length} ran`)
-    for (const [i, b] of env.batches.entries()) {
-      const p = env.prompts[b.label] || ''
-      for (const w of [`git -C ${env.repo} log -1 --format=%B`, `OUTPUT FILE: ${env.repo}/.scratch/review-queue/log/2026-10-21/pr-1175/messages-${i + 1}.json`]) if (!p.includes(w)) fail(`#1175's shape: the message prompt ${b.label} lacks ${JSON.stringify(w)}`)
+    const SERVED = { 1175: pr(1175, ['docs/z.md']) }
+    const drop = (list) => (record) => ({ ...record, [list]: record[list].slice(1) })
+    const faults = {
+      'nothing': ['null', 'returned nothing'],
+      'an error': [{ error: 'PLACEHOLDER' }, 'returned an error: PLACEHOLDER'],
+      'a throw': [{ throws: new Error('the agent was killed\n    at agent (harness.js:1:1)') }, 'threw: the agent was killed, on each'],
+      'an empty record': ['empty', 'returned an empty record'],
+      'another step\'s record': [(record) => ({ ...record, step: 'window' }), 'its step is "window"'],
+      'another pull request\'s record': [(record) => ({ ...record, pr: 1176 }), 'its pr is 1176, not 1175'],
+      'another head\'s record': [(record) => ({ ...record, head: sha('d') }), `its head is "${sha('d')}"`],
+      'another fork point\'s record': [(record) => ({ ...record, fork: sha('d') }), `its fork is "${sha('d')}"`],
+      'another date\'s record': [(record) => ({ ...record, date: '2026-10-20' }), 'its date is "2026-10-20"'],
+      'later dates short of their count': [drop('laterDates'), 'its laterDates holds 1, and its laterDatesCount says 2'],
+      'references short of their count': [drop('references'), 'its references holds 0, and its referencesCount says 1'],
+      'a refusal with its sentence dropped': [(record) => ({ ...record, closing: 'refused', closingSaid: '' }), 'its closing is "refused" and its closingSaid ""'],
+      'a refusal called references': [(record) => ({ ...record, closingSaid: 'the description closes a ticket' }), 'its closing is "references" and its closingSaid "the'],
+      'no closing answer': [({ closing: _closing, ...record }) => record, 'its closing is undefined'],
     }
-    const inv = env.prompts['inventory:1175'] || ''
-    if (!inv.includes('jq -Rs \'sub("[ \\t\\r\\n]+$"; "") | length\'') || !inv.includes(`at most ${M1175},`)) fail('#1175\'s shape: the inventory prompt does not count each message through jq, or does not name the sum past which it returns none')
-    if (env.flight.max > 3) fail(`#1175's shape: ${env.flight.max} agents ran at once, over the default maxParallel of 3`)
+    // A record holding both later dates and a reference, so each list has an entry to lose.
+    const messages = { 1175: (record) => ({ ...record, laterDates: MESSAGE_RECORDS.laterDates.laterDates, laterDatesCount: 2 }) }
+    for (const [what, [fault, says]] of Object.entries(faults)) {
+      for (const times of [1, 2]) {
+        env = run({ prs: [1175] }, SERVED, { messages, courier: { 1175: [...Array(times).fill(fault), (record) => record] } })
+        result = await execute(env)
+        const r = resultOf(1175, result)
+        if (r.outcome !== 'recorded' || ((r.findings || {}).verified || []).length !== 2) fail(`a courier returning ${what} on ${times} read(s), then the record: outcome ${r.outcome} at ${JSON.stringify(r.stage)} with ${JSON.stringify(r.findings)}, expected recorded with the record's two later dates`)
+        if (env.messageReads.get(1175) !== times + 1) fail(`a courier returning ${what} on ${times} read(s), then the record: asked ${env.messageReads.get(1175)} time(s), expected ${times + 1}`)
+        if (result.agents !== env.calls.length) fail(`a courier returning ${what} on ${times} read(s): the return reports ${result.agents} agents, ${env.calls.length} ran`)
+      }
+      env = run({ prs: [1175] }, SERVED, { messages, courier: { 1175: fault } })
+      const r = resultOf(1175, await execute(env))
+      const stage = String(r.stage)
+      const command = `cd ${env.repo} && python3 -I tools/commit_messages.py --repo ${env.repo} --pr 1175 --fork ${FORK} --head ${sha('5')} --date 2026-10-21`
+      if (r.outcome !== 'failed' || !stage.startsWith('inventory: ')) fail(`a courier returning ${what} on every read: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at the inventory`)
+      for (const want of ['tools/commit_messages.py, courier', says, `\`${command}\``]) if (!stage.includes(want)) fail(`a courier returning ${what} on every read: the stage ${JSON.stringify(stage)} does not name ${JSON.stringify(want)}`)
+      if (stage.includes('harness.js')) fail(`a courier returning ${what} on every read: the stage ${JSON.stringify(stage)} carries more than the fault's first line`)
+      if (env.messageReads.get(1175) !== 3) fail(`a courier returning ${what} on every read: asked ${env.messageReads.get(1175)} time(s), expected the bound, 3`)
+      const after = env.calls.filter((c) => !c.startsWith('inventory:') && c !== 'launch')
+      if (after.length || env.posted.length || r.verdict || r.recordUrl) fail(`a courier returning ${what} on every read: ${after.join(', ') || 'nothing'} ran after the inventory, ${env.posted.length} comment(s) were posted, verdict ${JSON.stringify(r.verdict)}; expected none`)
+    }
+    // A record saying the description or the commits could not be read is the reader's verdict: it is
+    // taken once, and fails the review at the inventory naming the reader, what failed and the command.
+    env = run({ prs: [1175] }, SERVED, { messages: { 1175: 'failed' } })
+    const r = resultOf(1175, await execute(env))
+    for (const want of ['tools/commit_messages.py', MESSAGE_RECORDS.failed.failed, 'python3 -I tools/commit_messages.py --repo']) if (!String(r.stage).includes(want)) fail(`a reader that could not read: the stage ${JSON.stringify(r.stage)} does not name ${JSON.stringify(want)}`)
+    if (r.outcome !== 'failed' || !String(r.stage).startsWith('inventory: ') || env.messageReads.get(1175) !== 1 || env.posted.length) fail(`a reader that could not read: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, its courier asked ${env.messageReads.get(1175)} time(s), expected failed at the inventory after one`)
     const meta = loadMeta()
     const inventory = (meta && meta.phases.find((ph) => ph.title === 'Inventory')) || {}
-    if (!String(inventory.detail).includes('commit messages')) fail('meta\'s Inventory detail does not name the commit messages a message agent returns')
-
-    // The ticket is named by a message only: with that line gone the review stops at closes, so the
-    // run above read commit 70's message from its batch.
-    env = run({ prs: [1175] }, served1175(MESSAGES1175.map((c, i) => (i === 70 ? { ...c, message: c.message.replace(`Ticket: ${T1175}`, 'Ticket: none') } : c))))
-    const stopped = resultOf(1175, await execute(env))
-    if (stopped.outcome !== 'failed' || !String(stopped.stage).startsWith('closes: ') || !String(stopped.stage).includes(T1175)) fail(`#1175's shape, no commit naming the ticket: outcome ${stopped.outcome} at ${JSON.stringify(stopped.stage)}, expected failed at closes naming ${T1175}`)
-
-    // A message longer than a batch is read alone, and its neighbours in batches of their own.
-    const LONG = MESSAGES1175.map((c, i) => (i === 40 ? { ...c, message: `Task x: a long one\n\n${'It says a great deal. '.repeat(900)}\n` } : c))
-    env = run({ prs: [1175] }, served1175(LONG))
-    const long = resultOf(1175, await execute(env))
-    if (long.outcome !== 'recorded') fail(`a message over a batch: outcome ${long.outcome} at ${JSON.stringify(long.stage)}, expected recorded`)
-    for (const f of batchFaults(env, LONG)) fail(`a message over a batch: ${f}`)
-    const alone = env.batches.find((b) => b.asked.some((c) => c.sha === C1175[40])) || { asked: [] }
-    if (lengthOf(LONG[40]) <= M1175 || alone.asked.length !== 1) fail(`a message over a batch: the ${lengthOf(LONG[40])}-character message shares its batch with ${alone.asked.length - 1} other(s), expected none`)
-
-    // A head that already carries a record is skipped before any message is read.
-    const RECORDED = { author_association: 'OWNER', created_at: '2026-10-20T09:00:00Z', html_url: 'https://github.com/o/r/pull/1175#issuecomment-5', body: `## Review\n\nReviewed ${C1175[0]} against ${FORK}: merge` }
-    env = run({ prs: [1175] }, served1175(MESSAGES1175, { comments: [RECORDED] }))
-    const skipped = resultOf(1175, await execute(env))
-    if (skipped.outcome !== 'skipped' || env.batches.length) fail(`#1175's shape, its head recorded: outcome ${skipped.outcome} with ${env.batches.length} message agent(s), expected skipped with none`)
-  }
-
-  // A batch the messages fill to exactly the sum is full, not over it (#1191): the first batch's
-  // last message is padded so the batch holds exactly M1175 characters, and it stays in that batch.
-  // A limit taken as "at or over" moves it into the next, which batchFaults names as a message that
-  // fitted in the batch before.
-  checks++
-  {
-    let sum = 0
-    let last = 0
-    while (sum + lengthOf(MESSAGES1175[last]) <= M1175) sum += lengthOf(MESSAGES1175[last++])
-    last--
-    const pad = M1175 - sum
-    const EXACT = MESSAGES1175.map((c, i) => (i === last ? { ...c, message: c.message.replace('\n\nCo-Authored-By: t', `\n\n${'x'.repeat(pad - 2)}\n\nCo-Authored-By: t`) } : c))
-    env = run({ prs: [1175] }, served1175(EXACT))
-    const r = resultOf(1175, await execute(env))
-    const first = env.batches[0] ? env.batches[0].asked : []
-    const held = first.reduce((s, c) => s + c.length, 0)
-    if (r.outcome !== 'recorded') fail(`a batch filled to the sum: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
-    if (first.length !== last + 1 || held !== M1175) fail(`a batch filled to the sum: the first batch holds ${first.length} message(s) of ${held} characters, expected ${last + 1} of exactly ${M1175}`)
-    for (const f of batchFaults(env, EXACT)) fail(`a batch filled to the sum: ${f}`)
-  }
-
-  // Messages the inventory can return in one piece cost no agent, and one it returns other than
-  // whole is read again by a message agent rather than searched as it stands: a small pull request
-  // whose inventory returns no text, and one whose last message came back a character short. An
-  // entry with no length cannot be checked, so it fails the review at the inventory with no message
-  // agent run.
-  checks++
-  {
-    const SMALL = MESSAGES1175.slice(76)
-    const servedSmall = () => served1175(SMALL, { commits: C1175.slice(76), description: '' })
-    const lateIn = (r) => ((r.findings || {}).verified || []).filter((f) => String(f.title).includes('2026-10-22')).length
-    env = run({ prs: [1175] }, servedSmall())
-    let r = resultOf(1175, await execute(env))
-    if (r.outcome !== 'recorded' || env.batches.length || lateIn(r) !== 1) fail(`three short messages: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, ${env.batches.length} message agent(s), ${lateIn(r)} later-date finding(s); expected recorded, none and one`)
-    const cases = {
-      'no text returned': (list) => list.map((c) => ({ ...c, message: '' })),
-      'the last a character short': (list) => list.map((c, i) => (i === 2 ? { ...c, message: c.message.replace(LATE1175, LATE1175.slice(0, -1)) } : c)),
-    }
-    for (const [what, inventoryMessages] of Object.entries(cases)) {
-      env = run({ prs: [1175] }, servedSmall(), { inventoryMessages })
-      r = resultOf(1175, await execute(env))
-      const asked = env.batches.flatMap((b) => b.asked.map((c) => c.sha))
-      if (r.outcome !== 'recorded' || env.batches.length !== 1 || !asked.includes(C1175[78]) || lateIn(r) !== 1) fail(`a small inventory with ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, ${env.batches.length} message agent(s) asked for ${JSON.stringify(asked)}, ${lateIn(r)} later-date finding(s); expected recorded, one agent reading ${C1175[78]}, and the date found`)
-    }
-    for (const [what, drop] of Object.entries({ 'no length': (c) => { const { length, ...rest } = c; return rest }, 'a negative length': (c) => ({ ...c, length: -1 }) })) {
-      env = run({ prs: [1175] }, servedSmall(), { inventoryMessages: (list) => list.map((c, i) => (i === 1 ? drop(c) : c)) })
-      r = resultOf(1175, await execute(env))
-      if (r.outcome !== 'failed' || !String(r.stage).startsWith('inventory: ') || !String(r.stage).includes(C1175[77]) || env.batches.length || env.posted.length) fail(`a commit message with ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)} with ${env.batches.length} message agent(s), expected failed at the inventory naming ${C1175[77]} with none`)
-    }
-    // An entry with no full sha cannot be asked for by a message agent or named in a finding, so it
-    // fails the review at the inventory too, though its message came back whole (#1190): an entry
-    // with no sha, one with the abbreviated sha git prints by default, and an entry that is null.
-    const NO_SHA = 'inventory: a commit message came back with no sha to read it by'
-    for (const [what, unnamed] of Object.entries({ 'no sha': (c) => { const { sha: _, ...rest } = c; return rest }, 'an abbreviated sha': (c) => ({ ...c, sha: c.sha.slice(0, 7) }), 'a null entry': () => null })) {
-      env = run({ prs: [1175] }, servedSmall(), { inventoryMessages: (list) => list.map((c, i) => (i === 1 ? unnamed(c) : c)) })
-      r = resultOf(1175, await execute(env))
-      if (r.outcome !== 'failed' || r.stage !== NO_SHA || env.batches.length || env.posted.length) fail(`a commit message with ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)} with ${env.batches.length} message agent(s) and ${env.posted.length} comment(s) posted, expected failed at ${JSON.stringify(NO_SHA)} with none`)
-    }
-  }
-
-  // A message that comes back other than whole fails the review at the inventory, naming its commit,
-  // and nothing is searched in it: a stand-in, a message one character short or long, an entry left
-  // out, and, naming the batch by its first commit, an agent that returns nothing, one that cannot
-  // read a commit, and one that throws, whose first line alone is carried. Nothing runs after the
-  // inventory, so no record is posted.
-  checks++
-  {
-    const target = C1175[78]
-    env = run({ prs: [1175] }, served1175())
-    await execute(env)
-    const first = (env.batches.find((b) => b.asked.some((c) => c.sha === target)) || { asked: [{}] }).asked[0].sha
-    const cases = {
-      'a stand-in': { b: () => `[Stand-in: the message of ${target} is in messages.json]`, names: target },
-      'one character short': { b: (m) => m.replace(/[^ \t\r\n]([ \t\r\n]*)$/, '$1'), names: target },
-      'one character long': { b: (m) => m.replace(/[ \t\r\n]*$/, (w) => 'x' + w), names: target },
-      'left out': { b: 'missing', names: target },
-      'nothing returned': { b: 'null', names: first },
-      'a commit unread': { b: { error: `git could not read ${target}` }, names: first },
-      'an agent throwing': { b: { throws: new Error('the agent was killed\n    at agent (harness.js:1:1)') }, names: first, says: 'the agent was killed', hides: 'harness.js' },
-    }
-    for (const [what, { b, names, says, hides }] of Object.entries(cases)) {
-      env = run({ prs: [1175] }, served1175(), { messages: { [target]: b } })
-      result = await execute(env)
-      const r = resultOf(1175, result)
-      const stage = String(r.stage)
-      if (r.outcome !== 'failed' || !stage.startsWith('inventory: ') || !stage.includes(names)) fail(`a message with ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at the inventory naming ${names}`)
-      if (says && !stage.includes(says)) fail(`a message with ${what}: stage ${JSON.stringify(r.stage)}, expected it to carry ${JSON.stringify(says)}`)
-      if (hides && stage.includes(hides)) fail(`a message with ${what}: stage ${JSON.stringify(r.stage)} carries more than the first line`)
-      const after = env.calls.filter((c) => !c.startsWith('inventory:') && c !== 'launch')
-      if (after.length || env.posted.length) fail(`a message with ${what}: ${after.join(', ') || 'nothing'} ran after the inventory and ${env.posted.length} comment(s) were posted, expected none`)
-      if (r.recordUrl || r.verdict) fail(`a message with ${what}: verdict ${JSON.stringify(r.verdict)} with record ${JSON.stringify(r.recordUrl)}, expected none`)
-    }
-    // A message whose return differs only in the whitespace at its end is whole (#1030): spaces, tabs,
-    // carriage returns and newlines, and nothing else (#1072). The tails are that class written down here,
-    // so it is held by what a review does and not by how the script's trim or the inventory's jq spells it.
-    for (const [tail, kept] of [['\n', false], [' ', false], ['\t', false], ['\r', false], [' \t\r\n', false], ['\f', true], ['\v', true], ['\u00a0', true], ['\u2028', true], ['\ufeff', true]]) {
-      const tailed = MESSAGES1175.map((c) => (c.sha === target ? { ...c, message: c.message.trimEnd() + tail } : c))
-      for (const [how, answer, want] of [['whole', (m) => m, 'recorded'], ['without it', (m) => m.slice(0, -tail.length), kept ? 'failed' : 'recorded']]) {
-        env = run({ prs: [1175] }, served1175(tailed), { messages: { [target]: answer } })
-        const r = resultOf(1175, await execute(env))
-        if (r.outcome !== want || (want === 'failed' && !String(r.stage).includes(target))) fail(`a message ending in ${JSON.stringify(tail)} returned ${how}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected ${want}`)
-      }
-    }
-  }
-
-  // A batch whose agent returns a stand-in is read again by a fresh agent (#1522). On 2026-11-24 the
-  // message agent for #1521's twelve messages 14060e03..d7dbee13 wrote messages-1.json whole and
-  // returned {"messages":[],"error":"PLACEHOLDER"}, in two runs, and each review failed at the
-  // inventory. A batch whose first read returns that, nothing, a throw, a message left out or short,
-  // and whose second read comes back whole, is taken: the review is recorded, which needs the ticket
-  // only commit 70's message names, that message read twice under a label and OUTPUT FILE of its
-  // own, every other batch once. A batch that never comes back whole fails at the inventory after the bound, its
-  // reason naming the batch's first sha and the last read's error, and nothing runs after it.
-  checks++
-  {
-    // Commit 70 alone names the ticket the description closes, so a review recorded read it whole.
-    const target = C1175[70]
-    env = run({ prs: [1175] }, served1175())
-    await execute(env)
-    const batch = env.batches.find((b) => b.asked.some((c) => c.sha === target)) || { label: '', asked: [{}] }
-    const first = batch.asked[0].sha
-    const index = batch.label.split(':')[3]
-    if (batch.asked.length < 2 || first === target) fail(`#1522 the batch holding ${target} holds ${batch.asked.length} message(s) and opens with it, expected it inside a batch of several`)
-    const firsts = {
-      'a stand-in error': { error: 'PLACEHOLDER', none: true },
-      'nothing': 'null',
-      'a throw': { throws: new Error('the agent was killed') },
-      'the message left out': 'missing',
-      'the message short': (m) => m.slice(0, 40),
-    }
-    for (const [what, b] of Object.entries(firsts)) {
-      env = run({ prs: [1175] }, served1175(), { messages: { [target]: [b, (m) => m] } })
-      const r = resultOf(1175, await execute(env))
-      if (r.outcome !== 'recorded') fail(`#1522 a batch whose first read returns ${what}: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
-      if (env.messageReads.get(target) !== 2) fail(`#1522 a batch whose first read returns ${what}: ${target} read ${env.messageReads.get(target)} time(s), expected 2`)
-      const readAgain = C1175.filter((s) => !batch.asked.some((c) => c.sha === s)).filter((s) => env.messageReads.has(s) && env.messageReads.get(s) !== 1)
-      if (readAgain.length) fail(`#1522 a batch whose first read returns ${what}: commits of other batches read again: ${readAgain.join(', ')}`)
-      const again = env.calls.filter((c) => c === `inventory:1175:messages:${index}:read-2`)
-      const p = env.prompts[again[0]] || ''
-      if (again.length !== 1 || !p.includes(`OUTPUT FILE: ${env.repo}/.scratch/review-queue/log/2026-10-21/pr-1175/messages-${index}-read-2.json`) || !p.includes('This is read 2')) fail(`#1522 a batch whose first read returns ${what}: second-read agents ${JSON.stringify(again)}, expected one with an OUTPUT FILE of its own that says it is read 2`)
-    }
-    env = run({ prs: [1175] }, served1175(), { messages: { [target]: [{ error: 'PLACEHOLDER', none: true }, { error: 'git: object not found' }] } })
-    const r = resultOf(1175, await execute(env))
-    const stage = String(r.stage)
-    if (r.outcome !== 'failed' || !stage.startsWith('inventory: ') || !stage.includes(first) || !stage.includes('git: object not found')) fail(`#1522 a batch that errors on every read: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at the inventory naming ${first} and the last read's error`)
-    if (env.messageReads.get(target) !== 3) fail(`#1522 a batch that errors on every read: ${target} read ${env.messageReads.get(target)} time(s) before failing, expected the bound, 3`)
-    const after = env.calls.filter((c) => !c.startsWith('inventory:') && c !== 'launch')
-    if (after.length || env.posted.length) fail(`#1522 a batch that errors on every read: ${after.join(', ') || 'nothing'} ran after the inventory and ${env.posted.length} comment(s) were posted, expected none`)
-  }
-
-  // A batch task that dies inside parallel() is a batch with no read at all (#1076, #1576). The tool's
-  // parallel() gives null for a task that dies, where the strict stub would reject, so behave.dies
-  // turns the task that read commit 70's batch into that null: the review fails at the inventory,
-  // its reason naming the batch's first sha as returning nothing, and nothing runs after it. A script
-  // that rebuilt each batch's Map without passing a null over would throw instead, and its stage
-  // would name no batch.
-  checks++
-  {
-    const target = C1175[70]
-    env = run({ prs: [1175] }, served1175())
-    await execute(env)
-    const batch = env.batches.find((b) => b.asked.some((c) => c.sha === target)) || { asked: [{}] }
-    const first = batch.asked[0].sha
-    env = run({ prs: [1175] }, served1175(), { dies: (v) => Boolean(v && Array.isArray(v.read) && v.read.some((e) => Array.isArray(e) && e[0] === target)) })
-    const r = resultOf(1175, await execute(env))
-    const stage = String(r.stage)
-    if (r.outcome !== 'failed' || !stage.startsWith('inventory: ') || !stage.includes(first) || !stage.includes('returned nothing in 3 reads')) fail(`a batch task that dies inside parallel(): outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected failed at the inventory naming ${first} as returning nothing in 3 reads`)
-    const after = env.calls.filter((c) => !c.startsWith('inventory:') && c !== 'launch')
-    if (after.length || env.posted.length) fail(`a batch task that dies inside parallel(): ${after.join(', ') || 'nothing'} ran after the inventory and ${env.posted.length} comment(s) were posted, expected none`)
-  }
-
-  // Each return is kept small enough to be copied whole (#1522). The returns that came back as
-  // stand-ins on 2026-11-24 held 10,043 and 14,990 characters, so a batch holds at most 8,000: #1521's
-  // twelve messages at 14060e03, by the lengths its inventory counted (.scratch/review-queue/log/
-  // 2026-11-24/pr-1521/inventory.json), are read in two batches of at most that, in order, and the
-  // review is recorded. The size is written here and not read from the prompt, so a script back at
-  // 16,000 fails it.
-  checks++
-  {
-    const MOST = 8000
-    const M1521 = [
-      ['14060e0346fef5f3f5cecd9d79054a99031a2159', 1, 547], ['1edab222f4a16bb5667894a86a4d5fa1526bee1d', 2, 1475],
-      ['c806e3381fba9a73b8179353ee9294f236b453c3', 1, 661], ['4b57e913a46b0371c02bdbb5f4dc6c3a828ccba0', 1, 1337],
-      ['72b8786be284848b35bb4d674c3f7d7db38a6256', 1, 1674], ['ee672d685dc53c5a5c7fc3c558c988d8fe569f34', 2, 1545],
-      ['5a4c992e314fcf0594f8f82307193c6a74c84927', 1, 641], ['4f2f6bf591122de0f52014efdfe73082769179c7', 2, 1800],
-      ['ca14107cce296fecab7caefef597f72a9a292b40', 1, 1840], ['ed0c70c6f75840fb21de6662e94b19ffef01aaac', 2, 1023],
-      ['ae9e5bf85bed436afbf5a4471f8cd98aceb6489e', 1, 1218], ['d7dbee13f3816126fa7417430c6367453fd4b290', 2, 1229],
-    ].map(([s, parents, length]) => ({ sha: s, parents, message: `Commit ${s.slice(0, 8)}: ${'x'.repeat(length - 17)}\n` }))
-    const total = M1521.reduce((sum, c) => sum + lengthOf(c), 0)
-    if (total !== 14990) fail(`#1521's messages: the fixture runs ${total} characters, expected the 14,990 the inventory counted`)
-    const served = { 1521: pr(1521, ['docs/z.md'], { head: M1521[0].sha, commits: M1521.map((c) => c.sha), commitMessages: M1521 }) }
-    env = run({ prs: [1521] }, served, { inventoryMessages: (list) => list.map((c) => ({ ...c, message: '' })) })
-    const r = resultOf(1521, await execute(env))
-    if (r.outcome !== 'recorded') fail(`#1521's messages: outcome ${r.outcome} at ${JSON.stringify(r.stage)}, expected recorded`)
-    const sizes = env.batches.map((b) => b.asked.reduce((sum, c) => sum + c.length, 0))
-    const asked = env.batches.flatMap((b) => b.asked.map((c) => c.sha))
-    if (sizes.length !== 2 || sizes.some((s) => s > MOST) || JSON.stringify(asked) !== JSON.stringify(M1521.map((c) => c.sha))) fail(`#1521's messages: read in batches of ${JSON.stringify(sizes)} characters asking for ${asked.length} commit(s), expected two of at most ${MOST}, the twelve in order`)
-    if (!(env.prompts['inventory:1521'] || '').includes(`at most ${MOST},`)) fail(`#1521's messages: the inventory prompt does not return messages inline only up to ${MOST} characters`)
+    if (!String(inventory.detail).includes('one courier runs tools/commit_messages.py')) fail('meta\'s Inventory detail does not name the courier that runs tools/commit_messages.py')
   }
 
   // The record's compact shape (#967). The verdict prompt asks for the Spec table of three columns,
@@ -3693,7 +3377,8 @@ try {
   // sent. Every agent of a run shares the session's one scratchpad, and on 2026-12-13 the inventory
   // agents of two pull requests ran at once, each saved gh's output as pr.json at its top, and one
   // built its inventory from the other's. Every prompt the run sends, of every builder, has one house
-  // rule giving its scratch directory, read from the prompt: under the scratchpad, named after that
+  // rule giving its scratch directory, read from the prompt, but the commit-message courier, which writes no
+  // file and whose prompt is the shared section's (#1694): under the scratchpad, named after that
   // agent's label, holding every scratch file; the prompt names the scratchpad nowhere else, so no
   // rule sends a file to its top; and no two labels are given one directory.
   checks++
@@ -3705,6 +3390,13 @@ try {
     for (const k of KINDS) if (!seen.has(k)) fail(`#1671: no ${k} prompt was sent in any run, so the scratch-directory search did not read that builder`)
     const given = new Map()   // a directory a prompt gives -> the first label it was given to
     for (const c of allPrompts) {
+      if (kindOf(c.label) === 'inventory:messages') {
+        // No agent copies commit messages into its return (#1742): the one that answers for them is a courier.
+        if (!c.prompt.startsWith('You are a courier. Run exactly one Bash command')) fail(`#1742: the ${c.label} agent is no courier: ${JSON.stringify(c.prompt.slice(0, 80))}`)
+        if (/scratchpad|OUTPUT FILE/i.test(c.prompt)) fail(`#1671: the ${c.label} courier is given a place to write`)
+        continue
+      }
+      if (c.prompt.includes('--format=%B')) fail(`#1742: the ${c.label} prompt asks for commit messages, which the commit-message reader alone reads`)
       const rule = c.prompt.split('\n').filter((l) => l.startsWith('- Your scratch directory is `'))
       if (rule.length !== 1) { fail(`#1671: the ${c.label} prompt has ${rule.length} house rules giving its scratch directory, not one`); continue }
       const dir = (/^- Your scratch directory is `([^`]+)`/.exec(rule[0]) || [])[1]

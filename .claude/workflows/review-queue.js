@@ -3,7 +3,7 @@ export const meta = {
   description: 'Review every open pull request into main, or a named list, on the Standards and Spec axes, and post one comment per pull request ending in its review record',
   whenToUse: 'An integrator session, in the foreground, wants the open pull requests into main, or the ones it names, to carry a review record before tools/land.sh merges them; launched by scriptPath .claude/workflows/review-queue.js with args { repo, date, wt } and an optional prs list (the header comment has the full launch)',
   phases: [
-    { title: 'Inventory', detail: 'with no list, one queue agent lists the open pull requests into main; then one agent per pull request reads head, fork point, files, owner set, CI, citations and the comments and reviews already posted, and one agent per comment or COMMENTED review from a repository account whose body the inventory flags as holding the text of a record, a record line or a sentence quoting one, returns its body, held to the bytes, trailing newlines and first characters the inventory counted, and read again by a fresh agent, a bounded number of times, when its copy differs or its agent returns an error or nothing, and, when the commit messages are more than the inventory returns in one piece, one agent per batch of them returns those messages, read again the same way; they judge nothing. When the latest record names another head, one range agent says whether it is an ancestor and what the commits since it touch, or, for a rebuilt head, which new commits have the tree of an old one' },
+    { title: 'Inventory', detail: 'with no list, one queue agent lists the open pull requests into main; then one agent per pull request reads head, fork point, files, owner set, CI, citations and the comments and reviews already posted, and one agent per comment or COMMENTED review from a repository account whose body the inventory flags as holding the text of a record, a record line or a sentence quoting one, returns its body, held to the bytes, trailing newlines and first characters the inventory counted, and read again by a fresh agent, a bounded number of times, when its copy differs or its agent returns an error or nothing; they judge nothing. Then, unless a record already names the head, one courier runs tools/commit_messages.py, which reads the description and the commit messages on disk and prints the dates later than the run\'s and the closing references tools/land.sh would refuse, asked again, up to COURIER_READS reads in all, on a return the script cannot hold. When the latest record names another head, one range agent says whether it is an ancestor and what the commits since it touch, or, for a rebuilt head, which new commits have the tree of an old one' },
     { title: 'Review', detail: 'two fresh agents per pull request, Standards and Spec, read the branch through origin and rebuild nothing' },
     { title: 'Mutate', detail: 'one agent per mutation, up to the cap, breaks what a test guards in a throwaway worktree, runs that test\'s project, and removes the worktree' },
     { title: 'Verdict', detail: 'one agent per pull request re-takes the severity of every finding the axes report and says merge or hold, held to the mutation rows; one comment is posted, its last line the record' },
@@ -54,14 +54,14 @@ export const meta = {
 // flagged body, a comment or a COMMENTED review from an account of the repository whose body
 // RECORD_TEST flags (#1018, #1073), and a fresh one for each read again after any fault the verified
 // read names, up to VERIFIED_READS reads of a body in all (#1423, #1522, #1694), one
-// range agent when an earlier head carries a record, two axes, up to maxMutationsPerPr mutations, one verdict and one post: 6 + the cap + the flagged bodies and their re-reads
-// each, 9 + those with the defaults, beside the run's launch and queue agents. RECORD_TEST
-// also flags a sentence quoting a record, so the flagged bodies can outnumber the records. A pull
-// request whose commit messages run past MESSAGES_AT_ONCE characters adds one message agent per
-// batch of that size, and one per read of a batch again, up to MESSAGE_READS reads in all ("Commit
-// messages past one return" below); most add none. The return's agents is the count that ran, beside the date, the base tip the run saw and the log
-// directory. A wide queue is kept under a session's guideline by naming pull requests or lowering the
-// cap.
+// courier for the commit messages and a fresh one for each read again, up to COURIER_READS reads in all
+// ("The commit messages" below), one range agent when an earlier head carries a record, two axes, up to
+// maxMutationsPerPr mutations, one verdict and one post: 7 + the cap + the flagged bodies and the re-reads
+// each, 10 + those with the defaults, beside the run's launch and queue agents. A head skipped for its
+// record starts no courier. RECORD_TEST also flags a sentence quoting a record, so the flagged bodies can
+// outnumber the records. The return's agents is the count that ran, beside the date, the base tip the run
+// saw and the log directory. A wide queue is kept under a session's guideline by naming pull requests or
+// lowering the cap.
 //
 // A delta review (#85): when the latest record names an ancestor of the head, the axes review the
 // commits since that head with the whole diff for context, each merge in the range audited on its
@@ -187,42 +187,29 @@ export const meta = {
 // A date later than the run's (#525). A description and its commits are a dated record of what was
 // verified, and a date later than the review's own cannot be true when the review reads it (#507's
 // description said "#44's was re-checked on 2026-10-29" to a run dated 2026-10-28, and neither axis
-// noticed). The inventory hands over the description and every commit message since the fork point
-// as written, and the script finds each YYYY-MM-DD date in them later than date: each is a verified
-// low Spec finding quoting its sentence, which the comment carries beside the head comparison's and
-// the verdict weighs but does not re-take. It carries; it does not hold.
+// noticed). The commit-message reader (below) finds each YYYY-MM-DD date in them later than date: each is
+// a verified low Spec finding quoting its sentence, which the comment carries beside the head
+// comparison's and the verdict weighs but does not re-take. It carries; it does not hold.
 //
 // A closing reference no commit names (#688). tools/land.sh refuses a description whose closing
 // reference, `Closes #n` or any other form GitHub closes a ticket on (#578), names a ticket no
-// non-merge commit since the fork point names as #n or issue-n (#566), so a merge record on such a
-// head clears what the landing then refuses (#683's record on 3982a6f, which cost an empty commit and
-// a delta review). The inventory reports each commit's parent count beside its message, and after the
-// skip of a recorded head the script applies land.sh's rule to the description and the messages: a
-// ticket no commit with fewer than two parents names fails the pull request at stage closes, before
-// any range or axis agent runs, with each #n named and land.sh's remedy (name it in the commit that
-// did its work; a ticket the branch only advances takes Ticket: #n in place of Closes #n), and the
-// owner/repo#n form, GH-n or a GitHub issue URL (#806, #1147), or a link form in a description that
-// holds a GitHub issue URL (#1147), fails it there too, naming the form and asking for
-// Closes #n. A missing parent count counts as a merge, so the check fails closed. Nothing is
-// posted, and once the head or description is fixed the review runs again on the final head.
-// land.sh stays the gate, since a description can change after a review. The copy of land.sh's rule
-// is held to it by a shared table of rows both test companions run (#745), described where the rule
-// is written below.
+// non-merge commit since the fork point names (#566), or is in a form it cannot read (#806, #1147), so a
+// merge record on such a head clears what the landing then refuses (#683's record on 3982a6f, which cost
+// an empty commit and a delta review). The rule has one implementation, tools/closing_references.py,
+// which land.sh runs and which the commit-message reader runs here (#1694, #1742). Its refusal, or an
+// answer it could not judge, fails the pull request at stage closes, before any range or axis agent runs,
+// in that reader's own words. Nothing is posted, and once the head or description is fixed the review
+// runs again on the final head. land.sh stays the gate, since a description can change after a review.
 //
-// Commit messages past one return. Both searches above read every commit message whole, and the
-// inventory was their one carrier. On 2026-11-12 the review of #1175, an overnight landing of 79
-// commits whose messages run 95,615 characters, failed at the inventory: its agent could not fit them
-// in one return beside the rest, two attempts were cut off, and it returned none with an error. That
-// is #1018's failure again, a text too long for the agent asked to copy it, and it takes #1018's
-// answer. The inventory returns each commit's sha, parent count and its message's length in code
-// points, counted by jq and not by the agent, and the message itself only when the lengths sum to
-// MESSAGES_AT_ONCE or less. The script then has every message that did not come back whole, by
-// that length, read by message agents, in the commits' order and in batches of at most
-// MESSAGES_AT_ONCE characters, a longer message alone in its batch. A message is taken only whole: a
-// batch whose agent dies or errors, or a message short, long or missing, is read again by a fresh
-// agent (#1522), and when no read within MESSAGE_READS returns it whole the review fails at the
-// inventory naming the commit, so no date or ticket is searched for in a text that is not all there.
-// They are read after the skip of a recorded head, which reads none of them.
+// The commit messages. Both searches above read every commit message whole, and a script can run no
+// command, so until #1742 agents copied the messages into their returns. On 2026-11-12 the review of
+// #1175, 79 commits whose messages run 95,615 characters, could not fit them in one return, and on
+// 2026-11-24 an agent returned a stand-in for #1521's (#1522). Now tools/commit_messages.py reads the
+// description with gh and the commits with git, judges both searches on disk, and writes its record to
+// <logDir>/pr-<n>/commit-messages.json; one courier runs it and returns the record (the courier read
+// below), which is taken only when it names this pull request, fork point, head and date. A read no
+// return held, or a record saying the description or the commits could not be read, fails the review at
+// the inventory naming the reader and its command. The courier runs after the skip of a recorded head.
 //
 // Posting (#85). The post agent re-reads the head first; a head that moved is still posted, because
 // the record names the head the inventory read, and the return flags it (per pull request and in
@@ -259,13 +246,6 @@ const NAMED = A.prs === undefined ? null : [...new Set(A.prs)]
 const MAX_PAR = A.maxParallel || 3
 const MUTATION_CAP = A.maxMutationsPerPr || 3
 const SKIP_RECORDED = A.skipRecorded !== false
-// The characters of commit messages one agent is asked to copy into one return: the inventory when
-// every message fits, otherwise a message agent per batch. #796's body agents each returned a body
-// of 11 to 21 KB whole (#1018), but on 2026-11-24 returns of 10,043 and 14,990 characters came back
-// as stand-ins (#1522), so a batch is kept under the smaller of those, at the cost of about twice
-// the message agents on a long landing. A body is one return at any size, so bodies are covered only
-// by being read again (VERIFIED_READS).
-const MESSAGES_AT_ONCE = 8000
 // The bytes of record bodies one body agent is given, as the verified read packs them: none, so any two
 // flagged bodies, each at least a record line long, run past it and every body is read alone. A body is
 // one return at any size, since it cannot be cut, and a second beside it only makes that return larger:
@@ -455,6 +435,82 @@ const SCRATCH = '<<scratch directory>>'
 const scratchOf = (label) => `<scratchpad>/review-queue-${DATE}/${label.replace(/[^A-Za-z0-9._-]/g, '-')}/`
 const run = (prompt, opts) => slot(() => { agentsRun++; return agent(prompt.split(SCRATCH).join(scratchOf(opts.label)), opts) })
 
+// ---------------------------------------------------------------- the courier read (#1694)
+// A courier runs exactly one tools command and returns the record it printed, unchanged (GLOSSARY.md
+// -> "Courier", "Tools reader"). The reader judges on disk and prints a small record, so the script
+// carries a verdict and no text it would have to cut. This section is written to be copied whole into
+// another workflow script, as review-queue's commit-message read will (#1694, ticket 6), and names
+// nothing of this script but run, the agent call every script here has.
+// - The hold. A record is this read's only when it names the step and the subject it was asked about,
+//   each field of `subject` equal, and each list in `lists` holds as many entries as the count beside
+//   it states: a courier that dropped an entry, or brought back another step's record or another
+//   subject's, has a record that is not this read's. A caller's `hold`, given the record, names a fault
+//   of its own the same way: a record the caller can hold only against what it already holds.
+// - Asked again. Nothing, an error, a throw, an empty record or a record not this read's is asked again,
+//   up to COURIER_READS reads in all, the bound the morning's re-reads and review-queue's body reads keep
+//   (#1694, Implementation Decisions). A tools reader writes nothing but its run-log record, so asking
+//   again is safe; implement-ticket's couriers stop at once instead, because its tool steps write.
+// - Running. A held record whose status is "running" is a reader that kept its progress on disk and ran
+//   out of time (#1694, Q4): it is asked again, and its running answers count apart from the faults, up
+//   to COURIER_RUNNING of them; one more halts the step.
+// - Halted. A read that no return held halts the step: its reason names the reader and the label, the
+//   last fault, and the command to run by hand, as #1661's halt named the reader.
+// A record that is held is the reader's verdict, whatever it says, and its caller judges it: a refused
+// lookup or a failed read is held and never asked again.
+const COURIER_READS = 3
+// The running answers a read may give before it halts (#1694 Q4), set from the discovery step's case of
+// 2026-12-10's 322-pull-request backfill (#1716): that read is two gh reads a pull request, each 0.39 s
+// to 0.65 s when ten of them were measured on 2026-12-15, so about 330 s in all, extrapolated from those
+// reads and not timed as a whole backfill. At tools/follow_ups_reader.py's DISCOVERY_SECONDS (300 s a
+// call) it finishes on its second call, after one running answer. A GitHub three times slower takes
+// four calls, three running answers; the bound doubles that.
+const COURIER_RUNNING = 6
+const COURIER_READ = {
+  type: 'object',
+  properties: { record: { type: 'object' }, exit: { type: 'integer' }, error: { type: 'string' } },
+  required: ['record', 'exit', 'error'],
+}
+const courierReadPrompt = (command) => `You are a courier. Run exactly one Bash command, giving that Bash call a timeout of 600000 ms, and nothing else:
+
+\`${command}\`
+
+It prints one JSON record on one line. Return that record exactly as printed, parsed but unchanged, as record ({} when it printed none), and the command's exit code as exit. error is "" unless the command could not be run, and then says why. Do not run it a second time, do not run any other command, do not edit or write any file, and do not interpret, shorten or repair the record: the script judges it.`
+// The fault of a courier's return, or "" when its record is held.
+const courierFault = (got, subject, lists) => {
+  if (!got) return 'returned nothing'
+  if (got.error) return `returned an error: ${got.error}`
+  const r = got.record
+  if (!r || typeof r !== 'object' || Array.isArray(r) || !Object.keys(r).length) return 'returned an empty record'
+  for (const [k, v] of Object.entries(subject)) if (r[k] !== v) return `returned a record that is not this read's: its ${k} is ${JSON.stringify(r[k])}, not ${JSON.stringify(v)}`
+  for (const [list, count] of lists) {
+    if (!Array.isArray(r[list]) || r[list].length !== r[count]) return `returned a record that is not this read's: its ${list} holds ${Array.isArray(r[list]) ? r[list].length : 'no list'}, and its ${count} says ${JSON.stringify(r[count])}`
+  }
+  return ''
+}
+// courierRead({ command, subject, lists, hold, reader, label, phase }) -> { record, exit, reads } when a
+// finished return is held, else { record: null, reads, halted }. Each read after the first is labelled
+// <label>:<read>, a running answer's re-read too.
+const courierRead = async ({ command, subject, lists, hold, reader, label, phase: phaseName }) => {
+  let fault = ''
+  let faults = 0
+  let running = 0
+  for (let read = 1; ; read++) {
+    let got
+    try {
+      got = await run(courierReadPrompt(command), { label: read === 1 ? label : `${label}:${read}`, phase: phaseName, schema: COURIER_READ, effort: 'low' })
+      fault = courierFault(got, subject, lists) || (hold ? hold(got.record) : '')
+    } catch (e) {
+      fault = `threw: ${e && e.message ? e.message : e}`
+    }
+    if (!fault && got.record.status === 'running') {
+      if (++running > COURIER_RUNNING) return { record: null, reads: read, halted: `the ${reader} courier (${label}) returned a record that says running ${running} times, past the bound of ${COURIER_RUNNING} running answers (COURIER_RUNNING), so its read did not finish; run \`${command}\` yourself until the record it prints says done` }
+      continue
+    }
+    if (!fault) return { record: got.record, exit: got.exit, reads: read }
+    if (++faults >= COURIER_READS) return { record: null, reads: read, halted: `the ${reader} courier (${label}) ${fault}, on each of ${COURIER_READS} reads, so its record was not held; run \`${command}\` yourself and read the record it prints` }
+  }
+}
+
 // ---------------------------------------------------------------- the verified read (#1694)
 // A verified read holds each text a reader session returns to an index the script read separately
 // (GLOSSARY.md -> "Verified read"). The comments Apply reads and the night's earlier hand-overs are read
@@ -590,15 +646,6 @@ const BODY = {
   },
   required: ['items', 'error'],
 }
-// What a message agent returns: each commit message of its batch, whole (MESSAGES_AT_ONCE above).
-const MESSAGES = {
-  type: 'object',
-  properties: {
-    messages: { type: 'array', items: { type: 'object', properties: { sha: { type: 'string' }, message: { type: 'string' } }, required: ['sha', 'message'] } },
-    error: { type: 'string' },
-  },
-  required: ['messages', 'error'],
-}
 // A candidate invariant test: an xUnit fact or theory, a Terraform test file or a Python test
 // companion the diff adds or changes. project is what runs it alone: the .NET test project, the
 // Terraform test directory, or the companion's path. file is the file the test is written in, and
@@ -661,20 +708,15 @@ const INVENTORY = {
     bodyClaims: { type: 'array', items: { type: 'string' } },
     // Every sha the description states as this pull request's head, as written, with its sentence (#294).
     statedHeads: { type: 'array', items: { type: 'object', properties: { sha: { type: 'string' }, quote: { type: 'string' } }, required: ['sha', 'quote'] } },
-    // The description and every commit message since the fork point, as written, for the script's
-    // search for a date later than the run's (#525), and each commit's parent count, for its check of
-    // the Closes lines (#688). length is the message's code points once its trailing whitespace is
-    // removed, as jq counts them, and message is "" when the messages together are more than the
-    // inventory returns: readMessages has each one that is not whole read by a message agent.
+    // The description as written, for the qualifier check of a stated test (statedName).
     description: { type: 'string' },
-    commitMessages: { type: 'array', items: { type: 'object', properties: { sha: { type: 'string' }, message: { type: 'string' }, parents: { type: 'integer' }, length: { type: 'integer' } }, required: ['sha', 'message', 'parents', 'length'] } },
     statedMutations: { type: 'array', items: STATED },
     candidates: { type: 'array', items: CANDIDATE },
     comments: { type: 'array', items: ENTRY },
     reviews: { type: 'array', items: ENTRY },
     error: { type: 'string' },
   },
-  required: ['number', 'title', 'author', 'branch', 'baseRef', 'head', 'baseTip', 'forkPoint', 'commits', 'changedFiles', 'reviewCommits', 'ownership', 'ci', 'cites', 'bodyClaims', 'statedHeads', 'description', 'commitMessages', 'statedMutations', 'candidates', 'comments', 'reviews', 'error'],
+  required: ['number', 'title', 'author', 'branch', 'baseRef', 'head', 'baseTip', 'forkPoint', 'commits', 'changedFiles', 'reviewCommits', 'ownership', 'ci', 'cites', 'bodyClaims', 'statedHeads', 'description', 'statedMutations', 'candidates', 'comments', 'reviews', 'error'],
 }
 const FINDING = {
   type: 'object',
@@ -824,7 +866,7 @@ OUTPUT FILE: ${DIR(n)}/inventory.json
 5. ci: one row per check of statusCheckRollup, state one of success, failure, pending, skipped.
 6. cites: the plan row id, the issue numbers and the merge subject the body proposes (empty when absent). bodyClaims: every claim the body makes about what it did or proved, quoted, mutation statements with their counts included. statedMutations: one entry per mutation the body states: the test exactly as the body writes it, with no class, module or namespace the body does not write beside it, the project that runs it, the mutation as stated, the environment the body says the break fails in ("" when it names none), failed and total as the body gives them (-1 for a count it does not give), and the sentence quoted.
 6a. statedHeads: one entry per sha the body gives as this pull request's head, the head it says it describes ("head \`76704c5\`"): sha exactly as written, full or abbreviated, and quote, the sentence that gives it. Leave out the fork point, the base, a listed commit, and a sha the body names as an earlier head or as history ("the earlier head \`ed8d063\`"). [] when the body gives none. Do not compare it with the head: the script does.
-6c. description: the body exactly as gh serves it, byte for byte ("" when it is empty). commitMessages: one entry per line \`git -C ${REPO} log --format=%H <forkPoint>..<head> | while read -r s; do echo "$s $(git -C ${REPO} log -1 --format=%P "$s" | wc -w | tr -d ' ') $(git -C ${REPO} log -1 --format=%B "$s" | jq -Rs 'sub("[ \\t\\r\\n]+$"; "") | length')"; done\` prints, in that order, its three fields exactly as printed: sha, parents (the commit's parent shas counted, 2 or more for a merge) and length (the characters its message runs before any whitespace at its end). message: when the lengths sum to at most ${MESSAGES_AT_ONCE}, \`git -C ${REPO} log -1 --format=%B <sha>\` copied byte for byte, every character and never a summary, an elision or a stand-in, since the script counts them against length; when they sum to more, "" for every commit, and the script has them read by agents of their own. Do not look for dates or Closes lines in them: the script does.
+6c. description: the body exactly as gh serves it, byte for byte ("" when it is empty).
 6b. candidates: every candidate invariant test the diff adds or changes: each xUnit fact or theory (test = its class and method name, project = its test project's directory), each Terraform test file (project = its directory), each Python test companion (test and project = its path, and nothing added to the test). file: the repository path of the file the test is written in. guards: one sentence on what it guards. breaks: the source file it would take to break that, never the test itself.
 7. comments: one entry per line \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/issues/${n}/comments --jq '${entryJq('id, author_association, html_url, created_at')}'\` prints, its fields exactly as printed. reviews: the same for \`cd ${REPO} && gh api --paginate repos/{owner}/{repo}/pulls/${n}/reviews --jq '${entryJq('id, state, author_association, html_url, submitted_at')}'\`. Return no more of a body than its head: the script has each one it needs read by an agent of its own, and holds it to these fields.
 8. Write the whole result as JSON to the OUTPUT FILE, then return it. error is "" when nothing stopped you.`
@@ -841,20 +883,6 @@ OUTPUT FILE: ${DIR(n)}/body-${e.id}${k > 1 ? `-read-${k}` : ''}.json
 1. Read the ${review ? 'review' : 'comment'} at ${e.html_url}
    with \`cd ${REPO} && gh api ${review ? `repos/{owner}/{repo}/pulls/${n}/reviews/${e.id}` : `repos/{owner}/{repo}/issues/comments/${e.id}`} --jq '[{key: .html_url, text: .body}]'\`.
 2. items is its output: that one item as {key, text}, text its decoded value byte for byte. It runs ${e.bytes} bytes of UTF-8, ending in ${e.tail} newline(s); copy every one, the whitespace at its end included, and never a summary, an elision or a stand-in: the script counts them and fails the review on a body that is short, long or changed. If gh cannot be reached, items is [] and error says why.
-3. Write the whole result as JSON to the OUTPUT FILE, then return it. error is "" when nothing stopped you.`
-
-// One batch of commit messages, read whole by an agent of its own (MESSAGES_AT_ONCE above). A read
-// after the first (k > 1) asks for those of batch i that the read before it did not return whole,
-// which missed says (MESSAGE_READS below, #1522), and writes a file of its own.
-const messagesPrompt = (n, batch, i, k = 1, missed = null) => `Read ${batch.length} commit message(s) of pull request #${n} and return each whole. Read and report; judge nothing.${k > 1 ? ` This is read ${k}: the read before it ${missed}, so read them from git again and return each whole in the messages field, not a pointer to the OUTPUT FILE.` : ''}
-
-${HOUSE}
-
-OUTPUT FILE: ${DIR(n)}/messages-${i}${k > 1 ? `-read-${k}` : ''}.json
-
-1. \`git -C ${REPO} fetch origin --tags\`. The commits, each with the characters its message runs before any whitespace at its end:
-${batch.map((c) => `COMMIT: ${c.sha} ${c.length}`).join('\n')}
-2. messages: one entry per commit above, in that order: sha, and message = \`git -C ${REPO} log -1 --format=%B <sha>\`, copied byte for byte. Copy every character, and never a summary, an elision or a stand-in: the script counts them and fails the review on a message that is short or long. If a commit cannot be read, error says which and why.
 3. Write the whole result as JSON to the OUTPUT FILE, then return it. error is "" when nothing stopped you.`
 
 const rangePrompt = (n, inv, from, oldFork, sinceHeads = []) => `Read the range for a delta review of pull request #${n}: the commits since ${from}, the head its latest review record names. Read and report; judge nothing.
@@ -938,7 +966,7 @@ ${AXIS_GUIDE} Its "The bar for a finding" and "Landing or holding" decide.
 Read ${DIR(n)}/inventory.json, ${DIR(n)}/standards.json and ${DIR(n)}/spec.json.
 Take every finding's severity for yourself: a sub-agent's "looks wrong" is sometimes the contract's own design. You may run one further targeted check in a throwaway worktree, never the solution. Mark each finding verified or suspected and say how it was checked. Carry the author's claims with whether each was verified and how.
 The script writes the review record from what you return, and keeps it short (#967). Its ## Spec is the table ${SPEC_HEAD}, one row per acceptance box, from boxes: one entry per acceptance box (each \`- [ ]\` or \`- [x]\` line) of the ticket the pull request cites, read with \`cd ${REPO} && gh issue view <n> --json body\`. box is the box's text, of which the table shows the first words; verdict is one of ${BOX_VERDICTS.join(', ')} (carried: left standing for after the merge, as a follow-up or an outstanding entry); evidence is one pointer, a test name, a path with a line, or a command's last line; note is "" unless the verdict needs more than that pointer, and then the fewest words that say why. A pull request whose ticket has no boxes gives []. The findings and the claims follow the table. Its ## Mutations is the table ${MUTATION_HEAD}, written from the rows below: Broken the test and what was broken, Failed of total the counts, Result one word of ${['reproduced', 'did-not-fail', 'could-not-run'].map((k) => RESULT_WORDS[k]).join(', ')} (${RESULT_WORDS.removed}, for a held row only), Log the output file once. A row's why is printed only when it did not reproduce, so do not narrate the rows again in summary or findings.
-${stale.length ? `The script compared every head the description states with the head the inventory read, and searched the description and the commit messages for a date later than the run's (${DATE}); each of these is a verified Spec finding the comment already carries, so weigh it in verdict and outstanding and do not list it again in findings:\n${stale.map((f) => `- ${f.title}. ${f.checked}`).join('\n')}\n` : ''}The mutation rows, each output file under ${DIR(n)}/ (first line the head, last line the result):
+${stale.length ? `The script compared every head the description states with the head the inventory read, and the commit-message reader searched the description and the commit messages for a date later than the run's (${DATE}); each of these is a verified Spec finding the comment already carries, so weigh it in verdict and outstanding and do not list it again in findings:\n${stale.map((f) => `- ${f.title}. ${f.checked}`).join('\n')}\n` : ''}The mutation rows, each output file under ${DIR(n)}/ (first line the head, last line the result):
 ${mut.rows.length ? mut.rows.map((r) => `- ${r.test} (${r.kind}): ${r.result}, ${r.failed} of ${r.total} failed.${r.caughtBy.length ? (r.checksOnly ? ` On a Node companion, red on the fail() messages ${r.caughtBy.join(', ')}: a caught row, which holds unless you put ${JSON.stringify(r.test)} in caughtAccepted.` : ` Caught by ${r.caughtBy.join(', ')}, not by ${r.test}.`) : ''} ${r.why}`).join('\n') : '- None ran.'}${mut.rows.some((r) => r.kind === 'held') ? '\nA held row is a test an earlier record held on as did-not-fail and no later record reproduced, mutated again with the break that record named.' : ''}${mut.cut.length ? `\nThe cap (${MUTATION_CAP}) left unmutated: ${mut.cut.join(', ')}.` : ''}${mut.cleared.length ? `\nNot mutated, cleared by an earlier record that reproduced it, its test file and the source it breaks unchanged since that record's head: ${clearedText(mut.cleared)}.` : ''}
 ${mut.holds.length ? `The rows already hold the verdict: ${mut.holds.join('; ')}. Say so in summary.` : ''}
 ${d ? deltaBrief(d) + (d.verdict === 'hold' ? ' Put each of the held record\'s findings in earlierFindings: held true when that record held on it, false when it carried it as a follow-up that did not hold; answered true when the range answers it, false when it does not; finding is the held record\'s title for it, as that record wrote it, and how states only what changed since the held record, in one sentence; never restate its finding or its evidence, which the record links. An unanswered finding the record held on holds, and so does an empty list; an unanswered follow-up does not, and goes in followUps.' : ' earlierFindings is [].') : 'earlierFindings is [].'}
@@ -1514,94 +1542,35 @@ const staleHeadFindings = (inv) => (inv.statedHeads || []).filter((s) => s && ty
     checked: `Compared by the script with the head gh serves; the description says: ${JSON.stringify(s.quote || '')}`,
   }))
 
-// ---------------------------------------------------------------- a date later than the run's
-// A dated record that postdates the review (#525). This finds every YYYY-MM-DD date, month 01 to 12
-// and day 01 to 31, not part of a longer run of digits, in the description and in each commit message
-// the inventory handed over, and makes each one later than the run's date a verified low Spec finding
-// quoting its sentence: the line it is on, cut at a full stop, question or exclamation mark followed by
-// space. The same date in the same sentence of the same text counts once. A date on or before the
-// run's date, or none, yields none. Low, as the head comparison's: the fix is an edit to the text.
-const DATE_IN_TEXT = /(?<!\d)(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)/g
-const laterDateFindings = (inv) => {
-  const texts = [
-    { where: 'the pull request description', text: inv.description },
-    ...(inv.commitMessages || []).filter((c) => c && typeof c.sha === 'string').map((c) => ({ where: `the commit message of ${c.sha}`, text: c.message })),
-  ]
-  const found = []
-  const seen = new Set()
-  for (const { where, text } of texts) {
-    if (typeof text !== 'string') continue
-    for (const line of text.split(/\r?\n/)) {
-      for (const sentence of line.split(/(?<=[.!?])\s+/)) {
-        for (const m of sentence.matchAll(DATE_IN_TEXT)) {
-          const quote = sentence.trim()
-          const key = `${where}\0${m[0]}\0${quote}`
-          if (m[0] <= DATE || seen.has(key)) continue
-          seen.add(key)
-          found.push({
-            axis: 'Spec', status: 'verified', severity: 'low', where,
-            title: `A date later than the run's (${DATE}): ${m[0]}, in ${where}`,
-            checked: `Found by the script, which compares every date with the run's; it says: ${JSON.stringify(quote)}`,
-          })
-        }
-      }
-    }
-  }
-  return found
-}
-
-// ---------------------------------------------------------------- a closing reference no commit names
-// What tools/land.sh would refuse in a description (#688), by land.sh's rule (#566, #578), copied
-// because a workflow script runs nothing. The copy is held to land.sh's by a table, not by this
-// comment (#745): fixtures/closing-references.json beside this script holds rows of a description,
-// commit messages and the answer, review-queue_tests.mjs runs this script on every row and
-// tools/land_tests.py runs land.sh on every row, so a change here or there that the other file
-// does not make fails a companion. Change the rule in both files and the table together.
-// The rule, as land.sh's comment gives it. A closing reference is one of GitHub's closing keywords
-// (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved) in any case, with no
-// letter, digit or underscore before it, then an optional colon, any whitespace, # and every digit
-// after it, anywhere in a line and as often as it occurs, each line read on its own. Whitespace is
-// POSIX's space class in the C locale, the set land.sh's [[:space:]] reads. A keyword before
-// owner/repo#n, GH-n in any case (#1147) or a bare GitHub issue URL (#806) refuses the description
-// whatever else it holds, naming the form, as land.sh refuses it before it reads a commit; on the
-// first line holding one, the last on that line, which is the match land.sh's greedy prefix finds.
-// Failing those, a keyword, an optional colon and whitespace, then [ or < refuses it when the
-// description holds a GitHub issue URL on any line (#1147), naming the keyword through its bracket,
-// the last on the first line holding one; no Markdown is parsed, so a code span does not hide it.
-// GitHub does not document closing by URL, by a link or by GH-n: land.sh's comment cites its two
-// pages, says which shapes were observed to close (#1053, #1147), and names the rows of the table
-// that hold them, from "GH-n is refused, not read as #n, though a commit names #26" on.
-// Otherwise each ticket is named unless #n, or issue-n with no letter, digit or underscore before it, appears
-// with no digit after it in the message of a commit whose parent count is an integer below 2, as git
-// log --no-merges keeps; a commit with no parent count does not count, so the check fails closed.
-// The tickets are named in the description's order, once for each time they are written, as land.sh
-// names them.
-const CLOSING_KEYWORD = '(?<![A-Za-z0-9_])(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \\t\\n\\v\\f\\r]*'
-const CLOSING_REFERENCE = new RegExp(CLOSING_KEYWORD + '#(\\d+)', 'gi')
-const ISSUE_URL_SOURCE = 'https?://(?:www[.])?github[.]com/[^ /#\\t\\n\\v\\f\\r]+/[^ /#\\t\\n\\v\\f\\r]+/issues/\\d+'
-const OTHER_REPOSITORY = new RegExp(CLOSING_KEYWORD + '([^ \\t\\n\\v\\f\\r#/]+/[^ \\t\\n\\v\\f\\r#/]+#\\d+|gh-\\d+|' + ISSUE_URL_SOURCE + ')', 'gi')
-// A link form's match, the lookbehind taking no characters, is the keyword through its `[` or `<`.
-const LINK_FORM = new RegExp(CLOSING_KEYWORD + '[[<]', 'gi')
-const ISSUE_URL = new RegExp(ISSUE_URL_SOURCE, 'i')
-const closingReferences = (inv) => {
-  const description = String(inv.description || '')
-  const lines = description.split('\n')
-  for (const line of lines) {
-    const forms = [...line.matchAll(OTHER_REPOSITORY)]
-    if (forms.length) return { otherRepository: forms[forms.length - 1][1], link: '', unnamed: [] }
-  }
-  const links = lines.map((line) => [...line.matchAll(LINK_FORM)]).find((forms) => forms.length)
-  if (links && ISSUE_URL.test(description)) return { otherRepository: '', link: links[links.length - 1][0], unnamed: [] }
-  const tickets = lines.flatMap((line) => [...line.matchAll(CLOSING_REFERENCE)].map((m) => m[1]))
-  const messages = (inv.commitMessages || [])
-    .filter((c) => c && Number.isInteger(c.parents) && c.parents < 2 && typeof c.message === 'string')
-    .map((c) => c.message)
-  const unnamed = tickets.filter((n) => {
-    const named = new RegExp('(?:#' + n + '|(?<![A-Za-z0-9_])issue-' + n + ')(?!\\d)')
-    return !messages.some((msg) => named.test(msg))
+// ---------------------------------------------------------------- the commit messages
+// What tools/commit_messages.py says of the description and the commit messages, through the courier read
+// ("The commit messages" in the header): { record }, or { failed } with the reason the review fails at the
+// inventory. The reader holds the later-date rule (#525) and runs tools/closing_references.py for the
+// closing references (#688); this script holds neither. closing is one of three answers, and closingSaid
+// is empty for references alone, so a record whose two disagree is not this read's. A fault is cut to its
+// first line, as a body's is: a thrown message can carry a stack (#1076).
+const MESSAGES_READER = 'commit-message reader, tools/commit_messages.py,'
+const messagesCommand = (n, inv) => `cd ${REPO} && python3 -I tools/commit_messages.py --repo ${REPO} --pr ${n} --fork ${inv.forkPoint} --head ${inv.head} --date ${DATE}`
+const closingFault = (r) => (['references', 'refused', 'unjudged'].includes(r.closing) && typeof r.closingSaid === 'string' && (r.closing === 'references') === (r.closingSaid === '') ? ''
+  : `returned a record that is not this read's: its closing is ${JSON.stringify(r.closing)} and its closingSaid ${JSON.stringify(r.closingSaid)}`)
+const readMessages = async (n, inv) => {
+  const command = messagesCommand(n, inv)
+  const got = await courierRead({
+    command, subject: { step: 'commit-messages', pr: n, fork: inv.forkPoint, head: inv.head, date: DATE },
+    lists: [['laterDates', 'laterDatesCount'], ['references', 'referencesCount']], hold: closingFault,
+    reader: MESSAGES_READER, label: `inventory:${n}:messages`, phase: 'Inventory',
   })
-  return { otherRepository: '', link: '', unnamed }
+  if (!got.record) return { failed: got.halted.replace(/\n[\s\S]*?(?=, on each of \d+ reads, )/, '') }
+  if (got.record.failed) return { failed: `the ${MESSAGES_READER} could not read the description and the commits: ${got.record.failed}; run \`${command}\` yourself` }
+  return { record: got.record }
 }
+// Each later date the reader found, as a verified low Spec finding (#525). Low, as the head comparison's:
+// the fix is an edit to the text.
+const laterDateFindings = (messages) => messages.laterDates.map(({ where, date, quote }) => ({
+  axis: 'Spec', status: 'verified', severity: 'low', where,
+  title: `A date later than the run's (${DATE}): ${date}, in ${where}`,
+  checked: `Found by tools/commit_messages.py, which compares every date with the run's; it says: ${JSON.stringify(quote)}`,
+}))
 
 // ---------------------------------------------------------------- a rebuilt head
 // The range agent's mapping judged against the inventory's commits (#293): null when it cannot be
@@ -1681,82 +1650,6 @@ const readBodies = async (n, inv) => {
   for (const { e } of wanted) e.body = texts[e.html_url].text
   return null
 }
-// The commit messages laterDateFindings and closingReferences read ("Commit messages past one
-// return" in the header): each one the inventory did not return whole, by the length it counted, is
-// read by a message agent and written into its entry. The batches keep the commits' order and hold at
-// most MESSAGES_AT_ONCE characters each, a longer message alone. As with a body, a message is taken
-// only whole, a throw is caught per agent, and a batch whose agent returns nothing or an error, or
-// leaves a message out or copies one short or long, is read again by a fresh agent, up to
-// MESSAGE_READS reads in all (#1522): on 2026-11-24 the agent for #1521's twelve messages wrote them
-// whole to messages-1.json and returned {"messages":[],"error":"PLACEHOLDER"}, in two runs. When no
-// read returns a message whole, the reason names the batch by its first commit, or the commit, and
-// the last read's fault, so the review fails at the inventory. null when every message is whole,
-// which costs no agent when the inventory returned them all.
-const MESSAGE_READS = 3
-// A message's length as the inventory's jq counts it: code points, the whitespace at its end left out
-// (#1030, #1072).
-const TRAILING_SPACE = /[ \t\r\n]+$/
-const codePoints = (s) => Array.from(s.replace(TRAILING_SPACE, '')).length
-const messageBatches = (wanted) => {
-  const batches = []
-  let size = 0
-  for (const c of wanted) {
-    if (!batches.length || size + c.length > MESSAGES_AT_ONCE) { batches.push([]); size = 0 }
-    batches[batches.length - 1].push(c)
-    size += c.length
-  }
-  return batches
-}
-const readMessages = async (n, inv) => {
-  const all = inv.commitMessages || []
-  for (const c of all) {
-    if (!c || !SHA.test(c.sha || '')) return 'a commit message came back with no sha to read it by'
-    if (!Number.isInteger(c.length) || c.length < 0) return `the commit message of ${c.sha} has no length to read it by`
-  }
-  const batches = messageBatches(all.filter((c) => typeof c.message !== 'string' || codePoints(c.message) !== c.length))
-  const readOnce = async (batch, i, k, missed) => {
-    const label = `inventory:${n}:messages:${i}${k > 1 ? `:read-${k}` : ''}`
-    try { return await run(messagesPrompt(n, batch, i, k, missed), { label, phase: 'Inventory', schema: MESSAGES }) } catch (err) { return { messages: [], error: `its agent threw: ${thrownReason(err)}` } }
-  }
-  // Each batch in a task of its own: a read takes only the messages it returns whole, and the next
-  // read asks for the rest, so a batch read again is no larger than what is still missing. An agent
-  // that returns nothing or an error is a read that took none. A task returns the messages it took as
-  // [sha, message] pairs and the Maps are rebuilt below: in #1576 a Map returned from a task came back
-  // from parallel() with no has or get. How parallel() serialises a return is undocumented, and
-  // whether its round trip is exactly JSON is unverified.
-  const got = (await parallel(batches.map((batch, i) => async () => {
-    const read = new Map()
-    let b = null
-    let missed = null
-    for (let k = 1; k <= MESSAGE_READS && read.size < batch.length; k++) {
-      const pending = batch.filter((c) => !read.has(c.sha))
-      b = await readOnce(pending, i + 1, k, missed)
-      if (!b || !Array.isArray(b.messages)) { missed = 'returned nothing'; continue }
-      if (b.error) { missed = `returned the error ${JSON.stringify(b.error)} in place of them`; continue }
-      for (const c of pending) {
-        const m = b.messages.find((x) => x && x.sha === c.sha)
-        if (m && typeof m.message === 'string' && codePoints(m.message) === c.length) read.set(c.sha, m.message)
-      }
-      missed = 'did not return each of them whole'
-    }
-    return { b, read: [...read] }
-  }))).map((g) => (g ? { b: g.b, read: new Map(g.read) } : null))
-  for (const [i, batch] of batches.entries()) {
-    // parallel() makes a task that dies a null (#1076): a batch with no read at all.
-    const { b, read } = got[i] || { b: null, read: new Map() }
-    if (read.size === batch.length) continue
-    const named = batch.length > 1 ? `the commit messages of ${batch[0].sha} and the ${batch.length - 1} after it` : `the commit message of ${batch[0].sha}`
-    if (!b || !Array.isArray(b.messages)) return `the message agent for ${named} returned nothing in ${MESSAGE_READS} reads`
-    if (b.error) return `${named} could not be read in ${MESSAGE_READS} reads, the last returning: ${b.error}`
-    const c = batch.find((x) => !read.has(x.sha))
-    const m = b.messages.find((x) => x && x.sha === c.sha)
-    if (!m || typeof m.message !== 'string') return `the commit message of ${c.sha} did not come back from its message agent in ${MESSAGE_READS} reads`
-    const length = codePoints(m.message)
-    return `the commit message of ${c.sha} did not come back whole in ${MESSAGE_READS} reads, the last ${length < c.length ? 'abridged' : 'altered'}: ${length} of the ${c.length} characters the inventory counted, so no date or ticket is read from it`
-  }
-  for (const [i, batch] of batches.entries()) for (const c of batch) c.message = got[i].read.get(c.sha)
-  return null
-}
 const reviewOne = async (n, res, at) => {
   const inv = await run(inventoryPrompt(n), { label: `inventory:${n}`, phase: 'Inventory', schema: INVENTORY })
   if (!inv || inv.error) return failed(res, 'inventory' + (inv ? ': ' + inv.error : ': the inventory agent returned nothing'))
@@ -1784,23 +1677,14 @@ const reviewOne = async (n, res, at) => {
     return { ...res, outcome: 'skipped', stage: '', verdict: latest.verdict, recordUrl: latest.url, skippedBecauseRecorded: true }
   }
 
-  const unreadMessages = await readMessages(n, inv)
+  const { record: messages, failed: unreadMessages } = await readMessages(n, inv)
   if (unreadMessages) return failed(res, `inventory: ${unreadMessages}`)
-
-  // A closing reference land.sh would refuse stops the pull request before any other agent runs (#688).
-  const { otherRepository, link, unnamed } = closingReferences(inv)
-  if (otherRepository) {
-    log(`#${n}: the description closes ${otherRepository}, the owner/repo#n form, the GH-n form or a GitHub issue URL; stopped before the review`)
-    return failed(res, `closes: the description closes ${otherRepository}, the owner/repo#n form, the GH-n form or a GitHub issue URL, which tools/land.sh cannot read against the commits and refuses. Write Closes #n for a ticket of this repository; a ticket of another repository is not closed from here`)
-  }
-  if (link) {
-    log(`#${n}: the description closes through a link, ${link}, beside a GitHub issue URL; stopped before the review`)
-    return failed(res, `closes: the description closes through a link, ${link}, beside a GitHub issue URL, which tools/land.sh cannot read against the commits and refuses. Write Closes #n for a ticket of this repository; a ticket of another repository is not closed from here`)
-  }
-  if (unnamed.length) {
-    const list = unnamed.map((t) => '#' + t).join(', ')
-    log(`#${n}: the description closes ${list}, which no non-merge commit names; stopped before the review`)
-    return failed(res, `closes: the description closes ${list}, which no non-merge commit since the fork point names as #n or issue-n, so tools/land.sh would refuse it. Name each in the commit that did its work; a ticket the branch only advances takes a Ticket: #n line in place of Closes #n`)
+  // A closing reference land.sh would refuse, or one nothing could judge, stops the pull request before
+  // any other agent runs (#688).
+  if (messages.closing !== 'references') {
+    const why = `closes: ${messages.closing === 'refused' ? '' : 'tools/closing_references.py could not judge the description: '}${messages.closingSaid}`
+    log(`#${n}: failed at ${why}`)
+    return failed(res, why)
   }
 
   // A delta review when the latest record names another head and that head is an ancestor of this
@@ -1852,7 +1736,7 @@ const reviewOne = async (n, res, at) => {
   res.clearedByEarlier = cleared
 
   at.stage = 'verdict'
-  const stale = [...staleHeadFindings(inv), ...laterDateFindings(inv)]
+  const stale = [...staleHeadFindings(inv), ...laterDateFindings(messages)]
   const v = await run(verdictPrompt(n, inv, mut, d, stale), { label: `verdict:${n}`, phase: 'Verdict', schema: VERDICT })
   if (!v) return failed(res, 'verdict: the verdict agent returned nothing')
   // verdict.json is the verdict as returned, taken before the script's own findings join it below, and
