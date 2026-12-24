@@ -33,16 +33,19 @@ public sealed class FragmentsObserverTests
 
     private static IReadOnlyList<Redirect> Redirects(int count) => [.. Enumerable.Range(0, count).Select(i => new Redirect(302, $"/hop/{i}"))];
 
+    /// <summary>The Fetch standard's limit, 20 redirects followed (https://fetch.spec.whatwg.org/#http-redirect-fetch): what a scripted engine keeps to. The observer judges by each engine's probe instead (#1933).</summary>
+    internal const int FetchRedirectLimit = 20;
+
     /// <summary>
     /// A run per N as TestIdp's 4 + 3N would give it, split at no page; at N = 6 (22) the browser follows
     /// 20 and stops short of returnUrl.
     /// </summary>
     internal static RedirectRecord GoodRedirects() => new([.. FragmentsObserver.Engines.Select(engine => new EngineRedirects(engine, "131.0", [.. Enumerable.Range(0, FragmentsObserver.MaxN + 1).Select(n => new RedirectRun(
         n,
-        [Redirects(Math.Min(4 + (3 * n), FragmentsObserver.FetchRedirectLimit))],
+        [Redirects(Math.Min(4 + (3 * n), FetchRedirectLimit))],
         [Redirects(2), Redirects(2 + (3 * n))],
         [.. Enumerable.Range(0, n).Select(_ => (IReadOnlyList<IReadOnlyList<Redirect>>)[Redirects(3)])],
-        4 + (3 * n) <= FragmentsObserver.FetchRedirectLimit))], new BoundaryProbe(20, 21)))]);
+        4 + (3 * n) <= FetchRedirectLimit))], new BoundaryProbe(20, 21)))]);
 
     private static RedirectRecord WithRun(RedirectRecord record, string engine, int n, Func<RedirectRun, RedirectRun> change) =>
         new([.. record.Engines.Select(each => each.Engine != engine ? each : each with { Runs = [.. each.Runs.Select(run => run.N == n ? change(run) : run)] })]);
@@ -58,16 +61,91 @@ public sealed class FragmentsObserverTests
         Assert.Contains("margin 0, a policy choice", string.Join('\n', result.Observations), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void O1_a_redirect_chain_longer_than_20_fails(bool reached)
+    private static RedirectRecord WithProbe(RedirectRecord record, string engine, BoundaryProbe? probe) =>
+        new([.. record.Engines.Select(each => each.Engine == engine ? each with { Probe = probe } : each)]);
+
+    /// <summary>The good record with one engine's uninterrupted run at N = 6, and the probe it is judged against.</summary>
+    private static RedirectRecord AtSix(string engine, int length, bool reached, BoundaryProbe? probe) =>
+        WithProbe(WithRun(GoodRedirects(), engine, 6, run => run with { Uninterrupted = [Redirects(length)], ReachedReturnUrl = reached }), engine, probe);
+
+    [Fact]
+    public void O1_a_run_as_long_as_the_engines_probe_stopped_at_passes_when_its_navigation_did_not_finish()
     {
-        // Mutation: deleting the FetchRedirectLimit check in FragmentsObserver.Redirects makes this pass the row.
-        RowResult result = FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 6, run => run with { Uninterrupted = [Redirects(22)], ReachedReturnUrl = reached }));
+        // Firefox at N = 6 on the cell: 21 redirects received, the 21st not followed (#1011 row 1).
+        // Mutation: judging a run against the Fetch standard's 20, as before #1933, or against the probe's Followed fails
+        // this test.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", 21, reached: false, new BoundaryProbe(20, 21)));
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        Assert.Contains("the cap is 5", result.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("firefox", 22, 20, 21, false)]
+    [InlineData("firefox", 22, 20, 21, true)]
+    [InlineData("chromium", 21, 19, 20, false)]
+    public void O1_a_run_longer_than_the_engines_probe_stopped_at_fails(string engine, int length, int followed, int stoppedAt, bool reached)
+    {
+        // Mutation: deleting the StoppedAt check in FragmentsObserver.Redirects passes the two runs that did not reach
+        // returnUrl; judging every engine by the longest probe passes Chromium's 21.
+        RowResult result = FragmentsObserver.Redirects(AtSix(engine, length, reached, new BoundaryProbe(followed, stoppedAt)));
 
         Assert.Equal(Verdict.Failed, result.Verdict);
-        AssertNotPassed(result, "redirect run of 22, past the Fetch standard's 20");
+        AssertNotPassed(result, $"{engine} at N=6 recorded a redirect run of {length}, longer than the {stoppedAt} at which its own probe stopped");
+    }
+
+    [Fact]
+    public void O1_an_interactive_run_or_a_hop_longer_than_the_probe_stopped_at_fails()
+    {
+        // Mutation: taking the longest of the uninterrupted runs alone in FragmentsObserver.Redirects passes both.
+        AssertNotPassed(FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 6, run => run with { Interactive = [Redirects(22)] })), "redirect run of 22");
+        AssertNotPassed(FragmentsObserver.Redirects(WithRun(GoodRedirects(), "firefox", 1, run => run with { Hops = [[Redirects(22)]] })), "redirect run of 22");
+    }
+
+    [Fact]
+    public void O1_an_uninterrupted_run_as_long_as_the_probe_stopped_at_that_reached_returnUrl_fails()
+    {
+        // Mutation: deleting the reached check in FragmentsObserver.Redirects passes this record, and caps O1 at 6.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", 21, reached: true, new BoundaryProbe(20, 21)));
+
+        Assert.Equal(Verdict.Failed, result.Verdict);
+        AssertNotPassed(result, "firefox at N=6 reached returnUrl over a redirect run of 21, the length at which its own probe stopped");
+    }
+
+    [Theory]
+    [InlineData(19, 5, false, true)]
+    [InlineData(19, 4, false, false)]
+    [InlineData(19, 0, false, false)]
+    [InlineData(18, 5, false, false)]
+    [InlineData(19, 5, true, false)]
+    [InlineData(19, 7, false, false)]
+    public void O1_a_navigation_stopped_at_the_engines_limit_may_record_one_hop_fewer_than_N_and_no_other_may(int length, int hops, bool reached, bool passes)
+    {
+        // Chromium at N = 6 on the cell: 19 redirects followed, the last the sixth step, so five hops (#1011 row 1, E1-rerun).
+        // Mutation: requiring N hops of every run in FragmentsObserver.Redirects, as before #1933, fails the first case;
+        // letting any number of hops be missing passes the second and third, a sign-in that looped to the limit among them;
+        // dropping the length, the reached or the "fewer" condition passes the fourth, fifth or sixth.
+        IReadOnlyList<IReadOnlyList<Redirect>>[] recorded = [.. Enumerable.Range(0, hops).Select(_ => (IReadOnlyList<IReadOnlyList<Redirect>>)[Redirects(3)])];
+        RowResult result = FragmentsObserver.Redirects(WithRun(AtSix("chromium", length, reached, new BoundaryProbe(19, 20)), "chromium", 6, run => run with { Hops = recorded }));
+
+        Assert.True(result.Verdict == (passes ? Verdict.Passed : Verdict.NotProved), result.Message);
+        if (!passes)
+        {
+            AssertNotPassed(result, $"chromium at N=6 records {hops} hop counts of 6");
+        }
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(30)]
+    public void O1_an_engine_with_no_probe_is_not_proved_whatever_the_length_of_its_runs(int length)
+    {
+        // Mutation: judging an engine that has no probe against 20 fails the two longer records.
+        RowResult result = FragmentsObserver.Redirects(AtSix("firefox", length, reached: false, probe: null));
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        AssertNotPassed(result, "firefox has no boundary probe");
     }
 
     [Fact]

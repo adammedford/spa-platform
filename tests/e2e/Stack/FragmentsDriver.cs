@@ -336,8 +336,11 @@ public sealed class FragmentsDriver : IAsyncDisposable
 
     private PlaywrightEngines? engines;
 
+    /// <summary>The engines every browser row runs in: on the cell, trusting what the workstation trusts (<see cref="EngineTarget.Of"/>).</summary>
+    internal PlaywrightEngines Engines => engines ??= new PlaywrightEngines(EngineTarget.Of(stack, stack.App(Shell)), stack.App(Shell));
+
     /// <summary>The browser rows over Chromium, Firefox and WebKit on the cell, launched on a row's first use.</summary>
-    public FragmentsBrowserRows Browsers => new(engines ??= new PlaywrightEngines(stack, stack.App(Shell)), new HarnessAppUrl(stack.App(Shell).Origin));
+    public FragmentsBrowserRows Browsers => new(Engines, new HarnessAppUrl(stack.App(Shell).Origin));
 
     /// <summary>O13's chain (F-42) in each engine that launches; an engine that does not is named on standard output at its launch, has no run in the record, and makes the row not proved (<see cref="FragmentsObserver.Chain"/>).</summary>
     public async Task<Driven<ChainRecord>> ChainAsync(CancellationToken ct)
@@ -378,7 +381,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
         CellSessions sessions = new(this);
         CellHeaderLimits cell = new(Readers, Shell, shell, stack.SendRawCancellableAsync, sessions.SignInAsync, cap);
         (HeaderLimitRecord record, IReadOnlyList<Step> steps, IReadOnlyList<string> agents) =
-            await new HeaderLimitDrive(cell, engines ??= new PlaywrightEngines(stack, stack.App(Shell)), shell).RunAsync(ct);
+            await new HeaderLimitDrive(cell, Engines, shell).RunAsync(ct);
         return new Driven<HeaderLimitRecord>(await ContextAsync(agents, [], ct), steps, record);
     }
 
