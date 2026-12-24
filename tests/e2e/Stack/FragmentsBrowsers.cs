@@ -231,7 +231,7 @@ public sealed record EngineTarget(string Domain, int LocalPort, string ProviderH
 /// the app hosts to the local port, every other host direct, since Firefox and WebKit take no host-resolver
 /// switch. Each trusts what the workstation trusts (Firefox through its enterprise-roots preference) and
 /// <see cref="EngineTarget.TrustedKeys"/>, and none ignores a certificate error. Installed and launched only
-/// when a row runs, after its skip.
+/// by <see cref="LaunchAsync"/>, which a deployed row calls after its skip.
 /// </summary>
 public sealed class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
 {

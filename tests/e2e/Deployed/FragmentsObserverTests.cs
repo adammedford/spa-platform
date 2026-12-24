@@ -114,14 +114,17 @@ public sealed class FragmentsObserverTests
 
     [Theory]
     [InlineData(19, 5, false, true)]
+    [InlineData(19, 4, false, false)]
+    [InlineData(19, 0, false, false)]
     [InlineData(18, 5, false, false)]
     [InlineData(19, 5, true, false)]
     [InlineData(19, 7, false, false)]
-    public void O1_a_navigation_stopped_at_the_engines_limit_may_record_fewer_hops_than_N_and_no_other_may(int length, int hops, bool reached, bool passes)
+    public void O1_a_navigation_stopped_at_the_engines_limit_may_record_one_hop_fewer_than_N_and_no_other_may(int length, int hops, bool reached, bool passes)
     {
         // Chromium at N = 6 on the cell: 19 redirects followed, the last the sixth step, so five hops (#1011 row 1, E1-rerun).
         // Mutation: requiring N hops of every run in FragmentsObserver.Redirects, as before #1933, fails the first case;
-        // dropping the length, the reached or the "fewer" condition passes the second, third or fourth.
+        // letting any number of hops be missing passes the second and third, a sign-in that looped to the limit among them;
+        // dropping the length, the reached or the "fewer" condition passes the fourth, fifth or sixth.
         IReadOnlyList<IReadOnlyList<Redirect>>[] recorded = [.. Enumerable.Range(0, hops).Select(_ => (IReadOnlyList<IReadOnlyList<Redirect>>)[Redirects(3)])];
         RowResult result = FragmentsObserver.Redirects(WithRun(AtSix("chromium", length, reached, new BoundaryProbe(19, 20)), "chromium", 6, run => run with { Hops = recorded }));
 

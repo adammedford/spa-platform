@@ -12,9 +12,10 @@ namespace Gateway.E2ETests.Stack;
 public sealed record Redirect(int Status, string Path);
 
 /// <summary>
-/// One value of N in one engine (#1005 O1), each run being the redirects the browser received, the last of which it may not have followed: the uninterrupted sign-in with Cognito's managed-login
+/// One value of N in one engine (#1005 O1): the uninterrupted sign-in with Cognito's managed-login
 /// session live, the interactive sign-in, each chain hop, each as runs of redirects split wherever a
-/// page interrupted them, and whether the navigation ended on <c>returnUrl</c>.
+/// page interrupted them, and whether the navigation ended on <c>returnUrl</c>. A run is the redirects
+/// the browser received, the last of which it may not have followed.
 /// </summary>
 public sealed record RedirectRun(
     int N,
@@ -268,10 +269,11 @@ public static partial class FragmentsObserver
                     continue;
                 }
 
-                // A navigation the engine stopped at its own limit ends short of its last hops: Chromium, which follows 19,
-                // recorded five at N = 6 (#1011 row 1). Any other run with fewer hops than N lost them.
+                // A navigation the engine stopped at its own limit ends inside its last hop: Chromium, which follows 19,
+                // recorded five at N = 6 (#1011 row 1). Any other run with fewer hops than N lost them, and one stopped at the
+                // limit with more than one missing spent its redirects elsewhere, as a sign-in that loops does (#1933).
                 bool stoppedAtLimit = !run.ReachedReturnUrl.Value && found.Probe is { } limit && Longest(run.Uninterrupted) >= limit.Followed;
-                if (run.Hops is null || run.Hops.Count > n || (run.Hops.Count < n && !stoppedAtLimit))
+                if (run.Hops is null || run.Hops.Count > n || (run.Hops.Count < n && !(stoppedAtLimit && run.Hops.Count == n - 1)))
                 {
                     missing.Add($"{engine} at N={n} records {run.Hops?.Count.ToString(CultureInfo.InvariantCulture) ?? "no"} hop counts of {n}");
                     continue;
