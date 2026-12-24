@@ -179,7 +179,8 @@ No bare rollback is safe after the write.
 Show the entry writes at each N and restoration. Show the diff appending `fragments_per_shell = 6`
 to the platform terraform.tfvars (stop if already present). Raise with a saved platform
 plan and confirm. This plan reads the apps state after E0's client creation (#1663).
-Verify the mock API receives those fragment ids privately, including after reversal, before E7.
+Verify privately that the mock API receives the shell's client id and those of its fragments,
+including after reversal, before E2 (#1932).
 Rebuild C2's config and verify Policy.FragmentsPerShell is 6 in the file spactl uses via --config.
 Run `shown tools/scripts/poc/seed.sh --shell fixtures/fragments/shell.json` and wait on both tasks.
 Run the method once. Require Chromium, Firefox and WebKit counts for N=0 through 6, each hop
