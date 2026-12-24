@@ -50,6 +50,12 @@ public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, 
 /// </summary>
 public sealed record ItemSize(long? StoredItemBytes, long? PayloadBytes);
 
+/// <summary>
+/// One session item's sizes under its <c>session_ref</c>, the first 12 characters of its key
+/// (<see cref="SessionVersions"/>), which may be logged; the whole key is never kept (#1931).
+/// </summary>
+public sealed record SessionItemSize(string SessionRef, long StoredItemBytes, long PayloadBytes);
+
 /// <summary>One CloudWatch datapoint of <c>ConsumedWriteCapacityUnits</c>: the period's start and its Sum.</summary>
 public sealed record CapacityPeriod(DateTimeOffset Start, double Sum);
 
@@ -66,7 +72,15 @@ public sealed record CapacitySample(
     IReadOnlyList<string>? OtherWriters,
     IReadOnlyList<string>? OverlappingWorkloads);
 
-public sealed record RecordSize(ItemSize? Size, CapacitySample? Capacity);
+/// <summary>
+/// O4's record. The drive scans the table before it reads the lines that say which sessions its sign-ins made,
+/// so it records every session item's sizes in <see cref="Scanned"/> and no <see cref="Size"/>;
+/// <see cref="FragmentsWorkloads.Measured"/> chooses the size once the lines are read.
+/// </summary>
+public sealed record RecordSize(ItemSize? Size, CapacitySample? Capacity)
+{
+    public IReadOnlyList<SessionItemSize> Scanned { get; init; } = [];
+}
 
 /// <summary>O5's cases (#961 O5), each by its name in <see cref="FragmentsObserver.MapCases"/>.</summary>
 public sealed record MapCase(string UserAgent, string Case, bool? Loaded);

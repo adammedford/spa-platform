@@ -46,9 +46,19 @@ public static partial class FragmentsLines
         return new WriteCount(attempts, outcome == Written ? Math.Max(0, attempts - 1) : attempts, outcome == Exhausted);
     }
 
-    /// <summary>The session references a set of steps reached, by their request lines (<see cref="GatewayCapture.SessionRefOf"/>).</summary>
+    /// <summary>
+    /// The session references a set of steps reached, each step's from all its request lines on any task: a
+    /// sign-in's requests are spread over the tasks (#1011's row 3), so <see cref="GatewayCapture.SessionRefOf"/>,
+    /// which asks for one task, finds none. A step whose lines carry two different references gives none.
+    /// </summary>
     public static IReadOnlySet<string> SessionsOf(IEnumerable<Step> steps, GatewayCapture capture) =>
-        steps.Select(capture.SessionRefOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        steps.Select(step => SessionOf(step, capture)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    private static string? SessionOf(Step step, GatewayCapture capture)
+    {
+        string[] carried = [.. capture.RequestLines(step).Select(line => line.Field("session_ref")).OfType<string>().Distinct(StringComparer.Ordinal)];
+        return carried is [string session] ? session : null;
+    }
 
     /// <summary>Every refresh write on the sessions' lines, in the capture's order.</summary>
     public static IReadOnlyList<WriteCount> RefreshWrites(IReadOnlySet<string> sessions, GatewayCapture capture) =>
@@ -57,13 +67,16 @@ public static partial class FragmentsLines
     /// <summary>
     /// The request lines inside <paramref name="from"/> to <paramref name="to"/> that none of
     /// <paramref name="ours"/> sent, each named by its trace id and route: another client's traffic, which
-    /// contaminates a capacity sample (#1005 O4: "verify there are no … overlapping workloads").
+    /// contaminates a capacity sample (#1005 O4: "verify there are no … overlapping workloads"). A line on
+    /// route <c>health</c> is left out: the load balancer's checks write one all the time, and a health check
+    /// touches no session (#1931).
     /// </summary>
     public static IReadOnlyList<string> Foreign(IEnumerable<Step> ours, GatewayCapture capture, DateTimeOffset from, DateTimeOffset to)
     {
         HashSet<string> traces = ours.Select(step => step.TraceId).ToHashSet(StringComparer.Ordinal);
         return [.. capture.Events
             .Where(line => line.IsRequest && (line.Ts ?? line.Timestamp) >= from && (line.Ts ?? line.Timestamp) < to)
+            .Where(line => line.Field("route") != "health")
             .Where(line => line.Field("trace_id") is not { } trace || !traces.Contains(trace))
             .Select(line => $"trace {line.Field("trace_id") ?? "none"} route {line.Field("route") ?? "none"} on {line.TaskId}")
             .Distinct(StringComparer.Ordinal)];

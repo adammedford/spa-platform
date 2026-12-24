@@ -150,9 +150,10 @@ public sealed class FragmentsDriver : IAsyncDisposable
     }
 
     /// <summary>
-    /// O4 on the isolated table: the stored item's and the payload's bytes from a scan, then the named
-    /// sign-in workload's capacity sample (<see cref="FragmentsWorkloads.CapacityAsync"/>). The read of the
-    /// lines runs to the quiet minute after the workload, where isolation is judged.
+    /// O4 on the isolated table: the named sign-in workload's capacity sample
+    /// (<see cref="FragmentsWorkloads.CapacityAsync"/>), then each session item's stored and payload bytes from
+    /// a scan. The read of the lines runs to the quiet minute after the workload, where isolation is judged and
+    /// the workload's own item chosen (<see cref="FragmentsWorkloads.Measured"/>).
     /// </summary>
     public async Task<Driven<RecordSize>> RecordSizeAsync(CancellationToken ct)
     {
@@ -160,8 +161,8 @@ public sealed class FragmentsDriver : IAsyncDisposable
             ? named
             : throw new InvalidOperationException($"{TableVariable} names no table: O4 runs on an isolated test cell and table.");
         (CapacitySample sample, IReadOnlyList<Step> steps, DateTimeOffset until) = await Workloads.CapacityAsync(Readers, table, ct);
-        ItemSize size = await Readers.ItemSizeAsync(table, "ticket", ct);
-        return new Driven<RecordSize>(await ContextAsync([], [], ct), steps, new RecordSize(size, sample)) { Until = until };
+        IReadOnlyList<SessionItemSize> scanned = await Readers.ItemSizesAsync(table, "ticket", ct);
+        return new Driven<RecordSize>(await ContextAsync([], [], ct), steps, new RecordSize(null, sample) { Scanned = scanned }) { Until = until };
     }
 
     /// <summary>O2 on the shell's live fragments (<see cref="FragmentsWorkloads.ContentionAsync"/>), the service's task count put back after it.</summary>
@@ -193,6 +194,17 @@ public sealed class FragmentsDriver : IAsyncDisposable
     /// <summary>O2's and O4's workloads over the cell's browser and tunnel.</summary>
     public FragmentsWorkloads Workloads => new(stack.Cell, Readers.Runner, new CellSessions(this));
 
+    /// <summary>
+    /// One raw GET of O2 or O3 with the session's cookies. The step names no route: it is one request with a
+    /// trace id of its own, which finds its line alone, and the gateway labels a fragment's API path
+    /// <c>asset</c>, not <c>api</c> (RequestTelemetry.RouteOf; #1931).
+    /// </summary>
+    public static Task<Step> RawCallAsync(TracedClient raw, string name, Uri url, SessionCookies cookies, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        return raw.SendAsync(name, HttpMethod.Get, url, cookies, null, ct);
+    }
+
     /// <summary>The cell's sessions: each sign-in a fresh Chromium profile, closed once its cookies are read.</summary>
     private sealed class CellSessions(FragmentsDriver driver) : ISuccessorSessions
     {
@@ -215,7 +227,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
         }
 
         public Task<Step> SendAsync(string name, string path, SessionCookies cookies, CancellationToken ct) =>
-            driver.raw.SendAsync(name, HttpMethod.Get, App.Url(path), cookies, null, ct, "api");
+            RawCallAsync(driver.raw, name, App.Url(path), cookies, ct);
 
         /// <summary>
         /// The shell's logout form as a raw request: <c>POST</c> with an empty form body, the fetch metadata of a

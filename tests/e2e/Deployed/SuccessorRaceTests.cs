@@ -37,7 +37,7 @@ public sealed class SuccessorRaceTests
         {
             Sent.Add(name);
             Paths.Add(path);
-            Step step = new(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, 200) { Route = "api" };
+            Step step = await FragmentsDriver.RawCallAsync(FragmentsDriverTests.Answering200, name, new Uri("https://app1.example.test" + path), cookies, ct);
             if (name == "refresh")
             {
                 await loggedOut.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -108,10 +108,12 @@ public sealed class SuccessorRaceTests
     public async Task The_session_reference_is_read_from_the_request_line_of_the_call_before_the_race()
     {
         // Mutation: reading the session reference from the logout step's line instead fails, since that line carries none here.
-        Step before = new(SuccessorRace.BeforeStep, ClientTrace.Fresh().TraceId, FragmentsObserverTests.SignedIn, 200) { Route = "api" };
+        // Mutation: marking the call "api" in FragmentsDriver.RawCallAsync reads no reference from its asset line.
+        Step before = (await FragmentsDriver.RawCallAsync(FragmentsDriverTests.Answering200, SuccessorRace.BeforeStep,
+            new Uri("https://app1.example.test/fragments/orders/api/orders/whoami"), new SessionCookies("a=b"), Ct)) with { At = FragmentsObserverTests.SignedIn };
         Step logout = new("logout", ClientTrace.Fresh().TraceId, FragmentsObserverTests.SignedIn.AddMinutes(6), 302) { Route = "bff" };
         GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
-            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, before.At, FragmentsObserverTests.RequestLine(before, "api", "5e5510a0f00d")),
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, before.At, FragmentsObserverTests.RequestLine(before, "asset", "5e5510a0f00d")),
             FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, logout.At, FragmentsObserverTests.RequestLine(logout)));
 
         Assert.Equal("5e5510a0f00d", SuccessorRace.WithSession(new SuccessorRecord("", "orders"), [before, logout], capture).SessionRef);

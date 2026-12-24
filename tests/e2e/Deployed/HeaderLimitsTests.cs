@@ -358,6 +358,22 @@ public sealed class HeaderLimitsTests
         Assert.DoesNotContain("canary-7f3a91c2e4", recorded, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_probe_is_found_by_its_trace_id_on_the_line_the_gateway_labels_asset()
+    {
+        // Mutation: marking the answered probe's step "api" in CellHeaderLimits.GetAsync, as before #1931, finds no line
+        // and fails this test, and the row's record cannot name the task that served the probe.
+        CellHeaderLimits cell = new(new FragmentsReaders(FragmentsObserverTests.Cell, new CellAnswers().Runner()), "app1", Shell,
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            (_, _) => throw new InvalidOperationException("this test signs nobody in"), cap: 1);
+
+        (Step probe, _) = await cell.GetAsync("alb-1", "/fragments/f1/api/orders/pad?n=1&count=1", new SessionCookies("a=b"), 1, Ct);
+
+        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, FragmentsObserverTests.SignedIn, FragmentsObserverTests.RequestLine(probe, "asset")));
+        Assert.Equal(new Placement(PlacementKind.OnTask, FragmentsObserverTests.TaskB), capture.Locate(probe));
+    }
+
     /// <summary>The live registry with app 1 holding one fragment, as the cell's adapter reads it.</summary>
     private static System.Text.Json.Nodes.JsonObject Registry() => new()
     {

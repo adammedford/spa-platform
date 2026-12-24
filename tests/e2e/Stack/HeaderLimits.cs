@@ -391,7 +391,8 @@ public sealed class HeaderLimitDrive(IHeaderLimitCell cell, IEngines engines, Ha
 /// <summary>
 /// The cell's side of O9's drive: the registry read through <see cref="FragmentsReaders"/>, a sign-in by
 /// the driver's sessions, and GETs through the driver's raw client with the session's cookies and the
-/// Fetch Metadata a same-origin <c>fetch</c> sends (<see cref="TracedClient.FetchMetadata"/>).
+/// Fetch Metadata a same-origin <c>fetch</c> sends (<see cref="TracedClient.FetchMetadata"/>). A probe's step
+/// names no route, as <see cref="FragmentsDriver.RawCallAsync"/>'s does not and for its reason.
 /// </summary>
 public sealed class CellHeaderLimits(
     FragmentsReaders readers,
@@ -435,12 +436,12 @@ public sealed class CellHeaderLimits(
             {
                 CspBytes = One(response, "Content-Security-Policy") is { } csp ? Encoding.UTF8.GetByteCount(csp) : null,
             };
-            return (new Step(name, trace.TraceId, at, (int)response.StatusCode) { Route = "api" }, answer);
+            return (new Step(name, trace.TraceId, at, (int)response.StatusCode), answer);
         }
         catch (Exception failed) when (failed is HttpRequestException or IOException or SocketException
                                        || (failed is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            return (Step.Failed(name, trace, at, failed) with { Route = "api" }, new PadResponse(null, null, null, null, [], failed.GetType().Name));
+            return (Step.Failed(name, trace, at, failed), new PadResponse(null, null, null, null, [], failed.GetType().Name));
         }
     }
 
