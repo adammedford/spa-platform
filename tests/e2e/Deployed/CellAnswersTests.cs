@@ -336,6 +336,6 @@ public sealed class CellAnswersTests
 
         public Task<Step> SendAsync(string name, string path, SessionCookies cookies, CancellationToken ct) => throw new InvalidOperationException("no call here");
 
-        public Task<IReadOnlyList<Step>> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) => throw new InvalidOperationException("no overlap here");
+        public Task<(IReadOnlyList<Step> Steps, IOverlappedSession Session)> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) => throw new InvalidOperationException("no overlap here");
     }
 }

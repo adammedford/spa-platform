@@ -266,35 +266,8 @@ public sealed class FragmentsDriver : IAsyncDisposable
         private static readonly (string Name, string Value)[] LogoutHeaders =
             [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")];
 
-        public async Task<IReadOnlyList<Step>> OverlapAsync(string name, string fallbackFragment, CancellationToken ct)
-        {
-            await using Profile profile = await driver.stack.OpenCancellableAsync(ct);
-            Microsoft.Playwright.IPage second = await profile.Context.NewPageAsync();
-            TaskCompletionSource chained = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            profile.Page.Request += (_, request) =>
-            {
-                if (new Uri(request.Url).AbsolutePath == FragmentsWorkloads.ChainPath)
-                {
-                    chained.TrySetResult();
-                }
-            };
-            Task<Step> signIn = ContinuityDriver.BrowserStepAsync(profile, App, name + "-sign-in", "/bff/login", "bff", 302, () => profile.SignInAsync(App));
-            await chained.Task.WaitAsync(TimeSpan.FromMinutes(2), ct);
-            Step fallback = await PageStepAsync(second, name + "-fallback", $"/bff/login?fragment={fallbackFragment}&returnUrl=%2F");
-            return [await signIn, fallback];
-        }
-
-        /// <summary>A navigation of a second page in the profile, traced as <see cref="ContinuityDriver.BrowserStepAsync"/> traces the first's, ending back on the shell.</summary>
-        private async Task<Step> PageStepAsync(Microsoft.Playwright.IPage page, string name, string pathAndQuery)
-        {
-            ClientTrace trace = ClientTrace.Fresh();
-            DateTimeOffset at = DateTimeOffset.UtcNow;
-            await using OriginHeader header = await OriginHeader.SendAsync(page, App.Origin, ClientTrace.Header, trace.Traceparent);
-            Microsoft.Playwright.IResponse? response = await Redacted.PlaywrightAsync(() => page.GotoAsync(App.Url(pathAndQuery).ToString()));
-            await Redacted.PlaywrightAsync(() => page.WaitForURLAsync(App.Url("/").ToString()));
-            header.ThrowIfFailed();
-            return new Step(name, trace.TraceId, at, response?.Status) { Route = "bff" };
-        }
+        public Task<(IReadOnlyList<Step> Steps, IOverlappedSession Session)> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) =>
+            BrowserOverlap.StartAsync(driver.stack, App, name, fallbackFragment, ct);
     }
 
     /// <summary>
@@ -368,7 +341,7 @@ public sealed class FragmentsDriver : IAsyncDisposable
             throw new InvalidOperationException($"O8 opens a fragment's fallback, and {Shell}'s live entry names no fragment.");
         }
 
-        (FallbackRecord record, IReadOnlyList<string> agents) = await Browsers.FallbackAsync(fragments[^1], ct);
+        (FallbackRecord record, IReadOnlyList<string> agents) = await Browsers.FallbackAsync(fragments[^1], read => Readers.LiveFragmentsAsync(Shell, read), ct);
         return new Driven<FallbackRecord>(await ContextAsync(agents, [], ct), [], record);
     }
 

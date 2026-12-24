@@ -203,18 +203,20 @@ public sealed class FragmentsBrowserRowsTests
         Assert.Contains("import(root + entry)", FragmentsBrowserRows.ImportScript, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task O8_opens_the_fallback_inside_the_hour_and_again_once_it_has_passed()
+    private static readonly LiveFragment Orders = new("orders", "f1", "entry.js", []);
+
+    /// <summary>
+    /// O8's drive for <see cref="Orders"/> over a clock its own wait moves: a fallback inside the hour comes back
+    /// with no page, and one after it is answered by <paramref name="afterTheHour"/>, with <paramref name="live"/>
+    /// the shell's live fragments then.
+    /// </summary>
+    private static async Task<(FallbackRecord Record, Scripted Chromium)> FallbackAsync(Navigation afterTheHour, params LiveFragment[] live)
     {
-        // Mutation: dropping the wait for the managed-login hour from FragmentsBrowserRows.FallbackAsync sends both halves
-        // inside the hour and fails the verdict.
         ManualClock clock = new(FragmentsObserverTests.SignedIn);
-        bool expired = false;
+        bool Expired() => clock.GetUtcNow() - FragmentsObserverTests.SignedIn >= FragmentsBounds.ManagedLoginHour;
         Scripted chromium = new("chromium", () => 2, 19)
         {
-            Answer = (url, fill) => url.Query.Contains("fragment=", StringComparison.Ordinal)
-                ? expired ? new Navigation([App(302, "/bff/login"), Provider(200, "/login")], null, true) : new Navigation([App(302, "/bff/login"), App(200, "/")], "/", false)
-                : null,
+            Answer = (url, _) => url.Query.Contains("fragment=", StringComparison.Ordinal) ? Expired() ? afterTheHour : PageLess : null,
         };
         FragmentsBrowserRows rows = new(new Engines([chromium], []), Shell)
         {
@@ -222,12 +224,24 @@ public sealed class FragmentsBrowserRowsTests
             Delay = (by, _) =>
             {
                 clock.Advance(by);
-                expired = clock.GetUtcNow() - FragmentsObserverTests.SignedIn >= FragmentsBounds.ManagedLoginHour;
                 return Task.CompletedTask;
             },
         };
 
-        (FallbackRecord record, _) = await rows.FallbackAsync(new LiveFragment("orders", "f1", "entry.js", []), Ct);
+        (FallbackRecord record, _) = await rows.FallbackAsync(Orders, _ => Task.FromResult<IReadOnlyList<LiveFragment>>(Expired() ? live : [Orders]), Ct);
+        return (record, chromium);
+    }
+
+    private static readonly Navigation PageLess = new([App(302, "/bff/login"), App(200, "/")], "/", false);
+
+    private static readonly Navigation Prompted = new([App(302, "/bff/login"), Provider(200, "/login")], null, true);
+
+    [Fact]
+    public async Task O8_opens_the_fallback_inside_the_hour_and_again_once_it_has_passed()
+    {
+        // Mutation: dropping the wait for the managed-login hour from FragmentsBrowserRows.FallbackAsync sends both halves
+        // inside the hour and fails the verdict.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(Prompted, new LiveFragment("alerts", "f1", "entry.js", []), Orders);
 
         RowResult result = FragmentsObserver.Fallback(record);
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
@@ -235,6 +249,34 @@ public sealed class FragmentsBrowserRowsTests
         Assert.Equal((false, false), (record.Inside!.ShowedPage, record.Inside.Prompted));
         Assert.Equal((true, true), (record.After!.ShowedPage, record.After.Prompted));
         Assert.Equal(Shell.Url("/bff/login?fragment=orders&returnUrl=%2F"), chromium.Navigations[^1].Url);
+    }
+
+    [Fact]
+    public async Task O8_with_the_fragment_still_live_and_no_prompt_after_the_hour_fails()
+    {
+        // Mutation: taking every page-less second half for a fragment that left (LeftLiveEntry set whatever the live
+        // entry holds, in FragmentsBrowserRows.FallbackAsync) makes this not proved.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(PageLess, Orders);
+
+        RowResult result = FragmentsObserver.Fallback(record);
+        Assert.Equal(Verdict.Failed, result.Verdict);
+        Assert.Contains("did not prompt", result.Message, StringComparison.Ordinal);
+        Assert.Equal(3, chromium.Navigations.Count);
+    }
+
+    [Fact]
+    public async Task O8_opens_no_second_fallback_for_a_fragment_that_left_the_live_entry_during_the_hour()
+    {
+        // The gateway answers a fallback for a fragment it does not hold with a redirect to the shell, as #1011 row 6's
+        // first run met it. Mutation: dropping the read after the wait from FragmentsBrowserRows.FallbackAsync, or making
+        // it before the wait, opens the second fallback and fails the row, as before #1936.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(PageLess, new LiveFragment("alerts", "f1", "entry.js", []));
+
+        RowResult result = FragmentsObserver.Fallback(record);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: orders left the live entry during the hour", result.Message, StringComparison.Ordinal);
+        Assert.Null(record.After);
+        Assert.Single(chromium.Navigations, each => each.Url.Query.Contains("fragment=", StringComparison.Ordinal));
     }
 
     private sealed class Spactl

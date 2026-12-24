@@ -258,6 +258,48 @@ public sealed class FragmentsObserverTests
         Assert.Contains(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal) && line.Contains(flag, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void O2_a_complete_record_whose_callback_writes_all_took_one_attempt_is_not_proved()
+    {
+        // Mutation: removing the `attempts.Max() <= 1` return from FragmentsObserver.Contention passes this record with
+        // MergeBudget 3, the placeholder, as both runs of #1011 row 12 would have.
+        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 1, 1], 1, 3) });
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: the overlapping callbacks met no conflict", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void O2_one_callback_write_that_took_two_attempts_is_a_conflict_and_passes()
+    {
+        // Mutation: `attempts.Max() <= 2` in FragmentsObserver.Contention's conflict check fails this record.
+        RowResult result = FragmentsObserver.Contention(GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 2, 1], 1, 3) });
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        Assert.Contains("MergeBudget 3", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("callback write(s) ended exhausted", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void O2_a_callback_write_that_ran_out_of_attempts_makes_MergeBudget_a_lower_bound()
+    {
+        // Mutation: removing the `flags.Add` of the exhausted callback writes from FragmentsObserver.Contention leaves
+        // MergeBudget 4 standing as if measured. The second record, whose third attempt was written, carries no such flag:
+        // flagging on the attempt count instead of the outcome fails it.
+        RefreshContention exhausted = GoodContention() with { Callbacks = new CallbackOverlap([TaskA, TaskB, TaskA], [1, 3, 3], 0, 1) { ExhaustedWrites = 2 } };
+
+        RowResult result = FragmentsObserver.Contention(exhausted);
+
+        string flag = Assert.Single(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
+        Assert.Contains("2 callback write(s) ended exhausted", flag, StringComparison.Ordinal);
+        Assert.Contains("MergeBudget 4 is a lower bound", flag, StringComparison.Ordinal);
+
+        RowResult written = FragmentsObserver.Contention(exhausted with { Callbacks = exhausted.Callbacks! with { ExhaustedWrites = 0 } });
+        Assert.Contains("MergeBudget 4", written.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(written.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
+    }
+
     // ---- O4, DynamoDB size and capacity (record), read through the AWS CLI ----
 
     private const string Table = "spa-poc-o4-sessions";
@@ -462,6 +504,20 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.Fallback(GoodFallback() with { After = null }), "second half");
         AssertNotPassed(FragmentsObserver.Fallback(GoodFallback() with { Inside = new FallbackHalf(SignedIn.AddMinutes(61), false, false) }), "not inside the hour");
         AssertNotPassed(FragmentsObserver.Fallback(GoodFallback() with { After = new FallbackHalf(SignedIn.AddMinutes(62), false, false) }), "did not prompt");
+    }
+
+    [Fact]
+    public void O8_a_fragment_that_left_the_live_entry_is_not_proved_unless_the_first_half_showed_a_page()
+    {
+        // Mutation: removing the LeftLiveEntry return from FragmentsObserver.Fallback gives the missing second half's
+        // reason; moving it above the `if (showed)` return makes the second record not proved. Each fails this test.
+        FallbackRecord gone = GoodFallback() with { After = null, LeftLiveEntry = "alerts" };
+
+        RowResult result = FragmentsObserver.Fallback(gone);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: alerts left the live entry during the hour", result.Message, StringComparison.Ordinal);
+
+        Assert.Equal(Verdict.Failed, FragmentsObserver.Fallback(gone with { Inside = new FallbackHalf(SignedIn.AddMinutes(5), true, false) }).Verdict);
     }
 
     // ---- O9, header limits (record) ----

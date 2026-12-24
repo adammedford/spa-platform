@@ -33,10 +33,10 @@ public static partial class FragmentsLines
             ? Count(ended)
             : null;
 
-    /// <summary>A fragment sign-in write's writer (<c>chain</c> or <c>fallback</c>) and its versioned replaces; null for any other line.</summary>
-    public static (string Writer, int Attempts)? FragmentWrite(GatewayEvent line) =>
+    /// <summary>A fragment sign-in write's writer (<c>chain</c> or <c>fallback</c>), its outcome and its versioned replaces; null for any other line.</summary>
+    public static (string Writer, string Outcome, int Attempts)? FragmentWrite(GatewayEvent line) =>
         line.Field("msg") is { } msg && msg.StartsWith(FragmentWritePrefix, StringComparison.Ordinal) && Writer().Match(msg) is { Success: true } write
-            ? (write.Groups["writer"].Value, int.Parse(write.Groups["attempts"].Value, CultureInfo.InvariantCulture))
+            ? (write.Groups["writer"].Value, write.Groups["outcome"].Value, int.Parse(write.Groups["attempts"].Value, CultureInfo.InvariantCulture))
             : null;
 
     private static WriteCount Count(Match ended)

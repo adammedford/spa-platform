@@ -35,6 +35,13 @@ public sealed partial class FragmentsWorkloadsTests
 
         public List<(Step Step, string Path, string Session)> Calls { get; } = [];
 
+        /// <summary>O2's rounds as this session answered them: each fallback's step, and every start and end in order.</summary>
+        public List<Step> Rounds { get; } = [];
+
+        public List<string> RoundEvents { get; } = [];
+
+        public bool OverlapClosed { get; private set; }
+
         public Func<string, Exception?> Fail { get; init; } = _ => null;
 
         public Task<(Step Step, SessionCookies? Cookies)> SignInAsync(string name, CancellationToken ct)
@@ -63,13 +70,51 @@ public sealed partial class FragmentsWorkloadsTests
             return step;
         }
 
-        public Task<IReadOnlyList<Step>> OverlapAsync(string name, string fallbackFragment, CancellationToken ct)
+        public Task<(IReadOnlyList<Step> Steps, IOverlappedSession Session)> OverlapAsync(string name, string fallbackFragment, CancellationToken ct)
         {
             Step signIn = new(name + "-sign-in", ClientTrace.Fresh().TraceId, clock.GetUtcNow(), 302) { Route = "bff" };
             Step fallback = new(name + "-fallback", ClientTrace.Fresh().TraceId, clock.GetUtcNow(), 302) { Route = "bff" };
             SignIns.Add((signIn, "overlap"));
             SignIns.Add((fallback, "overlap"));
-            return Task.FromResult<IReadOnlyList<Step>>([signIn, fallback]);
+            return Task.FromResult<(IReadOnlyList<Step>, IOverlappedSession)>(([signIn, fallback], new Overlapped(this, clock)));
+        }
+
+        /// <summary>The overlap's session: a round's fallbacks end only once every live fragment's has started, or not at all.</summary>
+        private sealed class Overlapped(Sessions sessions, ManualClock clock) : IOverlappedSession
+        {
+            private readonly Dictionary<string, (int Started, TaskCompletionSource All)> rounds = new(StringComparer.Ordinal);
+
+            public async Task<Step> FallbackAsync(string name, string fragmentId, CancellationToken ct)
+            {
+                string round = name[..name.LastIndexOf('-')];
+                Step step = new(name, ClientTrace.Fresh().TraceId, clock.GetUtcNow(), 200) { Route = "bff" };
+                TaskCompletionSource all;
+                lock (sessions.RoundEvents)
+                {
+                    (int started, all) = rounds.TryGetValue(round, out var open) ? open : (0, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+                    rounds[round] = (started + 1, all);
+                    sessions.Rounds.Add(step);
+                    sessions.RoundEvents.Add($"start {fragmentId}");
+                    if (started + 1 == Fragments.Count)
+                    {
+                        all.SetResult();
+                    }
+                }
+
+                await all.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+                lock (sessions.RoundEvents)
+                {
+                    sessions.RoundEvents.Add("end");
+                }
+
+                return step;
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                sessions.OverlapClosed = true;
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
@@ -124,6 +169,64 @@ public sealed partial class FragmentsWorkloadsTests
         lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, new JsonObject { ["msg"] = "Fragment sign-in for app shell, fragment orders, session overlap: the chain write ended written after 1 versioned replaces.", ["session_ref"] = "overlap" }));
         lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at, new JsonObject { ["msg"] = "Fragment sign-in for app shell, fragment archive, session overlap: the fallback write ended written after 2 versioned replaces.", ["session_ref"] = "overlap" }));
         return [.. lines];
+    }
+
+    /// <summary>The rounds' lines: each fallback's request line on the overlap's session and its callback's write, of the attempts and outcome <paramref name="write"/> gives the i-th.</summary>
+    private static CellLine[] RoundLines(Sessions sessions, Func<int, (int Attempts, string Outcome)> write) =>
+        [.. sessions.Rounds.SelectMany((step, i) =>
+        {
+            string task = i % 2 == 0 ? FragmentsObserverTests.TaskA : FragmentsObserverTests.TaskB;
+            string start = $"Fragment sign-in for app shell, fragment {step.Name[(step.Name.LastIndexOf('-') + 1)..]}, session overlap";
+            (int attempts, string outcome) = write(i);
+            List<string> messages = [$"{start}: the fallback write ended {outcome} after {attempts} versioned replaces."];
+            if (outcome == "exhausted")
+            {
+                // FragmentEvents' second line of an exhausted write, which is no second write.
+                messages.Add($"{start} lost every one of its {attempts} versioned replaces: the other writer's record stands, and this hop's tokens are dropped unrevoked.");
+            }
+
+            return messages.Select(message => FragmentsObserverTests.Line(task, step.At, new JsonObject { ["msg"] = message, ["session_ref"] = "overlap" }))
+                .Prepend(FragmentsObserverTests.Line(task, step.At, FragmentsObserverTests.RequestLine(step, sessionRef: "overlap")));
+        })];
+
+    [Fact]
+    public async Task O2s_rounds_each_start_every_live_fragments_fallback_before_one_ends_and_WithWrites_returns_every_rounds_writes()
+    {
+        // Mutation: awaiting each fallback before the next in FallbackRounds.RunAsync leaves the first waiting on the
+        // others, and this fails; one round fewer there, or leaving the last fragment out of the rounds in
+        // FragmentsWorkloads.ContentionAsync, fails the counts; keeping the rounds' steps out of the drive's fails the
+        // third assertion; reading the first round's writes alone in WithWrites fails the last two.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+
+        string[][] rounds = [.. sessions.RoundEvents.Chunk(2 * Fragments.Count)];
+        Assert.Equal(FragmentsWorkloads.OverlapRounds, rounds.Length);
+        Assert.All(rounds, round => Assert.Equal(
+            [.. Fragments.Select(fragment => $"start {fragment.FragmentId}"), .. Fragments.Select(_ => "end")], round));
+        Assert.Equal(sessions.Rounds.Select(step => step.TraceId), steps.TakeLast(sessions.Rounds.Count).Select(step => step.TraceId));
+        Assert.True(sessions.OverlapClosed, "the overlap's session was left open");
+
+        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync([.. ContentionLines(sessions), .. RoundLines(sessions, i => (i == sessions.Rounds.Count - 1 ? 3 : 1, "written"))]);
+        CallbackOverlap callbacks = FragmentsWorkloads.WithWrites(record, steps, capture).Callbacks!;
+
+        // The overlap's own two writes, then one per fallback of every round, the last of three attempts.
+        Assert.Equal(2 + (FragmentsWorkloads.OverlapRounds * Fragments.Count), callbacks.AttemptsPerWrite!.Count);
+        Assert.Equal(3, callbacks.AttemptsPerWrite.Max());
+        Assert.Equal(0, callbacks.ExhaustedWrites);
+    }
+
+    [Fact]
+    public async Task O2s_record_counts_the_callback_writes_that_ended_exhausted_and_the_row_calls_MergeBudget_a_lower_bound()
+    {
+        // Mutation: counting writes of three attempts, whatever their outcome, in FragmentsWorkloads.WithWrites gives 3 here;
+        // leaving ExhaustedWrites out of it gives 0. Each fails the count.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
+            [.. ContentionLines(sessions), .. RoundLines(sessions, i => i switch { 0 or 7 => (3, "exhausted"), 3 => (3, "written"), _ => (1, "written") })]);
+
+        RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, capture);
+
+        Assert.Equal(2, written.Callbacks!.ExhaustedWrites);
+        Assert.Contains("flag: 2 callback write(s) ended exhausted: MergeBudget 4 is a lower bound", FragmentsObserver.Contention(written).Observations);
     }
 
     [Fact]
@@ -379,12 +482,14 @@ public sealed partial class FragmentsWorkloadsTests
         Assert.Contains("\"" + refresh + "\"", source, StringComparison.Ordinal);
         Assert.Contains("\"" + fragmentWrite + "\"", events, StringComparison.Ordinal);
         Assert.Contains($"LogWrite(refresh, \"{FragmentsLines.Exhausted}\", attempts)", source, StringComparison.Ordinal);
+        Assert.Contains($"MergeOutcome.Exhausted => \"{FragmentsLines.Exhausted}\"", events, StringComparison.Ordinal);
         Assert.Contains($"LogWrite(refresh, \"{FragmentsLines.Written}\", attempts)", source, StringComparison.Ordinal);
 
         // Each template rendered as the gateway writes it, then read back by FragmentsLines.
         Assert.Equal(new WriteCount(3, 3, true), FragmentsLines.RefreshWrite(Rendered(fragmentRefresh, FragmentsLines.Exhausted)));
         Assert.Equal(new WriteCount(2, 1, false), FragmentsLines.RefreshWrite(Rendered(refresh, FragmentsLines.Written, attempts: 2)));
-        Assert.Equal(("fallback", 2), FragmentsLines.FragmentWrite(Rendered(fragmentWrite, FragmentsLines.Written, attempts: 2)));
+        Assert.Equal(("fallback", "exhausted", 3), FragmentsLines.FragmentWrite(Rendered(fragmentWrite, FragmentsLines.Exhausted)));
+        Assert.Equal(("fallback", "written", 2), FragmentsLines.FragmentWrite(Rendered(fragmentWrite, FragmentsLines.Written, attempts: 2)));
     }
 
     /// <summary>A gateway line whose <c>msg</c> is <paramref name="template"/> with its placeholders filled, as the logger fills them.</summary>
