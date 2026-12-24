@@ -311,7 +311,7 @@ class RuleEightTerraformClientIds(Redacts):
     def test_a_plans_client_id_attribute_and_the_outputs_clientid_are_elided(self) -> None:
         # The shapes a destroy plan and an apply's Outputs block printed in the sitting of 2026-10-27;
         # its clientId lines are elided by HCL_CLIENT_ID whatever their length, and its id line by
-        # HCL_ID_IN_CLIENT_SHAPE, which accepts the 25- or 26-character shapes exercised above.
+        # HCL_CLIENT_IDS, which accepts the 25- or 26-character shapes exercised above.
         self.assertRedacts(
             '  - resource "aws_cognito_user_pool_client" "app" {\n'
             '      - id                                            = "3n4b5c6d7e8f9g0h1i2j3k4l5m" -> null\n'
@@ -452,6 +452,212 @@ class RuleTenSsmSessionIds(InBothModes):
         )
 
 
+class RuleEightClientIdsInAttributes(InBothModes):
+    # The platform root's MockApi__FragmentClients holds a comma-separated list of client ids, and a
+    # plan prints it as a `value` attribute, on either side of a change (#1950). The expected text
+    # carries one `<elided>` for each id, so it also holds the count.
+    def test_a_list_of_client_ids_in_an_attribute_is_masked_member_by_member(self) -> None:
+        # Red when CLIENT_ID_MEMBER must be the whole value (its comma alternatives dropped). The
+        # first line, one id, was masked before #1950 as well.
+        self.assertRedactsInBothModes(
+            '  - value = "3n4b5c6d7e8f9g0h1i2j3k4l5"\n'
+            '  - value = "3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c"\n'
+            '    "client_id" = "7q8r9s0t1u2v3w4x5y6z7a8b9c,3n4b5c6d7e8f9g0h1i2j3k4l5,1a2b3c4d5e6f7g8h9i0j1k2l3"\n',
+            '  - value = "<elided>"\n'
+            '  - value = "<elided>,<elided>"\n'
+            '    "client_id" = "<elided>,<elided>,<elided>"\n',
+        )
+
+    def test_a_list_with_a_space_after_the_comma_is_masked(self) -> None:
+        # Red when CLIENT_ID_MEMBER takes no space before the id.
+        self.assertRedactsInBothModes(
+            '  - value = "3n4b5c6d7e8f9g0h1i2j3k4l5, 7q8r9s0t1u2v3w4x5y6z7a8b9c"\n',
+            '  - value = "<elided>, <elided>"\n',
+        )
+
+    def test_both_sides_of_a_plans_change_are_masked(self) -> None:
+        # Red when HCL_CLIENT_IDS loses its `->` part, which leaves the right side.
+        self.assertRedactsInBothModes(
+            '  ~ value = "3n4b5c6d7e8f9g0h1i2j3k4l5" -> "7q8r9s0t1u2v3w4x5y6z7a8b9c"\n'
+            '  ~ value = "3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c"'
+            ' -> "3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c,1a2b3c4d5e6f7g8h9i0j1k2l3" # forces replacement\n',
+            '  ~ value = "<elided>" -> "<elided>"\n'
+            '  ~ value = "<elided>,<elided>"'
+            ' -> "<elided>,<elided>,<elided>" # forces replacement\n',
+        )
+
+    def test_a_change_from_an_empty_or_null_value_is_masked_on_its_right_side(self) -> None:
+        # Red when HCL_CLIENT_IDS needs a character inside the left side's quotes, and its last line
+        # when the left side cannot be `null`.
+        self.assertRedactsInBothModes(
+            '  ~ value = "" -> "3n4b5c6d7e8f9g0h1i2j3k4l5"\n'
+            '  ~ value = "" -> "3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c"\n'
+            '  ~ value = null -> "3n4b5c6d7e8f9g0h1i2j3k4l5"\n',
+            '  ~ value = "" -> "<elided>"\n'
+            '  ~ value = "" -> "<elided>,<elided>"\n'
+            '  ~ value = null -> "<elided>"\n',
+        )
+
+    def test_a_member_of_another_shape_is_kept_beside_a_masked_id(self) -> None:
+        # Red when a value is masked only if every member is an id. The last member holds an escaped
+        # quote, which does not end the value.
+        self.assertRedactsInBothModes(
+            '  - value = "image-check-app1,3n4b5c6d7e8f9g0h1i2j3k4l5"\n'
+            '  - value = "7q8r9s0t1u2v3w4x5y6z7a8b9c, image-check-app1"\n'
+            '  - value = "a \\"quoted\\" word,3n4b5c6d7e8f9g0h1i2j3k4l5"\n',
+            '  - value = "image-check-app1,<elided>"\n'
+            '  - value = "<elided>, image-check-app1"\n'
+            '  - value = "a \\"quoted\\" word,<elided>"\n',
+        )
+
+    def test_a_list_of_ecs_task_ids_is_kept(self) -> None:
+        # Red when CLIENT_ID_MEMBER need not end at a comma or the value's end: a task id is 32
+        # characters of the same letters and digits, so its first 26 would go.
+        text = ('  - value = "4f1c12ab567890cda9d8e4abcdefabcd,0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b"\n'
+                '  ~ value = "" -> "4f1c12ab567890cda9d8e4abcdefabcd, 0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b"\n')
+        self.assertRedactsInBothModes(text, text)
+
+    def test_a_bare_word_in_the_client_id_shape_is_kept(self) -> None:
+        # Red when CLIENT_ID_MEMBER is applied to the whole text instead of to a named value.
+        text = "3n4b5c6d7e8f9g0h1i2j3k4l5\nbuilt 7q8r9s0t1u2v3w4x5y6z7a8b9c, 1a2b3c4d5e6f7g8h9i0j1k2l3\n"
+        self.assertRedactsInBothModes(text, text)
+
+
+class RuleEightClientIdsInJson(InBothModes):
+    def test_client_ids_in_a_json_member_are_masked(self) -> None:
+        # Red when redact() leaves JSON_CLIENT_IDS out.
+        self.assertRedactsInBothModes(
+            '{"name": "MockApi__App1Client", "value": "3n4b5c6d7e8f9g0h1i2j3k4l5"}\n'
+            '{"name":"MockApi__FragmentClients","value":"3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c"}\n'
+            '{"id": "7q8r9s0t1u2v3w4x5y6z7a8b9c", "client_id" : "image-check-app1, 1a2b3c4d5e6f7g8h9i0j1k2l3"}\n',
+            '{"name": "MockApi__App1Client", "value": "<elided>"}\n'
+            '{"name":"MockApi__FragmentClients","value":"<elided>,<elided>"}\n'
+            '{"id": "<elided>", "client_id" : "image-check-app1, <elided>"}\n',
+        )
+
+    def test_client_ids_in_a_json_member_inside_an_escaped_string_are_masked(self) -> None:
+        # Red when JSON_CLIENT_IDS' quote takes no backslash; the last line, a string inside a string,
+        # when it takes one at most.
+        self.assertRedactsInBothModes(
+            r'"[{\"name\":\"MockApi__App1Client\",\"value\":\"3n4b5c6d7e8f9g0h1i2j3k4l5\"}]"' "\n"
+            r'"[{\"value\":\"3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c\"}]"' "\n"
+            r'"{\\\"value\\\": \\\"7q8r9s0t1u2v3w4x5y6z7a8b9c, 3n4b5c6d7e8f9g0h1i2j3k4l5\\\"}"' "\n",
+            r'"[{\"name\":\"MockApi__App1Client\",\"value\":\"<elided>\"}]"' "\n"
+            r'"[{\"value\":\"<elided>,<elided>\"}]"' "\n"
+            r'"{\\\"value\\\": \\\"<elided>, <elided>\\\"}"' "\n",
+        )
+
+    def test_other_json_members_and_other_values_are_kept(self) -> None:
+        # Red when JSON_CLIENT_IDS' key list takes `name`, when its opening quote is optional (which
+        # reads `app-id` as `id`), and when CLIENT_ID_MEMBER need not end where the member does.
+        text = ('{"name": "3n4b5c6d7e8f9g0h1i2j3k4l5"}\n'
+                '{"app-id": "3n4b5c6d7e8f9g0h1i2j3k4l5"}\n'
+                '{"value": "4f1c12ab567890cda9d8e4abcdefabcd", "id": "spa-platform-poc"}\n')
+        self.assertRedactsInBothModes(text, text)
+
+
+class RuleEightClientIdsAfterAName(InBothModes):
+    def test_client_ids_after_a_mock_api_name_and_a_tab_are_masked(self) -> None:
+        # The CLI's text output of a task definition's environment. Red when NAMED_CLIENT_IDS'
+        # separator takes no tab.
+        self.assertRedactsInBothModes(
+            "ENVIRONMENT\tMockApi__App1Client\t3n4b5c6d7e8f9g0h1i2j3k4l5\n"
+            "MockApi__App2Client\t7q8r9s0t1u2v3w4x5y6z7a8b9c\n"
+            "MockApi__FragmentClients\t3n4b5c6d7e8f9g0h1i2j3k4l5\n"
+            "MockApi__FragmentClients\t3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c\n",
+            "ENVIRONMENT\tMockApi__App1Client\t<elided>\n"
+            "MockApi__App2Client\t<elided>\n"
+            "MockApi__FragmentClients\t<elided>\n"
+            "MockApi__FragmentClients\t<elided>,<elided>\n",
+        )
+
+    def test_client_ids_in_an_environment_assignment_are_masked(self) -> None:
+        # Red when NAMED_CLIENT_IDS' separator takes no `=`; its last two lines when the value's
+        # opening quote is not taken.
+        self.assertRedactsInBothModes(
+            "MockApi__FragmentClients=3n4b5c6d7e8f9g0h1i2j3k4l5\n"
+            "MockApi__FragmentClients=3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c\n"
+            "MockApi__App1Client=image-check-app1, 3n4b5c6d7e8f9g0h1i2j3k4l5, 7q8r9s0t1u2v3w4x5y6z7a8b9c\n"
+            "-e MockApi__FragmentClients='3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c' image\n"
+            r'"MockApi__FragmentClients=\"3n4b5c6d7e8f9g0h1i2j3k4l5\""' "\n",
+            "MockApi__FragmentClients=<elided>\n"
+            "MockApi__FragmentClients=<elided>,<elided>\n"
+            "MockApi__App1Client=image-check-app1, <elided>, <elided>\n"
+            "-e MockApi__FragmentClients='<elided>,<elided>' image\n"
+            r'"MockApi__FragmentClients=\"<elided>\""' "\n",
+        )
+
+    def test_two_assignments_beside_each_other_are_both_masked(self) -> None:
+        # Red when a list's next member may be another of the names, which hides the second value.
+        self.assertRedactsInBothModes(
+            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5, MockApi__App2Client=7q8r9s0t1u2v3w4x5y6z7a8b9c\n"
+            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5,MockApi__App2Client=7q8r9s0t1u2v3w4x5y6z7a8b9c\n",
+            "MockApi__App1Client=<elided>, MockApi__App2Client=<elided>\n"
+            "MockApi__App1Client=<elided>,MockApi__App2Client=<elided>\n",
+        )
+
+    def test_the_name_as_a_quoted_terraform_key_is_masked_on_both_sides(self) -> None:
+        # The environment map as a plan prints it. Red when HCL_CLIENT_IDS' key list leaves the
+        # mock API's names out.
+        self.assertRedactsInBothModes(
+            '  ~ "MockApi__FragmentClients" = "3n4b5c6d7e8f9g0h1i2j3k4l5" -> "3n4b5c6d7e8f9g0h1i2j3k4l5,7q8r9s0t1u2v3w4x5y6z7a8b9c"\n',
+            '  ~ "MockApi__FragmentClients" = "<elided>" -> "<elided>,<elided>"\n',
+        )
+
+    def test_a_values_end_ends_the_masking(self) -> None:
+        # A sentence's full stop, a post's backticks and a space that follows no comma each end a
+        # value. Red when a value may end in a full stop, when it may hold a backtick, and when it
+        # runs past the space, which leaves the id before the space unmasked.
+        self.assertRedactsInBothModes(
+            "It held MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5. Then `MockApi__App2Client=7q8r9s0t1u2v3w4x5y6z7a8b9c` too.\n"
+            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5 7q8r9s0t1u2v3w4x5y6z7a8b9c\n",
+            "It held MockApi__App1Client=<elided>. Then `MockApi__App2Client=<elided>` too.\n"
+            "MockApi__App1Client=<elided> 7q8r9s0t1u2v3w4x5y6z7a8b9c\n",
+        )
+
+    def test_another_names_value_and_a_task_id_are_kept(self) -> None:
+        # Red when NAMED_CLIENT_IDS takes any MockApi__ name, and when CLIENT_ID_MEMBER need not end
+        # where the value does.
+        text = ("MockApi__Audience=3n4b5c6d7e8f9g0h1i2j3k4l5\n"
+                "MockApi__FragmentClients\t4f1c12ab567890cda9d8e4abcdefabcd\n")
+        self.assertRedactsInBothModes(text, text)
+
+
+class ColourCodes(InBothModes):
+    # A console colours its output, and a colour code inside a value stopped every rule (#1950).
+    def test_a_colour_code_before_an_observer_line_is_removed(self) -> None:
+        # Red when COLOUR_CODE's sub leaves redact(). E0's rollback row and E10 search for the line's
+        # start, which the console runner's reset hid.
+        self.assertRedactsInBothModes("\x1b[0mF-31: observer polling\n", "F-31: observer polling\n")
+
+    def test_a_colour_code_inside_an_account_id_does_not_hide_it(self) -> None:
+        # Red when COLOUR_CODE's sub runs after rule 1 instead of before it.
+        self.assertRedactsInBothModes("account 123456\x1b[1m789012\x1b[0m is the pin\n",
+                                      "account <account> is the pin\n")
+
+    def test_a_colour_code_inside_a_client_id_does_not_hide_it(self) -> None:
+        # Red when COLOUR_CODE takes no semicolon, so the two-number code stays inside the id.
+        self.assertRedactsInBothModes(
+            '      - id = "3n4b5c6d7e8f\x1b[1;31m9g0h1i2j3k4l5" -> null\n',
+            '      - id = "<elided>" -> null\n',
+        )
+
+    def test_a_colour_code_inside_a_bearer_token_does_not_hide_it(self) -> None:
+        # Red when COLOUR_CODE needs a digit, so the bare reset `ESC[m` stays between the scheme and
+        # the token; the second line's code is inside the token.
+        self.assertRedactsInBothModes(
+            "> Authorization:\x1b[m Bearer\x1b[m eyJhbGciOiJSUzI1NiJ9.e30.sig\n"
+            "sent Bearer eyJhbGci\x1b[1mOiJSUzI1NiJ9.e30.sig\n",
+            "> Authorization: Bearer <elided>\n"
+            "sent Bearer <elided>\n",
+        )
+
+    def test_an_escape_sequence_that_is_not_a_colour_code_is_kept(self) -> None:
+        # Red when COLOUR_CODE ends in any letter instead of `m`: `ESC[2K` clears a line.
+        text = "\x1b[2Kcleared, [0m without its escape\n"
+        self.assertRedactsInBothModes(text, text)
+
+
 class AccessDenied(unittest.TestCase):
     def assertStops(self, text: str) -> None:
         done = redact(text)
@@ -479,6 +685,10 @@ class AccessDenied(unittest.TestCase):
 
     def test_the_words_access_denied_alone_stop(self) -> None:
         self.assertStops("upload failed: Access Denied (account 123456789012 is not authorized)\n")
+
+    def test_a_refusal_split_by_a_colour_code_stops(self) -> None:
+        # Red when main() searches the text as it arrived: redact() then joins the words and posts them.
+        self.assertStops("upload failed: Access\x1b[1m Denied (account 123456789012 is not authorized)\n")
 
     def test_a_p04_failure_line_stops(self) -> None:
         self.assertStops("FAIL  a PUT without If-None-Match gets 403: expected 403 AccessDenied, got succeeded\n")
