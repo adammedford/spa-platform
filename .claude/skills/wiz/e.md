@@ -1,9 +1,10 @@
 # /wiz: sitting E, the G9 fragments run (#1011)
 
 Read SKILL.md, c.md and d.md first. Rules 1 to 8, the prelude on every call, the remote route
-and the post mode hold throughout. Start from an absent root. Run E0, E10, E1 to E9, E11, E12,
-then ET. Never resume. After interruption identify live commands, wait for a safe stop and offer
-ET only, using the original pin. A new attempt starts at E0 with a fresh bundle.
+and the post mode hold throughout. Start from an absent root. Run E0, E10, E1 to E5, then
+E6 with E7 and E8 inside its hour, then E9, E11, E12 and ET. Never resume. After interruption
+identify live commands, wait for a safe stop and offer ET only, using the original pin. A new
+attempt starts at E0 with a fresh bundle.
 
 ## Record and stops
 
@@ -208,9 +209,11 @@ a listed infrastructure lever, announce none. Record each result below alongside
   Publish the shell release, change the entry and restore release and CSP. Check restoration.
   Record strict hash, wrong hash, CRLF with LF hash and sha384 source in each engine.
 - **E6, row 6** — `G9_O8_the_fallback_is_page_less_inside_the_managed_login_hour_and_prompts_after_it`.
-  Start in the background. Keep the Chromium session alive. During its managed-login hour run
-  E7, E8, E9 and E11 in order. E10 already ran. Join E6 before E12. Post E6 once with both
-  timestamps, elapsed time, prompt-free first half and prompted second half. Report any overrun.
+  Start in the background. Keep the Chromium session alive. The row picks the live
+  entry's last fragment at its start and uses it again after the hour, so nothing changes the
+  shell's fragment list while it runs. During its managed-login hour run E7, then E8. E10 already
+  ran. Join E6 before E9, whatever its verdict. Post E6 once with both timestamps, elapsed time,
+  prompt-free first half and prompted second half. Report any overrun.
 - **E7, row 7** — `G9_O9_header_limits_are_recorded_against_the_merged_csp_at_the_cap`.
   Require five live fragments and the mock API ids from E1. Record merged CSP size, ALB,
   Kestrel and each browser limit. A /pad client_not_admitted is missing evidence.
@@ -221,9 +224,10 @@ a listed infrastructure lever, announce none. Record each result below alongside
   The [E9 decision](https://github.com/adammedford/spa-platform/issues/1632#issuecomment-7721849305)
   permits two guide writes around these calls. The class itself pulls no new lever.
 
-  1. After E8 verify the live shell matches E1's five-fragment entry, including order,
-     releases and CSP. Save its revision and entry privately. Check the saved definition's
-     hash, then run `jq '.fragments |= .[:2]' "$E/shell-5.json" > "$E/shell-2.json"`.
+  1. After E8, and once E6's process has ended, verify the live shell matches E1's
+     five-fragment entry, including order, releases and CSP. Save its revision and entry
+     privately. Check the saved definition's hash, then run
+     `jq '.fragments |= .[:2]' "$E/shell-5.json" > "$E/shell-2.json"`.
      Verify exactly the first two ids remain and no other field changed. Leave the cap alone.
   2. Show the seed's normal app and release steps and the shell change. On separate rule 2
      confirm run `shown tools/scripts/poc/seed.sh --shell "$E/shell-2.json"`. Read back the
@@ -232,7 +236,7 @@ a listed infrastructure lever, announce none. Record each result below alongside
   3. Only after convergence run E9a and E9b separately in the order above. Verify N=2 before
      each. Record each hop's Sec-Fetch-Site, Mode and Dest and completion per engine. Record
      replay, foreign continuation and expiry after five minutes landing at / with unchanged
-     record. Watch E6's clock throughout.
+     record.
   4. On every exit after the setup attempt, including a failed test, inspect live state.
      If the two-fragment write landed, show the restoration and obtain a fresh rule 2 confirm
      for `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`. Compare the restored
