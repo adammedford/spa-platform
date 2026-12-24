@@ -28,8 +28,8 @@ namespace Gateway.E2ETests.Deployed;
 /// O1 writes the shell's entry at each N with spactl, so <c>Policy:FragmentsPerShell</c> is raised to 6 for its
 /// run (#1011 row 1); O2 scales the gateway service to one task and two, and is
 /// not proved when no callback write of its overlap and rounds met a conflict (#1936); O8 pulls none, and is not proved when
-/// its fragment is not in the live entry after the hour (#1936); F-T5 activates the winning fragment
-/// release; O5 publishes a shell release carrying its four case pages and writes the entry at it with their
+/// its fragment is not in the live entry after the hour (#1936); F-T5 signs in to the shell before it
+/// publishes, then activates the winning fragment release; O5 publishes a shell release carrying its four case pages and writes the entry at it with their
 /// sources in <c>script-src</c>, then writes the entry back at the release and <c>csp</c> it found. O3 pulls none: it races a fragment's refresh against <c>POST /bff/logout</c> on two tasks
 /// (<see cref="SuccessorRace"/>, #1529), and refuses a service whose desired count is under two. O9 pulls none: it reads the cap from <c>SPA_E2E_PLATFORM_CONFIG</c> and the live entry, and its
 /// padding probes are GETs of the mock API's <c>/pad</c> through a fragment's API route (#1530), so it records

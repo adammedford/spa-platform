@@ -18,6 +18,9 @@ public delegate Task<int?> SpactlRun(IReadOnlyList<string> arguments, IObjectSto
 /// <summary>A <see cref="SpactlRun"/> as it is before its error text is kept: spactl writes that text to <paramref name="error"/>.</summary>
 public delegate Task<int?> SpactlCommand(IReadOnlyList<string> arguments, IObjectStore store, TextWriter error, CancellationToken ct);
 
+/// <summary>How F-T5 reaches the bucket: a spactl run whose errors <paramref name="errors"/> keeps, and the store it runs over, whose refusals <paramref name="statuses"/> sees.</summary>
+public delegate (SpactlRun Spactl, IObjectStore Store) PublishRaceBucket(Cell cell, S3Statuses statuses, SpactlErrors errors);
+
 /// <summary>
 /// spactl's own errors, kept in <see cref="FileName"/> in the evidence directory (#1935): one entry for each run that
 /// exits other than 0 or throws, with the UTC time, the command's first two words, how it ended and the screened text
@@ -65,12 +68,14 @@ public sealed class SpactlErrors(FragmentsEvidence evidence, TextWriter output)
 }
 
 /// <summary>
-/// F-T5's drive (#1005 F-T5; #961's traces comment, F-T2 against the cell's bucket). Two
+/// F-T5's drive (#1005 F-T5; #961's traces comment, F-T2 against the cell's bucket). It signs in to the
+/// shell first, since the gateway serves the winner's URL to a session alone (#1937); a sign-in that does
+/// not end signed in stops it before anything is published. Then two
 /// <c>spactl fragment publish</c> runs of one <c>assets/</c> key, in this process, each holding its claim
 /// write at a barrier (<see cref="ClaimHold"/>) until both have reached it, then racing S3's
 /// <c>If-None-Match: *</c>. A loser's refusal is the status S3 answered its claim with, read off the
 /// HTTP response (<see cref="S3Statuses"/>), never inferred from spactl's exit. With different bytes the
-/// winner's release is activated for the fragment, its URL read through the tunnel, and the fragment's
+/// winner's release is activated for the fragment, its URL read through the tunnel on that session, and the fragment's
 /// earlier release activated again under a bound of its own (#1411's decision of 2026-11-24 on the cell's
 /// levers); with the same bytes both runs must complete.
 /// </summary>
@@ -87,8 +92,18 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
     /// <summary>How often the winner's URL is read until it answers, up to the cell's registry propagation and a margin.</summary>
     public static readonly TimeSpan ServedPoll = TimeSpan.FromSeconds(5);
 
-    public async Task<PublishRaceRecord> RunAsync(string appId, LiveFragment fragment, string stamp, CancellationToken ct)
+    /// <summary>The sign-in's step, by name.</summary>
+    public const string SignInStep = "f-t5-sign-in";
+
+    public async Task<(PublishRaceRecord Record, IReadOnlyList<Step> Steps)> RunAsync(string appId, LiveFragment fragment, string stamp, CancellationToken ct)
     {
+        (Step signIn, SessionCookies? cookies) = await setup.SignIn(SignInStep, ct);
+        if (cookies is null)
+        {
+            throw new InvalidOperationException(
+                $"F-T5's sign-in to {appId} ({SignInStep}) did not end signed in ({signIn.ConnectionError ?? "no session"}): the winner's URL needs a session, so nothing was published.");
+        }
+
         List<PublishRaceDrive.Variant> variants = [];
         foreach (string variant in Variants)
         {
@@ -99,7 +114,7 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
         PublishRun[] completed = [.. different.Race.Runs.Where(run => run.Completed == true)];
         if (completed.Length != 1)
         {
-            return new PublishRaceRecord([.. variants.Select(each => each.Race)]);
+            return (new PublishRaceRecord([.. variants.Select(each => each.Race)]), [signIn]);
         }
 
         int won = Array.IndexOf([.. different.Race.Runs], completed[0]);
@@ -114,9 +129,9 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
             storedSha = loserSha;
         }
 
-        string? servedSha = await ServeWinnerAsync(appId, fragment, winner, different.File, ct);
+        string? servedSha = await ServeWinnerAsync(appId, fragment, winner, different.File, cookies, ct);
         variants[0] = different with { Race = different.Race with { StoredSha256 = storedSha, ServedSha256 = servedSha } };
-        return new PublishRaceRecord([.. variants.Select(each => each.Race)]);
+        return (new PublishRaceRecord([.. variants.Select(each => each.Race)]), [signIn]);
     }
 
     private sealed record Variant(PublishRace Race, string File, string[] Releases);
@@ -149,7 +164,7 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
     }
 
     /// <summary>The winner activated for the fragment, its URL read until it answers, and the earlier release activated again.</summary>
-    private Task<string?> ServeWinnerAsync(string appId, LiveFragment fragment, string winner, string file, CancellationToken ct) =>
+    private Task<string?> ServeWinnerAsync(string appId, LiveFragment fragment, string winner, string file, SessionCookies cookies, CancellationToken ct) =>
         Restoring.RunAsync(
             async () =>
             {
@@ -162,7 +177,7 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
                 Uri url = setup.Shell.Url($"/fragments/{fragment.FragmentId}/{file}");
                 while (true)
                 {
-                    (int status, byte[] body) = await setup.Read(url, ct);
+                    (int status, byte[] body) = await setup.Read(url, cookies, ct);
                     if (status == 200)
                     {
                         return Convert.ToHexStringLower(SHA256.HashData(body));
@@ -222,13 +237,14 @@ public sealed class PublishRaceDrive(PublishRaceSetup setup)
     }
 }
 
-/// <summary>What F-T5 drives through: spactl in this process, the cell's bucket, S3's statuses, the shell's host through the tunnel, and the cell's names.</summary>
+/// <summary>What F-T5 drives through: spactl in this process, the cell's bucket, S3's statuses, a sign-in to the shell, its host through the tunnel, and the cell's names.</summary>
 public sealed record PublishRaceSetup(
     SpactlRun Spactl,
     IObjectStore Store,
     S3Statuses Statuses,
     HarnessAppUrl Shell,
-    Func<Uri, CancellationToken, Task<(int Status, byte[] Body)>> Read,
+    Func<string, CancellationToken, Task<(Step Step, SessionCookies? Cookies)>> SignIn,
+    Func<Uri, SessionCookies, CancellationToken, Task<(int Status, byte[] Body)>> Read,
     string OutputsPath,
     string PlatformConfig,
     TimeSpan Propagation)
