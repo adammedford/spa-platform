@@ -174,6 +174,14 @@ _Avoid_: "immutable prefix". The prefix can grow; only its keys are fixed.
 write-once, and the unit P-04 tests.
 _Avoid_: "release" on its own when one object is meant.
 
+**Retained releases** — the bounded list of immediately preceding releases an app's entry or a
+fragment names beside its live release so that immutable `assets/` keys a loaded document or a
+lagging instance still requests continue to resolve after a release switch. Never contains the live
+release, and never serves an app's `index.html`, a fragment's entry module or any file outside
+`assets/`.
+_Avoid_: "previous releases" (every published release stays in the bucket), "fallback releases",
+"release history" (S3's version history of the registry object).
+
 **Platform bucket** — a cell's one private bucket, holding the registry and every release. It is not the state bucket, which holds Terraform state and no platform data.
 _Avoid_: "the bucket" where the state bucket could be meant; "assets bucket".
 
