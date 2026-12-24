@@ -139,6 +139,28 @@ public sealed record GatewayHarnessOptions
     /// </summary>
     public bool SecretsThroughParameterStore { get; init; }
 
+    /// <summary>
+    /// Whether the mock API starts with the admission a deployed task's configuration gives it. When set,
+    /// the harness builds the <c>MockApi:</c> keys the platform root sets (<c>mock_api_configuration</c> in
+    /// <c>infra/envs/poc/platform/main.tf</c>) and starts from <c>MockApiOptions.FromConfiguration</c>, as
+    /// <c>fixtures/MockApi/Program.cs</c> does: the orders and reports listeners admit app 1's and app 2's
+    /// client respectively, and every fragment of <see cref="Fragments"/> is admitted on <c>/pad</c> of
+    /// both listeners and on no other route (#1662).
+    ///
+    /// <para>It copies the root's keys, not every value. The root's <c>MockApi__FragmentClients</c> also
+    /// lists the own client of each app that has fragments (#1932); here it lists the fragments' clients
+    /// alone, so the shell of <see cref="Shell"/> is admitted on no route (#1930).</para>
+    ///
+    /// <para>The harness then admits nobody itself. A client registered or rotated after the start, unless
+    /// those keys already name it (app 2's always do), is refused until the test admits it through
+    /// <c>MockApi.AdmissionOf</c>. With a fragment configured,
+    /// <c>/pad</c> has an admission of its own, so a client is admitted there with
+    /// <c>Admit(clientId, "/pad")</c> and not by the listener's list. The default is the wide admission of
+    /// #998: a shell's client and its fragments' are each admitted on every route of each listener the
+    /// shell's entry names. The echo listener is not the mock API and admits anyone either way.</para>
+    /// </summary>
+    public bool ConfiguredMockApiAdmission { get; init; }
+
     /// <summary>Two hosts over one ring, one session store and one lease table: the cell of plan row P2-5.</summary>
     public static GatewayHarnessOptions TwoHosts => new() { Hosts = 2, KeyRing = KeyRingSharing.OneParameterStore };
 }
