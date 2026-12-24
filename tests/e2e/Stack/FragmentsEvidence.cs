@@ -81,11 +81,11 @@ public sealed record RowBound(int Attempts, TimeSpan Wall)
 public sealed record FragmentsContext(int? N, IReadOnlyList<string> UserAgents, IReadOnlyList<string> TaskIds);
 
 /// <summary>
-/// One attempt of a fragments row: its number, counted on from the row's earlier runs in the same
-/// directory, which its lines file carries (<see cref="FragmentsEvidence.WriteLinesAsync"/>), its context, the requests it sent, its recording as the observer read
-/// it, its read's <see cref="ControlClock"/> (#1708), and where that read placed each step and then the
-/// control (#1938). The clock and the placements are null for an attempt that made no read or for one a
-/// file written before them holds.
+/// One attempt of a fragments row: its number, its context, the requests it sent, its recording as the
+/// observer read it, its read's <see cref="ControlClock"/> (#1708), and where that read placed each step
+/// and then the control (#1938). The number counts on from the row's earlier runs in the same directory, and
+/// the attempt's lines file carries it (<see cref="FragmentsEvidence.WriteLinesAsync"/>). The clock and the
+/// placements are null for an attempt that made no read or for one a file written before them holds.
 /// </summary>
 public sealed record FragmentsAttempt(
     int Number,

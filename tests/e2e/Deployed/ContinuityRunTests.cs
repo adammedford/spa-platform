@@ -557,13 +557,15 @@ public sealed class ContinuityRunTests : IDisposable
     [InlineData(403, "application/json", """{"api":"orders","error":"client_not_admitted"}""", "client_not_admitted")]
     [InlineData(401, "application/problem+json", """{"status":401,"code":"unauthenticated"}""", "unauthenticated")]
     [InlineData(400, "application/json", """{"api":"orders","error":"invalid_padding"}""", "invalid_padding")]
+    [InlineData(403, "Application/JSON", """{"error":"client_not_admitted"}""", "client_not_admitted")]
     [InlineData(403, "application/json", """{"code":"the_gateways_name"}""", null)]
     [InlineData(403, "application/problem+json", """{"error":"the_mock_apis_name"}""", null)]
     [InlineData(403, "text/plain", """{"error":"client_not_admitted"}""", null)]
     [InlineData(403, "application/json", """{"detail":{"error":"client_not_admitted"}}""", null)]
     public async Task A_refused_calls_step_records_the_code_its_body_names(int status, string type, string body, string? code)
     {
-        // Mutation: reading `error` whatever the media type in TracedClient.RefusalAsync, or `code` for both, fails a case.
+        // Mutation: reading `error` whatever the media type in TracedClient.RefusalAsync, `code` for both, or
+        // matching the type's case, fails a case.
         Step step = await AnsweredAsync(status, Json(body, type));
 
         Assert.Equal((status, code, null), (step.Status!.Value, step.Refusal, step.ConnectionError));
@@ -577,7 +579,7 @@ public sealed class ContinuityRunTests : IDisposable
     [InlineData("")]
     public async Task A_value_that_is_not_all_small_letters_and_underscores_is_no_code(string value)
     {
-        // Mutation: searching for the letters anywhere in the value, or ending the pattern in `$`, in TracedClient.RefusalAsync keeps one of these.
+        // Mutation: `Any` in place of `All`, or no lower bound on the length, in TracedClient.RefusalAsync keeps one of these.
         Step step = await AnsweredAsync(403, Json($"{{\"error\":\"{value}\"}}"));
 
         Assert.Equal((403, null, null), (step.Status!.Value, step.Refusal, step.ConnectionError));
