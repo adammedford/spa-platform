@@ -41,7 +41,11 @@ public sealed record WriteCount(int Attempts, int CasConflicts, bool BudgetExhau
 /// attempts, and what the elapsed bound counts beside the attempts: the outer <c>GetAsync</c> calls and
 /// the rest of the callback.
 /// </summary>
-public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnlyList<int>? AttemptsPerWrite, int OuterGets, double RestSeconds);
+public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnlyList<int>? AttemptsPerWrite, int OuterGets, double RestSeconds)
+{
+    /// <summary>How many of the writes ended <c>exhausted</c>: each lost its last replace too, so its count says how many it was allowed and not how many it needed (#1936).</summary>
+    public int ExhaustedWrites { get; init; }
+}
 
 public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, CallbackOverlap? Callbacks);
 
@@ -92,7 +96,14 @@ public sealed record ImportMapRecord(IReadOnlyList<MapCase> Cases);
 public sealed record FallbackHalf(DateTimeOffset At, bool? ShowedPage, bool? Prompted);
 
 /// <summary>O8 (#961 O8): the managed-login sign-in's time and the two halves, the second after the hour.</summary>
-public sealed record FallbackRecord(DateTimeOffset? SignedInAt, FallbackHalf? Inside, FallbackHalf? After);
+public sealed record FallbackRecord(DateTimeOffset? SignedInAt, FallbackHalf? Inside, FallbackHalf? After)
+{
+    /// <summary>
+    /// The fragment, when the shell's live entry no longer named it after the hour, so the second fallback was not
+    /// opened: the gateway would have answered it without the provider, as in #1011 row 6's first run (#1936).
+    /// </summary>
+    public string? LeftLiveEntry { get; init; }
+}
 
 public sealed record BrowserHeaderLimit(string UserAgent, int? LargestAcceptedBytes);
 
@@ -332,9 +343,11 @@ public static partial class FragmentsObserver
 
     /// <summary>
     /// O2 (record): both topologies at 1 + 5 due sets with a complete sample and per-write counts, and
-    /// the overlapping callbacks written on two tasks. Deadline misses, exhausted budgets and a callback
-    /// bound with no room for the attempts are flagged in the record (#1005 O2): the gates and leases
-    /// are confirmed only with none of the first two, and the third records a required revision to #961.
+    /// the overlapping callbacks written on two tasks, one of them in more than one attempt: with no conflict
+    /// the record says nothing of how many attempts are needed (#1936). Deadline misses, exhausted budgets,
+    /// callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
+    /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
+    /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
     /// </summary>
     public static RowResult Contention(RefreshContention record)
     {
@@ -378,9 +391,20 @@ public static partial class FragmentsObserver
             return RowResult.NotProved($"O2's overlapping callbacks wrote on {wrote.Distinct(StringComparer.Ordinal).Count()} task(s), not two", seen);
         }
 
+        seen.Add($"callbacks on {string.Join(", ", wrote.Distinct(StringComparer.Ordinal))}: {attempts.Count} write(s), {attempts.Count(each => each > 1)} of more than one attempt, max attempts per write {attempts.Max()}, ended exhausted {callbacks.ExhaustedWrites}");
+        if (attempts.Max() <= 1)
+        {
+            return RowResult.NotProved("the overlapping callbacks met no conflict", seen);
+        }
+
         int mergeBudget = Math.Max(MergeBudgetFloor, attempts.Max() + 1);
         TimeSpan elapsed = (StoreDeadline * mergeBudget) + (StoreDeadline * callbacks.OuterGets) + TimeSpan.FromSeconds(callbacks.RestSeconds);
-        seen.Add($"callbacks on {string.Join(", ", wrote.Distinct(StringComparer.Ordinal))}: max attempts per write {attempts.Max()}; MergeBudget {mergeBudget}; elapsed bound {elapsed.TotalSeconds} s of {CallbackElapsedLimit.TotalSeconds} s");
+        seen.Add($"MergeBudget {mergeBudget}; elapsed bound {elapsed.TotalSeconds} s of {CallbackElapsedLimit.TotalSeconds} s");
+        if (callbacks.ExhaustedWrites > 0)
+        {
+            flags.Add($"{callbacks.ExhaustedWrites} callback write(s) ended exhausted: MergeBudget {mergeBudget} is a lower bound");
+        }
+
         if (elapsed > CallbackElapsedLimit)
         {
             flags.Add($"the callback bound of {elapsed.TotalSeconds} s cannot hold MergeBudget {mergeBudget}: a revision to #961 is required");
@@ -514,7 +538,7 @@ public static partial class FragmentsObserver
         return RowResult.Passed("every import-map case ended as #961 O5 says, in every user agent", seen);
     }
 
-    /// <summary>F-40 (O8): no page inside the managed-login hour, a prompt after it, both observed.</summary>
+    /// <summary>F-40 (O8): no page inside the managed-login hour, a prompt after it, both observed, with the fragment still live at the second.</summary>
     public static RowResult Fallback(FallbackRecord record)
     {
         List<string> seen = [];
@@ -534,6 +558,11 @@ public static partial class FragmentsObserver
         }
 
         seen.Add($"inside the hour, at +{(inside.At - signedIn).TotalMinutes:0.#} min: no page");
+        if (record.LeftLiveEntry is { } gone)
+        {
+            return RowResult.NotProved($"{gone} left the live entry during the hour", seen);
+        }
+
         if (record.After is not { Prompted: { } prompted } after)
         {
             return RowResult.NotProved("O8's second half, after the managed-login hour, was not observed", seen);

@@ -53,7 +53,7 @@ public sealed class SuccessorRaceTests
             return Task.FromResult(new Step(name, ClientTrace.Fresh().TraceId, DateTimeOffset.UtcNow, 302) { Route = "bff" });
         }
 
-        public Task<IReadOnlyList<Step>> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) =>
+        public Task<(IReadOnlyList<Step> Steps, IOverlappedSession Session)> OverlapAsync(string name, string fallbackFragment, CancellationToken ct) =>
             throw new InvalidOperationException("O3 overlaps no callback");
     }
 

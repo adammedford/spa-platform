@@ -103,10 +103,14 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
     /// <summary>
     /// O8 (F-40) in the first engine that launched: an interactive sign-in, then the fragment's
     /// <c>/bff/login?fragment=</c> inside the managed-login hour, with no form filled, and again once the
-    /// hour and two minutes have passed since the sign-in.
+    /// hour and two minutes have passed since the sign-in. The shell's live fragments (<paramref name="live"/>)
+    /// are read again after that wait, since another row may write the entry inside the hour: a fragment that is
+    /// gone gets no second fallback, and the record names it (#1936).
     /// </summary>
-    public async Task<(FallbackRecord Record, IReadOnlyList<string> Agents)> FallbackAsync(LiveFragment fragment, CancellationToken ct)
+    public async Task<(FallbackRecord Record, IReadOnlyList<string> Agents)> FallbackAsync(
+        LiveFragment fragment, Func<CancellationToken, Task<IReadOnlyList<LiveFragment>>> live, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(live);
         (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(["chromium"], ct);
         if (launched.Count == 0)
         {
@@ -123,6 +127,11 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
         DateTimeOffset signedIn = Clock.GetUtcNow();
         FallbackHalf inside = await HalfAsync(page, fragment, ct);
         await Delay(signedIn + FragmentsBounds.ManagedLoginHour + TimeSpan.FromMinutes(2) - Clock.GetUtcNow(), ct);
+        if ((await live(ct)).All(each => each.FragmentId != fragment.FragmentId))
+        {
+            return (new FallbackRecord(signedIn, inside, null) { LeftLiveEntry = fragment.FragmentId }, [AgentOf(launched[0])]);
+        }
+
         FallbackHalf after = await HalfAsync(page, fragment, ct);
         return (new FallbackRecord(signedIn, inside, after), [AgentOf(launched[0])]);
     }
