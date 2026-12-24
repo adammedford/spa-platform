@@ -12,8 +12,8 @@ and must include every value accepted
 - at `--base`, the revision this change starts from, when one is given. An empty one is none given:
   CI passes what its decision step resolved, which is empty for a push with no base; and
 - at the latest gate tag merged into HEAD: of the annotated tags named `g`, a digit and the rest, the
-  one tagged last. The date orders them and not the number, since G9 was cut to close before G7
-  (contracts/gates.md).
+  one tagged last. The date orders them and not the number, since numbers fix no order: either
+  of G7 and G9 may close second (contracts/gates.md, "G9 Fragments").
 
 The values are read from `enum` or `const` under /properties/schemaVersion, the two ways a schema
 names a finite set, and where both stand a document must satisfy both. Each schema is the one

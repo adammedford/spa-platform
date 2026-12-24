@@ -103,7 +103,7 @@ class WhatEarlierRevisionsAccepted(Repository):
 
     def test_the_latest_gate_is_the_last_tagged_of_the_annotated_merged_ones(self):
         self.commit({"const": 1})
-        # G9 was tagged before G7, as this repository's ladder has them: a gate's number is no order.
+        # Here G9 is tagged before G7, which contracts/gates.md allows: a gate's number is no order.
         self.tag("g9-first")
         self.commit({"enum": [1, 2]})
         self.tag("g7-second")
