@@ -569,7 +569,7 @@ const AXIS_GUIDE = `Read docs/agents/review.md (at origin/main) before anything 
 // A comment or review as the inventory reports it: everything but its body, which is its UTF-8 bytes,
 // the newlines it ends in, whether RECORD_TEST flags it, which a record line and a sentence quoting one
 // both earn (#1018), and, when it is flagged, its first VERIFIED_HEAD characters, "" otherwise, so an
-// entry nobody reads adds nothing to the return. On #796 six record comments of 11 to 21 KB
+// unflagged body adds nothing to the return. On #796 six record comments of 11 to 21 KB
 // outgrew what one agent would copy into one return, and it returned stand-ins for bodies 2 to 6, so
 // each flagged body readBodies wants comes back from an agent of its own (BODY below).
 const ENTRY = {
@@ -1662,8 +1662,6 @@ const review = async (n) => {
 // A flagged entry with no first characters is refused, since the verified read skips that comparison
 // for an empty head and a body holding a record's text is never empty. A fault is cut to its first line:
 // a thrown message can carry a stack (#1076).
-const TRAILING_SPACE = /[ \t\r\n]+$/
-const codePoints = (s) => Array.from(s.replace(TRAILING_SPACE, '')).length
 const readBodies = async (n, inv) => {
   const wanted = [
     ...(inv.comments || []).map((e) => ({ e, review: false })),
@@ -1695,6 +1693,10 @@ const readBodies = async (n, inv) => {
 // the last read's fault, so the review fails at the inventory. null when every message is whole,
 // which costs no agent when the inventory returned them all.
 const MESSAGE_READS = 3
+// A message's length as the inventory's jq counts it: code points, the whitespace at its end left out
+// (#1030, #1072).
+const TRAILING_SPACE = /[ \t\r\n]+$/
+const codePoints = (s) => Array.from(s.replace(TRAILING_SPACE, '')).length
 const messageBatches = (wanted) => {
   const batches = []
   let size = 0
