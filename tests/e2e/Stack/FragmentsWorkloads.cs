@@ -45,6 +45,9 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// <summary>What every step on the overlap's session is named from, which <see cref="WithWrites"/> finds its session by.</summary>
     public const string OverlapName = "o2-overlap";
 
+    /// <summary>What O2's calls on one topology are named from, its sign-ins not among them.</summary>
+    public static string CallsOf(int tasks) => $"o2-t{tasks}-r";
+
     /// <summary>O4's named workload: this many sign-ins, each creating one session record at least.</summary>
     public const int SignIns = 5;
 
@@ -136,7 +139,7 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
             (Step Step, double Ms)[] calls = await Task.WhenAll(paths.Select(async (path, set) =>
             {
                 long started = Clock.GetTimestamp();
-                Step call = await sessions.SendAsync($"o2-t{tasks}-r{r + 1}-set{set}", path, cookies, ct);
+                Step call = await sessions.SendAsync($"{CallsOf(tasks)}{r + 1}-set{set}", path, cookies, ct);
                 return (call, Clock.GetElapsedTime(started).TotalMilliseconds);
             }));
             steps.AddRange(calls.Select(call => call.Step));

@@ -193,6 +193,56 @@ public sealed class PublishRaceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_url_that_always_answers_401_is_read_until_the_registrys_bound_and_the_row_says_what_it_last_answered()
+    {
+        // Mutation: leaving LastStatus out of the race PublishRaceDrive.RunAsync records says the URL was not read; keeping
+        // the first status in place of the last says 404.
+        (PublishRaceSetup setup, _, Spactl spactl) = World(TimeSpan.Zero);
+        ManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int reads = 0;
+        setup = setup with
+        {
+            Read = (_, _, _) => Task.FromResult<(int, byte[])>((++reads == 1 ? 404 : 401, [])),
+            Clock = clock,
+            Delay = (by, _) =>
+            {
+                clock.Advance(by);
+                return Task.CompletedTask;
+            },
+        };
+
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+
+        Assert.Equal("not proved: the winner's URL last answered 401", FragmentsObserver.PublishRaces(record).Message);
+
+        // 1 s of propagation and 30 s more, a read every 5 s from the start.
+        Assert.Equal(8, reads);
+        Assert.Equal(Orders.Release, spactl.Active);
+    }
+
+    [Theory]
+    [InlineData(3, "the winner's activation exited 3")]
+    [InlineData(null, "the winner's activation stopped by an exception")]
+    public async Task A_winner_that_was_not_activated_is_named_with_its_exit_and_its_url_is_not_read(int? exit, string reason)
+    {
+        // Mutation: recording no failed activation in PublishRaceDrive.ServeWinnerAsync says the URL was not read.
+        (PublishRaceSetup setup, _, _) = World(TimeSpan.Zero);
+        SpactlRun spactl = setup.Spactl;
+        setup = setup with
+        {
+            Spactl = (arguments, store, ct) => arguments is ["fragment", "activate", _, _, string release, ..] && release != Orders.Release
+                ? Task.FromResult(exit)
+                : spactl(arguments, store, ct),
+            Read = (_, _, _) => throw new InvalidOperationException("the URL of a release that is not live was read"),
+        };
+
+        (PublishRaceRecord record, _) = await new PublishRaceDrive(setup).RunAsync(AppId, Orders, "20261124120000", Ct);
+
+        RowResult result = FragmentsObserver.PublishRaces(record);
+        Assert.Equal((Verdict.NotProved, $"{reason}; {SpactlErrors.Where}"), (result.Verdict, result.Reason));
+    }
+
+    [Fact]
     public async Task A_restore_that_fails_is_the_rows_failure_naming_the_release_to_activate_by_hand()
     {
         // Mutation: ignoring the restore's exit in PublishRaceDrive.ServeWinnerAsync answers a record here and fails this test.

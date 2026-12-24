@@ -44,6 +44,9 @@ public sealed partial class FragmentsWorkloadsTests
 
         public Func<string, Exception?> Fail { get; init; } = _ => null;
 
+        /// <summary>What answers each raw call: 200 unless a test says otherwise.</summary>
+        public TracedClient Raw { get; init; } = FragmentsDriverTests.Answering200;
+
         public Task<(Step Step, SessionCookies? Cookies)> SignInAsync(string name, CancellationToken ct)
         {
             if (Fail(name) is { } failure)
@@ -60,7 +63,7 @@ public sealed partial class FragmentsWorkloadsTests
 
         public async Task<Step> SendAsync(string name, string path, SessionCookies cookies, CancellationToken ct)
         {
-            Step sent = await FragmentsDriver.RawCallAsync(FragmentsDriverTests.Answering200, name, new Uri("https://app1.example.test" + path), cookies, ct);
+            Step sent = await FragmentsDriver.RawCallAsync(Raw, name, new Uri("https://app1.example.test" + path), cookies, ct);
             Step step = sent with { At = clock.GetUtcNow() };
             lock (Calls)
             {
@@ -129,10 +132,10 @@ public sealed partial class FragmentsWorkloadsTests
     /// <summary>The stable waiter, its whole argv pinned before #1700 moves it (Q12).</summary>
     private static readonly string[] StableWait = ["ecs", "wait", "services-stable", "--cluster", "spa-poc", "--services", "gateway", "--region", "us-east-1"];
 
-    private static async Task<(RefreshContention Record, IReadOnlyList<Step> Steps, Sessions Sessions, CellAnswers Cell, RecordedRunner Aws)> ContentionAsync(Func<string, Exception?>? fail = null)
+    private static async Task<(RefreshContention Record, IReadOnlyList<Step> Steps, Sessions Sessions, CellAnswers Cell, RecordedRunner Aws)> ContentionAsync(Func<string, Exception?>? fail = null, TracedClient? raw = null)
     {
         ManualClock clock = new(Start);
-        Sessions sessions = new(clock) { Fail = fail ?? (_ => null) };
+        Sessions sessions = new(clock) { Fail = fail ?? (_ => null), Raw = raw ?? FragmentsDriverTests.Answering200 };
         CellAnswers cell = Aws();
         RecordedRunner aws = cell.Runner();
         FragmentsWorkloads workloads = new(FragmentsObserverTests.Cell, aws, sessions) { Clock = clock, Delay = Moves(clock) };
@@ -226,7 +229,7 @@ public sealed partial class FragmentsWorkloadsTests
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, capture);
 
         Assert.Equal(2, written.Callbacks!.ExhaustedWrites);
-        Assert.Contains("flag: 2 callback write(s) ended exhausted: MergeBudget 4 is a lower bound", FragmentsObserver.Contention(written).Observations);
+        Assert.Contains("flag: 2 callback write(s) ended exhausted: MergeBudget 4 is a lower bound", FragmentsObserver.Contention(steps, written).Observations);
     }
 
     [Fact]
@@ -264,7 +267,7 @@ public sealed partial class FragmentsWorkloadsTests
 
         GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions));
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, capture);
-        RowResult result = FragmentsObserver.Contention(written);
+        RowResult result = FragmentsObserver.Contention(steps, written);
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
         Assert.All(written.Topologies, sample => Assert.Equal(FragmentsWorkloads.Repetitions * FragmentsObserver.DueSets, sample.Writes!.Count));
         Assert.Equal([FragmentsObserverTests.TaskA, FragmentsObserverTests.TaskB], written.Callbacks!.TasksWrote);
@@ -280,7 +283,49 @@ public sealed partial class FragmentsWorkloadsTests
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions, 3, "exhausted")));
 
         Assert.All(written.Topologies.SelectMany(sample => sample.Writes!), write => Assert.Equal(new WriteCount(3, 3, true), write));
-        Assert.Contains("budget(s) exhausted", FragmentsObserver.Contention(written).Message, StringComparison.Ordinal);
+        Assert.Contains("budget(s) exhausted", FragmentsObserver.Contention(steps, written).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The mock API's refusal of a client its API does not admit (fixtures/MockApi/Routes.cs), as every call of #1011's O2 met it.</summary>
+    private static HttpResponseMessage NotAdmitted() =>
+        new(System.Net.HttpStatusCode.Forbidden) { Content = new StringContent("""{"api":"orders","error":"client_not_admitted"}""", Encoding.UTF8, "application/json") };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task O2_with_every_call_refused_is_not_proved_and_says_how_many_calls_met_which_status_and_code(bool written)
+    {
+        // Mutation: counting every step named for the topology in FragmentsObserver.Contention, its sign-ins among them,
+        // says 30 of 35; leaving Step.Refusal out of the count drops the code; judging the writes before the sample says
+        // nothing of the calls when no refresh wrote.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync(raw: new TracedClient((_, _) => Task.FromResult(NotAdmitted())));
+        CellLine[] lines = [.. ContentionLines(sessions).Where(line => written || !line.Message.Contains("versioned replaces", StringComparison.Ordinal))];
+
+        RowResult result = FragmentsObserver.Contention(steps, FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(lines)));
+
+        Assert.Equal("not proved: O2's 1-task latency sample holds 0 of the 30 declared (6 x 5): 30 of 30 answered 403 client_not_admitted", result.Message);
+    }
+
+    [Fact]
+    public async Task O2s_short_sample_counts_each_kind_of_answer_the_topologys_calls_met()
+    {
+        // Mutation: counting both topologies' calls together in FragmentsObserver.Contention, or grouping by the status
+        // alone, fails this test. The 1-task calls all answer 200 here; the 2-task ones do not.
+        int sent = 0;
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync(raw: new TracedClient((_, _) => Interlocked.Increment(ref sent) switch
+        {
+            <= 30 => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)),
+            <= 50 => Task.FromResult(NotAdmitted()),
+            <= 55 => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)),
+            <= 57 => throw new HttpRequestException("the tunnel closed"),
+            _ => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)),
+        }));
+
+        RowResult result = FragmentsObserver.Contention(steps, FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions))));
+
+        Assert.Equal(
+            "O2's 2-task latency sample holds 3 of the 30 declared (6 x 5): 20 of 30 answered 403 client_not_admitted, 5 of 30 answered 403, 3 of 30 answered 200, 2 of 30 met HttpRequestException",
+            result.Reason);
     }
 
     [Fact]
@@ -291,7 +336,7 @@ public sealed partial class FragmentsWorkloadsTests
         (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
         CellLine[] requests = [.. ContentionLines(sessions).Where(line => !line.Message.Contains("versioned replaces", StringComparison.Ordinal))];
 
-        RowResult result = FragmentsObserver.Contention(FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(requests)));
+        RowResult result = FragmentsObserver.Contention(steps, FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(requests)));
 
         Assert.Equal(Verdict.NotProved, result.Verdict);
         Assert.Contains("per-write counts", result.Message, StringComparison.Ordinal);
@@ -408,6 +453,75 @@ public sealed partial class FragmentsWorkloadsTests
         Assert.Equal(["session other"], isolated.OtherWriters);
         Assert.Equal([$"trace {stray.TraceId} route api on {FragmentsObserverTests.TaskB}"], isolated.OverlappingWorkloads);
         Assert.Equal(Verdict.NotProved, FragmentsObserver.Size(new RecordSize(new ItemSize(369, 300), isolated)).Verdict);
+    }
+
+    /// <summary>
+    /// <paramref name="driven"/> through the run over <paramref name="lines"/>, its record filled in by
+    /// <paramref name="fill"/>: the record its judge was given, and the one the row's file holds.
+    /// </summary>
+    private static async Task<(T Judged, T Written)> RunAsync<T>(string row, Driven<T> driven, Func<Driven<T>, GatewayCapture, T> fill, CellLine[] lines)
+        where T : class
+    {
+        string directory = Directory.CreateTempSubdirectory("spa-e2e-workloads-").FullName;
+        try
+        {
+            Step control = new("control", ClientTrace.Fresh().TraceId, Start, 200) { Expect = 200, Route = "health" };
+            CellLine placed = FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health"));
+            RecordedRunner runner = new CellAnswers().WithLines([placed, .. lines]).Runner(_ => new CommandResult(0, ""));
+            T? judged = null;
+            await new FragmentsRun(new FragmentsEvidence(directory, runner), new ContinuityLog(FragmentsObserverTests.Cell, runner)) { Delivery = TimeSpan.Zero }
+                .RowAsync(row, control, (_, _) => Task.FromResult(driven),
+                    (d, _) =>
+                    {
+                        judged = d.Record;
+                        return RowResult.Passed("", []);
+                    },
+                    Ct, fill);
+            FragmentsRowEvidence evidence = JsonSerializer.Deserialize<FragmentsRowEvidence>(await File.ReadAllTextAsync(Path.Combine(directory, row + ".json"), Ct))!;
+            return (judged!, Assert.Single(evidence.Runs).Record.Deserialize<T>()!);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task O2s_file_holds_the_writes_and_the_callbacks_tasks_its_judge_saw()
+    {
+        // Mutation: recording the attempt before the fill-in step in FragmentsRun.RowAsync, as before #1938, writes null for each.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+
+        (RefreshContention judged, RefreshContention written) = await RunAsync(FragmentsBounds.O2,
+            new Driven<RefreshContention>(new FragmentsContext(6, [], []), steps, record),
+            (d, c) => FragmentsWorkloads.WithWrites(d.Record, d.Steps, c),
+            ContentionLines(sessions));
+
+        foreach (RefreshContention seen in new[] { judged, written })
+        {
+            Assert.All(seen.Topologies, sample => Assert.Equal(FragmentsWorkloads.Repetitions * FragmentsObserver.DueSets, sample.Writes!.Count));
+            Assert.Equal([FragmentsObserverTests.TaskA, FragmentsObserverTests.TaskB], seen.Callbacks!.TasksWrote);
+            Assert.Equal([1, 2], seen.Callbacks.AttemptsPerWrite);
+        }
+    }
+
+    [Fact]
+    public async Task O4s_file_holds_the_isolation_its_judge_saw()
+    {
+        // Mutation: recording the attempt before the fill-in step in FragmentsRun.RowAsync, as before #1938, writes null for both.
+        (CapacitySample sample, IReadOnlyList<Step> steps, _, _) = await CapacityAsync(Start);
+        Step stray = new("someone", ClientTrace.Fresh().TraceId, sample.Start.AddSeconds(5), 200);
+
+        (RecordSize judged, RecordSize written) = await RunAsync(FragmentsBounds.O4,
+            new Driven<RecordSize>(new FragmentsContext(6, [], []), steps, new RecordSize(null, sample)),
+            (d, c) => FragmentsWorkloads.Measured(d.Record, d.Steps, c),
+            [.. CapacityLines(steps), FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, stray.At, FragmentsObserverTests.RequestLine(stray, "api", "other"))]);
+
+        foreach (RecordSize seen in new[] { judged, written })
+        {
+            Assert.Equal(["session other"], seen.Capacity!.OtherWriters);
+            Assert.Equal([$"trace {stray.TraceId} route api on {FragmentsObserverTests.TaskB}"], seen.Capacity.OverlappingWorkloads);
+        }
     }
 
     private const string SizeTable = "isolated-table";

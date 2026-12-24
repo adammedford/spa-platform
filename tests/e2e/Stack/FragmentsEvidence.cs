@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Gateway.TestHarness;
 
@@ -78,11 +81,53 @@ public sealed record RowBound(int Attempts, TimeSpan Wall)
 public sealed record FragmentsContext(int? N, IReadOnlyList<string> UserAgents, IReadOnlyList<string> TaskIds);
 
 /// <summary>
-/// One attempt of a fragments row: its context, the requests it sent, its recording as the observer read
-/// it, and its read's <see cref="ControlClock"/> (#1708), null for an attempt that made no read or for
-/// one a file written before it holds.
+/// One attempt of a fragments row: its number, counted on from the row's earlier runs in the same
+/// directory, which its lines file carries (<see cref="FragmentsEvidence.WriteLinesAsync"/>), its context, the requests it sent, its recording as the observer read
+/// it, its read's <see cref="ControlClock"/> (#1708), and where that read placed each step and then the
+/// control (#1938). The clock and the placements are null for an attempt that made no read or for one a
+/// file written before them holds.
 /// </summary>
-public sealed record FragmentsAttempt(int Number, FragmentsContext Context, IReadOnlyList<Step> Steps, JsonElement Record, ControlClock? Clock = null);
+public sealed record FragmentsAttempt(
+    int Number,
+    FragmentsContext Context,
+    IReadOnlyList<Step> Steps,
+    JsonElement Record,
+    ControlClock? Clock = null,
+    IReadOnlyList<StepPlacement>? Placements = null);
+
+/// <summary>One step as the read placed it (<see cref="GatewayCapture.Locate"/>, #1938).</summary>
+public sealed record StepPlacement(string Name, string TraceId, PlacementKind Kind, string? TaskId)
+{
+    /// <summary>
+    /// For a step with no line, the routes of the request lines that do carry its trace id, so the file says
+    /// that a line existed under another route than the step's; empty when none does. Null for any other step.
+    /// </summary>
+    public IReadOnlyList<string>? Routes { get; init; }
+
+    public static StepPlacement Of(Step step, GatewayCapture capture)
+    {
+        Placement place = capture.Locate(step);
+        return new StepPlacement(step.Name, step.TraceId, place.Kind, place.TaskId)
+        {
+            Routes = place.Kind == PlacementKind.NoLine
+                ? [.. capture.RequestLines(step with { Route = null }).Select(line => line.Field("route") ?? "none").Distinct(StringComparer.Ordinal)]
+                : null,
+        };
+    }
+}
+
+/// <summary>
+/// One gateway line of an attempt's read, as its lines file holds it (#1938): the task that wrote it, its CloudWatch
+/// timestamp, and the line whole, or, for a line that held a credential's shape, the kind in <see cref="Withheld"/>.
+/// </summary>
+public sealed record KeptLine(string TaskId, DateTimeOffset Timestamp)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Line { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Withheld { get; init; }
+}
 
 /// <summary>
 /// What a fragments row writes when it ends: its attempts and wall time so far, reruns included, its
@@ -104,7 +149,7 @@ public sealed record FragmentsRowEvidence(
 
 /// <summary>
 /// The fragments rows' evidence directory, <c>SPA_E2E_EVIDENCE</c> (#1005 "Evidence"), one JSON file per
-/// row. As <see cref="ContinuityEvidence"/> does, a path <c>git check-ignore</c> does not report is
+/// row and one per attempt with the lines its read gave (#1938). As <see cref="ContinuityEvidence"/> does, a path <c>git check-ignore</c> does not report is
 /// refused before anything is read or written, and a rerun reads the row's earlier file and spends only
 /// what is left of its bound.
 /// </summary>
@@ -127,8 +172,6 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
                 ?? throw new InvalidOperationException($"{path} holds no evidence.")
             : null;
     }
-
-    public async Task<RowBound> BudgetAsync(string row, CancellationToken ct) => Left(row, await EarlierAsync(row, ct));
 
     /// <summary>The row's bound less the earlier runs' attempts and wall time.</summary>
     public static RowBound Left(string row, FragmentsRowEvidence? earlier)
@@ -166,6 +209,37 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
         Directory.CreateDirectory(Path.GetFullPath(directory));
         await File.WriteAllTextAsync(PathOf(row), text, ct);
         return evidence;
+    }
+
+    /// <summary>
+    /// Writes every line of an attempt's read to <c>&lt;row&gt;.attempt&lt;n&gt;.lines.json</c>, one to a line of the file and in
+    /// the capture's order (#1938), so a verdict can be checked once the cell and its log are gone. A line whose text
+    /// holds a credential's shape keeps its task, its timestamp and the kind alone, and the file then passes the same
+    /// check whole (N-16). Nothing else is taken out: a line keeps its <c>session_ref</c> and an audit event the test
+    /// user's <c>sub</c>, so the file is private, under the same <c>git check-ignore</c> refusal, and nothing prints
+    /// from it. A file already there is never written over: that fails.
+    /// </summary>
+    public async Task WriteLinesAsync(string row, int attempt, GatewayCapture capture, CancellationToken ct)
+    {
+        string path = PathOf($"{row}.attempt{attempt.ToString(CultureInfo.InvariantCulture)}.lines");
+        await RefuseUnlessIgnoredAsync(path, ct);
+        string text = $"[\n{string.Join(",\n", capture.Events.Select(Kept))}\n]\n";
+        if (Unsafe(text) is { } kind)
+        {
+            throw new UnsafeEvidenceException(path, kind);
+        }
+
+        Directory.CreateDirectory(Path.GetFullPath(directory));
+        await using FileStream file = new(path, FileMode.CreateNew, FileAccess.Write);
+        await file.WriteAsync(Encoding.UTF8.GetBytes(text), ct);
+    }
+
+    /// <summary>A line as the file holds it, judged as it is written: the serializer's escapes are part of the text checked.</summary>
+    private static string Kept(GatewayEvent line)
+    {
+        KeptLine kept = new(line.TaskId, line.Timestamp);
+        string whole = JsonSerializer.Serialize(line.Line);
+        return JsonSerializer.Serialize(Unsafe(whole) is { } kind ? kept with { Withheld = kind } : kept with { Line = line.Line });
     }
 
     /// <summary>

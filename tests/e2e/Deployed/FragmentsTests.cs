@@ -41,6 +41,10 @@ namespace Gateway.E2ETests.Deployed;
 /// with the browser's own reason and missing from the record, except in O1, which needs all three and stops before its
 /// first write when one does not launch. A run of spactl that fails leaves its error in <c>spactl-errors.txt</c> in
 /// <c>SPA_E2E_EVIDENCE</c>'s directory.</para>
+///
+/// <para>A row that reads part of its record from the gateway's lines gives the run that step as <c>fill</c>, so its judge and
+/// its file hold one record, and every line an attempt read is in <c>&lt;row&gt;.attempt&lt;n&gt;.lines.json</c> beside
+/// the row's file (#1938). That file is private: it holds <c>session_ref</c> and the test user's <c>sub</c>.</para>
 /// </summary>
 public sealed class FragmentsTests
 {
@@ -65,8 +69,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O2, control,
             (_, ct) => driver.ContentionAsync(ct),
-            (driven, capture) => FragmentsObserver.Contention(FragmentsWorkloads.WithWrites(driven.Record, driven.Steps, capture)),
-            Ct);
+            (driven, _) => FragmentsObserver.Contention(driven.Steps, driven.Record),
+            Ct,
+            fill: (driven, capture) => FragmentsWorkloads.WithWrites(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 
@@ -77,8 +82,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O3, control,
             (attempt, ct) => driver.SuccessorAsync(attempt, ct),
-            (driven, capture) => FragmentsObserver.Successor(driven.Steps, SuccessorRace.WithSession(driven.Record, driven.Steps, capture), capture),
-            Ct);
+            (driven, capture) => FragmentsObserver.Successor(driven.Steps, driven.Record, capture),
+            Ct,
+            fill: (driven, capture) => SuccessorRace.WithSession(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 
@@ -89,8 +95,9 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O4, control,
             (_, ct) => driver.RecordSizeAsync(ct),
-            (driven, capture) => FragmentsObserver.Size(FragmentsWorkloads.Measured(driven.Record, driven.Steps, capture)),
-            Ct);
+            (driven, _) => FragmentsObserver.Size(driven.Record),
+            Ct,
+            fill: (driven, capture) => FragmentsWorkloads.Measured(driven.Record, driven.Steps, capture));
         result.Assert();
     }
 
