@@ -270,7 +270,8 @@ public sealed class GatewayCapture(IReadOnlyList<GatewayEvent> events)
     public IReadOnlyList<GatewayEvent> Refreshed(string sessionRef) =>
         [.. Events.Where(line => line.IsRefreshed && line.Field("session_ref") == sessionRef)];
 
-    private IEnumerable<GatewayEvent> RequestLines(Step step) =>
+    /// <summary>The step's request lines on every task: those with its trace id and, when it names one, its route.</summary>
+    public IEnumerable<GatewayEvent> RequestLines(Step step) =>
         Events.Where(line => line.IsRequest && line.Field("trace_id") == step.TraceId && (step.Route is null || line.Field("route") == step.Route));
 }
 

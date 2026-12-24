@@ -217,9 +217,9 @@ public sealed class FragmentsObserverTests
     private static async Task<RecordSize> RecordedSizeAsync(RecordedRunner runner, IReadOnlyList<string>? others = null)
     {
         FragmentsReaders readers = new(Cell, runner);
-        ItemSize size = await readers.ItemSizeAsync(Table, "ticket", Ct);
+        SessionItemSize item = Assert.Single(await readers.ItemSizesAsync(Table, "ticket", Ct));
         IReadOnlyList<CapacityPeriod> periods = await readers.WriteCapacityAsync(Table, Start.AddMinutes(-2), Stop.AddMinutes(2), Ct);
-        return new RecordSize(size, new CapacitySample("sign-ins", Start, Stop, 6, periods, others ?? [], []));
+        return new RecordSize(new ItemSize(item.StoredItemBytes, item.PayloadBytes), new CapacitySample("sign-ins", Start, Stop, 6, periods, others ?? [], []));
     }
 
     [Fact]
@@ -267,15 +267,15 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OtherWriters = ["spactl"] } }), "contaminated");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = good.Capacity! with { OverlappingWorkloads = null } }), "isolation was not checked");
         AssertNotPassed(FragmentsObserver.Size(good with { Capacity = null }), "no capacity sample");
-        ItemSize none = await new FragmentsReaders(Cell, new CellAnswers().WithSessionItems().Runner()).ItemSizeAsync(Table, "ticket", Ct);
-        AssertNotPassed(FragmentsObserver.Size(new RecordSize(none, good.Capacity)), "no stored-item or serialized-payload size");
+        Assert.Empty(await new FragmentsReaders(Cell, new CellAnswers().WithSessionItems().Runner()).ItemSizesAsync(Table, "ticket", Ct));
+        AssertNotPassed(FragmentsObserver.Size(new RecordSize(null, good.Capacity)), "no stored-item or serialized-payload size");
     }
 
     /// <summary>The size rows' scan and capacity read, their whole argv pinned before #1700 moves them (Q12): the isolated table by name, in the cell's Region.</summary>
     [Fact]
     public async Task O4_reads_the_isolated_table_with_this_whole_scan_and_capacity_argv()
     {
-        // Mutation: adding "--consistent-read" to FragmentsReaders.ItemSizeAsync's scan, or naming another table in its
+        // Mutation: adding "--consistent-read" to FragmentsReaders.ItemSizesAsync's scan, or naming another table in its
         // capacity read's dimension, fails this test.
         RecordedRunner runner = Aws(Scan(), Datapoints((10, 2)));
 
@@ -776,11 +776,11 @@ public sealed class FragmentsObserverTests
         string logoutOutcome = "revoked", string write = "missing", string orphan = "revoked")
     {
         Step logout = At("logout", 0) with { Route = "bff" };
-        Step refresh = At("refresh", 0) with { Route = "api" };
+        Step refresh = At("refresh", 0);
         CellLine[] lines =
         [
             Line(TaskA, logout.At, RequestLine(logout, sessionRef: SessionRef)),
-            Line(TaskB, refresh.At, RequestLine(refresh, "api", SessionRef)),
+            Line(TaskB, refresh.At, RequestLine(refresh, "asset", SessionRef)),
             Logged(TaskB, refresh.At.AddSeconds(1), RefreshedTemplate),
             Logged(TaskA, logout.At.AddSeconds(2), ShellRevocationTemplate, "revoked"),
             Logged(TaskA, logout.At.AddSeconds(2), RevocationTemplate, logoutOutcome),
@@ -913,7 +913,7 @@ public sealed class FragmentsObserverTests
         DateTimeOffset refreshedAt = refresh.At.AddSeconds(1);
         // As contracts/telemetry.md (#986) writes them: fragment_id on the request line only, trace_id on both.
         CellLine refreshed = Line(TaskB, refreshedAt, new JsonObject { ["msg"] = "Refreshed the access token", ["session_ref"] = SessionRef, ["trace_id"] = refresh.TraceId, ["ts"] = refreshedAt.ToString("O") });
-        JsonObject fragmentRequest = RequestLine(refresh, "api", SessionRef);
+        JsonObject fragmentRequest = RequestLine(refresh, "asset", SessionRef);
         fragmentRequest["fragment_id"] = "orders";
 
         RowResult fragments = FragmentsObserver.Successor(steps, record, await CaptureAsync([lines[0], Line(TaskB, refresh.At, fragmentRequest), refreshed, .. lines[3..]]));

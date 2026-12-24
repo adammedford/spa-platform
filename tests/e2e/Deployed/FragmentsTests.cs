@@ -85,10 +85,7 @@ public sealed class FragmentsTests
         Step control = await driver.ControlAsync(Ct);
         RowResult result = await driver.Run.RowAsync(FragmentsBounds.O4, control,
             (_, ct) => driver.RecordSizeAsync(ct),
-            (driven, capture) => FragmentsObserver.Size(driven.Record with
-            {
-                Capacity = driven.Record.Capacity is { } sample ? FragmentsWorkloads.Isolated(sample, driven.Steps, capture) : null,
-            }),
+            (driven, capture) => FragmentsObserver.Size(FragmentsWorkloads.Measured(driven.Record, driven.Steps, capture)),
             Ct);
         result.Assert();
     }

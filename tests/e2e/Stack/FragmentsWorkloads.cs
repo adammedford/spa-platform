@@ -203,6 +203,22 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
         };
     }
 
+    /// <summary>
+    /// O4's record once the lines are read: its isolation (<see cref="Isolated"/>), and its size, the largest
+    /// scanned item among the sessions its own sign-ins made. The table can hold an earlier row's larger
+    /// session (#1011's row 4); with no item of its own, the record has no size and the row is not proved.
+    /// </summary>
+    public static RecordSize Measured(RecordSize record, IReadOnlyList<Step> steps, GatewayCapture capture)
+    {
+        IReadOnlySet<string> own = FragmentsLines.SessionsOf(steps, capture);
+        SessionItemSize? largest = record.Scanned.Where(item => own.Contains(item.SessionRef)).MaxBy(item => item.StoredItemBytes);
+        return record with
+        {
+            Size = largest is null ? null : new ItemSize(largest.StoredItemBytes, largest.PayloadBytes),
+            Capacity = record.Capacity is { } sample ? Isolated(sample, steps, capture) : null,
+        };
+    }
+
     public static DateTimeOffset Minute(DateTimeOffset at) => new(at.Year, at.Month, at.Day, at.Hour, at.Minute, 0, TimeSpan.Zero);
 
     /// <summary>The gateway service's desired count (https://docs.aws.amazon.com/cli/latest/reference/ecs/describe-services.html).</summary>

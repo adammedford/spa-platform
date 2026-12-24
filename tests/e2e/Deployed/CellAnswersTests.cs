@@ -280,12 +280,12 @@ public sealed class CellAnswersTests
         };
         CellAnswers answers = new CellAnswers().WithSessionItems(lease, session);
 
-        ItemSize size = await new FragmentsReaders(Cell, answers.Runner()).ItemSizeAsync("spa-poc-o4-sessions", "ticket", Ct);
+        IReadOnlyList<SessionItemSize> sizes = await new FragmentsReaders(Cell, answers.Runner()).ItemSizesAsync("spa-poc-o4-sessions", "ticket", Ct);
         long? version = await new SessionVersions(Cell, "spa-poc-sessions", answers.Runner()).VersionOfAsync("5e5510a0f00d", Ct);
         long? none = await new SessionVersions(Cell, "spa-poc-sessions", answers.Runner()).VersionOfAsync("0123456789ab", Ct);
 
         // pk 2 + 16, version 7 + 2, ticket 6 + 300, flag 4 + 1, tags 4 + 3 + 2 * (1 + 3): 353.
-        Assert.Equal(new ItemSize(353, 300), size);
+        Assert.Equal([new SessionItemSize("5e5510a0f00d", 353, 300)], sizes);
         Assert.Equal(12L, version);
         Assert.Null(none);
     }
