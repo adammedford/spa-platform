@@ -41,22 +41,45 @@ public sealed partial class MockApiAdmissionTests
     }
 
     [Fact]
-    public async Task With_the_configured_admission_the_shells_own_client_is_refused_and_app_1s_is_admitted()
+    public async Task With_the_configured_admission_the_shells_own_client_is_admitted_on_pad_alone_and_app_1s_on_whoami()
     {
         // Mutations that turn it red: Register still admitting every client under the option (the shell's
-        // /whoami answers 200); the shell's client id added to MockApi:FragmentClients (its /pad answers
-        // 200); another client in MockApi:App1Client (app 1's /whoami answers 403).
+        // /whoami answers 200); the fragments' ids alone in MockApi:FragmentClients (the shell's /pad
+        // answers 403, #1932); another client in MockApi:App1Client (app 1's /whoami answers 403).
         await using GatewayHarness harness = await GatewayHarness.StartAsync(AppAndShell(configured: true), Ct);
         HarnessApp shell = harness.App("shell");
         using TestBrowser browser = await SignedInToShellAsync(harness);
 
         AssertNotAdmitted(await browser.GetAsync(ShellUrl(shell, Whoami), ct: Ct));
-        AssertNotAdmitted(await browser.GetAsync(ShellUrl(shell, Pad), ct: Ct));
+        BrowserResponse pad = await browser.GetAsync(ShellUrl(shell, Pad), ct: Ct);
+        Assert.True(pad.StatusCode == HttpStatusCode.OK, $"the shell's own call to /pad answered {pad}: {pad.Body}");
 
         using TestBrowser app1Browser = harness.CreateBrowser();
         await harness.SignInAsync(app1Browser, "app1", Ct);
         BrowserResponse app1 = await app1Browser.GetAsync("/api/orders/whoami", ct: Ct);
         AssertAdmittedAs(harness.App("app1").ClientId, app1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_the_configured_admission_an_app_with_no_fragments_adds_no_client_to_pad(bool givenAnEmptyList)
+    {
+        // Mutations that turn it red: every app's client in MockApi:FragmentClients, and not only those of
+        // the apps with fragments (#1932); an app whose list of fragments is empty counted among those
+        // (the second case alone). Asked on reports, because orders admits app 1's client whatever the
+        // list holds.
+        GatewayHarnessOptions options = AppAndShell(configured: true);
+        if (givenAnEmptyList)
+        {
+            options = options with { Fragments = new Dictionary<string, IReadOnlyList<string>>(options.Fragments) { ["app1"] = [] } };
+        }
+
+        await using GatewayHarness harness = await GatewayHarness.StartAsync(options, Ct);
+        using TestBrowser browser = harness.CreateBrowser();
+        await harness.SignInAsync(browser, "app1", Ct);
+
+        AssertNotAdmitted(await browser.GetAsync("/api/reports/" + Pad, ct: Ct));
     }
 
     [Fact]
@@ -79,10 +102,12 @@ public sealed partial class MockApiAdmissionTests
 
     /// <summary>
     /// The harness's configuration has the platform root's keys, so the option starts the mock API from
-    /// what the cell does. It compares key names and not values:
-    /// <c>infra/envs/poc/platform/tests/root.tftest.hcl</c> holds the root's values. A change to
-    /// <c>infra/</c> alone skips the .NET tests (<c>.github/touches.sh</c>), so a drift made there shows at
-    /// the next change that runs them.
+    /// what the cell does. It compares key names and not values, so it cannot show that the two list
+    /// different clients. The root's <c>MockApi__FragmentClients</c> is held by the run
+    /// <c>the_mock_api_admits_the_client_of_each_app_with_fragments_and_every_fragment_client_on_pad</c> of
+    /// <c>infra/envs/poc/platform/tests/root.tftest.hcl</c>, and the harness's by the tests above. A change
+    /// to <c>infra/</c> alone skips the .NET tests (<c>.github/touches.sh</c>), so a drift made there shows
+    /// at the next change that runs them.
     /// </summary>
     [Fact]
     public void The_configured_admission_sets_the_keys_the_platform_root_sets()

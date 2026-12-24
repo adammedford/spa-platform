@@ -144,12 +144,10 @@ public sealed record GatewayHarnessOptions
     /// the harness builds the <c>MockApi:</c> keys the platform root sets (<c>mock_api_configuration</c> in
     /// <c>infra/envs/poc/platform/main.tf</c>) and starts from <c>MockApiOptions.FromConfiguration</c>, as
     /// <c>fixtures/MockApi/Program.cs</c> does: the orders and reports listeners admit app 1's and app 2's
-    /// client respectively, and every fragment of <see cref="Fragments"/> is admitted on <c>/pad</c> of
-    /// both listeners and on no other route (#1662).
-    ///
-    /// <para>It copies the root's keys, not every value. The root's <c>MockApi__FragmentClients</c> also
-    /// lists the own client of each app that has fragments (#1932); here it lists the fragments' clients
-    /// alone, so the shell of <see cref="Shell"/> is admitted on no route (#1930).</para>
+    /// client respectively, and every fragment of <see cref="Fragments"/>, with the own client of each app
+    /// that has fragments there, is admitted on <c>/pad</c> of both listeners and by that on no other route
+    /// (#1662, #1932). So the shell of <see cref="Shell"/> is served on <c>/pad</c> and refused on
+    /// <c>/whoami</c>, and an app with no fragments adds no client.
     ///
     /// <para>The harness then admits nobody itself. A client registered or rotated after the start, unless
     /// those keys already name it (app 2's always do), is refused until the test admits it through
