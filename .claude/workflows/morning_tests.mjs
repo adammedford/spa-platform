@@ -412,7 +412,8 @@ const jsonAfter = (prompt, marker) => {
 //           'stranger' (an item under a key not asked for beside those asked for), 'leftout' (the last item
 //           returned under a key not asked for), 'short' or 'long' (each text a character short or long before
 //           its trailing newlines), 'tail' (each text's trailing newlines dropped), 'trim' (each text's
-//           trailing whitespace dropped), 'author' (each item under another account) }
+//           trailing whitespace dropped), 'author' (each item under another account); a record reader's own
+//           (#1717): 'at' (each item at another time), 'association' (each item under another association) }
 function stub(env, scriptArgs, served) {
   const calls = []
   const inFlight = {}
@@ -421,8 +422,8 @@ function stub(env, scriptArgs, served) {
   globalThis.log = (m) => { env.logs = env.logs || []; env.logs.push(String(m)) }
   globalThis.parallel = (fns) => Promise.all(fns.map((f) => f().catch((e) => { env.thrown.push(e); return null })))
   // A verified read's return (#1694): its comments as items keyed by URL, bent by served.readFault[label].
-  const itemsOf = (label, comments) => {
-    const items = comments.map((c) => ({ key: c.url, text: c.body, author: c.author, createdAt: c.createdAt }))
+  const itemsOf = (label, comments) => bentItems(label, comments.map((c) => ({ key: c.url, text: c.body, author: c.author, createdAt: c.createdAt })))
+  const bentItems = (label, items) => {
     const knob = (served.readFault || {})[label] || ''
     const each = (f) => items.map((i) => ({ ...i, text: f(i.text) }))
     if (knob === 'throw') throw new Error('the reader session ended before it returned')
@@ -436,6 +437,8 @@ function stub(env, scriptArgs, served) {
     if (knob === 'tail') return { items: each((t) => t.replace(/\n+$/, '')), error: '' }
     if (knob === 'trim') return { items: each((t) => t.trimEnd()), error: '' }
     if (knob === 'author') return { items: items.map((i) => ({ ...i, author: 'someone-else' })), error: '' }
+    if (knob === 'at') return { items: items.map((i) => ({ ...i, at: '2026-10-01T00:00:00Z' })), error: '' }
+    if (knob === 'association') return { items: items.map((i) => ({ ...i, association: 'NONE' })), error: '' }
     if (knob) throw new Error(`readFault: no knob ${knob}`)
     return { items, error: '' }
   }
@@ -681,10 +684,11 @@ function stub(env, scriptArgs, served) {
           : knob === 'overflow' ? { record: {}, exit: 0, error: TOO_LARGE }
             : knob === 'empty' ? { record: {}, exit: 0, error: '' } : { record: bent, exit, error: '' }
       } else if (label.startsWith('followups-batch:')) {
-        // A record reader: each record its prompt names, verbatim, and the issues already filed from its
-        // pull requests, as gh serves each listing the prompt gives (#1155): the "Raised by #<n> in:body"
-        // search, played loosely as any "#<n>" in a body, over those the fixture serves, then those an
-        // earlier run's filer filed, cut by the real jq running the --jq that listing carries. A listing
+        // A record reader (#1717, a reader of the verified read): each record its prompt names, verbatim, as an
+        // item keyed by its URL, bent by served.readFault[label], and the issues already filed from its pull
+        // requests, as gh serves each listing the prompt gives (#1155): the "Raised by #<n> in:body" search,
+        // played loosely as any "#<n>" in a body, over those the fixture serves, then those an earlier run's
+        // filer filed, cut by the real jq running the --jq that listing carries. A listing
         // the prompt gives no --jq comes back uncut, as gh would serve it.
         const f = served.followUps || { prs: [], filed: [] }
         const recs = jsonAfter(prompt, 'RECORDS') || []
@@ -699,12 +703,12 @@ function stub(env, scriptArgs, served) {
           listed.push(...JSON.parse(jr.stdout))
         }
         const entries = servedPrs(f).flatMap((p) => [...(p.comments || []).map((c) => ({ e: c, at: c.created_at, state: '' })), ...(p.reviews || []).map((r) => ({ e: r, at: r.submitted_at, state: r.state }))])
-        out = {
-          // served.followUps.stripRecord: [n], the pull requests whose record comes back without its record line.
-          records: recs.map((r) => entries.find((x) => x.e.html_url === r.url)).filter(Boolean).map((x) => ({ url: x.e.html_url, at: x.at, association: x.e.author_association, state: x.state, body: recs.some((r) => r.url === x.e.html_url && (f.stripRecord || []).includes(r.pr)) ? x.e.body.replace(LOOSE, 'Reviewed') : x.e.body })),
-          filed: listed.filter((i, k) => listed.findIndex((x) => x.number === i.number) === k),
-          error: '',
-        }
+        // served.followUps.stripRecord: [n], the pull requests whose record comes back with its record line
+        // rewritten to no record, at the same byte count, which only the record grammar catches.
+        const stripped = (x) => recs.some((r) => r.url === x.e.html_url && (f.stripRecord || []).includes(r.pr))
+        const items = recs.map((r) => entries.find((x) => x.e.html_url === r.url)).filter(Boolean)
+          .map((x) => ({ key: x.e.html_url, text: stripped(x) ? x.e.body.replace(LOOSE, (m) => m.replace('Reviewed', 'Reviewer')) : x.e.body, at: x.at, association: x.e.author_association, state: x.state }))
+        out = { filed: listed.filter((i, k) => listed.findIndex((x) => x.number === i.number) === k), ...bentItems(label, items) }
       } else if (label === 'followups-file') {
         // The filer checks each follow-up's body with the real tools/ticket_shape.py under the label it
         // is given (#479), files each that passes, as gh issue create would, and remembers it in env, so
@@ -2158,7 +2162,7 @@ try {
       ['a failed listing', { followUps: { ...pair, listingError: 'HTTP 502 listing pull requests' } }, /HTTP 502 listing pull requests/],
       ['a partial listing (the issue comments)', { followUps: { ...pair, commentsError: 'HTTP 502 listing comments' } }, /HTTP 502 listing comments/],
       ['a failed per-PR read', { followUps: { ...pair, prErrors: { 722: `HTTP 502 reading ${cite(722)}` } } }, new RegExp(`HTTP 502 reading ${cite(722)}`)],
-      ['a failed record read', { followUps: pair, nothingFrom: ['followups-batch:1'] }, /record reader[^|]*returned nothing/],
+      ['a failed record read', { followUps: pair, nothingFrom: ['followups-batch:1', 'followups-batch:1-retry1', 'followups-batch:1-retry2'] }, new RegExp(`${cite(722)}'s record \\S+ was not read as the fetch index shows it: returned nothing, on the last of 3 reads`)],
       ['a failed filing', { followUps: pair, filerDrops: [F_B] }, new RegExp(F_B)],
       // A row tools/ticket_shape.py refuses is neither filed nor found already filed (Q12): the
       // OWNERSHIP.md drift of the #479 case gives #287's first row a one-owner failure.
@@ -2210,7 +2214,7 @@ try {
       ['a malformed record time', { followUps: { prs: [good, { number: 734, state: 'OPEN', mergedAt: '', updatedAt: '2026-10-29T18:00:00Z', comments: [rec(734, 34, 'yesterday', 'x')], reviews: [] }], filed: [] } }, new RegExp(`${cite(734)}: the record reader could not judge it: [^|]*yesterday`)],
       // A discovery start the window record carries that is no timestamp is named, though the record does not.
       ['a malformed discovery start', { followUps: { prs: [good], filed: [] }, startedAt: '2026-10-30' }, /the discovery start "2026-10-30" is not a UTC timestamp/],
-      // A record reader that returns a body without the record line its index named.
+      // A record reader that returns a body without the record line its index named, at the index's byte count.
       ['a record served without its record line', { followUps: { prs: [good, { number: 736, state: 'OPEN', mergedAt: '', comments: [rec(736, 36, '2026-10-29T13:00:00Z', 'Never filed')], reviews: [] }], filed: [], stripRecord: [736] } }, new RegExp(`${cite(736)}'s record \\S+ was returned without the record its index named`)],
     ]) {
       const env = newRepo()
@@ -2449,8 +2453,11 @@ try {
     // holds to the reader's keys, starts no part reader, files its finding and advances the checkpoint.
     const FX = FU_FIXTURE.discovery
     if (!FX || FX.step !== 'discovery' || FX.window.since !== W.since || !FX.fetch.entries.length) fail(`#1716 box 6: the fixture holds no discovery record of the window record's window: ${JSON.stringify(FX).slice(0, 300)}`)
-    const served = await execute(newRepo(), FU_ARGS, { windowFixture: 'window', startedAt: W.startedAt, followUps: FU, discoveryFixture: true })
-    if (served.result.halted || served.labels.some((l) => l === 'followups' || l.startsWith('followups-part')) || !(served.result.followUps.filed || []).some((f) => f.title === F_W) || !served.result.followUps.window.advanced) fail(`#1716 box 6: the pass over the fixture's discovery record did not file its finding and advance with no part reader: ${served.result.halted || ''} ${served.labels.join(', ')}\n${windowOf(served)}`)
+    // The body served is the one the fixture's entry was indexed from, since the verified read holds its bytes (#1717).
+    const F_SERVED = 'A finding'
+    const FU_SERVED = { prs: [{ ...FU.prs[0], comments: [rec(811, 1, '2026-10-29T11:00:00Z', F_SERVED)] }], filed: [] }
+    const served = await execute(newRepo(), FU_ARGS, { windowFixture: 'window', startedAt: W.startedAt, followUps: FU_SERVED, discoveryFixture: true })
+    if (served.result.halted || served.labels.some((l) => l === 'followups' || l.startsWith('followups-part')) || !(served.result.followUps.filed || []).some((f) => f.title === F_SERVED) || !served.result.followUps.window.advanced) fail(`#1716 box 6: the pass over the fixture's discovery record did not file its finding and advance with no part reader: ${served.result.halted || ''} ${served.labels.join(', ')}\n${windowOf(served)}`)
     // By issue number, the record's subject is the issue: the command names it, and another subject is not held.
     const byIssue = await execute(newRepo(), { issue: ISSUE, followups: true }, { windowFixture: 'window', followUps: FU })
     if (byIssue.result.halted || !/ --issue 226`/.test(byIssue.prompt('followups-window'))) fail(`#1714: by issue number the window step was not asked for #${ISSUE}: ${byIssue.result.halted || byIssue.prompt('followups-window')}`)
@@ -2855,7 +2862,7 @@ try {
     // morning, after and follow-ups passes, started VERIFIED_READS times at most, and VERIFIED_READS is 3.
     const src = fs.readFileSync(scriptPath, 'utf8')
     const budgetText = (/^\/\/ Agent budget:([\s\S]*?)\n\/\/\n/m.exec(src) || [])[1] || ''
-    if ((/^const VERIFIED_READS = (\d+)$/m.exec(src) || [])[1] !== '3' || (budgetText.match(/VERIFIED_READS/g) || []).length !== 3) fail(`#1694: the header's agent budget does not name VERIFIED_READS for the hand-over, body and follow-ups readers, or VERIFIED_READS is not the 3 reads counted: ${budgetText.slice(0, 200)}`)
+    if ((/^const VERIFIED_READS = (\d+)$/m.exec(src) || [])[1] !== '3' || (budgetText.match(/VERIFIED_READS/g) || []).length !== 4) fail(`#1694: the header's agent budget does not name VERIFIED_READS for the hand-over, body, record and follow-ups readers, or VERIFIED_READS is not the 3 reads counted: ${budgetText.slice(0, 200)}`)
     // A read again asks only for what is still missing, packed by the same budget: a key left out on the
     // first read of a two-batch night is read again alone, and the batch that came back whole is not.
     const big = (n, kb) => comment(20 + n, `## Questions: ${cite(300 + n)}, issue-${300 + n}, Big ticket ${n}\n\n**Q${n}.** Big?\nRecommended: Yes.\n${PRE}\n${'x'.repeat(kb * 1000)}\n`, `2026-10-21T06:00:0${n}Z`)
@@ -2882,6 +2889,104 @@ try {
     // with another comment's author is read again, and named when it never comes back right.
     const forged = await execute(newRepo(), AFTER_ARGS, { readFault: { 'comments-batch:1': 'author', 'comments-batch:1-retry1': 'author', 'comments-batch:1-retry2': 'author' } })
     if (!/#issuecomment-9: its author is "someone-else", not the index's "adammedford", on the last of 3 reads/.test(applyRefusal(forged))) fail(`#1694: an item whose author differs from its entry's was not named: ${applyRefusal(forged)}`)
+  }
+
+  // 19ab. The follow-ups record bodies through the verified read (#1717), its third caller, in whole
+  //       follow-ups passes. Each fault row bends the first read and leaves the second whole: both rows are
+  //       filed and the checkpoint advances. The same fault on every read names each body with its last fault,
+  //       files nothing from it and keeps the checkpoint. The entries are the real discovery reader's, over
+  //       the bodies served: a comment and a COMMENTED review, each ending in a space before its newline, so
+  //       a reader that drops trailing whitespace is caught.
+  checks++
+  {
+    const PRL = (n) => `https://github.com/adammedford/spa-platform/pull/${n}`
+    const CP = '2026-10-29T10:00:00Z'
+    const S1 = '2026-10-30T09:00:00Z'
+    const AT = '2026-10-29T13:00:00Z'
+    const PRIOR = { since: CP, source: `${URL(528)}#issuecomment-1` }
+    const windowOf = (r) => ((r.result.comment || { text: '' }).text.split('\n').filter((l) => l.startsWith('Follow-ups window: ')).pop() || '')
+    const isAdvanced = (r) => windowOf(r).startsWith(`Follow-ups window: checkpoint advanced to ${S1};`)
+    const isKept = (r) => windowOf(r).startsWith(`Follow-ups window: checkpoint kept at ${CP};`)
+    const bodyOf = (finding, pad = 0) => `## Review\n\n${pad ? `${'x'.repeat(pad)}\n\n` : ''}## Follow-ups\n\n| Finding | Axis | Where | First carried by |\n| --- | --- | --- | --- |\n| ${finding} | Spec | .claude/workflows/morning.js | this record |\n\nReviewed ${sha('e')} against ${sha('f')}: merge \n`
+    const onComment = (n, finding, pad) => ({ number: n, state: 'OPEN', mergedAt: '', comments: [{ body: bodyOf(finding, pad), author_association: 'OWNER', html_url: `${PRL(n)}#issuecomment-${n}`, created_at: AT }], reviews: [] })
+    const onReview = (n, finding) => ({ number: n, state: 'OPEN', mergedAt: '', comments: [], reviews: [{ body: bodyOf(finding), author_association: 'OWNER', html_url: `${PRL(n)}#pullrequestreview-${n}`, submitted_at: AT, state: 'COMMENTED' }] })
+    const F_C = 'A finding a comment record carries'
+    const F_R = 'A finding a review record carries'
+    const URL_C = `${PRL(771)}#issuecomment-771`
+    const URL_R = `${PRL(772)}#pullrequestreview-772`
+    const PAIR = { prs: [onComment(771, F_C), onReview(772, F_R)], filed: [] }
+    const READS = ['', '-retry1', '-retry2']
+    const pass = async (served) => { const env = newRepo(); const r = await execute(env, FU_ARGS, { window: PRIOR, startedAt: S1, followUps: PAIR, ...served }); return { ...r, titles: (env.filed || []).map((i) => i.title).sort() } }
+    const readers = (r) => r.labels.filter((l) => l.startsWith('followups-batch:'))
+    const recordsOf = (r, l) => (jsonAfter(r.prompt(l), 'RECORDS') || []).map((x) => x.pr).join()
+    const knobs = (knob, reads) => (knob === 'nothing' ? { nothingFrom: reads.map((x) => `followups-batch:1${x}`) } : { readFault: Object.fromEntries(reads.map((x) => [`followups-batch:1${x}`, knob])) })
+    // The unread entry of a body in the window line, from its URL to the next entry.
+    const said = (r, url) => { const w = windowOf(r); const i = w.indexOf(`${url} was not read as the fetch index shows it: `); return i < 0 ? '' : w.slice(i).split(' | ')[0] }
+    const COUNT = /: \d+ bytes returned, (\d+ with its trailing newlines set to the index's \d+, )?\d+ in the index, on the last of 3 reads$/
+    for (const [row, knob, named] of [
+      ['nothing', 'nothing', /: returned nothing, on the last of 3 reads$/],
+      ['a throw', 'throw', /: threw: the reader session ended before it returned, on the last of 3 reads$/],
+      ['an error', 'error', /: returned an error: HTTP 502 from gh, on the last of 3 reads$/],
+      ['empty but well-formed', 'empty', /: returned no item and no error, on the last of 3 reads$/],
+      ['a key left out', 'leftout', /: was left out of the return, on the last of 3 reads$/],
+      ['a stand-in for the text', 'standin', COUNT],
+      ['a short text', 'short', COUNT],
+      ['a long text', 'long', COUNT],
+      ['a dropped trailing space', 'trim', COUNT],
+      ['another time', 'at', /: its at is "2026-10-01T00:00:00Z", not the index's "2026-10-29T13:00:00Z", on the last of 3 reads$/],
+      ['another association', 'association', /: its association is "NONE", not the index's "OWNER", on the last of 3 reads$/],
+      ['a key not asked for', 'stranger', null],
+      ['a short tail', 'tail', null],
+    ]) {
+      const once = await pass(knobs(knob, ['']))
+      if (once.titles.join() !== [F_C, F_R].join() || !isAdvanced(once)) fail(`#1717 box 1, ${row}, on the first read: filed ${JSON.stringify(once.titles)}, not both rows, or the checkpoint did not advance:\n${windowOf(once)}`)
+      if (readers(once).join() !== (named ? 'followups-batch:1,followups-batch:1-retry1' : 'followups-batch:1')) fail(`#1717 ${row}, on the first read: the record readers were ${readers(once).join(', ')}`)
+      if (!named) continue
+      const always = await pass(knobs(knob, READS))
+      // leftout leaves the last body out and returns the other whole, which is filed from.
+      const bent = knob === 'leftout' ? [URL_R] : [URL_C, URL_R]
+      for (const url of bent) if (!named.test(said(always, url))) fail(`#1717 box 1, ${row}, on every read: the window line does not name ${url} with its last fault:\n${windowOf(always)}`)
+      if (!isKept(always)) fail(`#1717 box 1, ${row}, on every read: the checkpoint did not stay:\n${windowOf(always)}`)
+      if (always.titles.join() !== (knob === 'leftout' ? F_C : '')) fail(`#1717 box 1, ${row}, on every read: filed ${JSON.stringify(always.titles)}`)
+      if (readers(always).length !== 3 || always.result.agents !== always.labels.length) fail(`#1717 ${row}, on every read: the pass started ${always.labels.join(', ')}, and counts ${always.result.agents}`)
+    }
+    // A body whose grammar fails at its index's byte count is not filed from, and is not read again: no hold
+    // of the verified read caught it.
+    const ungrammatical = await pass({ followUps: { ...PAIR, stripRecord: [771] } })
+    if (ungrammatical.titles.join() !== F_R || !isKept(ungrammatical) || readers(ungrammatical).length !== 1 || !windowOf(ungrammatical).includes(`${URL_C} was returned without the record its index named`)) fail(`#1717 box 2: a body with no record line at its index's byte count: filed ${JSON.stringify(ungrammatical.titles)}, readers ${readers(ungrammatical).join(', ')}:\n${windowOf(ungrammatical)}`)
+
+    // Box 3: the issues already filed come back as extras of every read. With the second body left out of the
+    // first read, the read again asks for it alone, so the first body's issue is only in the first read's
+    // extras and the second's only in the second's: neither row is filed again, and both are listed.
+    const held = [[771, F_C, 871], [772, F_R, 872]].map(([pr, title, number]) => ({ number, title, body: `**Raised by:** ${cite(pr)}\n`, url: URL(number) }))
+    const extras = await pass({ followUps: { ...PAIR, filed: held }, readFault: { 'followups-batch:1': 'leftout' } })
+    if (recordsOf(extras, 'followups-batch:1-retry1') !== '772') fail(`#1717: a body left out of the first read was not read again alone: ${recordsOf(extras, 'followups-batch:1-retry1')}`)
+    if (extras.labels.includes('followups-file') || extras.titles.length || (extras.result.followUps.already || []).map((a) => a.number).sort().join() !== '871,872' || !isAdvanced(extras)) fail(`#1717 box 3: rows issues already hold were sent to be filed again, or are not listed as filed: ${JSON.stringify(extras.titles)}, already ${JSON.stringify(extras.result.followUps.already)}\n${windowOf(extras)}`)
+    const one = await pass({ followUps: { ...PAIR, filed: [held[0]] } })
+    if (one.titles.join() !== F_R) fail(`#1717 box 3: with the first row's issue filed, the pass filed ${JSON.stringify(one.titles)}`)
+
+    // The packing: 24,000 bytes a reader, in order, a larger body alone; the read again is told what the
+    // last returned; and no two readers of a pass are given one OUTPUT FILE.
+    const packed = await pass({ followUps: { prs: [onComment(781, 'Packed one', 10000), onComment(782, 'Packed two', 10000), onComment(783, 'Packed three', 30000), onComment(784, 'Packed four', 10000)], filed: [] }, readFault: { 'followups-batch:1': 'leftout' } })
+    const asked = readers(packed).map((l) => `${l}=${recordsOf(packed, l)}`).join(' ')
+    if (asked !== 'followups-batch:1=781,782 followups-batch:2=783 followups-batch:3=784 followups-batch:1-retry1=782') fail(`#1717: the record bodies were packed as ${asked}`)
+    if (!packed.prompt('followups-batch:1-retry1').includes(`${PRL(782)}#issuecomment-782: was left out of the return`)) fail('#1717: the read again is not told what the last read returned')
+    const files = readers(packed).map((l) => (/^OUTPUT FILE: (\S+)$/m.exec(packed.prompt(l)) || [])[1])
+    if (files.some((f) => !f) || new Set(files).size !== files.length) fail(`#1717: record readers share an OUTPUT FILE, or name none: ${files.join(', ')}`)
+
+    // The prompt's two jq programs, run on GitHub's own shapes, print the items the verified read holds.
+    const prompt = extras.prompt('followups-batch:1')
+    const schema = (extras.calls.find((c) => c.label === 'followups-batch:1') || { schema: { properties: {} } }).schema.properties.items
+    for (const [what, re, gh, want] of [
+      ['comment', /issues\/comments\/<id> --jq '([^']*)'/, { html_url: 'u1', created_at: 'a', author_association: 'OWNER', body: 'é\r\n \n\n', id: 1 }, { key: 'u1', text: 'é\r\n \n\n', at: 'a', association: 'OWNER', state: '' }],
+      ['review', /pulls\/<pr>\/reviews\/<id> --jq '([^']*)'/, { html_url: 'u2', submitted_at: 'b', author_association: 'MEMBER', state: 'COMMENTED', body: 'r\n', id: 2 }, { key: 'u2', text: 'r\n', at: 'b', association: 'MEMBER', state: 'COMMENTED' }],
+    ]) {
+      const program = (re.exec(prompt) || [])[1]
+      const jr = program ? spawnSync('jq', ['-c', program], { input: JSON.stringify(gh), encoding: 'utf8' }) : null
+      if (!jr || jr.error || jr.status !== 0) { fail(`#1717: the record prompt's jq for a ${what} did not run: ${jr ? (jr.error ? jr.error.message : jr.stderr) : 'no --jq'}`); continue }
+      const item = JSON.parse(jr.stdout)
+      if (validate(schema, [item]).length || Object.keys(want).some((k) => item[k] !== want[k]) || Object.keys(item).length !== Object.keys(want).length) fail(`#1717: the record prompt's jq for a ${what} prints ${jr.stdout}`)
+    }
   }
 
   // 19b. Replay checks for the pending-writes file before any replay step (#319). On 2026-10-22 it
