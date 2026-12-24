@@ -527,6 +527,14 @@ jobs:
         # and the times and the task id recorded, with nothing printed that names an account or a session.
         run: python3 -I tools/wiz_d6_tests.py
 
+      - name: A deployed row's script keeps the row's own exit, passes only one passed test, and prints no credential
+        # tools/wiz_row.sh (#1939) runs one deployed row with the browser home and AWS configuration it
+        # needs, and --check launches each engine first. In sitting E a row was spent on a Firefox that did
+        # not launch, and the untracked script that fixed it returned `tail`'s exit. Its companion runs the
+        # real script under /bin/bash against doubles of dotnet, aws and the Playwright driver: the exits, the
+        # refusals, the switches, the private directory's removal, and the wiz skill's own lines.
+        run: python3 -I tools/wiz_row_tests.py
+
       - name: A continuity row's draft post names its verdict as the evidence file does and leaves out session ids
         # tools/wiz_row_post.py (#1204) drafts rows 3 to 9's posts from the bundle. Its companion runs it on
         # fixture bundles in RowEvidence's shape, read from tests/e2e/Stack/ContinuityEvidence.cs: only

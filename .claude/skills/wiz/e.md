@@ -113,16 +113,33 @@ suite. Stop on any drift.
 
 ## Row command
 
-Each invocation has a new ignored evidence subdirectory named by step (E9a and E9b separately).
-Set step and method to the literal entries below in the same call. Create the directory
-with `mkdir -m 700 "$E/$step"` after checking ignore status. Stop if it already exists. Show the complete invocation.
-Require exactly one executed test, no skips and its evidence. Preserve the exit before any pipe.
+Give each run a step name of its own (E9a and E9b separately, a rerun as `E6-rerun`). Set step
+and method to literal entries in the same call. `tools/wiz_row.sh` runs one row under `dotnet
+test`. Run it first with `--print`, which starts nothing and writes nothing, and show the settings
+and the whole command it prints. On approval of that command run the second line, bare and not
+under `shown`: the script writes the command, the output and the exit to the record itself.
+
+```bash
+tools/wiz_row.sh --print "$step" "FragmentsTests.$method"
+tools/wiz_row.sh "$step" "FragmentsTests.$method"
+```
+
+It refuses a step whose evidence directory exists or is not ignored. It exits 0 only when the row
+exited 0 and its report shows exactly one test executed and passed, with none skipped, and
+otherwise exits non-zero with the row's own status where there is one. Its files are `$E/$step/`,
+`$E/$step.start`, `$E/$step-test.out` and `$E/results-$step/`. Check that the row's evidence is in
+`$E/$step/`: the script does not judge it.
+
+E0's rollback row and E10 write a line the operator waits for, which `dotnet test` withholds
+(#1216), so they use the console runner's command in their own steps and not this script. Each
+takes these exports in its own call, with a step name of its own. Before either, check
+`git check-ignore "$E/$step/x"`, then create the directory with `mkdir -m 700 "$E/$step"`, and
+stop if it already exists. Require exactly one executed test, no skips and its evidence.
 
 ```bash
 export SPA_E2E_STACK=deployed SPA_G9_SHELL=shell
 export SPA_E2E_EVIDENCE="$PWD/$E/$step" SPA_E2E_PLATFORM_CONFIG="$PWD/$E/platform-config.json"
 export SPA_E2E_OUTPUTS="$PWD/infra/envs/poc/outputs.json"
-shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deployed.FragmentsTests.$method"
 ```
 
 ## E10, row 10
