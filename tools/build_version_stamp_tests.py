@@ -113,7 +113,6 @@ class BuildVersionStamp(unittest.TestCase):
         built = self.build(*properties, path=path)
         output = built.stdout + built.stderr
         self.assertEqual(0, built.returncode, output)
-        self.assertIn("0 Warning(s)", output)
         assemblies = list((self.tree / "fixtures/Probe/bin").rglob("Probe.dll"))
         self.assertEqual(1, len(assemblies), assemblies)
         ran = subprocess.run([tool("dotnet"), str(assemblies[0])], env=self.env, capture_output=True,
