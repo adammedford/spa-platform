@@ -49,7 +49,8 @@ Any other escape sequence is kept. It then applies ten rules, in this order:
      client, the managed login branding's `client_id` and the mock API's environment;
    - a JSON member of those names, plain or inside an escaped string;
    - what follows `MockApi__App1Client`, `MockApi__App2Client` or `MockApi__FragmentClients` and a
-     tab or `=`, as the CLI's text output and an environment assignment print it.
+     tab or `=`, as the CLI's text output, an environment assignment and a plan's map print it, the
+     last on both sides of its `->` too.
    A bare word of that shape anywhere else is kept, since the shape alone fits other words.
 9. A Cognito user pool id, a region, an underscore and nine letters and digits
    (`us-east-2_Ab3dE6gH9`, as the identity root's apply prints it and the issuer URL carries it),

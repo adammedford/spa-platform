@@ -615,6 +615,29 @@ class RuleEightClientIdsAfterAName(InBothModes):
             "MockApi__App1Client=<elided> 7q8r9s0t1u2v3w4x5y6z7a8b9c\n",
         )
 
+    def test_a_quote_a_backslash_or_a_closing_bracket_ends_a_value(self) -> None:
+        # Red when UNQUOTED_MEMBER may hold any one of the eight characters that close these lines'
+        # values: the id then runs into it and is no whole member, or, past a double quote, the
+        # list runs on into the next assignment and hides its value.
+        self.assertRedactsInBothModes(
+            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5;\n"
+            "(MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5)\n"
+            "[MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5]\n"
+            "{MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5}\n"
+            "<MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5>\n"
+            "\"MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5\",\"MockApi__App2Client=7q8r9s0t1u2v3w4x5y6z7a8b9c\"\n"
+            "'MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5'x\n"
+            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5\\n\n",
+            "MockApi__App1Client=<elided>;\n"
+            "(MockApi__App1Client=<elided>)\n"
+            "[MockApi__App1Client=<elided>]\n"
+            "{MockApi__App1Client=<elided>}\n"
+            "<MockApi__App1Client=<elided>>\n"
+            "\"MockApi__App1Client=<elided>\",\"MockApi__App2Client=<elided>\"\n"
+            "'MockApi__App1Client=<elided>'x\n"
+            "MockApi__App1Client=<elided>\\n\n",
+        )
+
     def test_another_names_value_and_a_task_id_are_kept(self) -> None:
         # Red when NAMED_CLIENT_IDS takes any MockApi__ name, and when CLIENT_ID_MEMBER need not end
         # where the value does.
