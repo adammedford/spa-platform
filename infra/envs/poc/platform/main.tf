@@ -77,9 +77,10 @@ locals {
   # https://github.com/hashicorp/terraform/blob/v1.11.0/internal/builtin/providers/terraform/data_source_state.go#L162-L168
   app_clients = try(data.terraform_remote_state.apps.outputs.clients, {})
 
-  # The two the mock API admits on every route, one per listener. The clients it admits on /pad
-  # alone are mock_api_fragment_clients, below (#1663, #1932). Named here rather than inline in the
-  # module call so that the selection itself is something a test can read.
+  # The two the mock API admits on every route, one per listener. The clients it admits on /pad of
+  # both listeners are mock_api_fragment_clients, below (#1663, #1932); app 1 or app 2 is in both
+  # lists while it has fragments. Named here rather than inline in the module call so that the
+  # selection itself is something a test can read.
   mock_api_clients = {
     app1 = try(local.app_clients["app1"].clientId, "")
     app2 = try(local.app_clients["app2"].clientId, "")
