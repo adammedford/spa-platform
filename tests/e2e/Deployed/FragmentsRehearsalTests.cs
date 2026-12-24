@@ -89,11 +89,13 @@ public sealed class FragmentsRehearsalTests
         // Mutation: dropping the Cookie header in FragmentsDriver.ReadAsync, as before #1937, gets 401 for the winner's URL
         // until the polls run out; activating the winner again in the restore of PublishRaceDrive.ServeWinnerAsync leaves
         // it live and fails the comparison with the release before; naming the sign-in's step in PublishRaceDrive.RunAsync
-        // with cookies.Reveal(), or writing that to the evidence directory in FragmentsDriver.ReadAsync, prints a cookie.
+        // with cookies.Reveal(), or writing that to the evidence directory in FragmentsDriver.ReadAsync, leaves a cookie behind;
+        // marking the sign-in "api" in CellSessions.SignInAsync finds no line for its step.
         await using Rehearsal rehearsal = await Rehearsal.StartAsync(fresh: TimeSpan.FromMinutes(4));
         rehearsal.SetSeams();
         await using FragmentsDriver driver = await FragmentsDriver.StartAsync();
         string before = rehearsal.LiveRelease();
+        Step control = await driver.ControlAsync(Ct);
 
         Driven<PublishRaceRecord> driven = await driver.PublishRaceAsync(Ct);
         await rehearsal.AssertNoCookieKeptAsync(driven, Ct);
@@ -104,6 +106,7 @@ public sealed class FragmentsRehearsalTests
         RowResult judged = FragmentsObserver.PublishRaces(driven.Record);
         Assert.True(judged.Verdict == Verdict.Passed, judged.Message);
         Assert.Equal(PublishRaceDrive.SignInStep, Assert.Single(driven.Steps).Name);
+        AssertOnTheOneTask(await rehearsal.CaptureAsync(control, driven.Steps), [control, .. driven.Steps]);
 
         // The gateway served the winner, so it was live between the two.
         string[] activated = [.. rehearsal.SpactlRuns.Where(run => run is ["fragment", "activate", ..]).Select(run => run[4])];
