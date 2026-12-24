@@ -216,8 +216,10 @@ a listed infrastructure lever, announce none. Record each result below alongside
   ran. Join E6 before E9, whatever its verdict. Post E6 once with both timestamps, elapsed time,
   prompt-free first half and prompted second half. Report any overrun.
 - **E7, row 7** — `G9_O9_header_limits_are_recorded_against_the_merged_csp_at_the_cap`.
-  Require five live fragments and the mock API ids from E1. Record merged CSP size, ALB,
-  Kestrel and each browser limit. A /pad client_not_admitted is missing evidence.
+  Require five live fragments and the mock API ids from E1. Record merged CSP size, the ALB
+  limit and each browser limit. Record no Kestrel limit: the cell cannot measure one. In its
+  place record the local test the row names and the header size that test sends, which must be
+  at least the ALB's figure. A /pad client_not_admitted is missing evidence.
 - **E8, row 8** — `G9_O12_the_entry_module_imports_and_its_relative_chunk_resolves`.
   Record entry.js load and relative assets chunk resolution in Chromium.
 - **E9, row 9** — first `G9_O13_the_chain_completes_and_each_step_s_fetch_metadata_is_recorded`,
