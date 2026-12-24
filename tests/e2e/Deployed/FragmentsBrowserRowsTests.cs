@@ -25,8 +25,9 @@ public sealed class FragmentsBrowserRowsTests
 
     private static Hop Provider(int status, string path) => new(status, path, true, "cross-site", "navigate", "document");
 
-    /// <summary>A sign-in at N as the cell answers it: the provider's form when <paramref name="prompt"/>, each fragment's hop, then the chain's last step to returnUrl.</summary>
-    private static Navigation SignIn(int n, bool prompt)
+    /// <summary>A sign-in at N as the cell answers it: the provider's form when <paramref name="prompt"/>, each fragment's hop, then the chain's last step to returnUrl, in a browser
+    /// that follows <paramref name="limit"/> redirects and, with <paramref name="recordsUnfollowed"/>, reports the one after them that it does not follow.</summary>
+    private static Navigation SignIn(int n, bool prompt, int limit = FragmentsObserverTests.FetchRedirectLimit, bool recordsUnfollowed = false)
     {
         List<Hop> hops = [App(302, "/bff/login"), Provider(302, "/oauth2/authorize")];
         if (prompt)
@@ -47,10 +48,10 @@ public sealed class FragmentsBrowserRowsTests
 
         hops.Add(App(200, "/"));
         int redirects = 0;
-        int cut = hops.FindIndex(hop => (redirects = hop.IsRedirect ? redirects + 1 : 0) > FragmentsObserver.FetchRedirectLimit);
+        int cut = hops.FindIndex(hop => (redirects = hop.IsRedirect ? redirects + 1 : 0) > limit);
 
-        // A browser stops past the Fetch standard's limit with a network error, so the navigation lands nowhere.
-        return cut >= 0 ? new Navigation(hops[..cut], null, prompt) : new Navigation(hops, "/", prompt);
+        // A browser stops past its limit with a network error, so the navigation lands nowhere.
+        return cut >= 0 ? new Navigation(hops[..(recordsUnfollowed ? cut + 1 : cut)], null, prompt) : new Navigation(hops, "/", prompt);
     }
 
     /// <summary>An engine whose pages answer from the shell's N, the managed-login session each page holds, and the probe's chain.</summary>
@@ -59,6 +60,9 @@ public sealed class FragmentsBrowserRowsTests
         public string Name => name;
 
         public int Limit => limit;
+
+        /// <summary>Whether a navigation's hops hold the redirect past <see cref="Limit"/>, received and not followed, as Firefox's did at N = 6 (#1011 row 1).</summary>
+        public bool RecordsUnfollowed { get; init; }
 
         public int N => n();
 
@@ -95,7 +99,7 @@ public sealed class FragmentsBrowserRowsTests
                     return Task.FromResult(new Navigation([App(302, "/bff/login"), Provider(200, "/login")], null, true));
                 }
 
-                Navigation signIn = SignIn(engine.N, !providerSession);
+                Navigation signIn = SignIn(engine.N, !providerSession, engine.Limit, engine.RecordsUnfollowed);
                 providerSession = true;
                 return Task.FromResult(signIn);
             }
@@ -133,6 +137,19 @@ public sealed class FragmentsBrowserRowsTests
         Assert.All(hops, hop => Assert.Equal(3, Assert.Single(hop).Count));
         Assert.Equal([new ChainStep("cross-site", "navigate", "document"), new ChainStep("cross-site", "navigate", "document")], FragmentsNavigations.ChainSteps(SignIn(2, prompt: false)));
         Assert.Empty(FragmentsNavigations.ChainHops(SignIn(0, prompt: false)));
+    }
+
+    [Fact]
+    public void A_304_is_no_redirect_and_each_status_that_sends_the_browser_on_is_one()
+    {
+        // Mutation: taking every status from 300 to 399 as a redirect in Hop.IsRedirect, as before #1933, counts the 304
+        // Firefox recorded for / at N = 0 (#1011 row 1) and fails the first assertion. Dropping any one of the five
+        // statuses fails the second.
+        Navigation revalidated = new([App(302, "/bff/login"), Provider(302, "/oauth2/authorize"), App(302, "/signin-oidc"), App(304, "/")], "/", false);
+        Assert.Equal(3, Assert.Single(revalidated.Runs).Count);
+
+        Navigation five = new([App(301, "/a"), App(302, "/b"), App(303, "/c"), App(307, "/d"), App(308, "/e"), App(200, "/")], "/", false);
+        Assert.Equal(5, Assert.Single(five.Runs).Count);
     }
 
     [Fact]
@@ -260,7 +277,7 @@ public sealed class FragmentsBrowserRowsTests
         // started at 2, and fails the first assertion.
         Spactl spactl = new();
         O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
-        Scripted[] engines = [new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20), new("webkit", () => spactl.Live, 20)];
+        Scripted[] engines = [new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20) { RecordsUnfollowed = true }, new("webkit", () => spactl.Live, 20)];
         FragmentsBrowserRows rows = new(new Engines(engines, []), Shell) { Delay = (_, _) => Task.CompletedTask };
 
         RedirectRecord record = await rows.RedirectsAsync(lever, Ct);
@@ -274,6 +291,11 @@ public sealed class FragmentsBrowserRowsTests
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
         Assert.Equal(new BoundaryProbe(19, 20), record.Engines.Single(each => each.Engine == "chromium").Probe);
         Assert.Contains("the cap is 5", result.Message, StringComparison.Ordinal);
+
+        // Firefox's record holds the redirect it did not follow. Mutation: judging a run against 20 in
+        // FragmentsObserver.Redirects, as before #1933, fails the verdict above.
+        RedirectRun six = record.Engines.Single(each => each.Engine == "firefox").Runs.Single(run => run.N == 6);
+        Assert.Equal((21, false), (Assert.Single(six.Uninterrupted!).Count, six.ReachedReturnUrl));
     }
 
     [Fact]

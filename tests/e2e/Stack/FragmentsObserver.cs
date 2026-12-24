@@ -12,7 +12,7 @@ namespace Gateway.E2ETests.Stack;
 public sealed record Redirect(int Status, string Path);
 
 /// <summary>
-/// One value of N in one engine (#1005 O1), each run being the redirects the browser followed: the uninterrupted sign-in with Cognito's managed-login
+/// One value of N in one engine (#1005 O1), each run being the redirects the browser received, the last of which it may not have followed: the uninterrupted sign-in with Cognito's managed-login
 /// session live, the interactive sign-in, each chain hop, each as runs of redirects split wherever a
 /// page interrupted them, and whether the navigation ended on <c>returnUrl</c>.
 /// </summary>
@@ -182,13 +182,6 @@ public static partial class FragmentsObserver
     /// <summary>O1's N, 0 to 6 (#961 R2: six fragments for O1).</summary>
     public const int MaxN = 6;
 
-    /// <summary>
-    /// The Fetch standard's redirect limit: a request whose redirect count exceeds 20 is a network error
-    /// (https://fetch.spec.whatwg.org/#http-redirect-fetch, step 6), so no navigation that completed
-    /// followed a longer run.
-    /// </summary>
-    public const int FetchRedirectLimit = 20;
-
     /// <summary>O2's due token sets: the shell's and five fragments' (#1005 O2, "1 + 5").</summary>
     public const int DueSets = 6;
 
@@ -241,7 +234,7 @@ public static partial class FragmentsObserver
     /// </summary>
     public static string? RuleOf(string refusalCase) => refusalCase == Replayed ? null : RuleIds.AuthChain;
 
-    /// <summary>O1 (record): every engine with its version, every N with its runs and hops, each engine's probe, and the cap.</summary>
+    /// <summary>O1 (record): every engine with its version, every N with its runs and hops, each run held to that engine's own probe, and the cap.</summary>
     public static RowResult Redirects(RedirectRecord record)
     {
         List<string> seen = [];
@@ -275,7 +268,10 @@ public static partial class FragmentsObserver
                     continue;
                 }
 
-                if (run.Hops is null || run.Hops.Count != n)
+                // A navigation the engine stopped at its own limit ends short of its last hops: Chromium, which follows 19,
+                // recorded five at N = 6 (#1011 row 1). Any other run with fewer hops than N lost them.
+                bool stoppedAtLimit = !run.ReachedReturnUrl.Value && found.Probe is { } limit && Longest(run.Uninterrupted) >= limit.Followed;
+                if (run.Hops is null || run.Hops.Count > n || (run.Hops.Count < n && !stoppedAtLimit))
                 {
                     missing.Add($"{engine} at N={n} records {run.Hops?.Count.ToString(CultureInfo.InvariantCulture) ?? "no"} hop counts of {n}");
                     continue;
@@ -288,11 +284,21 @@ public static partial class FragmentsObserver
                 }
 
                 int longest = new[] { Longest(run.Uninterrupted), Longest(run.Interactive) }.Concat(run.Hops.Select(Longest)).Max();
-                // A run is the redirects the browser followed; it stops with a network error past the
-                // limit, so a longer run is a record no browser made.
-                if (longest > FetchRedirectLimit)
+                // A run is the redirects the browser received. An engine may report the one it received and did not follow, as
+                // Firefox did at N = 6 (#1011 row 1), so a run is held to that engine's own probe: longer than the length the
+                // probe stopped at is a record the engine did not make, and that length exactly fits only a navigation that
+                // did not finish. With no probe there is nothing to hold it to, and the row is not proved (#1933).
+                if (found.Probe is { StoppedAt: int stoppedAt })
                 {
-                    return RowResult.Failed($"{engine} at N={n} recorded a redirect run of {longest}, past the Fetch standard's {FetchRedirectLimit}, at which a browser stops with a network error", seen);
+                    if (longest > stoppedAt)
+                    {
+                        return RowResult.Failed($"{engine} at N={n} recorded a redirect run of {longest}, longer than the {stoppedAt} at which its own probe stopped", seen);
+                    }
+
+                    if (run.ReachedReturnUrl.Value && Longest(run.Uninterrupted) == stoppedAt)
+                    {
+                        return RowResult.Failed($"{engine} at N={n} reached returnUrl over a redirect run of {stoppedAt}, the length at which its own probe stopped", seen);
+                    }
                 }
 
                 seen.Add($"{engine} {found.Version} N={n}: uninterrupted {Longest(run.Uninterrupted)}, interactive {Longest(run.Interactive)}, hops [{string.Join(", ", run.Hops.Select(Longest))}], returnUrl {(run.ReachedReturnUrl.Value ? "reached" : "not reached")}");
