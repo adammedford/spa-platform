@@ -547,12 +547,29 @@ class RuleEightClientIdsInJson(InBothModes):
             r'"{\\\"value\\\": \\\"<elided>, <elided>\\\"}"' "\n",
         )
 
+    def test_an_escape_inside_a_json_member_does_not_end_it(self) -> None:
+        # Red when JSON_CLIENT_IDS' value may hold no escape, which leaves the id after one; when
+        # CLIENT_ID_MEMBER may not end at an escape; and, by its last line, a member inside a member's
+        # string, when a value may hold an escaped quote, which hides the inner member.
+        self.assertRedactsInBothModes(
+            r'{"value": "a\nb, 7q8r9s0t1u2v3w4x5y6z7a8b9c"}' "\n"
+            r'{"value": "a\nb,3n4b5c6d7e8f9g0h1i2j3k4l5\n"}' "\n"
+            r'"[{\"value\":\"a\\nb,3n4b5c6d7e8f9g0h1i2j3k4l5\\n\"}]"' "\n"
+            r'{"value": "{\n\"value\":\"3n4b5c6d7e8f9g0h1i2j3k4l5\"}"}' "\n",
+            r'{"value": "a\nb, <elided>"}' "\n"
+            r'{"value": "a\nb,<elided>\n"}' "\n"
+            r'"[{\"value\":\"a\\nb,<elided>\\n\"}]"' "\n"
+            r'{"value": "{\n\"value\":\"<elided>\"}"}' "\n",
+        )
+
     def test_other_json_members_and_other_values_are_kept(self) -> None:
         # Red when JSON_CLIENT_IDS' key list takes `name`, when its opening quote is optional (which
-        # reads `app-id` as `id`), and when CLIENT_ID_MEMBER need not end where the member does.
+        # reads `app-id` as `id`), and when CLIENT_ID_MEMBER need not end where the member does; its
+        # last line, such a member in an attribute's string, when a member may end at an escaped quote.
         text = ('{"name": "3n4b5c6d7e8f9g0h1i2j3k4l5"}\n'
                 '{"app-id": "3n4b5c6d7e8f9g0h1i2j3k4l5"}\n'
-                '{"value": "4f1c12ab567890cda9d8e4abcdefabcd", "id": "spa-platform-poc"}\n')
+                '{"value": "4f1c12ab567890cda9d8e4abcdefabcd", "id": "spa-platform-poc"}\n'
+                r'  - value = "{\"name\":\"3n4b5c6d7e8f9g0h1i2j3k4l5\"}"' "\n")
         self.assertRedactsInBothModes(text, text)
 
 
@@ -627,7 +644,7 @@ class RuleEightClientIdsAfterAName(InBothModes):
             "<MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5>\n"
             "\"MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5\",\"MockApi__App2Client=7q8r9s0t1u2v3w4x5y6z7a8b9c\"\n"
             "'MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5'x\n"
-            "MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5\\n\n",
+            "\\\"MockApi__App1Client=3n4b5c6d7e8f9g0h1i2j3k4l5\\\"\n",
             "MockApi__App1Client=<elided>;\n"
             "(MockApi__App1Client=<elided>)\n"
             "[MockApi__App1Client=<elided>]\n"
@@ -635,7 +652,7 @@ class RuleEightClientIdsAfterAName(InBothModes):
             "<MockApi__App1Client=<elided>>\n"
             "\"MockApi__App1Client=<elided>\",\"MockApi__App2Client=<elided>\"\n"
             "'MockApi__App1Client=<elided>'x\n"
-            "MockApi__App1Client=<elided>\\n\n",
+            "\\\"MockApi__App1Client=<elided>\\\"\n",
         )
 
     def test_another_names_value_and_a_task_id_are_kept(self) -> None:

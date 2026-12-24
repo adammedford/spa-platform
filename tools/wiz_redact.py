@@ -167,8 +167,8 @@ HCL_CLIENT_ID = re.compile(r"((?<![\w-])\"?clientId\"?\s*=\s*\")[^\"\n]*(\")")
 
 # The cell's client ids by their shape, alone or as members of a comma-separated list, inside a value
 # that one of the patterns below found by its name (#1950). A member must match whole, up to its comma,
-# its quote or the value's end, so a 32-character task id is kept.
-CLIENT_ID_MEMBER = re.compile(r"((?:\A|(?<=[\",])) *)[a-z0-9]{25,26}(?=[\",]|\Z)")
+# its quote, an escape that is no quote's or the value's end, so a 32-character task id is kept.
+CLIENT_ID_MEMBER = re.compile(r"((?:\A|(?<=[\",])) *)[a-z0-9]{25,26}(?=[\",]|\\+[^\"\\]|\Z)")
 # The names the mock API's containers give a client id or a list of them (infra/envs/poc/platform).
 MOCK_API_CLIENTS = r"MockApi__(?:App1Client|App2Client|FragmentClients)"
 # A named attribute's value, with the right side of a plan's `->`.
@@ -178,8 +178,11 @@ HCL_CLIENT_IDS = re.compile(
     rf"(?P<value>(?:{HCL_STRING}|null)(?:[ \t]*->[ \t]*{HCL_STRING})?)"
 )
 # The JSON member of those names. Inside an escaped string each quote carries its backslashes, the
-# same number at each of the member's quotes.
-JSON_CLIENT_IDS = re.compile(r"((\\*\")(?:client_id|id|value)\2\s*:\s*\2)(?P<value>[^\"\\\n]*)")
+# same number at each of the member's quotes. A value runs over an escape such as `\n`, and ends at any
+# quote, an escaped one too, since a member of a string held in this one may start there.
+JSON_CLIENT_IDS = re.compile(
+    r"((\\*\")(?:client_id|id|value)\2\s*:\s*\2)(?P<value>(?:[^\"\\\n]|\\+[^\"\\\n])*)"
+)
 # The value after one of the mock API's names, as an environment assignment or the CLI's text output
 # prints it. It has no closing quote to run to, so it ends at whitespace that follows no comma, at a
 # quote, a backtick or a closing bracket, less a sentence's full stop, and before another of the names.
