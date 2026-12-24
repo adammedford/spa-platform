@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Gateway.E2ETests.Stack;
 using Gateway.TestHarness;
 
@@ -16,7 +15,7 @@ public sealed class FallbackRoundsTests
     [Fact]
     public async Task Every_fallback_of_every_round_returns_to_the_shell_with_a_fragment_write_in_the_gateways_log()
     {
-        // Mutation: navigating to /bff/login without the fragment in BrowserOverlap.FallbackAsync writes no fragment set in
+        // Mutation: navigating to /bff/login without the fragment in BrowserOverlap.NavigateAsync writes no fragment set in
         // a fallback and fails the write's assertion; to a returnUrl other than / it never ends on the shell.
         string[] fragments = [.. GatewayHarnessOptions.ShellFragmentIds.Take(5)];
         await using LocalStack stack = await LocalStack.StartAsync(GatewayHarnessOptions.Shell(fragments.Length));
