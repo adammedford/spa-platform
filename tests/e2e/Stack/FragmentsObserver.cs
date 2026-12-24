@@ -107,8 +107,12 @@ public sealed record FallbackRecord(DateTimeOffset? SignedInAt, FallbackHalf? In
 
 public sealed record BrowserHeaderLimit(string UserAgent, int? LargestAcceptedBytes);
 
-/// <summary>O9 (#961 O9): the merged CSP's size at the cap, and the largest response header each layer accepted.</summary>
-public sealed record HeaderLimitRecord(int? Cap, int? MergedCspBytes, int? AlbLargestAcceptedBytes, int? KestrelLargestAcceptedBytes, IReadOnlyList<BrowserHeaderLimit> Browsers)
+/// <summary>
+/// O9 (#961 O9): the merged CSP's size at the cap, the largest response header the ALB and each browser
+/// accepted, and for the gateway's own host, which no request on the cell reaches but through the ALB, the
+/// local test the row cites and the header size that test sends (#1947, decided on #1934).
+/// </summary>
+public sealed record HeaderLimitRecord(int? Cap, int? MergedCspBytes, int? AlbLargestAcceptedBytes, string? CitedTest, int? CitedTestBytes, IReadOnlyList<BrowserHeaderLimit> Browsers)
 {
     /// <summary>
     /// What the drive saw beside the figures (#1530): each search's boundary and the hop that refused past
@@ -606,7 +610,12 @@ public static partial class FragmentsObserver
         return RowResult.Passed("the fallback was page-less inside the hour and prompted after it", seen);
     }
 
-    /// <summary>O9 (record): the merged CSP's size at the cap, and the ALB's, Kestrel's and every named browser's largest accepted header.</summary>
+    /// <summary>
+    /// O9 (record): the merged CSP's size at the cap, the ALB's and every named browser's largest accepted header,
+    /// and the local test cited for the gateway's own host. The citation proves nothing past the size that test
+    /// sends, so an ALB figure above it is not proved (#1947; the decision on #1934 asks for a header at least as
+    /// large as the ALB accepts).
+    /// </summary>
     public static RowResult HeaderLimits(HeaderLimitRecord record, IReadOnlyList<string> userAgents)
     {
         List<string> seen = [.. record.Lines];
@@ -626,9 +635,14 @@ public static partial class FragmentsObserver
             missing.Add("the ALB's limit");
         }
 
-        if (record.KestrelLargestAcceptedBytes is null)
+        if (record.CitedTest is null)
         {
-            missing.Add("Kestrel's limit");
+            missing.Add("the cited local test");
+        }
+
+        if (record.CitedTestBytes is null)
+        {
+            missing.Add("the size the cited local test sends");
         }
 
         if (userAgents.Count == 0)
@@ -642,7 +656,12 @@ public static partial class FragmentsObserver
             return RowResult.NotProved("O9's header record is incomplete, missing " + string.Join("; ", missing), seen);
         }
 
-        seen.Add($"merged CSP at the cap N={record.Cap}: {record.MergedCspBytes} bytes; ALB {record.AlbLargestAcceptedBytes}; Kestrel {record.KestrelLargestAcceptedBytes}; "
+        if (record.AlbLargestAcceptedBytes > record.CitedTestBytes)
+        {
+            return RowResult.NotProved($"the ALB accepted {record.AlbLargestAcceptedBytes} bytes, more than the {record.CitedTestBytes} bytes {record.CitedTest} sends, so the citation does not reach the ALB's limit", seen);
+        }
+
+        seen.Add($"merged CSP at the cap N={record.Cap}: {record.MergedCspBytes} bytes; ALB {record.AlbLargestAcceptedBytes}; {record.CitedTest} sends {record.CitedTestBytes} bytes; "
             + string.Join("; ", userAgents.Select(agent => $"{agent} {record.Browsers.First(each => each.UserAgent == agent).LargestAcceptedBytes}")));
         return RowResult.Passed("O9 recorded", seen);
     }
