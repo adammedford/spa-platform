@@ -100,8 +100,7 @@ internal sealed partial class AccessTokenSource(
     internal static readonly TimeSpan RefreshBeforeExpiry = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// How many versioned replaces a refresh's write makes at most, the first included (#995 -> "Writes
-    /// after a lost versioned replace").
+    /// A fragment removal keeps #995's three attempts. For a refresh this is the floor (#1967).
     /// </summary>
     internal const int WriteAttempts = 3;
 
@@ -527,7 +526,7 @@ internal sealed partial class AccessTokenSource(
     /// token this refresh presented. Otherwise the refresh is superseded and drops its tokens, answering
     /// the winner's token when it is fresh, else <see cref="AccessTokenResult.FragmentLoginRequired"/>
     /// for a fragment and <see cref="AccessTokenResult.ProviderUnavailable"/> for the shell.</item>
-    /// <item>At most <see cref="WriteAttempts"/> attempts, each started only if its store calls fit before
+    /// <item>Each attempt starts only if its store calls fit before
     /// the write deadline, <see cref="AccessTokenSourceOptions.WriteDeadline"/> after
     /// <paramref name="writeFrom"/>: one <c>StoreDeadline</c> for the first, the replace the lease budget
     /// reserves, and two for each re-apply, its replace and the re-read before it. Out of attempts, the
@@ -543,13 +542,15 @@ internal sealed partial class AccessTokenSource(
     {
         string access = token.AccessToken.ToString();
         SessionRecord current = record;
+        // Allow every other set to win once before this one in a burst of refreshes (#1967).
+        int limit = Math.Max(WriteAttempts, refresh.App.Fragments.Length + 1);
         int attempts = 0;
         try
         {
             while (true)
             {
                 TimeSpan needed = attempts == 0 ? options.StoreDeadline : options.StoreDeadline * 2;
-                if (attempts >= WriteAttempts || clock.GetElapsedTime(writeFrom) + needed > options.WriteDeadline)
+                if (attempts >= limit || clock.GetElapsedTime(writeFrom) + needed > options.WriteDeadline)
                 {
                     LogWrite(refresh, "exhausted", attempts);
                     LogWriteExhausted(refresh, attempts);

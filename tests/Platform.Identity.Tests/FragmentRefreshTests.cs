@@ -292,17 +292,18 @@ public sealed class FragmentRefreshTests
     {
         // The W3 invalid_grant row: "same 401 if removal exhausted". Every removal replace loses to a writer
         // that keeps the presented token, so after three attempts the set is still there, the call answers
-        // fragment_login_required, and the line counts three replaces. Mutation: answer an exhausted removal
-        // as a provider outage (503); this fails (1 test red).
+        // fragment_login_required, and the line counts three replaces. Mutation: give removal the
+        // refresh limit (#1967). With three fragments the line counts four instead.
+        AppDefinition shell = FragmentChainTests.Shell(Orders, Billing, TestApps.Fragment("third", "shell"));
         CapturedLog logs = new();
         ScriptedSessionStore store = new(new InMemorySessionStore());
         await using IdentityGateway gateway = await IdentityGateway.StartAsync(
-            [Shell], s => s.AddSingleton(logs.Provider), sessions: new RecordingSessionStore(store));
-        (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, lifetimeOf: OnlyDue(Orders));
+            [shell], s => s.AddSingleton(logs.Provider), sessions: new RecordingSessionStore(store));
+        (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, shell, lifetimeOf: OnlyDue(Orders));
         gateway.Idp.RevokeAllForClient(Orders.OAuth.ClientId);
         store.BeforeReplace = (k, _) => store.BumpAsync(k);
 
-        IdentityGateway.Answer orders = await TokenAsync(gateway, jar, Orders);
+        IdentityGateway.Answer orders = await TokenAsync(gateway, jar, Orders, shell);
 
         Assert.Equal((401, "fragment_login_required"), (orders.Status, orders.Body));
         Assert.NotEmpty(FragmentItems(await PropertiesAsync(store, key), "orders"));
