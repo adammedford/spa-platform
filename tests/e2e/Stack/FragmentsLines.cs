@@ -23,6 +23,9 @@ public static partial class FragmentsLines
 
     public const string Exhausted = "exhausted";
 
+    /// <summary>The writer of a fallback's callback write; a sign-in chain's is <c>chain</c>.</summary>
+    public const string Fallback = "fallback";
+
     /// <summary>
     /// One refresh write's counts: its versioned replaces, the conflicts among them (every replace but a
     /// final <c>written</c> one lost to another writer, or found the record gone), and whether its budget ran
