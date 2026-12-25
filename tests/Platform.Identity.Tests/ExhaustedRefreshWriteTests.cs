@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Platform.Abstractions;
 using Platform.Testing;
 using TestIdp;
@@ -94,14 +95,11 @@ public sealed class ExhaustedRefreshWriteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task With_every_other_set_landing_one_write_a_refresh_of_six_due_sets_runs_out_after_three(bool ofFragment)
+    public async Task With_every_other_set_landing_one_write_a_refresh_of_six_due_sets_lands_on_attempt_six(bool ofFragment)
     {
         // Two gateways over one store, and a shell with five fragments whose six sets are all due. Before
         // each replace of the set under test on A, a different one of the other five refreshes on B and lands.
-        // All five are on offer, one write each, so what stops the write after 3 is the gateway's limit.
-        // This pins today's limit, AccessTokenSource.WriteAttempts, and what it costs: the record keeps the
-        // set's rotated-out refresh token. A fix changes this test. Mutation: WriteAttempts = 6, one more
-        // than the other sets; the sixth replace lands, and this fails (both rows red).
+        // Mutation: keep the three-attempt cap from #995. Both rows exhaust before the sixth replace (#1967).
         FragmentDefinition[] fragments = [.. Enumerable.Range(1, 5).Select(i => TestApps.Fragment("frag" + i, "shell"))];
         AppDefinition shell = FragmentChainTests.Shell(fragments);
         FragmentDefinition? set = ofFragment ? fragments[0] : null;
@@ -128,26 +126,53 @@ public sealed class ExhaustedRefreshWriteTests
 
         IdentityGateway.Answer answer = await FragmentRefreshTests.TokenAsync(a, jar, set, shell);
 
-        AssertExhausted(logs, set, attempts: 3);
+        CapturedLine write = Assert.Single(logs.Named<AccessTokenSource>(ofFragment ? "FragmentRefreshWrite" : "RefreshWrite"));
+        Assert.Equal(("written", 6), (write.Field("Outcome"), write.Field("StoreAttempts")));
         string client = set?.OAuth.ClientId ?? shell.OAuth.ClientId;
         TokenGrant grant = Assert.Single(a.Idp.RefreshGrants, g => g.ClientId == client);
         Assert.Equal((200, grant.AccessToken), (answer.Status, answer.Body));
         SessionRecord record = Assert.IsType<SessionRecord>(await store.GetAsync(key, Ct));
         AuthenticationProperties held = Held.Properties(record);
-        Assert.Equal(Token(before, set, "refresh_token"), Token(held, set, "refresh_token"));
-        Assert.Equal(grant.RefreshTokenUsed, Token(held, set, "refresh_token"));
-        Assert.True(a.Idp.RefreshGrants.All(g => g.Ok));
+        Assert.Equal(grant.RefreshTokenUsed, Token(before, set, "refresh_token"));
+        Assert.NotEqual(grant.RefreshTokenUsed, grant.RefreshTokenIssued);
+        Assert.Equal(grant.RefreshTokenIssued, Token(held, set, "refresh_token"));
 
-        // Each of the three landed its own set's write, one version each; the last two were never reached.
-        Assert.Equal(signedIn.Version + 3, record.Version);
-        Assert.Equal(3, landed.Count);
+        Assert.Equal(signedIn.Version + 6, record.Version);
+        Assert.Equal(5, landed.Count);
         for (int i = 0; i < others.Length; i++)
         {
-            string? expected = i < 3 ? landed[i].Body : Token(before, others[i], "access_token");
-            Assert.Equal(expected, Token(held, others[i], "access_token"));
+            Assert.Equal(landed[i].Body, Token(held, others[i], "access_token"));
         }
 
         Assert.All(landed, l => Assert.Equal(200, l.Status));
+    }
+
+    [Theory]
+    [InlineData(0, 3)]
+    [InlineData(5, 6)]
+    public async Task A_shell_that_loses_every_replace_warns_and_answers_its_own_token(int fragmentCount, int attempts)
+    {
+        // #1967: a competing writer leaves the presented token in place throughout. Mutation: allow
+        // one extra replace beyond the refresh limit. Both rows count one too many.
+        AppDefinition shell = FragmentChainTests.Shell(
+            [.. Enumerable.Range(1, fragmentCount).Select(i => TestApps.Fragment("frag" + i, "shell"))]);
+        CapturedLog logs = new();
+        ScriptedSessionStore store = new(new InMemorySessionStore());
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [shell], s => s.AddSingleton(logs.Provider), sessions: new RecordingSessionStore(store));
+        (Dictionary<string, string> jar, string key) = await FragmentRefreshTests.SignInAsync(gateway, shell, FragmentRefreshTests.AllDue);
+        int signIn = store.Replaces;
+        store.BeforeReplace = (k, _) => store.BumpAsync(k);
+
+        IdentityGateway.Answer answer = await FragmentRefreshTests.TokenAsync(gateway, jar, shell: shell);
+
+        TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
+        Assert.Equal((200, grant.AccessToken), (answer.Status, answer.Body));
+        Assert.Equal(signIn + attempts, store.Replaces);
+        AssertExhausted(logs, null, attempts);
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("WriteExhausted"));
+        Assert.Equal((LogLevel.Warning, attempts), (warning.Level, warning.Field("StoreAttempts")));
+        Assert.Equal(grant.RefreshTokenUsed, (await FragmentRefreshTests.PropertiesAsync(store, key)).GetTokenValue("refresh_token"));
     }
 
     private static string? Token(AuthenticationProperties properties, FragmentDefinition? set, string name) =>
