@@ -250,7 +250,8 @@ public sealed partial class FragmentsWorkloadsTests
     [Fact]
     public async Task O2s_record_counts_the_callback_writes_that_ended_exhausted_and_the_row_calls_MergeBudget_a_lower_bound()
     {
-        // Mutation: counting writes of three attempts, whatever their outcome, in FragmentsWorkloads.WithWrites gives 3 here;
+        // Mutation: deciding confirmation from all flags lets the drive's callback warnings veto the refreshes.
+        // Counting writes of three attempts, whatever their outcome, in FragmentsWorkloads.WithWrites gives 3 here;
         // leaving ExhaustedWrites out of it gives 0. Each fails the count.
         (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
         GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(
@@ -258,8 +259,12 @@ public sealed partial class FragmentsWorkloadsTests
 
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, capture);
 
+        RowResult result = FragmentsObserver.Contention(steps, written);
+
         Assert.Equal(2, written.Callbacks!.ExhaustedWrites);
-        Assert.Contains("flag: 2 callback write(s) ended exhausted: MergeBudget 4 is a lower bound", FragmentsObserver.Contention(steps, written).Observations);
+        Assert.Contains("2 flag(s); the gates and leases are confirmed; MergeBudget 4", result.Reason, StringComparison.Ordinal);
+        Assert.Contains("flag: the callback bound of 35 s cannot hold MergeBudget 4: a revision to #961 is required", result.Observations);
+        Assert.Contains("flag: 2 callback write(s) ended exhausted: MergeBudget 4 is a lower bound", result.Observations);
     }
 
     [Fact]

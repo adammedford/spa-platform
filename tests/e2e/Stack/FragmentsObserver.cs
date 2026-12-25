@@ -377,6 +377,7 @@ public static partial class FragmentsObserver
     {
         List<string> seen = [];
         List<string> flags = [];
+        bool gatesConfirmed = true;
         foreach (int tasks in new[] { 1, 2 })
         {
             LatencySample? sample = record.Topologies.FirstOrDefault(each => each.Tasks == tasks && each.DueSets == DueSets);
@@ -401,6 +402,7 @@ public static partial class FragmentsObserver
             seen.Add($"{tasks} task(s): p95 {P95(sample.LatenciesMs).ToString("0.#", CultureInfo.InvariantCulture)} ms over {declared}; CAS conflicts {sample.Writes.Sum(write => write.CasConflicts)}; attempts per write max {sample.Writes.Max(write => write.Attempts)}; write deadline {WriteDeadline.TotalSeconds} s missed {misses}; budgets exhausted {exhausted}");
             if (misses > 0 || exhausted > 0)
             {
+                gatesConfirmed = false;
                 flags.Add($"{tasks} task(s): {misses} refresh(es) past the write deadline, {exhausted} budget(s) exhausted");
             }
         }
@@ -440,10 +442,9 @@ public static partial class FragmentsObserver
         }
 
         seen.AddRange(flags.Select(flag => "flag: " + flag));
+        string confirmation = gatesConfirmed ? "confirmed" : "not confirmed";
         return RowResult.Passed(
-            flags.Count == 0
-                ? $"O2 recorded; the gates and leases are confirmed; MergeBudget {mergeBudget}"
-                : $"O2 recorded with {flags.Count} flag(s); the gates and leases are not confirmed by it",
+            $"O2 recorded with {flags.Count} flag(s); the gates and leases are {confirmation}; MergeBudget {mergeBudget}",
             seen);
     }
 

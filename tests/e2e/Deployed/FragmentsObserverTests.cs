@@ -243,26 +243,36 @@ public sealed class FragmentsObserverTests
         AssertNotPassed(result, reason);
     }
 
-    [Theory]
-    [InlineData("past the write deadline")]
-    [InlineData("budget(s) exhausted")]
-    [InlineData("a revision to #961 is required")]
-    public void O2_flags_a_deadline_miss_an_exhausted_budget_and_a_callback_bound_with_no_headroom(string flag)
+    [Fact]
+    public void O2_a_callback_bound_past_the_limit_requires_revision_but_confirms_the_refresh_gates()
     {
-        // Mutation: removing the `flags.Add` of the deadline and budget check, or of the elapsed-bound check, leaves the
-        // record confirming the gates and fails this test.
-        RefreshContention good = GoodContention();
-        RefreshContention flagged = flag switch
-        {
-            "past the write deadline" => good with { Topologies = [good.Topologies[0] with { LatenciesMs = [.. good.Topologies[0].LatenciesMs!.Take(29), 20_001] }, good.Topologies[1]] },
-            "budget(s) exhausted" => good with { Topologies = [good.Topologies[0], good.Topologies[1] with { Writes = [new WriteCount(3, 3, true)] }] },
-            // MergeBudget max(3, 4 + 1) = 5: 25 s for the attempts alone, plus one outer get and 3 s, past 25 s.
-            _ => good with { Callbacks = Overlap([TaskA, TaskB], [4], 1, 3) },
-        };
+        // Mutation: deciding confirmation from all flags lets the callback bound veto the refreshes.
+        RowResult result = FragmentsObserver.Contention([], GoodContention() with { Callbacks = Overlap([TaskA, TaskB], [1, 4], 1, 3) });
 
-        RowResult result = FragmentsObserver.Contention([], flagged);
-        Assert.Contains("not confirmed", result.Reason, StringComparison.Ordinal);
-        Assert.Contains(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal) && line.Contains(flag, StringComparison.Ordinal));
+        Assert.Contains("1 flag(s); the gates and leases are confirmed; MergeBudget 5", result.Reason, StringComparison.Ordinal);
+        Assert.Contains("flag: the callback bound of 33 s cannot hold MergeBudget 5: a revision to #961 is required", result.Observations);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public void O2_a_deadline_miss_or_exhausted_refresh_budget_on_either_topology_withholds_confirmation(int tasks, bool missedDeadline)
+    {
+        // Mutation: always confirming the gates hides either refresh failure on either topology.
+        RefreshContention good = GoodContention();
+        LatencySample[] samples = [.. good.Topologies];
+        LatencySample sample = samples[tasks - 1];
+        samples[tasks - 1] = missedDeadline
+            ? sample with { LatenciesMs = [.. sample.LatenciesMs!.Take(29), 20_001] }
+            : sample with { Writes = [new WriteCount(3, 3, true)] };
+
+        RowResult result = FragmentsObserver.Contention([], good with { Topologies = samples });
+
+        Assert.Contains("1 flag(s); the gates and leases are not confirmed; MergeBudget 3", result.Reason, StringComparison.Ordinal);
+        string counts = missedDeadline ? "1 refresh(es) past the write deadline, 0 budget(s) exhausted" : "0 refresh(es) past the write deadline, 1 budget(s) exhausted";
+        Assert.Contains($"flag: {tasks} task(s): {counts}", result.Observations);
     }
 
     [Fact]
@@ -291,13 +301,15 @@ public sealed class FragmentsObserverTests
     [Fact]
     public void O2_a_callback_write_that_ran_out_of_attempts_makes_MergeBudget_a_lower_bound()
     {
-        // Mutation: removing the `flags.Add` of the exhausted callback writes from FragmentsObserver.Contention leaves
+        // Mutation: deciding confirmation from all flags lets the exhausted callback veto the refreshes.
+        // Removing the `flags.Add` of the exhausted callback writes from FragmentsObserver.Contention leaves
         // MergeBudget 4 standing as if measured. The second record, whose third attempt was written, carries no such flag:
         // flagging on the attempt count instead of the outcome fails it.
         RefreshContention exhausted = GoodContention() with { Callbacks = Overlap([TaskA, TaskB, TaskA], [1, 3, 3], 0, 1) with { ExhaustedWrites = 2 } };
 
         RowResult result = FragmentsObserver.Contention([], exhausted);
 
+        Assert.Contains("1 flag(s); the gates and leases are confirmed; MergeBudget 4", result.Reason, StringComparison.Ordinal);
         string flag = Assert.Single(result.Observations, line => line.StartsWith("flag: ", StringComparison.Ordinal));
         Assert.Contains("2 callback write(s) ended exhausted", flag, StringComparison.Ordinal);
         Assert.Contains("MergeBudget 4 is a lower bound", flag, StringComparison.Ordinal);
