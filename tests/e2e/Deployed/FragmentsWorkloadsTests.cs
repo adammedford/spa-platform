@@ -217,6 +217,36 @@ public sealed partial class FragmentsWorkloadsTests
         Assert.Equal(0, callbacks.ExhaustedWrites);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task O2_sets_MergeBudget_only_when_it_read_one_write_for_each_fallback_it_started(int change)
+    {
+        // The last round's last fallback took three attempts. Missing, its request line is still read, and the
+        // overlap's fallback still shows a conflict on two tasks; the overlap's chain write is there in every case.
+        // Mutation: counting every write, the chain's too, as a fallback's in FragmentsWorkloads.WithWrites fails the
+        // complete case and passes the missing one with MergeBudget 3, as before #1964; leaving the overlap's own
+        // fallback out of the count in FragmentsWorkloads.ContentionAsync does the same.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+        CellLine[] lines = [.. ContentionLines(sessions), .. RoundLines(sessions, i => (i == sessions.Rounds.Count - 1 ? 3 : 1, "written"))];
+        lines = change switch { < 0 => lines[..^1], > 0 => [.. lines, lines[^1]], _ => lines };
+
+        RowResult result = FragmentsObserver.Contention(steps, FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(lines)));
+
+        if (change == 0)
+        {
+            Assert.True(result.Verdict == Verdict.Passed, result.Message);
+            Assert.Contains("MergeBudget 4", result.Message, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        int started = 1 + (FragmentsWorkloads.OverlapRounds * Fragments.Count);
+        Assert.Contains($"O2 started {started} fallback(s) and read {started + change} fallback write(s)", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task O2s_record_counts_the_callback_writes_that_ended_exhausted_and_the_row_calls_MergeBudget_a_lower_bound()
     {
@@ -267,13 +297,13 @@ public sealed partial class FragmentsWorkloadsTests
             sessions.Calls.Where(call => call.Step.Name.StartsWith("o2-t1-r1-", StringComparison.Ordinal)).Select(call => call.Path).Order(StringComparer.Ordinal));
         Assert.All(sessions.Calls.GroupBy(call => call.Step.Name[..call.Step.Name.LastIndexOf('-')]), round => Assert.Single(round.Select(call => call.Session).Distinct()));
 
-        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions));
+        GatewayCapture capture = await FragmentsObserverTests.CaptureAsync([.. ContentionLines(sessions), .. RoundLines(sessions, _ => (1, "written"))]);
         RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, capture);
         RowResult result = FragmentsObserver.Contention(steps, written);
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
         Assert.All(written.Topologies, sample => Assert.Equal(FragmentsWorkloads.Repetitions * FragmentsObserver.DueSets, sample.Writes!.Count));
-        Assert.Equal([FragmentsObserverTests.TaskA, FragmentsObserverTests.TaskB], written.Callbacks!.TasksWrote);
-        Assert.Equal([1, 2], written.Callbacks.AttemptsPerWrite);
+        Assert.Equal([FragmentsObserverTests.TaskA, FragmentsObserverTests.TaskB], written.Callbacks!.TasksWrote!.Take(2));
+        Assert.Equal([1, 2], written.Callbacks.AttemptsPerWrite!.Take(2));
     }
 
     [Fact]
@@ -282,7 +312,7 @@ public sealed partial class FragmentsWorkloadsTests
         // Mutation: counting conflicts as attempts - 1 whatever the outcome (FragmentsLines.Count) gives 2 here and fails this test.
         (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
 
-        RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(ContentionLines(sessions, 3, "exhausted")));
+        RefreshContention written = FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync([.. ContentionLines(sessions, 3, "exhausted"), .. RoundLines(sessions, _ => (1, "written"))]));
 
         Assert.All(written.Topologies.SelectMany(sample => sample.Writes!), write => Assert.Equal(new WriteCount(3, 3, true), write));
         Assert.Contains("budget(s) exhausted", FragmentsObserver.Contention(steps, written).Message, StringComparison.Ordinal);

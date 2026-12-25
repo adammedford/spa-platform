@@ -45,6 +45,12 @@ public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnl
 {
     /// <summary>How many of the writes ended <c>exhausted</c>: each lost its last replace too, so its count says how many it was allowed and not how many it needed (#1936).</summary>
     public int ExhaustedWrites { get; init; }
+
+    /// <summary>How many fallbacks the workload started: the overlap's own and every round's (#1964).</summary>
+    public int FallbacksStarted { get; init; }
+
+    /// <summary>How many of the writes read were a fallback's, whatever their outcome. A chain's write is not counted, since it cannot stand in for a fallback's (#1964).</summary>
+    public int FallbackWrites { get; init; }
 }
 
 public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, CallbackOverlap? Callbacks);
@@ -358,7 +364,9 @@ public static partial class FragmentsObserver
     /// <summary>
     /// O2 (record): both topologies at 1 + 5 due sets with a complete sample and per-write counts, and
     /// the overlapping callbacks written on two tasks, one of them in more than one attempt: with no conflict
-    /// the record says nothing of how many attempts are needed (#1936). Deadline misses, exhausted budgets,
+    /// the record says nothing of how many attempts are needed (#1936). It must hold one fallback write for
+    /// each fallback started: a write whose line was not read may be the one that took the most attempts, and
+    /// MergeBudget would then be too low (#1964). Deadline misses, exhausted budgets,
     /// callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
     /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
     /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
@@ -400,6 +408,11 @@ public static partial class FragmentsObserver
         if (record.Callbacks is not { TasksWrote: { } wrote, AttemptsPerWrite: { Count: > 0 } attempts } callbacks)
         {
             return RowResult.NotProved("O2 has no overlapping callbacks with their per-write attempts", seen);
+        }
+
+        if (callbacks.FallbacksStarted < 1 || callbacks.FallbackWrites != callbacks.FallbacksStarted)
+        {
+            return RowResult.NotProved($"O2 started {callbacks.FallbacksStarted} fallback(s) and read {callbacks.FallbackWrites} fallback write(s), so the most attempts a write took is not known", seen);
         }
 
         if (wrote.Distinct(StringComparer.Ordinal).Count() < 2)

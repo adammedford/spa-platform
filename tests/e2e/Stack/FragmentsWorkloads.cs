@@ -45,6 +45,9 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// <summary>What every step on the overlap's session is named from, which <see cref="WithWrites"/> finds its session by.</summary>
     public const string OverlapName = "o2-overlap";
 
+    /// <summary>The fallbacks <see cref="IFragmentsSessions.OverlapAsync"/> starts, before any round.</summary>
+    private const int OverlapFallbacks = 1;
+
     /// <summary>What O2's calls on one topology are named from, its sign-ins not among them.</summary>
     public static string CallsOf(int tasks) => $"o2-t{tasks}-r";
 
@@ -121,10 +124,10 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
                 await using (session)
                 {
                     steps.AddRange(overlap);
-                    steps.AddRange(await FallbackRounds.RunAsync(session, OverlapName, [.. fragments.Select(fragment => fragment.FragmentId)], OverlapRounds, ct));
+                    IReadOnlyList<Step> rounds = await FallbackRounds.RunAsync(session, OverlapName, [.. fragments.Select(fragment => fragment.FragmentId)], OverlapRounds, ct);
+                    steps.AddRange(rounds);
+                    callbacks = new CallbackOverlap(null, null, OuterGets, RestSeconds) { FallbacksStarted = OverlapFallbacks + rounds.Count };
                 }
-
-                callbacks = new CallbackOverlap(null, null, OuterGets, RestSeconds);
             }
 
             return (new RefreshContention(topologies, callbacks), (IReadOnlyList<Step>)steps);
@@ -165,7 +168,7 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// <summary>
     /// O2's record with its writes read from the lines: each topology's refresh writes on the sessions its
     /// steps reached, and the fragment sign-in writes of the overlap and of every round after it, with the
-    /// tasks that wrote them and how many ended <c>exhausted</c>.
+    /// tasks that wrote them, how many ended <c>exhausted</c> and how many were a fallback's.
     /// </summary>
     public static RefreshContention WithWrites(RefreshContention record, IReadOnlyList<Step> steps, GatewayCapture capture)
     {
@@ -181,11 +184,11 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
         }
 
         IReadOnlySet<string> overlap = FragmentsLines.SessionsOf(steps.Where(step => step.Name.StartsWith(OverlapName, StringComparison.Ordinal)), capture);
-        (string TaskId, string Outcome, int Attempts)[] writes = [.. capture.Events
+        (string TaskId, string Writer, string Outcome, int Attempts)[] writes = [.. capture.Events
             .Where(line => line.Field("session_ref") is { } session && overlap.Contains(session))
             .Select(line => (line.TaskId, Write: FragmentsLines.FragmentWrite(line)))
             .Where(each => each.Write is not null)
-            .Select(each => (each.TaskId, each.Write!.Value.Outcome, each.Write!.Value.Attempts))];
+            .Select(each => (each.TaskId, each.Write!.Value.Writer, each.Write!.Value.Outcome, each.Write!.Value.Attempts))];
         return record with
         {
             Topologies = topologies,
@@ -196,6 +199,7 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
                     TasksWrote = [.. writes.Select(write => write.TaskId)],
                     AttemptsPerWrite = [.. writes.Select(write => write.Attempts)],
                     ExhaustedWrites = writes.Count(write => write.Outcome == FragmentsLines.Exhausted),
+                    FallbackWrites = writes.Count(write => write.Writer == FragmentsLines.Fallback),
                 },
         };
     }
