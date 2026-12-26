@@ -186,7 +186,7 @@ def read_entry(entry: dict, at_field: str, name: str, not_read: list[str]) -> li
             continue
         # The author before the line: an outsider's comment is named by its author and URL, once
         # and with none of its text, because this output goes into the session that runs land.sh
-        # (#1999). land.sh names an outsider's questions comment in the same form (#1078).
+        # (#1999). land.sh likewise names an outsider's questions comment by login and URL (#1078).
         association = entry.get("author_association")
         if not isinstance(association, str) or not association:
             raise Unreadable(f"a record, or a line close to one, in {name} has no "
