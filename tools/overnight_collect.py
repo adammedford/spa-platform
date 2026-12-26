@@ -36,10 +36,10 @@ The rules, as the collect step states them:
 - blockedBy: the open blockers, by id when tonight's set holds them, else `issue-<number>`.
 - status, in this order: foreground (#480) for a `**Touches:** none` line under any of the three
   labels, a tracker edit no lane can make and a grill adds nothing to, so it gets no lane, no
-  Route and no grill, and a ticket waiting on it is blocked; ready-for-human; needs-triage;
-  needs-triage again for a ready-for-agent
-  label some other account applied (#316); claimed (an assignee, or a `task/<id>-` branch on a row
-  not landed); close-in-morning (#379) when every acceptance box is ticked (openBoxes 0), so the
+  Route and no grill, and a ticket waiting on it is blocked; outside (#1995), below, which comes
+  before foreground when the account below did not open the issue; ready-for-human; needs-triage;
+  claimed (an assignee, or a `task/<id>-` branch on a row not landed);
+  close-in-morning (#379) when every acceptance box is ticked (openBoxes 0), so the
   ticket gets no lane and the report lists it with the issues to close, whatever it waits on;
   ready-for-agent when every open blocker is itself a ready-for-agent or close-in-morning ticket
   tonight; blocked otherwise. The last two depend on each other, so they are settled by repeating
@@ -51,8 +51,18 @@ The rules, as the collect step states them:
   actor of the last `labeled` event that applied `ready-for-agent` must be the account
   docs/agents/tracker-policy.md names in its "The human's account is `@<login>`." line, or the
   repository's owner (from the issue's own URL) while the guide names none. Any other actor, a
-  deleted one, or no such event, and the ticket is needs-triage with the actor in "why": whoever
+  deleted one, or no such event, and the ticket is outside with the actor in "why": whoever
   can label an issue cannot send a lane at it.
+- outside (#1995): the ticket whose ready-for-agent label does not count, above, and, of the issues
+  that account did not open, each needs-triage one and each ready-for-human one whose label it did
+  not apply, read as above. needs-triage comes before ready-for-agent, so the human releases one by
+  replacing that label, not by adding another. An outside ticket gets no lane, no Route and no grill, a ticket waiting on it is
+  blocked, and the report lists it for the human, whose label is what authorises it. Route may send a
+  needs-triage ticket to a lane, so its author is read as the label's is. The workflow puts a
+  ticket's fields into prompts, so an outside ticket that account did not open prints nothing its
+  author wrote: its id is `issue-<number>` whatever its Plan row line says, its owner the integrator,
+  its touches and willEndPartial [], and its title a fixed one, as is a spec's under "parents".
+- changeRequest (#436): whether the issue carries the change-request label.
 - openBoxes: the `- [ ]` lines in the body, or -1 when it has no checkbox at all.
 - willEndPartial (#228): why a lane cannot finish the ticket, [] when nothing says so. Since #248
   each entry is a failure of tools/ticket_shape.py, the check that holds #227's rules where a ticket
@@ -103,7 +113,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # leave two of them on one issue, which then comes back in two listings: it is one ticket, under the
 # label this order puts first.
 PRECEDENCE = ("ready-for-human", "needs-triage", "ready-for-agent")
-FIELDS = "number,title,body,labels,assignees,url,blockedBy,subIssuesSummary"
+FIELDS = "number,title,body,labels,assignees,url,blockedBy,subIssuesSummary,author"
 REPO_URL = "https://github.com/adammedford/spa-platform/issues/{}"
 
 # A plan row's id, as tools/roadmap.py's ID reads one: I-4, 2.1, 1.6a, P2-7. Copied rather than
@@ -142,6 +152,8 @@ FOREGROUND = "**Touches:** none, a tracker edit no lane can make; work it in the
 # The statuses a dependant may wait on and still be ready: a ticket a lane runs first tonight, and
 # one with nothing left to build, which the workflow settles as met before any lane starts.
 MET_TONIGHT = ("ready-for-agent", "close-in-morning")
+# The title printed for an outside ticket the human's account did not open (#1995).
+WITHHELD_TITLE = "An issue another account opened (title withheld)"
 
 OPEN_BOX = re.compile(r"(?m)^\s*- \[ \]")
 ANY_BOX = re.compile(r"(?m)^\s*- \[[ xX]\]")
@@ -175,6 +187,8 @@ class Issue(typing.NamedTuple):
     blockers: tuple[int, ...]   # the open ones
     sub_issues: int
     closed_blockers: tuple[int, ...] = ()   # the edges to a closed issue
+    author: str = ""            # the login that opened it, "" when GitHub names none
+    change_request: bool = False   # it carries the change-request label (#436)
 
 
 # --- reading: the one place this script touches the world --------------------------------------
@@ -284,15 +298,27 @@ def issues_of(listings: dict[str, list[dict]]) -> list[Issue]:
                 sub_issues=int(summary.get("total", 0) or 0),
                 closed_blockers=tuple(int(node["number"]) for node in raw["blockedBy"]["nodes"]
                                       if node["state"] != "OPEN"),
+                # Null is a deleted account; a listing with no author at all is refused as unread.
+                author=(raw["author"] or {}).get("login") or "",
+                change_request=any(each.get("name") == "change-request"
+                                   for each in raw.get("labels") or []),
             )
     return list(found.values())
 
 
-def labelled_for_agent(listings: dict[str, list[dict]]) -> list[int]:
-    """The tickets listed under ready-for-agent, whose labeller the status rule reads: each issue
-    issues_of() keeps under that label and does not hold as a spec."""
+def labeller_read(issue: Issue, named: str | None) -> bool:
+    """Whether the status rule reads who applied the ticket's label: always under ready-for-agent,
+    and under ready-for-human when the account did not open the issue (#1995), since a grill then
+    reads another account's text on that label alone."""
+    return issue.label == "ready-for-agent" or (
+        issue.label == "ready-for-human" and opened_outside(issue, named) is not None)
+
+
+def labeller_tickets(listings: dict[str, list[dict]], named: str | None) -> list[int]:
+    """The tickets whose timeline the status rule reads: each issue issues_of() keeps, does not hold
+    as a spec, and labeller_read() names."""
     return [issue.number for issue in issues_of(listings)
-            if issue.label == "ready-for-agent" and issue.sub_issues == 0]
+            if issue.sub_issues == 0 and labeller_read(issue, named)]
 
 
 def named_account(guide: str | None) -> str | None:
@@ -312,30 +338,40 @@ def account_for(named: str | None, url: str) -> tuple[str, str]:
     return owner, f"the repository's owner, since {GUIDE} names no account"
 
 
-def last_labeller(events: list[dict]) -> str | None:
-    """The actor of the last `labeled` event that applied ready-for-agent: its login, "" when
+def last_labeller(events: list[dict], label: str) -> str | None:
+    """The actor of the last `labeled` event that applied the label: its login, "" when
     GitHub names no account (a deleted one), or None when no event applied the label. Raises
     KeyError or TypeError, which main() reports as unreadable, on an event not in GitHub's shape."""
     found = None
     for event in events:
-        if event["event"] == "labeled" and event["label"]["name"] == "ready-for-agent":
+        if event["event"] == "labeled" and event["label"]["name"] == label:
             found = (event.get("actor") or {}).get("login") or ""
     return found
 
 
 def unauthorised_label(issue: Issue, events: list[dict], named: str | None) -> str | None:
-    """Why the ticket's ready-for-agent label does not count, or None when the account applied
-    it."""
+    """Why the ticket's label does not count, or None when the account applied it."""
     account, source = account_for(named, issue.url)
-    actor = last_labeller(events)
+    actor = last_labeller(events, issue.label)
     if actor is None:
-        return (f"ready-for-agent, but its timeline shows no `labeled` event applying it, so "
-                f"nothing says @{account} did, {source}")
+        return (f"{issue.label}, but its timeline shows no `labeled` event applying it, so "
+                f"nothing says `@{account}` did, {source}")
     if not account or actor.casefold() != account.casefold():
-        who = f"@{actor}" if actor else "an account GitHub no longer names"
-        return (f"ready-for-agent was last applied by {who}, not by @{account}, {source}; a "
-                "lane goes only where that account applied it")
+        who = f"`@{actor}`" if actor else "an account GitHub no longer names"
+        return (f"{issue.label} was last applied by {who}, not by `@{account}`, {source}; the "
+                "label counts only where that account applied it")
     return None
+
+
+def opened_outside(issue: Issue, named: str | None) -> str | None:
+    """Why the account that may label the issue did not open it, or None when it did. A login is
+    printed as code, here and above, because the report is public and a bare @login notifies it."""
+    account, source = account_for(named, issue.url)
+    if account and issue.author.casefold() == account.casefold():
+        return None
+    who = f"`@{issue.author}`" if issue.author else "an account GitHub no longer names"
+    return (f"opened by {who}, not by `@{account}`, {source}; the human reads it and replaces "
+            "needs-triage with ready-for-agent or ready-for-human")
 
 
 def ticket_id(issue: Issue) -> str:
@@ -492,23 +528,44 @@ def resolve(listings: dict[str, list[dict]], branch_names: list[str], road: dict
     """The answer, from what was read. Raises Refused when two tickets share an id, or when the
     ticket-shape check cannot judge. rules is OWNERSHIP.md as A-05 parses it, which main() reads
     with the rest of the input; None reads it here. states gives what a number the prose names is,
-    beyond the listed issues; prose_states() asks GitHub for the rest. timelines gives each
-    ready-for-agent ticket's timeline events, and timeline() asks GitHub for any it lacks; guide is
+    beyond the listed issues; prose_states() asks GitHub for the rest. timelines gives the
+    timeline events of each ticket labeller_tickets() names, and timeline() asks GitHub for any it lacks; guide is
     the text of docs/agents/tracker-policy.md, which names the account that may apply the label.
     root is the checkout those two asks of GitHub run in."""
     landed = landed_ids(road)
+    named = named_account(guide)
     plan_order = list((road.get("rows") or {}).keys())
     parents, tickets = [], []
     for issue in issues_of(listings):
         if issue.sub_issues > 0:
-            parents.append({"issue": issue.number, "title": issue.title, "label": issue.label,
+            title = WITHHELD_TITLE if opened_outside(issue, named) else issue.title
+            parents.append({"issue": issue.number, "title": title, "label": issue.label,
                             "subIssues": issue.sub_issues})
         else:
             tickets.append(issue)
 
+    # Who labelled or opened each ticket comes before anything its body says (#316, #1995).
+    timelines = dict(timelines or {})
+    outside: dict[int, str] = {}
+    withheld: set[int] = set()
+    for issue in tickets:
+        opened = opened_outside(issue, named)
+        if labeller_read(issue, named):
+            if issue.number not in timelines:
+                timelines[issue.number] = timeline(root, issue.number)
+            reason = unauthorised_label(issue, timelines[issue.number], named)
+        else:
+            reason = opened if issue.label == "needs-triage" else None
+        if reason:
+            outside[issue.number] = reason
+            if opened:
+                withheld.add(issue.number)
+    id_of = {issue.number: f"issue-{issue.number}" if issue.number in withheld
+             else ticket_id(issue) for issue in tickets}
+
     ids: dict[str, list[int]] = {}
     for issue in tickets:
-        ids.setdefault(ticket_id(issue), []).append(issue.number)
+        ids.setdefault(id_of[issue.number], []).append(issue.number)
     shared = {tid: numbers for tid, numbers in ids.items() if len(numbers) > 1}
     if shared:
         raise Refused("; ".join(
@@ -518,32 +575,26 @@ def resolve(listings: dict[str, list[dict]], branch_names: list[str], road: dict
             "own **Plan row:** (none, for an issue that is not a plan row) and run again.")
 
     rules = ownership_rules() if rules is None else rules
-    states = prose_states(issues_of(listings), tickets, states, root)
+    states = prose_states(issues_of(listings),
+                          [issue for issue in tickets if issue.number not in withheld], states, root)
     by_number = {issue.number: issue for issue in tickets}
-    id_of = {issue.number: ticket_id(issue) for issue in tickets}
 
     def blocker_id(number: int) -> str:
         return id_of.get(number, f"issue-{number}")
 
-    named = named_account(guide)
-    timelines = dict(timelines or {})
     status: dict[int, str] = {}
     why: dict[int, str] = {}
     for issue in tickets:
         tid = id_of[issue.number]
         claim = next((name for name in branch_names if name.startswith(f"task/{tid}-")), None)
-        if issue.label == "ready-for-agent" and issue.number not in timelines:
-            timelines[issue.number] = timeline(root, issue.number)
-        unlabelled = (unauthorised_label(issue, timelines[issue.number], named)
-                      if issue.label == "ready-for-agent" else None)
-        if ticket_shape().writes_nothing(issue.body):
+        if issue.number not in withheld and ticket_shape().writes_nothing(issue.body):
             status[issue.number], why[issue.number] = "foreground", FOREGROUND
+        elif issue.number in outside:
+            status[issue.number], why[issue.number] = "outside", outside[issue.number]
         elif issue.label == "ready-for-human":
             status[issue.number], why[issue.number] = "ready-for-human", "labelled ready-for-human"
         elif issue.label == "needs-triage":
             status[issue.number], why[issue.number] = "needs-triage", "labelled needs-triage"
-        elif unlabelled:
-            status[issue.number], why[issue.number] = "needs-triage", unlabelled
         elif issue.assigned:
             status[issue.number], why[issue.number] = "claimed", "ready-for-agent with an assignee"
         elif claim and tid not in landed:
@@ -585,15 +636,18 @@ def resolve(listings: dict[str, list[dict]], branch_names: list[str], road: dict
     resolved = []
     for n, issue in enumerate(sorted(tickets, key=order), start=1):
         tid = id_of[issue.number]
-        owner, others = owner_of(issue, tid, rules)
+        unread = issue.number in withheld
+        title = WITHHELD_TITLE if unread else issue.title
+        owner, others = ("integrator", []) if unread else owner_of(issue, tid, rules)
         resolved.append({
-            "n": n, "id": tid, "slug": slug_of(issue.title, tid), "issue": issue.number,
-            "url": issue.url, "title": issue.title, "status": status[issue.number],
+            "n": n, "id": tid, "slug": tid if unread else slug_of(title, tid),
+            "issue": issue.number, "url": issue.url, "title": title, "status": status[issue.number],
             "owner": owner, "blockedBy": [blocker_id(b) for b in issue.blockers],
             "why": why[issue.number] + others_land_apart(others),
             "openBoxes": open_boxes(issue.body),
-            "willEndPartial": will_end_partial(issue, rules, states),
-            "touches": touches_of(issue, rules),
+            "willEndPartial": [] if unread else will_end_partial(issue, rules, states),
+            "touches": [] if unread else touches_of(issue, rules),
+            "changeRequest": issue.change_request,
         })
     return {
         "tickets": resolved,
@@ -613,8 +667,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", required=True,
                         help="print the tickets and parents as JSON")
     parser.add_argument("--from", dest="saved", metavar="DIR",
-                        help="read saved gh listings, timelines/<n>.json for each ready-for-agent "
-                             "ticket, and optionally branches.txt and roadmap.json from DIR "
+                        help="read saved gh listings, timelines/<n>.json for each ticket whose "
+                             "labeller is read, and optionally branches.txt and roadmap.json from DIR "
                              "instead of asking GitHub")
     parser.add_argument("--repo", metavar="DIR",
                         help="the checkout whose git, gh repository, roadmap and tracker policy "
@@ -644,16 +698,17 @@ def main(argv: list[str] | None = None) -> int:
         branch_names = text.split() if text is not None else branches(root)
         text = kept("roadmap.json")
         road = json.loads(text) if text is not None else roadmap(root)
+        guide = tracker_guide(root)
         timelines = {}
         if saved is not None:
-            for number in labelled_for_agent(listings):
+            for number in labeller_tickets(listings, named_account(guide)):
                 text = kept(f"timelines/{number}.json")
                 if text is None:
                     raise Refused(f"{saved / 'timelines' / f'{number}.json'} is missing, so who "
-                                  f"applied ready-for-agent to #{number} is unread")
+                                  f"applied the triage label to #{number} is unread")
                 timelines[number] = json.loads(text)
         answer = resolve(listings, branch_names, road, ownership_rules(), timelines=timelines,
-                         guide=tracker_guide(root), root=root)
+                         guide=guide, root=root)
     except Refused as refusal:
         print(f"overnight_collect: no tickets printed: {refusal}", file=sys.stderr)
         return 1

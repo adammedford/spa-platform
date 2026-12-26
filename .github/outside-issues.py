@@ -5,8 +5,8 @@
 
 .github/workflows/outside-issues.yml runs this on `issues: opened` with the event payload GitHub
 writes to $GITHUB_EVENT_PATH, and writes what it decides (#1547). The repository and its tracker
-are public, so anyone signed in to GitHub can open an issue; the rules already stop such an issue
-from causing work, and this brings it to triage: Adam finds it with
+are public, so anyone signed in to GitHub can open an issue; tools/overnight_collect.py stops such
+an issue from causing work (#1995), and this brings it to triage: Adam finds it with
 `gh issue list --label needs-triage`.
 
 Outside is an `author_association` other than OWNER, MEMBER or COLLABORATOR, the test

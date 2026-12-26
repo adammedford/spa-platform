@@ -1,8 +1,9 @@
 # An issue opened from outside the repository is labelled needs-triage. Owner: integrator, #1547.
 #
 # The repository and its tracker are public, so anyone signed in to GitHub can open an issue. The
-# rules already stop such an issue from causing work (a lane takes only a ticket whose
-# `ready-for-agent` the human's account applied), but nothing brought it to the human's attention.
+# overnight run stops such an issue from causing work (tools/overnight_collect.py lists it as
+# outside, #1995, so it gets no lane, no Route and no grill until the human's account labels it
+# ready-for-agent or ready-for-human), but nothing brought it to the human's attention.
 # This job does: .github/outside-issues.py reads the event payload and decides, from the issue's
 # `author_association`, whether its author is from outside the repository (anything but OWNER,
 # MEMBER or COLLABORATOR, the test docs/agents/review.md applies to a review record), and the job

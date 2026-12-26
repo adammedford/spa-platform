@@ -177,7 +177,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_ROOT = ROOT / ".scratch" / "implement" / "log"
-FIELDS = "number,title,state,body,labels,assignees,blockedBy,subIssuesSummary,url"
+FIELDS = "number,title,state,body,labels,assignees,blockedBy,subIssuesSummary,url,author"
 READY = "ready-for-agent"
 DEFAULT_PORT = 5180
 SCRIPT_PATH = ".claude/workflows/implement-ticket.js"

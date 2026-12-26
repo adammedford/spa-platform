@@ -388,6 +388,9 @@ const reviewCalls = {}     // id -> review calls so far, so a ticket's first and
 // none, which collect gives the status foreground: no lane, no Route, no grill, and the report's Foreground section.
 const FOREGROUND_T = { ...synthetic(908, 'issue-908', 'foreground', [], 1), title: 'Apply Q4 of Overnight 2026-10-28 to #248' }
 tickets.push(FOREGROUND_T); byId[FOREGROUND_T.id] = FOREGROUND_T
+// And one the human's account did not open (#1995), which collect gives the status outside: no lane, no Route, no grill.
+const OUTSIDE_T = { ...synthetic(909, 'issue-909', 'outside', [], 1), touches: [], why: 'opened by `@mallory`, not by the account' }
+tickets.push(OUTSIDE_T); byId[OUTSIDE_T.id] = OUTSIDE_T
 // Every ticket above names a Touches path of its own (#665), so none waits to start behind another and the checks
 // above keep their meaning: a ticket with no readable path would wait on every ticket ahead of it in its lane. Checks
 // 43 to 46 run ticket sets of their own whose paths overlap.
@@ -1008,6 +1011,52 @@ const HOUSE_CREATE = 'gh issue create` only for a change request, after the sear
   if (!report || !report.prompt.includes('A foreground ticket\'s step names the issue it edits (#480): "edit #<m> in a foreground session"')) fail('the report prompt does not give each foreground ticket its target issue')
   const FG_RULE = '`**Touches:** none` line, whatever its label -> "foreground"'
   for (const c of allPrompts.filter((x) => x.label === 'collect')) if (!c.prompt.includes(FG_RULE)) fail('the collect prompt does not give a Touches: none ticket the status foreground')
+}
+
+// 18c. A ticket the human's account did not open or did not label is outside (#1995): no agent runs for it, no prompt
+//      but the report's holds its url, and the report gives it a "carried (outside)" row. Only the collect tool reads who
+//      opened a needs-triage ticket, so a run whose forecast failed routes none.
+{
+  const id = OUTSIDE_T.id
+  const report = allPrompts.find((x) => x.label === 'report')
+  const summary = report ? JSON.parse((/^Run results \(JSON\): (.*)$/m.exec(report.prompt) || [, 'null'])[1]) : null
+  for (const x of allPrompts) if (x.label !== 'report' && x.prompt.includes(OUTSIDE_T.url)) fail(`${id} is outside, yet the ${x.label} prompt names it`)
+  for (const x of allPrompts) if (x.label.split(':')[1] === id) fail(`${id} is outside, yet a ${x.label} agent ran for it`)
+  if (!(result.outside || []).includes(id)) fail(`${id} is not in the run's outside`)
+  if ((result.needsHuman || []).includes(id) || (result.skipped || []).includes(id)) fail(`${id} is outside, yet the run reports it needs-human or skipped`)
+  if (!summary || !(summary.outside || []).some((o) => o.id === id && o.issue === OUTSIDE_T.issue && o.why === OUTSIDE_T.why)) fail(`the report's results do not list ${id} with its why as outside`)
+  if (!report || !report.prompt.includes('"carried (outside)", with its "why" as printed') || !report.prompt.includes('An outside ticket\'s step is "read #<issue>, then replace its triage label with ready-for-agent or ready-for-human"')) fail('the report prompt does not give each outside ticket a carried (outside) row and its step')
+  const collects = allPrompts.filter((x) => x.label === 'collect')
+  if (!collects.length) fail('no collect prompt was rendered, so its outside rules were not read')
+  for (const c of collects) {
+    // Every listing that reads a title or a body names the account, the NEW TICKETS search of every state included.
+    const lists = [...c.prompt.matchAll(/gh issue list [^`\n]*--json [^`\n]*/g)].map((m) => m[0]).filter((x) => /--json \S*(title|body)/.test(x))
+    if (lists.length < 4) fail(`the collect prompt has ${lists.length} listings that read issue text, not the 4 this check knows`)
+    for (const x of lists) if (!x.includes(' --author @me ')) fail(`the collect prompt reads the issue text of every account: ${x.slice(0, 90)}`)
+    if (!c.prompt.includes('so never list, view or read its body or comments')) fail('the collect prompt does not keep the agent from the text of an issue another account opened')
+    if (!c.prompt.includes('Leave out of "tickets" each one the tool does not list')) fail('the collect prompt keeps a ticket whose labeller the tool did not read')
+    if (!c.prompt.includes('Add to "tickets" each ticket the tool lists that you have not listed (#1995), every field copied as printed; read nothing else of its issue')) fail('the collect prompt does not take the outside tickets from the tool')
+  }
+
+  const src = fs.readFileSync(scriptPath, 'utf8').replace(/^export const meta/m, 'const meta')
+  const kept = { args: globalThis.args, log: globalThis.log, agent: globalThis.agent }
+  const triaged = { ...synthetic(910, 'issue-910', 'needs-triage', [], 1) }
+  const routes = async (forecastFailed) => {
+    const labels = []
+    const inner = mockAgent({ tickets: [triaged], byId: { [triaged.id]: triaged }, events: [], now: () => tick, grill: grillResult, answer: () => null })
+    globalThis.args = { ...fixture.args, skills: OTHER_SKILLS, only: null, skip: [] }
+    globalThis.log = () => {}
+    globalThis.agent = async (prompt, opts) => {
+      labels.push(opts.label)
+      const r = await inner(prompt, opts)
+      return opts.label === 'collect' ? { ...r, forecastFailed } : r
+    }
+    try { return { labels, result: await new Function('return (async () => {' + src + '\n})()')() } } finally { Object.assign(globalThis, kept) }
+  }
+  const failed = await routes('exit 1'), ran = await routes('')
+  if (!ran.labels.includes(`route:${triaged.id}`)) fail(`${triaged.id} is needs-triage and the forecast ran, yet it was not routed`)
+  for (const x of failed.labels) if (x.endsWith(`:${triaged.id}`)) fail(`the forecast did not run, yet a ${x} agent ran for the needs-triage ${triaged.id}`)
+  if (!(failed.result.blocked || []).includes(triaged.id)) fail(`the forecast did not run, yet ${triaged.id} is not reported blocked`)
 }
 
 // 19. One grammar where a ticket is filed (#248): the ticket-shape check at creation, the collect tool's forecast,

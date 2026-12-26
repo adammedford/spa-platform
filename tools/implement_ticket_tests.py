@@ -169,7 +169,7 @@ def issue(**changes) -> dict:
     raw = {
         "number": 7, "title": TITLE, "state": "OPEN", "body": BODY,
         "labels": [{"name": "ready-for-agent"}, {"name": "kind:ticket"}],
-        "assignees": [], "url": "https://github.com/o/r/issues/7",
+        "assignees": [], "author": {"login": "o"}, "url": "https://github.com/o/r/issues/7",
         "blockedBy": {"nodes": []},
         "subIssuesSummary": {"total": 0, "completed": 0, "percentCompleted": 0},
     }
