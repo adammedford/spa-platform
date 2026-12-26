@@ -52,7 +52,8 @@ def load(name: str):
 
 collect = load("overnight_collect")
 
-# The fake gh. `issue view` prints the world's issue, `issue edit` adds or removes the world's own
+# The fake gh. `issue view` prints the fields --json names of the world's issue, as gh does, so a
+# field the tool stops asking for is missing from the answer; `issue edit` adds or removes the world's own
 # login as an assignee, `api graphql` prints the world's answer, `pr create` adds a pull request to
 # the world, with the sha GH_ORIGIN holds for its head branch at that moment, and prints its URL,
 # `pr list --head` prints the open ones for that branch, `issue comment` adds a comment and prints
@@ -73,7 +74,8 @@ world = json.load(open(path))
 def option(name):
     return args[args.index(name) + 1]
 if args[:2] == ["issue", "view"]:
-    print(json.dumps(world["issue"]))
+    fields = option("--json").split(",")
+    print(json.dumps({{name: value for name, value in world["issue"].items() if name in fields}}))
 elif args[:2] == ["issue", "edit"]:
     names = [entry["login"] for entry in world["issue"]["assignees"]]
     if "--add-assignee" in args and world["me"] not in names:

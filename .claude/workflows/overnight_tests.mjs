@@ -1035,6 +1035,7 @@ const HOUSE_CREATE = 'gh issue create` only for a change request, after the sear
     for (const x of lists) if (!x.includes(' --author @me ')) fail(`the collect prompt reads the issue text of every account: ${x.slice(0, 90)}`)
     if (!c.prompt.includes('so never list, view or read its body or comments')) fail('the collect prompt does not keep the agent from the text of an issue another account opened')
     if (!c.prompt.includes('Leave out of "tickets" each one the tool does not list')) fail('the collect prompt keeps a ticket whose labeller the tool did not read')
+    if (/(\[\]|-1) for a ticket the tool does not list|a ticket the tool does not list keeps/.test(c.prompt)) fail('the collect prompt gives fallback values to a ticket it leaves out')
     if (!c.prompt.includes('Add to "tickets" each ticket the tool lists that you have not listed (#1995), every field copied as printed; read nothing else of its issue')) fail('the collect prompt does not take the outside tickets from the tool')
   }
 
@@ -1042,18 +1043,21 @@ const HOUSE_CREATE = 'gh issue create` only for a change request, after the sear
   const kept = { args: globalThis.args, log: globalThis.log, agent: globalThis.agent }
   const triaged = { ...synthetic(910, 'issue-910', 'needs-triage', [], 1) }
   const routes = async (forecastFailed) => {
-    const labels = []
+    const labels = [], statuses = []
     const inner = mockAgent({ tickets: [triaged], byId: { [triaged.id]: triaged }, events: [], now: () => tick, grill: grillResult, answer: () => null })
     globalThis.args = { ...fixture.args, skills: OTHER_SKILLS, only: null, skip: [] }
     globalThis.log = () => {}
     globalThis.agent = async (prompt, opts) => {
       labels.push(opts.label)
+      if (opts.label === 'collect') statuses.push(...opts.schema.properties.tickets.items.properties.status.enum)
       const r = await inner(prompt, opts)
       return opts.label === 'collect' ? { ...r, forecastFailed } : r
     }
-    try { return { labels, result: await new Function('return (async () => {' + src + '\n})()')() } } finally { Object.assign(globalThis, kept) }
+    try { return { labels, statuses, result: await new Function('return (async () => {' + src + '\n})()')() } } finally { Object.assign(globalThis, kept) }
   }
   const failed = await routes('exit 1'), ran = await routes('')
+  // The mock agent applies no schema, so the status the tool prints is held against the one collect is started with.
+  if (!ran.statuses.includes(OUTSIDE_T.status)) fail(`the collect schema refuses the status ${OUTSIDE_T.status}, which the tool prints`)
   if (!ran.labels.includes(`route:${triaged.id}`)) fail(`${triaged.id} is needs-triage and the forecast ran, yet it was not routed`)
   for (const x of failed.labels) if (x.endsWith(`:${triaged.id}`)) fail(`the forecast did not run, yet a ${x} agent ran for the needs-triage ${triaged.id}`)
   if (!(failed.result.blocked || []).includes(triaged.id)) fail(`the forecast did not run, yet ${triaged.id} is not reported blocked`)
@@ -2251,12 +2255,12 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
     // #1070: a body with no Owner line is owned by the role its paths derive, which only the tool reads; a lane
     // keyed by the agent's own reading would run a ws6 ticket in the integrator's lane.
     if (!c.prompt.includes('Give each ticket in "tickets" the "owner" of the tool\'s ticket with the same issue number, copied as printed, in place of yours (#1070)')) fail('#1070: the collect prompt does not copy each ticket\'s owner from tools/overnight_collect.py')
-    if (!c.prompt.includes('so never derive one yourself; a ticket the tool does not list keeps yours.')) fail('#1070: the collect prompt lets the agent derive an owner from Touches paths')
+    if (!c.prompt.includes('so never derive one yourself.')) fail('#1070: the collect prompt lets the agent derive an owner from Touches paths')
     // #1750: the open-box count is the forecast's, so a later fix to how a box is read reaches collect through the
     // tool; the prompt holds no reading of its own, and a ticket with no count of the tool's is -1, never 0.
     if (!c.prompt.includes('Give each ticket in "tickets" the "openBoxes" of the tool\'s ticket with the same issue number, copied as printed (#1750)')) fail('#1750: the collect prompt does not copy each ticket\'s openBoxes from tools/overnight_collect.py')
     for (const banned of ['re.findall', 'Count it, do not estimate']) if (c.prompt.includes(banned)) fail(`#1750: the collect prompt still counts boxes itself: it holds "${banned}"`)
-    if (!c.prompt.includes('-1 for a ticket the tool does not list, and never count a box yourself')) fail('#1750: the collect prompt does not give openBoxes -1 to a ticket the tool does not list')
+    if (!c.prompt.includes('the count the close-in-morning status rule reads; never count a box yourself')) fail('#1750: the collect prompt lets the agent count openBoxes itself')
     if (!c.prompt.includes('give every ticket [] for willEndPartial and for touches, and -1 for openBoxes,')) fail('#1750: the collect prompt does not give every ticket openBoxes -1 when the forecast exits non-zero')
     if (!c.prompt.includes('The count the close-in-morning status rule above reads is the forecast\'s')) fail('#1750: the collect prompt does not say the close-in-morning status rule reads the forecast\'s count')
   }
