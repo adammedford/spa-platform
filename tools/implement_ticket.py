@@ -182,6 +182,9 @@ FIELDS = "number,title,state,body,labels,assignees,blockedBy,subIssuesSummary,ur
 READY = "ready-for-agent"
 DEFAULT_PORT = 5180
 SCRIPT_PATH = ".claude/workflows/implement-ticket.js"
+# How many open pull requests the listing for a branch asks for. gh stops at 30 when it is not told,
+# and a listing that comes back this long may be cut short.
+REQUEST_LIMIT = 1000
 # The Bash tool's limit is 600 s. A call returns within WAIT_BOUND, so its wait ends JUDGING_RESERVE
 # earlier, leaving room for A-05 and test_reach.py after it; run() gives every command only the time
 # left before the call's deadline, so the reserve holds (#1569's review).
@@ -1399,12 +1402,15 @@ def open_request(branch: str) -> dict | None:
     a branch of that name too, and isCrossRepository tells the two apart. The heads are not compared:
     this is read before the push, when the branch's own request may still be at an earlier head."""
     try:
-        listed = json.loads(gh("pr", "list", "--head", branch, "--state", "open", "--json",
-                               "number,url,isCrossRepository"))
+        listed = json.loads(gh("pr", "list", "--head", branch, "--state", "open", "--limit",
+                               str(REQUEST_LIMIT), "--json", "number,url,isCrossRepository"))
     except json.JSONDecodeError as error:
         raise Unjudged(f"gh gave the pull requests for {branch} in no JSON: {error}") from error
     if not isinstance(listed, list):
         raise Unjudged(f"gh gave no list of open pull requests for {branch}")
+    if len(listed) >= REQUEST_LIMIT:
+        raise Unjudged(f"gh gave {len(listed)} open pull requests for {branch}, its limit, so the "
+                       "listing may be cut short")
     own = [request for request in listed if not request["isCrossRepository"]]
     if len(own) > 1:
         raise Unjudged(f"gh gave {len(own)} open pull requests from this repository's {branch}, "
