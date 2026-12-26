@@ -27,8 +27,8 @@ wraps each page in an outer array (`gh api --help`), which is why every fixture 
 **Each refusal has a case that shows it firing**, against an input that would merge if the rule were
 gone: a hold, a record of an earlier head, an abbreviated or malformed line, a sha mentioned in
 passing, a review's own `commit_id`, a review that is not `COMMENTED`, a line posted from outside
-the repository, which is named by its author and URL and never quoted. docs/agents/review.md -> "Landing or holding" fixes the record line these cases hold
-the reader to.
+the repository, which is named by its author and URL and never quoted. docs/agents/review.md ->
+"Landing or holding" fixes the record line these cases hold the reader to.
 
 Run: python3 -I tools/review_record_tests.py
 """
