@@ -20,7 +20,7 @@
 # written when there is one, says it integrates only if Route sends it to an agent; one with a
 # ready-for-human blocker is not expected, since overnight.js routes it to a human whatever its route
 # agent returns (#379), and it stops the ready ones it blocks as a skipped ticket does, as does a
-# blocker collect lists with no lane (blocked, claimed, foreground, ready-for-human). A held ticket
+# blocker collect lists with no lane (blocked, claimed, foreground, outside, ready-for-human). A held ticket
 # is in the fixture's skip and not the printed one: the forecast reads it as claimed, so no lane takes it either way, but a rename
 # before launch frees it for the run (#484). expect.startsBefore is written empty, as is
 # standingAnswer left out of args: the forecast run reads both, and they are the human's to fill. A

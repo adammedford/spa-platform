@@ -197,10 +197,13 @@ The tunnel finds the cluster, the service and the load balancer by asking AWS fo
 
 
 def issue(number: int, body: str = "", *, title: str = "", assignees: tuple[str, ...] = (),
-          blockers: tuple[tuple[int, str], ...] = (), subs: int = 0) -> dict:
-    """One issue as `gh issue list --json` gives it."""
+          blockers: tuple[tuple[int, str], ...] = (), subs: int = 0,
+          author: str | None = "o") -> dict:
+    """One issue as `gh issue list --json` gives it, opened by the repository's owner unless author
+    says otherwise; author None is a deleted account, given here as a null author."""
     return {
         "number": number,
+        "author": None if author is None else {"login": author, "is_bot": False},
         "title": title or f"Issue {number}",
         "body": body,
         "assignees": [{"login": login} for login in assignees],
@@ -471,7 +474,7 @@ class Rules(unittest.TestCase):
         self.assertEqual("close-in-morning", answer[50]["status"])
         self.assertEqual(["issue-99"], answer[50]["blockedBy"])
         self.assertEqual("claimed", answer[51]["status"])
-        self.assertEqual("needs-triage", answer[52]["status"])
+        self.assertEqual("outside", answer[52]["status"])
         self.assertEqual("claimed", answer[53]["status"])
         self.assertEqual("ready-for-human", answer[54]["status"])
         self.assertEqual("needs-triage", answer[55]["status"])
@@ -741,7 +744,7 @@ class LabelledBy(unittest.TestCase):
     """#316: `ready-for-agent` is a lane's promise, and CODING_STANDARDS.md -> "An authorisation is
     read from its author" says it counts only when the account the rule names applied it. So the
     actor of the last `labeled` event that applied it is read off the issue's timeline, and any
-    other actor leaves the ticket needs-triage, named in "why"."""
+    other actor leaves the ticket outside (#1995), named in "why"."""
 
     # The guide's line as the proposal on #316 words it, typed here with an account the live policy
     # does not name, so a case on it passes neither on the fallback nor on the live line.
@@ -753,12 +756,12 @@ class LabelledBy(unittest.TestCase):
         listed.setdefault("agent", [issue(5, body())])
         return by_issue(resolved(timelines={5: timeline}, guide=guide, **listed))[5]
 
-    def test_a_label_another_account_applied_is_needs_triage_naming_the_actor(self):
+    def test_a_label_another_account_applied_is_outside_naming_the_actor(self):
         found = self.ticket(by("mallory"))
-        self.assertEqual("needs-triage", found["status"])
-        self.assertEqual("ready-for-agent was last applied by @mallory, not by @o, the "
+        self.assertEqual("outside", found["status"])
+        self.assertEqual("ready-for-agent was last applied by `@mallory`, not by `@o`, the "
                          "repository's owner, since docs/agents/tracker-policy.md names no account; "
-                         "a lane goes only where that account applied it", found["why"])
+                         "the label counts only where that account applied it", found["why"])
 
     def test_the_owners_label_is_ready_for_agent(self):
         found = self.ticket(by(OWNER))
@@ -785,10 +788,10 @@ class LabelledBy(unittest.TestCase):
         self.assertEqual("ready-for-agent", self.ticket(history)["status"])
         history.append(labeled("ready-for-agent", "mallory", "2026-10-23T10:00:00Z"))
         found = self.ticket(history)
-        self.assertEqual("needs-triage", found["status"])
+        self.assertEqual("outside", found["status"])
         self.assertIn("@mallory", found["why"])
 
-    def test_no_labelling_event_or_a_deleted_actor_is_needs_triage(self):
+    def test_no_labelling_event_or_a_deleted_actor_is_outside(self):
         """Fails closed: a label nothing says the account applied is not the account's."""
         for name, timeline, said in (
             ("no event", [], "shows no `labeled` event applying it"),
@@ -797,16 +800,17 @@ class LabelledBy(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 found = self.ticket(timeline)
-                self.assertEqual("needs-triage", found["status"])
+                self.assertEqual("outside", found["status"])
                 self.assertIn(said, found["why"])
 
     def test_an_assignee_does_not_make_an_outsiders_label_a_claim(self):
         """The label does not count at all, so what sits on top of it is not read as a claim."""
         found = self.ticket(by("mallory"), agent=[issue(5, body(), assignees=("adam",))])
-        self.assertEqual("needs-triage", found["status"])
+        self.assertEqual("outside", found["status"])
 
     def test_the_human_and_triage_labels_come_first_and_are_not_read_from_the_timeline(self):
-        """Neither unlocks a lane, so its writer is not asked; refuse_timeline proves no read."""
+        """On an issue the account opened, neither label's writer is asked; refuse_timeline proves no
+        read. OpenedBy holds the other issues."""
         for listed, expected in (({"human": [issue(5, body())]}, "ready-for-human"),
                                  ({"triage": [issue(5, body())]}, "needs-triage")):
             with self.subTest(expected=expected):
@@ -818,15 +822,15 @@ class LabelledBy(unittest.TestCase):
     def test_a_blocker_labelled_by_another_account_blocks_its_dependent(self):
         answer = by_issue(resolved(agent=[issue(5, body(), blockers=((6, "OPEN"),)),
                                           issue(6, body())], timelines={6: by("mallory")}))
-        self.assertEqual(("blocked", "needs-triage"), (answer[5]["status"], answer[6]["status"]))
+        self.assertEqual(("blocked", "outside"), (answer[5]["status"], answer[6]["status"]))
 
     def test_the_account_the_guide_names_is_the_one_read_not_the_owner(self):
         """Both directions: under the guide's line the owner's label no longer counts, and the
         named account's does."""
         self.assertEqual("adam-m", collect.named_account(self.GUIDE))
         owners = self.ticket(by(OWNER), guide=self.GUIDE)
-        self.assertEqual("needs-triage", owners["status"])
-        self.assertIn("not by @adam-m, the account docs/agents/tracker-policy.md names",
+        self.assertEqual("outside", owners["status"])
+        self.assertIn("not by `@adam-m`, the account docs/agents/tracker-policy.md names",
                       owners["why"])
         self.assertEqual("ready-for-agent", self.ticket(by("adam-m"), guide=self.GUIDE)["status"])
 
@@ -872,6 +876,111 @@ class LabelledBy(unittest.TestCase):
         spec.loader.exec_module(steering)
         self.assertEqual(collect.ACCOUNT_LINE.pattern, steering.ACCOUNT_LINE.pattern)
         self.assertEqual(collect.GUIDE, steering.GUIDE)
+
+
+class OpenedBy(unittest.TestCase):
+    """#1995: Route may give a needs-triage ticket a lane, so only one the human's account opened
+    reaches it. Any other is outside: listed for the human, with nothing its author wrote."""
+
+    def ticket(self, author: str | None, text: str | None = None, guide: str | None = None,
+               **listed) -> dict:
+        given = issue(5, body() if text is None else text, title="Their title", author=author)
+        return by_issue(resolved(triage=[given], guide=guide, **listed))[5]
+
+    def test_an_issue_another_account_opened_is_outside_naming_it(self):
+        found = self.ticket("mallory")
+        self.assertEqual("outside", found["status"])
+        self.assertEqual("opened by `@mallory`, not by `@o`, the repository's owner, since "
+                         "docs/agents/tracker-policy.md names no account; the human reads it and "
+                         "replaces needs-triage with ready-for-agent or ready-for-human", found["why"])
+
+    def test_the_accounts_own_issue_is_needs_triage_whatever_the_case(self):
+        for author in (OWNER, OWNER.upper()):
+            with self.subTest(author=author):
+                found = self.ticket(author)
+                self.assertEqual(("needs-triage", "Their title"),
+                                 (found["status"], found["title"]))
+
+    def test_the_account_the_guide_names_is_the_one_read(self):
+        self.assertEqual("outside", self.ticket(OWNER, guide=LabelledBy.GUIDE)["status"])
+        self.assertEqual("needs-triage", self.ticket("adam-m", guide=LabelledBy.GUIDE)["status"])
+
+    def test_a_deleted_or_unnamed_author_is_outside(self):
+        for author in (None, ""):
+            with self.subTest(author=author):
+                found = self.ticket(author)
+                self.assertEqual("outside", found["status"])
+                self.assertIn("opened by an account GitHub no longer names", found["why"])
+
+    def test_a_listing_with_no_author_field_is_refused(self):
+        given = issue(5, body())
+        del given["author"]
+        with self.assertRaises(KeyError):
+            resolved(triage=[given])
+
+    def test_nothing_the_author_wrote_is_printed(self):
+        """The workflow puts a ticket's fields into prompts, so none may carry the author's text."""
+        text = ("**Owner:** ws3-identity and SENTINEL\n**Plan row:** 1.7\n"
+                "**Touches:** `SENTINEL/a.py`\n\nBlocked by #999.\n\n- [ ] SENTINEL\n")
+        found = by_issue(resolved(
+            triage=[issue(5, text, title="SENTINEL title", author="mallory")]))[5]
+        self.assertNotIn("SENTINEL", json.dumps(found).upper())
+        self.assertEqual(("issue-5", "issue-5", "integrator", [], []),
+                         (found["id"], found["slug"], found["owner"], found["touches"],
+                          found["willEndPartial"]))
+
+    def test_its_plan_row_neither_takes_nor_refuses_a_row_of_the_accounts(self):
+        answer = by_issue(resolved(agent=[issue(1, body("1.7"))],
+                                   triage=[issue(5, body("1.7"), author="mallory")]))
+        self.assertEqual([("1.7", "ready-for-agent"), ("issue-5", "outside")],
+                         [(answer[n]["id"], answer[n]["status"]) for n in (1, 5)])
+
+    def test_it_is_outside_even_when_its_touches_line_says_none(self):
+        self.assertEqual("outside", self.ticket("mallory", "**Touches:** none\n")["status"])
+
+    def test_the_accounts_label_authorises_an_issue_another_account_opened(self):
+        """The human read it and labelled it, which is the authorisation (#316)."""
+        for label in ("agent", "human"):
+            for actor, status in ((OWNER, f"ready-for-{label}"), ("mallory", "outside")):
+                with self.subTest(label=label, actor=actor):
+                    found = by_issue(resolved(
+                        **{label: [issue(5, body(), title="SENTINEL", author="mallory")]},
+                        timelines={5: [labeled(f"ready-for-{label}", actor)]}))[5]
+                    self.assertEqual(status, found["status"])
+                    self.assertEqual(status == "outside", found["title"] == collect.WITHHELD_TITLE)
+
+    def test_needs_triage_left_beside_the_accounts_label_holds_it_and_says_to_replace_it(self):
+        given = issue(5, body(), author="mallory")
+        found = by_issue(resolved(agent=[given], triage=[given]))[5]
+        self.assertEqual("outside", found["status"])
+        self.assertIn("replaces needs-triage with", found["why"])
+
+    def test_a_spec_another_account_opened_prints_no_title_of_its_authors(self):
+        answer = resolved(triage=[issue(5, body(), title="SENTINEL", author="mallory", subs=1),
+                                  issue(6, body(), title="Ours", subs=1)])
+        self.assertEqual([collect.WITHHELD_TITLE, "Ours"], [p["title"] for p in answer["parents"]])
+
+    def test_the_tickets_whose_labeller_is_read(self):
+        listings = {"ready-for-agent": [issue(1), issue(2, subs=1)],
+                    "ready-for-human": [issue(3), issue(4, author="mallory")],
+                    "needs-triage": [issue(5, author="mallory")]}
+        self.assertEqual([1, 4], sorted(collect.labeller_tickets(listings, None)))
+
+    def test_change_request_is_read_from_the_labels(self):
+        request = dict(issue(5, body()), labels=[{"name": "change-request"}])
+        answer = by_issue(resolved(agent=[request, issue(6, body())]))
+        self.assertEqual([True, False], [answer[n]["changeRequest"] for n in (5, 6)])
+
+    def test_opened_and_labelled_by_another_account_prints_nothing_of_its_authors(self):
+        found = by_issue(resolved(agent=[issue(5, body("1.7"), title="SENTINEL", author="mallory")],
+                                  timelines={5: by("mallory")}))[5]
+        self.assertEqual(("outside", "issue-5"), (found["status"], found["id"]))
+        self.assertNotIn("SENTINEL", json.dumps(found))
+
+    def test_a_ticket_waiting_on_it_is_blocked(self):
+        answer = by_issue(resolved(agent=[issue(1, body(), blockers=((5, "OPEN"),))],
+                                   triage=[issue(5, body(), author="mallory")]))
+        self.assertEqual("blocked", answer[1]["status"])
 
 
 class ThroughGh(unittest.TestCase):
@@ -931,6 +1040,7 @@ class ThroughGh(unittest.TestCase):
         self.assertIn("api --paginate repos/{owner}/{repo}/issues/1/timeline?per_page=100",
                       calls[3])
         self.assertIn("subIssuesSummary", collect.FIELDS)
+        self.assertIn("author", collect.FIELDS.split(","))
         answer = json.loads(out)
         self.assertEqual([[], []], [t["willEndPartial"] for t in answer["tickets"]])
         self.assertEqual([("1.7", "ready-for-agent"), ("issue-2", "ready-for-human")],
@@ -943,7 +1053,7 @@ class ThroughGh(unittest.TestCase):
         with mock.patch.object(collect, "tracker_guide", lambda root: guide):
             code, out, err = self.run_main("--json")
         self.assertEqual(0, code, err)
-        self.assertEqual([("1.7", "needs-triage")],
+        self.assertEqual([("issue-1", "outside")],
                          [(t["id"], t["status"]) for t in json.loads(out)["tickets"]])
         self.listings(agent=[issue(1, body("1.7"))], actor="someone")
         with mock.patch.object(collect, "tracker_guide", lambda root: guide):
@@ -994,13 +1104,13 @@ class ThroughGh(unittest.TestCase):
         self.assertFalse(self.log.exists(), "gh was asked although the listings were given")
         self.assertEqual("claimed", json.loads(out)["tickets"][0]["status"])
 
-    def test_an_outsiders_label_read_live_is_needs_triage(self):
+    def test_an_outsiders_label_read_live_is_outside(self):
         self.listings(agent=[issue(1, body())], actor="mallory")
         code, out, err = self.run_main("--json")
         self.assertEqual(0, code, err)
         ticket = json.loads(out)["tickets"][0]
-        self.assertEqual("needs-triage", ticket["status"])
-        self.assertIn("last applied by @mallory", ticket["why"])
+        self.assertEqual("outside", ticket["status"])
+        self.assertIn("last applied by `@mallory`", ticket["why"])
 
     def test_a_timeline_line_that_is_not_an_event_is_refused(self):
         self.listings(agent=[issue(1, body())])
