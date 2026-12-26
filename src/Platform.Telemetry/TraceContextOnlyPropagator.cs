@@ -4,9 +4,9 @@ namespace Platform.Telemetry;
 
 /// <summary>
 /// The runtime's W3C propagator without baggage: <c>traceparent</c> and <c>tracestate</c> are read from a
-/// request and written on a call (contracts/telemetry.md), and a client's <c>baggage</c> or
-/// <c>Correlation-Context</c> is never read, so no call carries it on. The runtime's own reads either
-/// name and writes <c>baggage</c>:
+/// request and written on a call, and a client's <c>baggage</c> or <c>Correlation-Context</c> is never
+/// read, so none of the gateway's own calls carries it on (#1998). The runtime's own reads either name
+/// and writes <c>baggage</c>:
 /// https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Diagnostics.DiagnosticSource/src/System/Diagnostics/W3CPropagator.cs.
 /// </summary>
 internal sealed class TraceContextOnlyPropagator : DistributedContextPropagator

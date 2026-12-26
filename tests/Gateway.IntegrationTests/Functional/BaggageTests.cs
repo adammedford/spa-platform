@@ -20,10 +20,9 @@ public sealed class PropagatorsDefinition
 
 /// <summary>
 /// Where a client's baggage goes on the composed gateway: never onto the calls the gateway makes to the
-/// identity provider, which carry the W3C trace context alone (contracts/telemetry.md), and on an API
-/// call to that app's own upstream, as the front end sent it. .NET reads
-/// baggage from either header name, <c>baggage</c> or the older <c>Correlation-Context</c>, and sends it
-/// on as <c>baggage</c>.
+/// identity provider, which carry the W3C trace context alone, and on an API call to that app's own
+/// upstream, as the front end sent it (#1998). .NET reads baggage from either header name,
+/// <c>baggage</c> or the older <c>Correlation-Context</c>, and sends it on as <c>baggage</c>.
 ///
 /// <para>The provider is an echo listener, because the test identity provider records no request
 /// headers. It answers discovery and refuses the code, which is as far as the token request needs.</para>

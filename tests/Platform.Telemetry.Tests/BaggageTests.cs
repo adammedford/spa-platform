@@ -15,8 +15,8 @@ public sealed class PropagatorsDefinition
 
 /// <summary>
 /// What a call the gateway makes itself carries from the request it is made for: the W3C trace context
-/// (contracts/telemetry.md) and no baggage. .NET reads baggage from either header name,
-/// <c>baggage</c> or the older <c>Correlation-Context</c>, and sends it on as <c>baggage</c>.
+/// and no baggage (#1998). .NET reads baggage from either header name, <c>baggage</c> or the older
+/// <c>Correlation-Context</c>, and sends it on as <c>baggage</c>.
 /// </summary>
 [Collection(PropagatorsDefinition.Name)]
 public sealed class BaggageTests

@@ -96,9 +96,9 @@ public static class PlatformTelemetryExtensions
     }
 
     /// <summary>
-    /// The gateway's own calls carry the W3C trace context (contracts/telemetry.md) and never a client's
-    /// baggage. Two libraries each copy it from a request to the calls made for that request, so each is
-    /// told not to.
+    /// The gateway's own calls carry the W3C trace context and never a client's baggage (#1998). Two
+    /// libraries each copy baggage from a request to the calls made for that request, so each is told
+    /// not to.
     /// </summary>
     private static void PropagateTraceContextOnly(IServiceCollection services)
     {
