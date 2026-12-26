@@ -232,7 +232,11 @@ internal sealed partial class RequestGate(ILogger logger)
 
         // Segments: none empty but the last (a trailing slash), and none that is '.' or '..', with or
         // without a ';' parameter after it, which some servers strip before resolving the segment. The
-        // ';' counts escaped too (N-10): Kestrel decodes it, and YARP writes it to the upstream as ';'.
+        // ';' counts escaped too (N-10). Kestrel decodes it: Request.Path "is fully decoded by the server
+        // except for '%2F'"
+        // (https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.features.ihttprequestfeature.path).
+        // YARP builds the upstream's path from that, and its EncodePath leaves ';' as it is
+        // (https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/RequestUtilities.cs).
         int segmentStart = 1;
         while (segmentStart <= path.Length)
         {
