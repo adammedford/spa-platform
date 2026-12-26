@@ -43,7 +43,8 @@ alone, as it always did.
 on a line of its own, in a pull request comment or in the body of a review whose state is
 `COMMENTED`. Whitespace around the line is ignored, because Markdown renders it the same and nobody
 can see it; anything else -- backticks, an abbreviated sha, another verdict word -- makes the line
-not a record, and the refusal quotes it so the reviewer can post it again in the form.
+not a record, and the refusal quotes it, when an account the repository has let in posted it, so
+the reviewer can post it again in the form.
 
 **The latest record naming the head decides.** Comments are ordered by `created_at` and reviews by
 `submitted_at`. A record of another head is not read for this one: a review covers exactly the head
