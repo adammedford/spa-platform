@@ -11,19 +11,26 @@ namespace Platform.Identity;
 /// "<c>/bff/chain</c>"; ADR-0040 decision 3): what the step needs to know and the caller must not choose.
 /// It carries the session key it was minted for, the snapshot of the shell's <c>fragmentId</c>s in
 /// registry order, the position of the next fragment, the validated local <c>returnUrl</c> from
-/// <c>/bff/login</c>, and its expiry.
+/// <c>/bff/login</c>, its expiry, and the session's <c>sub</c>, which a callback that finds the session
+/// gone has no record left to read (#1763).
 ///
 /// Protected by the data-protection key ring under a purpose naming the app and <c>chain</c>, so a
 /// continuation minted on one app's host does not read on another's, and one that was changed does not
 /// read at all. The payload is JSON inside the protected bytes, and the bytes travel base64url-encoded
 /// in the query and in the fragment hop's protected state.
 /// </summary>
+/// <param name="Subject">
+/// The session's <c>sub</c>, or null on a continuation an earlier build minted, which a rolling deploy
+/// meets for at most <see cref="Lifetime"/> and which leaves the subject unknown
+/// (contracts/http-contract.md -> Fragments -> "Sign-in").
+/// </param>
 internal sealed record ChainContinuation(
     string SessionKey,
     ImmutableArray<string> Fragments,
     int Position,
     string ReturnUrl,
-    DateTimeOffset ExpiresAt)
+    DateTimeOffset ExpiresAt,
+    string? Subject)
 {
     /// <summary>
     /// <c>ChainLifetime</c>: five minutes from minting, renewed by each hop's new continuation
@@ -40,7 +47,7 @@ internal sealed record ChainContinuation(
     public string Protect(IDataProtectionProvider provider, string appId)
     {
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(
-            new Payload(SessionKey, [.. Fragments], Position, ReturnUrl, ExpiresAt.ToUnixTimeMilliseconds()));
+            new Payload(SessionKey, [.. Fragments], Position, ReturnUrl, ExpiresAt.ToUnixTimeMilliseconds(), Subject));
         return WebEncoders.Base64UrlEncode(Protector(provider, appId).Protect(payload));
     }
 
@@ -64,7 +71,8 @@ internal sealed record ChainContinuation(
                 return null;
             }
 
-            return new ChainContinuation(key, [.. fragments], read.Position, returnUrl, DateTimeOffset.FromUnixTimeMilliseconds(read.ExpiresAt));
+            return new ChainContinuation(
+                key, [.. fragments], read.Position, returnUrl, DateTimeOffset.FromUnixTimeMilliseconds(read.ExpiresAt), read.Subject);
         }
         catch (FormatException)
         {
@@ -86,5 +94,6 @@ internal sealed record ChainContinuation(
     private static IDataProtector Protector(IDataProtectionProvider provider, string appId) =>
         provider.CreateProtector(Purpose, appId);
 
-    private sealed record Payload(string SessionKey, string[] Fragments, int Position, string ReturnUrl, long ExpiresAt);
+    // Subject has a default, so a payload minted before the member existed still reads.
+    private sealed record Payload(string SessionKey, string[] Fragments, int Position, string ReturnUrl, long ExpiresAt, string? Subject = null);
 }

@@ -120,7 +120,7 @@ internal static class BffFragments
         }
 
         DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-        ChainContinuation back = new(key, [], 0, returnUrl, now + ChainContinuation.Lifetime);
+        ChainContinuation back = new(key, [], 0, returnUrl, now + ChainContinuation.Lifetime, session.Principal?.FindFirst("sub")?.Value);
         await context.ChallengeAsync(
             SchemeNames.Oidc(app.AppId, fragment.FragmentId),
             FragmentEvents.HopProperties(context, app, FragmentEvents.Fallback, back));
