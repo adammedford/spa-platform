@@ -408,10 +408,11 @@ differently next release.
 **MR-6. The log and metric schema is not yet a contract.** `contracts/telemetry.md` exists and the
 redaction rule is strong — N-16 searches every line for canaries. What a supporter needs is the
 other half: a request line whose fields do not move, every refusal carrying its rule id, a naming
-rule for meters and activity sources, and a correlation id that appears both in the problem-details
-body the user sees and in the log line. Row `6.4` lands the line and the redaction; nothing yet
-makes the line's shape something a supporter may depend on, and the first attempt at the row raised
-that from inside as a change request.
+rule for meters and activity sources, and a correlation id that every response carries in its
+`X-Trace-Id` header and its log line carries as `trace_id`, while the problem-details body the user
+sees keeps its two members. Row `6.4` lands the line and the redaction; nothing yet makes the line's
+shape something a supporter may depend on, and the first attempt at the row raised that from inside
+as a change request.
 
 **MR-7. Package advisories warn, and nothing moves the pins.** Warnings are errors here, with
 advisories as the stated exception. For a proof of concept that is the right trade; for a mature

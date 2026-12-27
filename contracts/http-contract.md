@@ -239,6 +239,7 @@ Set on every response, including proxied ones, where they overwrite what the ups
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Resource-Policy: same-origin`
 - `Strict-Transport-Security: max-age=31536000`
+- `X-Trace-Id`: the request's 32-character lowercase hexadecimal trace identifier, equal to `trace_id` on its request log line, on every response the gateway writes. The two answers the server writes itself carry none: Kestrel's 431 for oversized headers ("Errors") and the empty 500 it sends when a request ends in an unhandled exception.
 - No `Access-Control-*` header, ever. One sent by an upstream is stripped.
 
 ### The baseline content security policy
@@ -300,8 +301,10 @@ readable state marks the fragment as Fragments → "Sign-in" says, and the chain
 `/bff/chain` step answers 302 to `/` under rule id `auth.chain` (Fragments → "`/bff/chain`").
 
 The `code` says little on purpose. Which rule fired is in the log line and in
-`security.rejections`, under the rule ids in `contracts/request-gate.md`. Both the method
-allowlist and the request gate write `gate.method` for their 405 rejections.
+`security.rejections`, under the rule ids in `contracts/request-gate.md`. Every problem response
+carries `X-Trace-Id` ("Response headers"), the key that finds its log line, whose `trace_id` it
+equals. Both the method allowlist and the request gate write `gate.method` for their 405
+rejections.
 
 ## When a dependency is unavailable
 
