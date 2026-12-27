@@ -7,8 +7,8 @@ the old number. Live after one poll interval, with no deployment.
 
 **Who is signed out.** An app whose entry is the same before and after keeps its sessions. An app the
 rollback removes, or puts on another client, loses every session as the swap lands. A change that
-keeps the client, a secret included, keeps them. A restored secret the provider no longer holds can
-still stop new sign-ins: "Across a secret rotation", below.
+keeps the client, a secret included, keeps them. A restored secret the provider no longer holds
+still breaks the app, for users signed in and not: "Across a secret rotation", below.
 
 Start with the operator session in [README.md](README.md): the cell's entry file sourced
 (`set -a; . <entry file>; set +a`; `tools/scripts/cell-common.sh`'s header names its values), `APP`
@@ -75,7 +75,8 @@ rollback brings back, compare the `clientSecretRef` that `spactl app show <app>`
 outputs document yourself.
 
 If the rotation reached its step 7, the provider no longer holds the older secret, and users cannot
-sign in to that app. `spactl wait` and `/readyz` do not show it: the older version is still readable
+sign in to that app. A signed-in user's session stays, but its token refreshes fail, and its API
+calls with them once the access token is due for one. `spactl wait` and `/readyz` do not show it: the older version is still readable
 in Parameter Store, so the gateway takes the revision. Before step 7 both secrets work; recover
 before finishing the rotation.
 
