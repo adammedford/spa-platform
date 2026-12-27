@@ -276,6 +276,12 @@ locals {
   # deployed before #1994, until the first deployment that passes makes the running one, which is
   # tagged before that push, the one before. And --to-revision can put back an image older than the
   # five, which is then tagged and may still be the oldest.
+  #
+  # The one before is the image that was last in service, which is not always rollback.sh's default:
+  # that takes the newest earlier revision with another image, a failed attempt's included, and
+  # --to-revision names the one kept here. Nor has every image kept passed every check: one whose
+  # rollout completed before a later check failed is in service, so the next run tags it, and enough
+  # of those in a row age out the last that passed.
   kept_served_images = 5
 
   # The rules, as a local so that tests/module.tftest.hcl decodes the planned policy and compares
