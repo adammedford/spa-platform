@@ -384,21 +384,20 @@ def plugin_double(argv: list[str], case: pathlib.Path) -> int:
     return 97
 
 
-def outlast_the_session(case: pathlib.Path):
-    """Returns a second after the aws double records the session's end, which is when tunnel.sh exits:
-    a request under way at that moment and recorded after it (#2016). Bounded, so that a session that
-    never ends cannot leave this process running."""
+def wait_for_release(case: pathlib.Path):
+    """Holds a request until the case writes curl-released, which it does once it has counted the
+    requests recorded at the script's exit (#2016). Bounded, so that a case that never writes it cannot
+    leave this process running."""
     import time
-    sessions = case / "aws-calls.jsonl"
     deadline = time.monotonic() + 30
-    while time.monotonic() < deadline and '"command": "start-session"' not in sessions.read_text():
+    while time.monotonic() < deadline and not (case / "curl-released").exists():
         time.sleep(0.05)
-    time.sleep(1)
 
 
 def curl_double(argv: list[str], case: pathlib.Path) -> int:
     """curl, answering from the case's curl.json: the exit status, and on success the --write-out
-    fields. The call held_call numbers, from 1, is recorded only once the session has ended. The exit codes are curl's own: https://curl.se/docs/manpage.html#EXIT"""
+    fields. The call that held_call numbers, from 1, is recorded only once the case releases it. The
+    exit codes are curl's own: https://curl.se/docs/manpage.html#EXIT"""
     world = json.loads((case / "curl.json").read_text())
     record = {"argv": argv, "env": {name: os.environ.get(name) for name in
                                     ("CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_HOME")}}
@@ -406,7 +405,7 @@ def curl_double(argv: list[str], case: pathlib.Path) -> int:
     if "held_call" in world:
         made = len(calls.read_text().splitlines()) if calls.exists() else 0
         if made + 1 == world["held_call"]:
-            outlast_the_session(case)
+            wait_for_release(case)
     with open(calls, "a") as log:
         log.write(json.dumps(record) + "\n")
     messages = {6: "Could not resolve host", 7: "Failed to connect", 28: "Operation timed out",
@@ -931,6 +930,7 @@ class TunnelKeepsAnIdleSessionOpen(CompanionTestCase):
         self.assertEqual(0, result.status, result.output)
         at_exit = len(case.curl_calls())
         self.assertEqual(1, at_exit, "the second request was not held past the script's exit")
+        (case.dir / "curl-released").touch()
         self.assertNoneAfterTheSession(case, at_exit)
         self.assertEqual(2, len(case.curl_calls()), "no request was under way when the session ended")
 
