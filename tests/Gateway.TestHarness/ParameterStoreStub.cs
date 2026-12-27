@@ -26,8 +26,9 @@ namespace Gateway.TestHarness;
 /// delete removes the parameter with every version. A read of a name or version it does not hold throws
 /// the exception the real client throws for it. The SDK's generated operations are <c>virtual</c>, so
 /// this overrides the four; any other operation goes to the real client and fails for want of
-/// credentials, which is what an unexpected call should do. Anonymous credentials and a fixed region mean
-/// constructing it does no I/O.
+/// credentials, which is what an unexpected call should do. A test can make reads of one parameter fail
+/// or stall (<see cref="Fail"/>, <see cref="Stall"/>); both are off until it does (#1764). Anonymous
+/// credentials and a fixed region mean constructing it does no I/O.
 /// </summary>
 public sealed class ParameterStoreStub()
     : AmazonSimpleSystemsManagementClient(new AnonymousAWSCredentials(), RegionEndpoint.USEast1)
@@ -35,6 +36,7 @@ public sealed class ParameterStoreStub()
     // Each parameter's versions, the value of version n at index n - 1. Each list is guarded by its own lock.
     private readonly ConcurrentDictionary<string, List<string>> values = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> puts = new();
+    private readonly ConcurrentDictionary<string, Func<CancellationToken, Task>> faults = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Runs with each value written, before it is stored. The harness sets it on its client-secret store
@@ -44,6 +46,29 @@ public sealed class ParameterStoreStub()
 
     /// <summary>The name of every parameter written, in order: one per key the ring minted, or per secret written.</summary>
     public IReadOnlyList<string> Puts => [.. puts];
+
+    /// <summary>
+    /// From now on, every <see cref="GetParameterAsync"/> of <paramref name="name"/>, at whichever version,
+    /// throws <paramref name="failure"/>. Reads by path, the key ring's, are not affected.
+    /// </summary>
+    public void Fail(string name, Exception failure)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(failure);
+        faults[name] = _ => Task.FromException(failure);
+    }
+
+    /// <summary>From now on, a <see cref="GetParameterAsync"/> of <paramref name="name"/>, at whichever version, does not answer.</summary>
+    public ReadStall Stall(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ReadStall stall = new();
+        faults[name] = stall.HoldAsync;
+        return stall;
+    }
+
+    /// <summary>Ends whatever <see cref="Fail"/> or <see cref="Stall"/> armed for <paramref name="name"/>, for reads from now on.</summary>
+    public void Clear(string name) => faults.TryRemove(name, out _);
 
     public override Task<GetParametersByPathResponse> GetParametersByPathAsync(
         GetParametersByPathRequest request, CancellationToken cancellationToken = default)
@@ -61,7 +86,7 @@ public sealed class ParameterStoreStub()
     /// One parameter: its newest version, or the version a <c>{name}:{version}</c> selector names
     /// (https://docs.aws.amazon.com/systems-manager/latest/APIReference/API_GetParameter.html).
     /// </summary>
-    public override Task<GetParameterResponse> GetParameterAsync(
+    public override async Task<GetParameterResponse> GetParameterAsync(
         GetParameterRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -72,6 +97,11 @@ public sealed class ParameterStoreStub()
         {
             name = name[..colon];
             version = selected;
+        }
+
+        if (faults.TryGetValue(name, out Func<CancellationToken, Task>? fault))
+        {
+            await fault(cancellationToken);
         }
 
         if (!values.TryGetValue(name, out List<string>? versions))
@@ -95,10 +125,10 @@ public sealed class ParameterStoreStub()
                 };
             }
 
-            return Task.FromResult(new GetParameterResponse
+            return new GetParameterResponse
             {
                 Parameter = new Parameter { Name = name, Value = versions[(int)at - 1], Version = at, Type = ParameterType.SecureString },
-            });
+            };
         }
     }
 
