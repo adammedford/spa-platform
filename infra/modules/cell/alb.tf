@@ -61,6 +61,12 @@ resource "aws_lb" "cell" {
   # https://docs.aws.amazon.com/elasticloadbalancing/latest/application/x-forwarded-headers.html
   xff_header_processing_mode = "append"
 
+  # Longer than every entry's timeoutSeconds, or the load balancer cuts a call the gateway is still
+  # waiting on, and shorter than the gateway's 130 s keep-alive timeout, which the input's validation
+  # holds (contracts/runtime-contract.md -> "In front of it", #1990). Nothing here reads the
+  # registry, so the first half is the operator's to keep.
+  idle_timeout = var.alb_idle_timeout_seconds
+
   # Teardown destroys this root and then proves the account is empty by tag query
   # (P-05). Deletion protection would make the first step fail.
   enable_deletion_protection = false

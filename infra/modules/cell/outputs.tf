@@ -58,6 +58,11 @@ output "alb_dns_name" {
   value       = aws_lb.cell.dns_name
 }
 
+output "alb_idle_timeout_seconds" {
+  description = "The load balancer's idle timeout, in seconds, read from the load balancer rather than echoed from the input, so a root's test sees what its pass-through delivered."
+  value       = aws_lb.cell.idle_timeout
+}
+
 output "target_group_arn" {
   description = "The one target group, which the gateway's service registers its task in."
   value       = aws_lb_target_group.gateway.arn
