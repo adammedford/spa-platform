@@ -134,6 +134,11 @@ internal static class Bff
     /// browser to the issuer's profile for the provider's logout, which comes back to <c>/</c> (task 3.7).
     /// A request with no session is still signed out of the provider and still clears both cookies.
     ///
+    /// With no discovery document and none to be read there is no provider's logout to hand the browser to:
+    /// the session still ends and both cookies are still cleared, and the answer is
+    /// <see cref="ProviderDiscovery.EndLogoutAsync"/>'s <c>503</c> page, session or none (#1976). That holds
+    /// under every profile, since the handler reads the document before it asks the profile where to go.
+    ///
     /// The F11 exception to contracts/http-contract.md's "always removes the session" (#386, recorded on
     /// #332): a remove the session store cannot confirm by <c>StoreDeadline</c> is reported on one line by
     /// <see cref="SessionEnd"/> as not confirmed, and this logout still clears both cookies and redirects
@@ -147,13 +152,16 @@ internal static class Bff
         AppDefinition app = Pinned(context, "MapPlatformBff");
         AuthenticateResult session = await context.AuthenticateAsync(SchemeNames.Cookie(app.AppId));
 
+        SessionEnd end = context.RequestServices.GetRequiredService<SessionEnd>();
+        bool discovered;
+
         // A dead cookie is not refused here: the browser is still signed out of the provider and its
         // cookies still cleared, so the request ends in no rejection and carries no rule id.
         if (context.RequestServices.GetRequiredService<AppSessions>().KeyOf(context, session, refusesDeadSession: false) is { } key)
         {
             try
             {
-                await context.RequestServices.GetRequiredService<SessionEnd>().EndAsync(context, app, key);
+                discovered = await end.EndAsync(context, app, key);
             }
             catch (SessionStoreUnavailableException e)
             {
@@ -162,6 +170,10 @@ internal static class Bff
                 await StoreFailure.EndAsync(context, e.Operation);
                 return;
             }
+        }
+        else
+        {
+            discovered = await end.CanReadDiscoveryAsync(app);
         }
 
         context.RequestServices.GetRequiredService<ICsrfTokens>().Clear(context);
@@ -174,6 +186,12 @@ internal static class Bff
         // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Security/Authentication/OpenIdConnect/src/OpenIdConnectHandler.cs
         // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Security/Authentication/Core/src/AuthenticationHandler.cs).
         await context.SignOutAsync(SchemeNames.Cookie(app.AppId));
+        if (!discovered)
+        {
+            await ProviderDiscovery.EndLogoutAsync(context);
+            return;
+        }
+
         await context.SignOutAsync(SchemeNames.Oidc(app.AppId), new AuthenticationProperties { RedirectUri = "/" });
     }
 
