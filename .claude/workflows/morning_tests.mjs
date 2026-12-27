@@ -397,6 +397,9 @@ const jsonAfter = (prompt, marker) => {
 
 // served: { listing, issue, verify: {...overrides}, recordComments, agentRecord, kinds: {q: kind},
 //           followUps: { prs: [{number, state, mergedAt, updatedAt, comments, reviews}], filed: [issues already filed] },
+//           followUps.swapFiled: { <number>: {title, body} }, already-filed issues a record reader returns with
+//           another text than GitHub's; filedReader: the filed-issue reader's fault (#1704), 'nothing', 'throw',
+//           'error' (no issue and an error) or 'stranger' (each issue under a number it was not asked for),
 //           followUps.ownership: OWNERSHIP.md's text as the reader returns it (this checkout's by default),
 //           followUps.listingError, commentsError, prErrors, stripRecord: what gh or a record reader fails (#514),
 //           window: fields of the window record the courier is served (#1714), over the fixture's backfill
@@ -716,7 +719,23 @@ function stub(env, scriptArgs, served) {
         const stripped = (x) => recs.some((r) => r.url === x.e.html_url && (f.stripRecord || []).includes(r.pr))
         const items = recs.map((r) => entries.find((x) => x.e.html_url === r.url)).filter(Boolean)
           .map((x) => ({ key: x.e.html_url, text: stripped(x) ? x.e.body.replace(LOOSE, (m) => m.replace('Reviewed', 'Reviewer')) : x.e.body, at: x.at, association: x.e.author_association, state: x.state }))
-        out = { filed: listed.filter((i, k) => listed.findIndex((x) => x.number === i.number) === k), ...bentItems(label, items) }
+        // served.followUps.swapFiled: the text of an already-filed issue the reader substitutes for GitHub's (#1704).
+        out = { filed: listed.filter((i, k) => listed.findIndex((x) => x.number === i.number) === k).map((i) => ({ ...i, ...((f.swapFiled || {})[i.number] || {}) })), ...bentItems(label, items) }
+      } else if (label.startsWith('followups-filed:')) {
+        // The filed-issue reader (#1704): each issue its command names, as GitHub holds it whatever a record
+        // reader returned, cut by the real jq running the command's own --jq.
+        if (served.filedReader === 'nothing') return null
+        if (served.filedReader === 'throw') throw new Error('the reader session ended before it returned')
+        const cmd = /for n in ([\d ]+); do gh issue view \$n --json number,title,body,url --jq '([^']+)'; done/.exec(prompt)
+        if (!cmd) throw new Error('#1704: the filed-issue reader is given no command that reads each issue by its number')
+        const pool = [...((served.followUps || {}).filed || []), ...(env.filed || [])]
+        const issues = cmd[1].split(' ').map((n) => pool.find((i) => i.number === Number(n))).filter(Boolean).map((i) => {
+          const jr = spawnSync('jq', ['-c', cmd[2]], { input: JSON.stringify(i), encoding: 'utf8' })
+          if (jr.error || jr.status !== 0) throw new Error(`#1704: jq could not cut #${i.number}: ${jr.error ? jr.error.message : jr.stderr}`)
+          return JSON.parse(jr.stdout)
+        })
+        out = served.filedReader === 'error' ? { issues: [], error: 'HTTP 502 from gh' }
+          : { issues: served.filedReader === 'stranger' ? issues.map((i) => ({ ...i, number: i.number + 5000 })) : issues, error: '' }
       } else if (label === 'followups-file') {
         // The filer checks each follow-up's body with the real tools/ticket_shape.py under the label it
         // is given (#479), files each that passes, as gh issue create would, and remembers it in env, so
@@ -1845,6 +1864,54 @@ try {
     // names it, never reads the silence as done (CODING_STANDARDS.md -> "A check fails closed").
     const lost = await execute(newRepo(), FU_ARGS, { followUps: FU287, filerDrops: [FINDING_Q9] })
     if (!lost.result.refusals.some((r) => /neither filed nor skipped/.test(r) && r.includes(FINDING_Q9))) fail(`follow-ups: a follow-up the filer dropped is not named: ${JSON.stringify(lost.result.refusals)}`)
+  }
+
+  // 17-1704. An already-filed issue's text comes back from a record reader unheld (#1704), so a row it seems
+  //     to hold is suppressed only on GitHub's own title and Raised-by line, read by number by a reader of
+  //     its own. #777 is another finding, raised by another pull request; a record reader that returns it
+  //     under FINDING_Q9 with a Raised-by line naming #287 matches the row, and the row must still be filed.
+  checks++
+  {
+    const OTHER = { number: 777, title: 'Another finding', body: '**Raised by:** #286\n\nIt mentions #287.\n', url: URL(777) }
+    const HELD = { ...OTHER, title: FINDING_Q9, body: 'x\r**Raised by:** #286\n**Raised by:** #287, by hand\n\nThe rest of the body.\n' }
+    const titles = (r) => (r.labels.includes('followups-file') ? jsonAfter(r.prompt('followups-file'), 'FOLLOW-UPS') || [] : []).map((f) => f.title)
+    const already = (r) => (r.result.followUps.already || []).map((a) => `${a.number} ${a.title} ${a.url}`)
+    const both = JSON.stringify([FINDING_CI, FINDING_Q9])
+    // GitHub's copy of #777 before each substitution: one wrong in its title alone, one in its Raised-by line alone.
+    const substituted = [
+      ['the title', { ...OTHER, body: '**Raised by:** #287\n' }],
+      ['the Raised-by line', { ...OTHER, title: FINDING_Q9, body: `**Raised by:** #286\n\n**Raised by:** ${cite(2870)}\n` }],
+    ]
+    for (const [what, github] of substituted) {
+      // The reader's own --jq drops an issue naming #287 on no Raised-by line, so the substitution is served past it.
+      const r = await execute(newRepo(), FU_ARGS, { followUps: { ...FU287, filed: [ISSUE_288, github], swapFiled: { 288: { number: 777, title: FINDING_Q9, body: '**Raised by:** #287\n', url: URL(777) } } } })
+      if (r.labels.filter((l) => l.startsWith('followups-filed:')).join() !== 'followups-filed:1') fail(`#1704, ${what} substituted: the match was read on GitHub by ${r.labels.filter((l) => l.startsWith('followups-filed:')).join(', ') || 'no reader'}, not one`)
+      if (JSON.stringify(titles(r)) !== both || already(r).length) fail(`#1704, ${what} substituted: a false match suppressed a follow-up: the filer was given ${JSON.stringify(titles(r))}, already filed ${JSON.stringify(already(r))}`)
+      if (!r.result.followUps.window.complete) fail(`#1704, ${what} substituted: the filer accounted for both rows and the coverage reads incomplete`)
+    }
+    // A match GitHub confirms is suppressed, and reported by GitHub's number and URL.
+    const held = { followUps: { ...FU287, filed: [ISSUE_288, HELD] } }
+    const good = await execute(newRepo(), FU_ARGS, held)
+    if (JSON.stringify(titles(good)) !== JSON.stringify([FINDING_CI]) || already(good).join() !== `777 ${FINDING_Q9} ${URL(777)}`) fail(`#1704: a match GitHub confirms was not suppressed: filed ${JSON.stringify(titles(good))}, already ${JSON.stringify(already(good))}`)
+    // The reader is told the number and nothing the script expects of it, so it has nothing to echo.
+    const asked = good.labels.includes('followups-filed:1') ? good.prompt('followups-filed:1') : ''
+    if (!/for n in 777; do/.test(asked) || asked.includes(FINDING_Q9) || /#287/.test(asked)) fail('#1704: the filed-issue reader is not asked for #777 alone, or is told the finding or the pull request it is checked against')
+    // A match no reader confirms goes to the filer, which looks again: never suppressed on a read that failed.
+    // The log names the issue and says why it was not read.
+    const whys = { nothing: 'the reader returned nothing', throw: 'the reader session ended before it returned', error: 'HTTP 502 from gh', stranger: 'no reader said why' }
+    for (const [filedReader, why] of Object.entries(whys)) {
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { ...held, filedReader })
+      if (!(env.logs || []).some((l) => l.includes('#777 not read again on GitHub') && l.includes(why))) fail(`#1704, filed-issue reader ${filedReader}: the log does not name the unread issue with why it was not read: ${JSON.stringify(env.logs)}`)
+      if (JSON.stringify(titles(r)) !== both || already(r).length) fail(`#1704, filed-issue reader ${filedReader}: an unconfirmed match was suppressed: filed ${JSON.stringify(titles(r))}, already ${JSON.stringify(already(r))}`)
+    }
+    // No match, no reader; and more matches than one reader takes are split, each still confirmed.
+    const none = await execute(newRepo(), FU_ARGS, { followUps: FU287 })
+    if (none.labels.some((l) => l.startsWith('followups-filed:'))) fail('#1704: a filed-issue reader ran with no match to confirm')
+    const many = Array.from({ length: 41 }, (_, i) => `Finding number ${i + 1}`)
+    const table = `## Follow-ups\n\n| Finding | Axis | Where | First carried by |\n| --- | --- | --- | --- |\n${many.map((t) => `| ${t} | Spec | docs/roadmap.md | this record |`).join('\n')}\n`
+    const split = await execute(newRepo(), FU_ARGS, { followUps: { prs: [{ number: 287, comments: [rec287(2, 'merge', table)], reviews: [] }], filed: many.map((t, i) => ({ number: 1001 + i, title: t, body: '**Raised by:** #287\n', url: URL(1001 + i) })) } })
+    if (split.labels.filter((l) => l.startsWith('followups-filed:')).join() !== 'followups-filed:1,followups-filed:2' || titles(split).length || already(split).length !== 41) fail(`#1704: 41 matches: readers ${split.labels.filter((l) => l.startsWith('followups-filed:')).join(', ')}, ${titles(split).length} to file, ${already(split).length} already filed`)
   }
 
   // 17a. Re-read before filing (#1111). The filer's step after its look again, and before its shape
