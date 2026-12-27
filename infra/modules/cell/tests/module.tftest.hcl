@@ -3250,6 +3250,38 @@ run "under_multi_task_no_private_subnet_is_a_trusted_network" {
   }
 }
 
+# Turning the switch on updates the service in place, and Terraform orders that update only after what
+# the service refers to or depends on. It refers to the private subnets and not to their way out, so
+# the wait is the service's own depends_on (#1992). A plan shows no dependency, so it is read from the
+# source: comments in all three of Terraform's forms are stripped, and the list is taken from the
+# gateway service's block alone.
+# Containment, not equality: the service may wait for more.
+#
+# Mutations that turn this run red: any one of the five taken out of the list; one commented out in it
+# with #, // or /* */; the list moved to aws_ecs_service.bastion.
+run "the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_roles_policies" {
+  command = plan
+
+  assert {
+    condition = length(setsubtract(
+      [
+        "aws_route.private_egress",
+        "aws_route_table_association.private",
+        "aws_vpc_endpoint.gateway",
+        "aws_iam_role_policy.task_execution",
+        "aws_iam_role_policy.task",
+      ],
+      flatten([
+        for block in regexall("(?ms)^resource\\s+\"aws_ecs_service\"\\s+\"gateway\"\\s*\\{.*?^\\}", file("${path.module}/ecs.tf")) : [
+          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?s:/\\*.*?\\*/)|(?m:(?:#|//).*$)/", "")) :
+          regexall("[a-z0-9_]+\\.[a-z0-9_]+", list[0])
+        ]
+      ])
+    )) == 0
+    error_message = "aws_ecs_service.gateway's depends_on names the private route, its table associations, the gateway endpoints and both roles' policies, so turning multi_task on moves the tasks after their way out exists (#1992)."
+  }
+}
+
 # Two tasks on the memory store hold two session sets, so the switch needs the durable store (#347
 # Q12). Both of multi_task's validations sit on the one variable, so this run keeps vpc_cidr at /16,
 # which the other passes. Mutations that turn this run red: the store validation removed, or its

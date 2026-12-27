@@ -523,6 +523,10 @@ variable "multi_task" {
     address, availability-zone rebalancing on, one NAT gateway with its Elastic IP in the first
     zone's public subnet, a private route table per zone routing out through it, and the S3 and
     DynamoDB gateway endpoints on both. The load balancer stays in the public subnets.
+
+    Turning it on in place is supported: the service moves last. Turning it off in place is not:
+    Terraform removes the private subnets and their routes before it moves the tasks out of them. A
+    cell leaves the two-task shape only through teardown, then an apply with false.
   EOT
   type        = bool
   default     = false

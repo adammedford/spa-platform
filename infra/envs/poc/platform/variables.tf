@@ -237,7 +237,8 @@ variable "multi_task" {
   description = <<-EOT
     The two-task cell of #332 D6 (true) or Phase 1's one public task (false): two tasks in two
     private subnets behind one NAT gateway and the S3 and DynamoDB gateway endpoints. The module's
-    rule: true needs session_store = "dynamodb".
+    rule: true needs session_store = "dynamodb". Turning it off in place is not supported: tear the
+    cell down, then apply with false (the module's README says why).
   EOT
   type        = bool
   default     = false
