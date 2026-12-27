@@ -51,15 +51,17 @@ def load(name: str):
 
 
 collect = load("overnight_collect")
+implement_ticket = load("implement_ticket")
 
 # The fake gh. `issue view` prints the fields --json names of the world's issue, as gh does, so a
 # field the tool stops asking for is missing from the answer; `issue edit` adds or removes the world's own
 # login as an assignee, `api graphql` prints the world's answer, `pr create` adds a pull request to
-# the world, with the sha GH_ORIGIN holds for its head branch at that moment, and prints its URL,
-# `pr list --head` prints the open ones for that branch, `issue comment` adds a comment and prints
-# its URL, and anything else exits 97. Every call is logged as a JSON line
-# of its arguments; GH_FAIL fails it as gh does offline, and GH_FAIL_ON fails only the calls whose
-# arguments, joined by spaces, start with its value.
+# the world, from this repository's branch, with the sha GH_ORIGIN holds for its head branch at that
+# moment, and prints its URL, `pr list --head` prints the fields --json names of the open ones whose
+# branch has that name, a fork's among them, the newest first and no more than --limit, 30 when it is
+# not given, as gh does, `issue comment` adds a comment and prints its URL, and anything else exits 97.
+# Every call is logged as a JSON line of its arguments; GH_FAIL fails it as gh does offline, and
+# GH_FAIL_ON fails only the calls whose arguments, joined by spaces, start with its value.
 GH = """#!{python} -I
 import json, os, subprocess, sys
 args = sys.argv[1:]
@@ -93,15 +95,19 @@ elif args[:2] == ["pr", "create"]:
     url = "https://github.com/o/r/pull/" + str(number)
     prs.append({{"number": number, "url": url, "headRefName": option("--head"),
                 "baseRefName": option("--base"), "title": option("--title"), "state": "OPEN",
-                "body": open(option("--body-file")).read(),
+                "isCrossRepository": False, "body": open(option("--body-file")).read(),
                 "remoteHead": subprocess.run(["git", "ls-remote", os.environ["GH_ORIGIN"],
                                               "refs/heads/" + option("--head")],
                                              capture_output=True, text=True).stdout.split()[:1]}})
     json.dump(world, open(path, "w"))
     print("Creating pull request\\n" + url)
 elif args[:2] == ["pr", "list"]:
-    print(json.dumps([{{"number": pr["number"], "url": pr["url"]}} for pr in world.get("prs", [])
-                      if pr["headRefName"] == option("--head") and pr["state"] == "OPEN"]))
+    fields = option("--json").split(",")
+    limit = int(option("--limit")) if "--limit" in args else 30
+    newest = sorted(world.get("prs", []), key=lambda pr: pr["number"], reverse=True)
+    print(json.dumps([{{name: value for name, value in pr.items() if name in fields}}
+                      for pr in newest
+                      if pr["headRefName"] == option("--head") and pr["state"] == "OPEN"][:limit]))
 elif args[:2] == ["issue", "comment"]:
     comments = world.setdefault("comments", [])
     comments.append({{"issue": args[2], "body": open(option("--body-file")).read()}})
@@ -1479,6 +1485,75 @@ class Handover(Harness):
                          [(write["write"], write["result"]) for write in record["writes"]])
         self.assertEqual(before, len(self.writes()))
         self.assertEqual((1, 1), (len(self.gh_world()["prs"]), len(self.gh_world()["comments"])))
+
+    def add_requests(self, *numbers: int, base: str = "main", fork: bool) -> None:
+        """Open pull requests from a branch of the task branch's name, a fork's or this
+        repository's own."""
+        world = self.gh_world()
+        world.setdefault("prs", []).extend(
+            {"number": number, "url": f"https://github.com/o/r/pull/{number}",
+             "headRefName": BRANCH, "baseRefName": base, "title": "Another change",
+             "state": "OPEN", "isCrossRepository": fork} for number in numbers)
+        self.world.write_text(json.dumps(world))
+
+    def test_push_opens_its_own_request_beside_a_forks_of_the_same_branch_name(self):
+        self.checked_and_proved()
+        self.add_requests(55, fork=True)
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0, "/pull/101")
+        self.assertEqual([("push", "made"), ("pull request", "made"), ("answer", "made")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        review, land = record["steps"]
+        self.assertIn("101 in prs", review)
+        self.assertTrue(land.startswith("`land 101`"), land)
+        # The second --push finds that request among two forks', and repeats nothing.
+        self.add_requests(56, fork=True)
+        before = len(self.writes())
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0, "/pull/101")
+        self.assertEqual([("push", "found"), ("pull request", "found"), ("answer", "found")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        self.assertTrue(record["steps"][-1].startswith("`land 101`"), record["steps"][-1])
+        self.assertEqual(before, len(self.writes()))
+
+    def test_push_at_a_later_head_finds_the_request_it_opened(self):
+        self.checked_and_proved()
+        self.handover("--push")
+        commit_files(self, {"docs/thing.md": "later\n"})
+        head = self.checked_and_proved()
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0, "/pull/100")
+        self.assertEqual([("push", "made"), ("pull request", "found"), ("answer", "made")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+        self.assertEqual(f"{head}\trefs/heads/{BRANCH}", self.remote_branch())
+        self.assertEqual(1, len(self.gh_world()["prs"]))
+
+    def test_two_open_requests_from_this_repositorys_branch_are_unjudged(self):
+        self.checked_and_proved()
+        self.add_requests(55, fork=False)
+        self.add_requests(56, base="another-base", fork=False)
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_unjudged(code, record, verdict, "handover", "2 open pull requests")
+        self.assertEqual(([], ""), (self.writes(), self.remote_branch()))
+
+    def test_push_finds_its_own_request_behind_more_forks_than_ghs_default_page(self):
+        self.checked_and_proved()
+        self.add_requests(55, fork=False)
+        self.add_requests(*range(200, 231), fork=True)
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_verdict(code, verdict, "handover", 0, "/pull/55")
+        self.assertEqual([("push", "made"), ("pull request", "found"), ("answer", "made")],
+                         [(write["write"], write["result"]) for write in record["writes"]])
+
+    def test_a_listing_of_requests_as_long_as_its_limit_is_unjudged(self):
+        self.checked_and_proved()
+        limit = implement_ticket.REQUEST_LIMIT
+        self.add_requests(55, fork=False)
+        self.add_requests(*range(200, 200 + limit), fork=True)
+        code, record, verdict, _ = self.handover("--push")
+        self.assert_unjudged(code, record, verdict, "handover", f"{limit} open pull requests",
+                             "may be cut short")
+        self.assertEqual(([], ""), (self.writes(), self.remote_branch()))
 
     def test_the_steps_name_a_fresh_sessions_review_queue_and_the_stubs_merge_subject(self):
         self.checked_and_proved()
