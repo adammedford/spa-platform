@@ -7,9 +7,11 @@
 One JSON log line per request; one audit event, an event line of one fixed shape (below), for each
 login, refresh, logout, back-channel logout and registry swap, and for the sessions a swap purges;
 and a logout's revocation line for each token set it finds (below). Traces carry W3C context to
-upstreams, every response the gateway writes carries its request's trace id
-(`contracts/http-contract.md` → "Response headers"), and each metric carries the tags its row under
-"Metrics" (below) names.
+upstreams and on the calls the gateway makes itself, such as those to the identity provider. A
+client's `baggage` and `Correlation-Context` headers are not copied onto the gateway's own calls; on
+an API call they reach the app's own upstream as they were sent. Every response the gateway writes
+carries its request's trace id (`contracts/http-contract.md` → "Response headers"), and each metric
+carries the tags its row under "Metrics" (below) names.
 
 | Kind | Names |
 | --- | --- |
