@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 
 _spec = importlib.util.spec_from_file_location("cell_doubles", pathlib.Path(__file__).resolve().parent / "cell_doubles.py")
@@ -276,15 +277,18 @@ class RollbackRunAgainDoesNotPutTheBadImageBack(cell.CompanionTestCase):
                                "rollback.sh --to-revision 3")
 
     def test_the_running_image_is_found_further_down_than_the_search_for_another_image_looks(self):
-        # B ran for more applies than that search's twenty, so A's first revision is below its floor.
+        # B ran for more applies than that search's LOOKBACK, read from the script, so A's first
+        # revision is below its floor.
+        lookback = int(re.search(r"^LOOKBACK=(\d+)$", (cell.SCRIPTS / SCRIPT).read_text(), re.M)[1])
+        last = 3 + lookback
         world = deployed_twice()
         world["task_definitions"][f"{cell.FAMILY}:3"]["status"] = "INACTIVE"
-        for revision in range(4, 31):
+        for revision in range(4, last + 1):
             world["task_definitions"][f"{cell.FAMILY}:{revision}"] = definition(B, MOCK_B)
-        world["service"]["taskDefinition"] = f"{cell.FAMILY}:30"
-        world["tasks"][0]["taskDefinition"] = f"{cell.FAMILY}:30"
-        self.refused_unchanged(self.failed_in_the_wait(world, "--to-revision", "2"), f"{cell.FAMILY}:30",
-                               "rollback.sh --to-revision 30")
+        world["service"]["taskDefinition"] = f"{cell.FAMILY}:{last}"
+        world["tasks"][0]["taskDefinition"] = f"{cell.FAMILY}:{last}"
+        self.refused_unchanged(self.failed_in_the_wait(world, "--to-revision", "2"), f"{cell.FAMILY}:{last}",
+                               f"rollback.sh --to-revision {last}")
 
     def test_a_revision_ecs_did_not_answer_for_is_not_taken_for_one_that_ran_another_image(self):
         # A throttled read of revision 2 would hide that A ran before B.
