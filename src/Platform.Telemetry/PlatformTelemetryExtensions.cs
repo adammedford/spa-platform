@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -38,6 +40,7 @@ public static class PlatformTelemetryExtensions
         }
 
         builder.Services.AddSingleton<RequestTelemetry>();
+        PropagateTraceContextOnly(builder.Services);
 
         string? otlp = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
         string? cell = builder.Configuration["Platform:Cell"];
@@ -90,6 +93,30 @@ public static class PlatformTelemetryExtensions
             });
 
         return builder;
+    }
+
+    /// <summary>
+    /// The gateway's own calls carry the W3C trace context and never a client's baggage (#1998). Two
+    /// libraries each copy baggage from a request to the calls made for that request, so each is told
+    /// not to.
+    /// </summary>
+    private static void PropagateTraceContextOnly(IServiceCollection services)
+    {
+        // OpenTelemetry's default propagator reads and writes baggage. Given this one, its instrumentation
+        // leaves the headers to the framework:
+        // https://github.com/open-telemetry/opentelemetry-dotnet-contrib/blob/Instrumentation.Http-1.19.0/src/OpenTelemetry.Instrumentation.Http/Implementation/HttpHandlerDiagnosticListener.cs.
+        Sdk.SetDefaultTextMapPropagator(new TraceContextPropagator());
+
+        // The propagator ASP.NET Core starts a request's activity with. The host has already registered the
+        // default one, so a TryAdd would change nothing:
+        // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Hosting/Hosting/src/GenericHost/GenericWebHostBuilder.cs.
+        services.AddSingleton<DistributedContextPropagator>(TraceContextOnlyPropagator.Instance);
+
+        // YARP removes from a proxied request every header this one owns (TraceContextOnlyPropagator.Fields),
+        // and the runtime's default owns baggage. With this one, the baggage a front end sends its own API
+        // still arrives, as any header that contracts/upstream-contract.md does not name does:
+        // https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/ForwarderHttpClientFactory.cs.
+        DistributedContextPropagator.Current = TraceContextOnlyPropagator.Instance;
     }
 
     /// <summary>
