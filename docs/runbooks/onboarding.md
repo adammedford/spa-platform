@@ -259,9 +259,9 @@ Registry first, so that no live entry ever names a client or a parameter that is
 
 Your operator, or your tooling, does these deletions; `spactl` does none of them. A parameter deleted
 too early, while the entry is still live, breaks nothing at once: a running gateway holds every secret
-it has loaded and does not read it again. It breaks the instances that start later, at the next
-deployment or scale-out, which leave the app out at their cold start and then hold every later
-revision that still names it, as in "The stall".
+its live snapshot names and does not read it again while an entry names it. It breaks the instances
+that start later, at the next deployment or scale-out, which leave the app out at their cold start and
+then hold every later revision that still names it, as in "The stall".
 
 Removal never narrows the bounds. An upstream or an issuer that no entry names any more stays in the
 platform configuration until an operator narrows it on purpose

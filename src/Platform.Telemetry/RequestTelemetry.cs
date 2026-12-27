@@ -37,6 +37,8 @@ namespace Platform.Telemetry;
 /// lists, on the line and as a tag of <c>gateway.requests</c> and <c>security.rejections</c>, and left
 /// off every other line and point, so no value an unchecked path segment supplied reaches either
 /// (contracts/telemetry.md; #961, #1007).
+///
+/// The one thing this stage writes on a response is <c>X-Trace-Id</c>, as the response starts.
 /// </summary>
 internal sealed class RequestTelemetry
 {
@@ -47,6 +49,8 @@ internal sealed class RequestTelemetry
     public const string MeterName = "Platform.Telemetry";
 
     public const string Category = "Platform.Telemetry.Request";
+
+    private const string TraceIdHeader = "X-Trace-Id";
 
     private readonly ILogger logger;
     private readonly Counter<long> requests;
@@ -73,6 +77,16 @@ internal sealed class RequestTelemetry
         RequestTelemetryFeature fields = new();
         context.Features.Set<IRequestTelemetryFeature>(fields);
 
+        // Before the rest of the pipeline registers its own: response-starting callbacks run
+        // last-registered first (HttpResponse.OnStarting,
+        // https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.httpresponse.onstarting), and
+        // this stage is the pipeline's first, so this one runs last and what an upstream sent is gone.
+        context.Response.OnStarting(static state =>
+        {
+            WriteTraceId((HttpContext)state);
+            return Task.CompletedTask;
+        }, context);
+
         bool failed = false;
         try
         {
@@ -86,6 +100,21 @@ internal sealed class RequestTelemetry
         finally
         {
             Complete(context, fields, Stopwatch.GetElapsedTime(started), failed);
+        }
+    }
+
+    /// <summary>
+    /// The request's trace id on its response, whatever answered it, so a captured response finds its
+    /// line (contracts/http-contract.md -> Response headers; F-57). The current activity's id is what
+    /// the formatter writes as <c>trace_id</c>; where a later stage cleared it, the hosting layer's
+    /// record of the request's activity has the same id. A host that started no activity has no id to give.
+    /// </summary>
+    private static void WriteTraceId(HttpContext context)
+    {
+        Activity? activity = Activity.Current ?? context.Features.Get<IHttpActivityFeature>()?.Activity;
+        if (activity is not null)
+        {
+            context.Response.Headers[TraceIdHeader] = activity.TraceId.ToHexString();
         }
     }
 

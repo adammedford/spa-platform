@@ -667,5 +667,15 @@ class TeardownTakesItsRootsAndCellFromTheEntryValues(cell.CompanionTestCase):
         self.assertEqual(world["objects"], case.load()["objects"])
 
 
+class CtrlCLetsTerraformStopCleanly(cell.CompanionTestCase):
+    """#1993: Ctrl-C reaches the filter Terraform's output goes through as well as Terraform."""
+
+    def test_ctrl_c_during_a_destroy_leaves_terraform_to_finish_stopping(self):
+        world = deployed_world()
+        world["faults"]["interrupt"] = "destroy"
+        case = cell.Case(self, world=world)
+        self.assertTerraformStopsCleanlyOnCtrlC(case, "destroy", case.run(SCRIPT, "--yes", env=fast(case)))
+
+
 if __name__ == "__main__":
     sys.exit(cell.main("teardown_tests"))

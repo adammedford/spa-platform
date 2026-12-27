@@ -607,9 +607,10 @@ run "the_lifecycle_policy_keeps_the_rollback_digest_and_expires_the_rest" {
     error_message = "Each lifecycle policy is attached to its own repository."
   }
 
-  # The tagged rule counts and never ages: an age rule would expire the running image of a cell that
-  # has not been deployed for that long. Five, not two, so that pushes whose apply failed or whose
-  # deployment the circuit breaker rolled back cannot push the previous task definition's image out.
+  # The tagged rules count and never age: an age rule would expire the running image of a cell that
+  # has not been deployed for that long. The reserved prefix's comes first, so that pushes whose apply
+  # failed or whose deployment the circuit breaker rolled back cannot expire an image that has been in
+  # service (#1994).
   assert {
     condition = alltrue([
       for key in ["gateway", "sidecar"] :
@@ -627,7 +628,18 @@ run "the_lifecycle_policy_keeps_the_rollback_digest_and_expires_the_rest" {
         },
         {
           rulePriority = 2
-          description  = "Keep the five most recently pushed tagged images: rollback.sh applies the previous task definition's"
+          description  = "Keep the five most recently pushed images that have been in service: the running one, and the one before it, which rollback.sh applies"
+          selection = {
+            tagStatus      = "tagged"
+            tagPatternList = ["served-*"]
+            countType      = "imageCountMoreThan"
+            countNumber    = 5
+          }
+          action = { type = "expire" }
+        },
+        {
+          rulePriority = 3
+          description  = "Keep the five most recently pushed tagged images, so failed attempts do not accumulate"
           selection = {
             tagStatus      = "tagged"
             tagPatternList = ["*"]
@@ -638,7 +650,24 @@ run "the_lifecycle_policy_keeps_the_rollback_digest_and_expires_the_rest" {
         },
       ]
     ])
-    error_message = "The lifecycle policy expires an untagged image a day after its push and keeps the five most recent tagged images (#784). A tagged rule by age would expire a quiet cell's running image, and a count of two loses the previous task definition's image after one failed deploy."
+    error_message = "The lifecycle policy expires an untagged image a day after its push and keeps the five most recent tagged images (#784), and before that rule the five most recent under the reserved prefix (#1994). A tagged rule by age would expire a quiet cell's running image."
+  }
+
+  # The order alone, apart from the literal above: an image that matches a rule's tags is out of
+  # reach of every rule with a lower priority, which is a higher number.
+  # https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html
+  assert {
+    condition = alltrue([
+      for key in ["gateway", "sidecar"] :
+      one([
+        for rule in jsondecode(aws_ecr_lifecycle_policy.repository[key].policy).rules : rule.rulePriority
+        if try(rule.selection.tagPatternList, []) == ["served-*"]
+        ]) < one([
+        for rule in jsondecode(aws_ecr_lifecycle_policy.repository[key].policy).rules : rule.rulePriority
+        if try(rule.selection.tagPatternList, []) == ["*"]
+      ])
+    ])
+    error_message = "The reserved prefix's rule comes before the rule that counts every tag: after it, five failed deploys expire the image in service (#1994)."
   }
 
   # The ticket's floor, held apart from the literal above: whatever the count becomes, it keeps the
@@ -654,6 +683,93 @@ run "the_lifecycle_policy_keeps_the_rollback_digest_and_expires_the_rest" {
       ]
     ]))
     error_message = "Every rule keeps at least the two most recent tagged images, rollback.sh's running and previous digests, and none selects tagStatus any."
+  }
+}
+
+# The planned rules worked through, for #1994: what expires after five attempts that pushed an image
+# and failed. Each case lists the repository's tagged images youngest first and names those expected to
+# expire. The rules are read as AWS documents them
+# (https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html): only the first rule
+# whose pattern an image's tags match can expire it, that rule counts every image its pattern matches,
+# those an earlier rule keeps included, and it expires what is past its count. This is that page
+# worked by hand, not ECR's evaluator.
+#
+# The order within a case is by push time, and the page does not say whether adding a tag moves that.
+# The reserved tag is given before the next push, so under either answer the five failed attempts are
+# the youngest; what the answer can change is the order among the images that were in service, and the
+# second case puts the two that matter last.
+run "the_running_image_and_the_one_before_it_outlast_five_failed_attempts" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for case in [
+        {
+          # A, then B, rolled back to A, then C: C runs, A is before it.
+          images = [
+            ["run-f5"], ["run-f4"], ["run-f3"], ["run-f2"], ["run-f1"],
+            ["run-c", "served-c"], ["run-b", "served-b"], ["run-a", "served-a"],
+          ]
+          expired = []
+        },
+        {
+          # As many images that were in service as the rule keeps, the running one and the one before
+          # it the oldest, and an image older still that never was.
+          images = [
+            ["run-f5"], ["run-f4"], ["run-f3"], ["run-f2"], ["run-f1"],
+            ["run-3", "served-3"], ["run-2", "served-2"], ["run-1", "served-1"],
+            ["run-running", "served-running"], ["run-before", "served-before"], ["run-f0"],
+          ]
+          expired = ["run-f0"]
+        },
+        {
+          # The defect: with no reserved tag the same five attempts expire both. This case holds the
+          # working-through to an answer in which they do not survive.
+          images = [
+            ["run-f5"], ["run-f4"], ["run-f3"], ["run-f2"], ["run-f1"], ["run-running"], ["run-before"],
+          ]
+          expired = ["run-running", "run-before"]
+        },
+        {
+          # The reserved images are bounded too: the sixth expires.
+          images = [
+            ["run-6", "served-6"], ["run-5", "served-5"], ["run-4", "served-4"],
+            ["run-3", "served-3"], ["run-2", "served-2"], ["run-1", "served-1"],
+          ]
+          expired = ["run-1"]
+        },
+      ] :
+      case.expired == flatten([
+        # The tagged rules by priority, each with whether it matches each image. A list of one, to
+        # name the value: a test file has no locals.
+        for rules in [[
+          for priority in sort([
+            for rule in jsondecode(aws_ecr_lifecycle_policy.repository["gateway"].policy).rules :
+            format("%04d", rule.rulePriority) if rule.selection.tagStatus == "tagged"
+          ]) :
+          one([
+            for rule in jsondecode(aws_ecr_lifecycle_policy.repository["gateway"].policy).rules : {
+              count = rule.selection.countNumber
+              matches = [
+                for tags in case.images : alltrue([
+                  for pattern in rule.selection.tagPatternList : anytrue([
+                    for tag in tags : length(regexall("^${replace(pattern, "*", ".*")}$", tag)) > 0
+                  ])
+                ])
+              ]
+            } if format("%04d", rule.rulePriority) == priority
+          ])
+        ]] :
+        [
+          for position, tags in case.images : tags[0]
+          if try([
+            for rule in rules : length([for match in slice(rule.matches, 0, position) : match if match]) >= rule.count
+            if rule.matches[position]
+          ][0], false)
+        ]
+      ])
+    ])
+    error_message = "After five failed attempts the planned rules expire the running image or the one before it, or keep what they should expire (#1994). With the reserved prefix's rule after the one that counts every tag, or its count below five, one of these cases loses an image."
   }
 }
 
@@ -790,6 +906,89 @@ run "a_roll_drains_a_target_for_30_s_and_stops_the_gateway_within_30_s_with_one_
     condition     = aws_ecs_service.gateway.deployment_minimum_healthy_percent == 100 && aws_ecs_service.gateway.deployment_maximum_percent == 200
     error_message = "Minimum healthy 100% and maximum 200% (#347): a roll starts the replacement before it stops a task, so one task always serves."
   }
+}
+
+# #1990. The load balancer's idle timeout is an input. It has to be longer than every entry's
+# timeoutSeconds and shorter than the gateway's 130 s keep-alive timeout
+# (contracts/runtime-contract.md -> "In front of it"). Read off the load balancer, not the variable.
+# The value is one second under the keep-alive timeout the contract states, read from the contract, so
+# this run and the refusal at the timeout itself below hold the validation's literal to it.
+# Mutations that turn this run red: idle_timeout removed from aws_lb.cell, or given a literal; the
+# validation's upper bound lowered; the contract's 130 s raised.
+run "the_load_balancer_s_idle_timeout_follows_the_input" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = tonumber(one(regexall("([0-9]+) s keep-alive timeout", file("../../../contracts/runtime-contract.md")))[0]) - 1
+  }
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == var.alb_idle_timeout_seconds
+    error_message = "One second under the contract's keep-alive timeout, the longest the module accepts, is the load balancer's idle timeout (#1990)."
+  }
+}
+
+# Mutation that turns this run red: the validation's lower bound raised above 1.
+run "an_idle_timeout_of_1_is_accepted" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 1
+  }
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == 1
+    error_message = "alb_idle_timeout_seconds = 1, the shortest the module accepts, is the load balancer's idle timeout (#1990)."
+  }
+}
+
+# 60 s is AWS's default, which every cell had before the input, so a cell that sets nothing does not
+# change.
+# https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html#connection-idle-timeout
+# Mutation that turns this run red: the variable's default changed.
+run "the_load_balancer_s_idle_timeout_defaults_to_60_s" {
+  command = plan
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == 60
+    error_message = "With alb_idle_timeout_seconds unset the load balancer's idle timeout is 60 s, what an existing cell has (#1990)."
+  }
+}
+
+# At the gateway's own 130 s, either side may close an idle connection first, and the load balancer
+# can send a request on one the gateway is closing.
+# Mutations that turn this run red: the validation's < 130 made <= 130, or removed; the contract's
+# 130 s lowered.
+run "an_idle_timeout_of_the_gateway_s_keep_alive_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = tonumber(one(regexall("([0-9]+) s keep-alive timeout", file("../../../contracts/runtime-contract.md")))[0])
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# Mutations that turn this run red: the validation's >= 1 made >= 0, or removed.
+run "an_idle_timeout_of_0_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 0
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# Mutation that turns this run red: the floor() half of the validation removed.
+run "a_fractional_idle_timeout_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 60.5
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
 }
 
 # #787. The shipping task is closed to a session: ECS Exec is off on the gateway's service and the
@@ -3164,6 +3363,38 @@ run "under_multi_task_no_private_subnet_is_a_trusted_network" {
       == toset(["10.20.0.0/24", "10.20.1.0/24"])
     )
     error_message = "Under multi_task ForwardedHeaders:TrustedNetworks is still the two public subnets the load balancer sits in, and names no private subnet (#347 Q13)."
+  }
+}
+
+# Turning the switch on updates the service in place, and Terraform orders that update only after what
+# the service refers to or depends on. It refers to the private subnets and not to their way out, so
+# the wait is the service's own depends_on (#1992). A plan shows no dependency, so it is read from the
+# source: comments in all three of Terraform's forms are stripped, and the list is taken from the
+# gateway service's block alone.
+# Containment, not equality: the service may wait for more.
+#
+# Mutations that turn this run red: any one of the five taken out of the list; one commented out in it
+# with #, // or /* */; the list moved to aws_ecs_service.bastion.
+run "the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_roles_policies" {
+  command = plan
+
+  assert {
+    condition = length(setsubtract(
+      [
+        "aws_route.private_egress",
+        "aws_route_table_association.private",
+        "aws_vpc_endpoint.gateway",
+        "aws_iam_role_policy.task_execution",
+        "aws_iam_role_policy.task",
+      ],
+      flatten([
+        for block in regexall("(?ms)^resource\\s+\"aws_ecs_service\"\\s+\"gateway\"\\s*\\{.*?^\\}", file("${path.module}/ecs.tf")) : [
+          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?s:/\\*.*?\\*/)|(?m:(?:#|//).*$)/", "")) :
+          regexall("[a-z0-9_]+\\.[a-z0-9_]+", list[0])
+        ]
+      ])
+    )) == 0
+    error_message = "aws_ecs_service.gateway's depends_on names the private route, its table associations, the gateway endpoints and both roles' policies, so turning multi_task on moves the tasks after their way out exists (#1992)."
   }
 }
 

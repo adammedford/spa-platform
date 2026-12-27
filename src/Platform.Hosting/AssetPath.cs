@@ -15,8 +15,10 @@ internal static class AssetPath
     ///
     /// Refused: anything but the origin form; a backslash; an escaped <c>.</c>, <c>/</c>, <c>\</c> or
     /// NUL; an empty segment but the last; a <c>.</c> or <c>..</c> segment, with or without a
-    /// <c>;</c> parameter after it, which some servers strip before resolving. Ordinary escapes such
-    /// as <c>%20</c> pass, and the decoded path is judged again by <see cref="Validate"/>.
+    /// <c>;</c> parameter after it, which some servers strip before resolving. The <c>;</c> counts
+    /// escaped too, as <c>%3b</c> or <c>%3B</c>, so this check and the request gate's agree (#2012).
+    /// Ordinary escapes such as <c>%20</c> pass, and so does an escaped <c>;</c> after any other name;
+    /// the decoded path is judged again by <see cref="Validate"/>.
     /// </summary>
     public static bool RawIsNormal(string raw)
     {
@@ -41,16 +43,23 @@ internal static class AssetPath
         for (int i = 0; i < segments.Length; i++)
         {
             string segment = segments[i];
-            int parameter = segment.IndexOf(';', StringComparison.Ordinal);
-            string name = parameter < 0 ? segment : segment[..parameter];
 
-            if ((segment.Length == 0 && i < segments.Length - 1) || name is "." or "..")
+            if ((segment.Length == 0 && i < segments.Length - 1) || BeforeParameter(segment) is "." or "..")
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>The segment up to its first <c>;</c>, sent as itself or as <c>%3B</c>.</summary>
+    private static string BeforeParameter(string segment)
+    {
+        int literal = segment.IndexOf(';', StringComparison.Ordinal);
+        string name = literal < 0 ? segment : segment[..literal];
+        int escaped = name.IndexOf("%3b", StringComparison.OrdinalIgnoreCase);
+        return escaped < 0 ? name : name[..escaped];
     }
 
     /// <summary>

@@ -1,8 +1,5 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Platform.Abstractions;
 using Platform.Testing;
 using TestIdp;
@@ -302,59 +299,7 @@ public sealed class OrphanedSuccessorTests
     }
 
     /// <summary>The shell's backchannel, the refresh's and the revocation's, replaced by one whose paths a test holds or fails.</summary>
-    private static BackchannelPaths Install(IdentityGateway gateway)
-    {
-        BackchannelPaths paths = new();
-        gateway.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
-            .Get(SchemeNames.Oidc(Shell.AppId)).Backchannel = new HttpClient(paths);
-        return paths;
-    }
-
-    /// <summary>
-    /// A backchannel that passes every request to the provider, except one to a path a test holds, which
-    /// waits for its release (or its caller's cancellation), and one to a path a test fails, which throws
-    /// as an unreachable provider does.
-    /// </summary>
-    private sealed class BackchannelPaths() : DelegatingHandler(new HttpClientHandler())
-    {
-        private readonly ConcurrentDictionary<string, Held> held = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, bool> failing = new(StringComparer.Ordinal);
-
-        public Held Hold(string path) => held[path] = new Held();
-
-        public void Fail(string path) => failing[path] = true;
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            string path = request.RequestUri!.AbsolutePath;
-            if (failing.ContainsKey(path))
-            {
-                throw new HttpRequestException("The test made the provider unreachable.");
-            }
-
-            if (held.TryGetValue(path, out Held? hold))
-            {
-                hold.Enter();
-                await hold.Released.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
-            }
-
-            return await base.SendAsync(request, cancellationToken);
-        }
-
-        internal sealed class Held
-        {
-            private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            public Task Entered => entered.Task;
-
-            public Task Released => released.Task;
-
-            public void Enter() => entered.TrySetResult();
-
-            public void Release() => released.TrySetResult();
-        }
-    }
+    private static BackchannelPaths Install(IdentityGateway gateway) => BackchannelPaths.Install(gateway, SchemeNames.Oidc(Shell.AppId));
 
     /// <summary>The orphaned successor lines, the shell set's and a fragment's, selected by event id.</summary>
     private static CapturedLine[] OrphanLines(CapturedLog logs) => logs.Named<AccessTokenSource>("OrphanRevoked", "FragmentOrphanRevoked");

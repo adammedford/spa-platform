@@ -7,9 +7,10 @@ they share and the universal every run holds (no output names the account id) ar
 tools/scripts/cell_doubles.py's; its docstring says what a case can and cannot show.
 
 The proof cell's entry file sets every case's entry values (#1348), so a change to it runs this
-companion.
+companion. So does a change to any cell script: one case reads them all for Terraform's output piped
+past terraform_shown (#1993).
 
-Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json tools/scripts/poc/mock-api.sh
+Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json infra/modules/cell/storage.tf tools/scripts/*.sh
 
 Run: python3 -I tools/scripts/deploy_tests.py
 """
@@ -21,6 +22,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -139,9 +141,10 @@ class DeployBuildsPushesAppliesAndAsserts(cell.CompanionTestCase):
     def test_the_index_is_read_from_ecr_by_the_digest_applied(self):
         case, _ = self.deployed()
         applied = next(c for c in case.calls("terraform") if c.get("command") == "apply")["vars"]["gateway_image"]
+        # Twice: for the running task's digest, and to give the image its reserved tag (#1994).
         reads = case.aws("ecr batch-get-image")
-        self.assertEqual([f"imageDigest={applied.rpartition('@')[2]}"], [r["options"]["image-ids"] for r in reads])
-        self.assertEqual([cell.GATEWAY_REPOSITORY], [r["options"]["repository-name"] for r in reads])
+        self.assertEqual([f"imageDigest={applied.rpartition('@')[2]}"] * 2, [r["options"]["image-ids"] for r in reads])
+        self.assertEqual([cell.GATEWAY_REPOSITORY] * 2, [r["options"]["repository-name"] for r in reads])
 
     def test_the_manual_says_why_the_build_attests_citing_779_and_each_option_s_vendor_page(self):
         # #783's third box. As prose, whatever the line breaks.
@@ -670,7 +673,7 @@ class DeployFailsUnlessTheAppliedGatewayRuns(cell.CompanionTestCase):
         self.assertEqual([], case.aws("ecs list-tasks"), "nothing after the rollout is read once it fails")
 
     def rollout_reads(self, case) -> list[dict]:
-        return [c for c in case.aws("ecs describe-services") if "rolloutState" in c["options"].get("query", "")]
+        return [c for c in case.aws("ecs describe-services") if "[0].rolloutState" in c["options"].get("query", "")]
 
     def failed(self, world: dict, fragment: str, stub_sleep: bool = False):
         case = cell.Case(self, outputs=True, world=world)
@@ -1235,6 +1238,176 @@ class DeployRefusesARegistryTheCheckoutCannotRead(cell.CompanionTestCase):
         case, result = self.run_with(1, {"type": "integer"})
         self.assertRefusedBeforeTheBuild(case, result)
         self.assertIn("names no schemaVersion it accepts", result.stderr)
+
+
+class DeployTagsAnImageThatHasBeenInService(cell.CompanionTestCase):
+    """#1994: the repository keeps five tagged images by push time, and each attempt pushes one, so five
+    failed attempts expired the image in service. The images under the module's reserved prefix are
+    kept by a rule of their own, and deploy.sh gives an image that tag once it has passed every check,
+    and gives it to the image in service, when it has none, before it pushes another."""
+
+    A = cell.digest_of("gateway-a")
+    B = cell.digest_of("gateway-b")
+
+    def served(self, digest: str) -> str:
+        return cell.SERVED_TAG_PREFIX + digest.partition(":")[2]
+
+    def in_service(self, *digests: str) -> dict:
+        """The cell with one revision for each image, the last of them in service, and only the tags
+        their own runs pushed."""
+        world = seeded_world()
+        for number, digest in enumerate(digests, 2):
+            world["task_definitions"][f"{cell.FAMILY}:{number}"] = {"status": "ACTIVE", "containers": {
+                cell.GATEWAY: {"image": f"{cell.ECR_GATEWAY}@{digest}", "environment": cell.environment()}}}
+            world["repositories"][cell.GATEWAY_REPOSITORY][f"run-{number}"] = digest
+        name = f"{cell.FAMILY}:{len(digests) + 1}"
+        world["service"]["taskDefinition"] = name
+        world["tasks"][0].update(taskDefinition=name, gatewayDigest=digests[-1])
+        return world
+
+    def ran(self, world: dict, status: int = 0):
+        case = cell.Case(self, outputs=True, world=world)
+        case.last = case.run(SCRIPT)
+        self.assertEqual(status, case.last.status, case.last.output)
+        self.assertNoUnexpectedCall(case)
+        return case
+
+    def tags(self, case) -> dict[str, str]:
+        """The gateway repository's reserved tags, each with the digest it names."""
+        return {tag: digest for tag, digest in case.load()["repositories"][cell.GATEWAY_REPOSITORY].items()
+                if tag.startswith(cell.SERVED_TAG_PREFIX)}
+
+    def pushed(self, case) -> list[str]:
+        """Each image the runs pushed, by digest, in order."""
+        return [cell.digest_of(c["tag"]) for c in case.calls("docker") if c["argv"][:2] == ["buildx", "build"]]
+
+    def test_an_untagged_image_in_service_is_tagged_before_the_new_image_is_pushed(self):
+        case = self.ran(self.in_service(self.A))
+        self.assertEqual({self.served(d): d for d in (self.A, *self.pushed(case))}, self.tags(case))
+        steps = [c["options"]["image-tag"] if c["tool"] == "aws" else "push" for c in case.calls()
+                 if c.get("command") == "ecr put-image" or c["argv"][:2] == ["buildx", "build"]]
+        self.assertEqual([self.served(self.A), "push", self.served(self.pushed(case)[0])], steps)
+
+    def test_the_new_image_is_tagged_after_every_check_has_passed(self):
+        case = self.ran(seeded_world())
+        order = [c.get("command") or c["spactl"][0] for c in case.calls()
+                 if c.get("command") == "ecr put-image" or c.get("spactl", [""])[:1] == ["wait"]]
+        self.assertEqual(["wait", "ecr put-image"], order)
+        self.assertEqual({self.served(d): d for d in self.pushed(case)}, self.tags(case))
+
+    def test_an_image_that_fails_a_check_gets_no_tag(self):
+        # Each failure is one of wait_and_assert's or the readiness wait's, the last check of all.
+        for fault, value in (("circuit_breaker", True), ("wait", True), ("rollout", "FAILED"),
+                             ("new_target", "unhealthy"), ("behind", 1)):
+            with self.subTest(fault=fault):
+                world = self.in_service(self.A)
+                world["faults"][fault] = value
+                case = self.ran(world, status=1)
+                self.assertEqual(1, len(self.pushed(case)))
+                self.assertEqual({self.served(self.A): self.A}, self.tags(case))
+
+    def test_five_failed_attempts_leave_the_tag_on_the_image_in_service_alone(self):
+        world = self.in_service(self.A)
+        world["faults"]["circuit_breaker"] = True
+        case = self.ran(world, status=1)
+        for _ in range(4):
+            self.assertEqual(1, case.run(SCRIPT).status)
+        self.assertNoUnexpectedCall(case)
+        self.assertEqual(5, len(set(self.pushed(case))))
+        self.assertEqual({self.served(self.A): self.A}, self.tags(case))
+        # A tag the image has is not put again.
+        self.assertEqual(1, len(case.aws("ecr put-image")))
+
+    def test_a_deployment_that_never_completed_is_not_in_service(self):
+        # An attempt run while B's rollout is still going, or has failed: A's completed deployment
+        # still runs the tasks that serve, and B has passed nothing.
+        for state in ("IN_PROGRESS", "FAILED"):
+            with self.subTest(state=state):
+                world = self.in_service(self.A, self.B)
+                world["service"].update(rolloutState=state, deployments=2, replacing=f"{cell.FAMILY}:2")
+                case = self.ran(world)
+                self.assertEqual({self.served(d): d for d in (self.A, *self.pushed(case))}, self.tags(case))
+
+    def test_with_no_completed_deployment_it_says_so_and_deploys(self):
+        world = self.in_service(self.B)
+        world["service"]["rolloutState"] = "FAILED"
+        case = self.ran(world)
+        self.assertIn("no deployment", case.last.stdout)
+        self.assertEqual({self.served(d): d for d in self.pushed(case)}, self.tags(case))
+
+    def test_the_sample_image_in_service_is_not_tagged(self):
+        # It is not in the cell's repository, so no rule there can expire it.
+        case = self.ran(seeded_world())
+        self.assertEqual([f"{self.pushed(case)[0]}"], [c["options"]["image-digest"] for c in case.aws("ecr put-image")])
+
+    def test_a_manifest_that_ends_in_a_newline_is_put_back_byte_for_byte(self):
+        # The digest is of the bytes, and $(...) drops a trailing newline.
+        world = self.in_service(self.A)
+        world["manifests"][self.A] = '{\n   "schemaVersion": 2\n}\n'
+        self.assertEqual(self.A, self.tags(self.ran(world))[self.served(self.A)])
+
+    def test_an_image_in_service_the_repository_no_longer_holds_does_not_stop_the_deploy(self):
+        # The deploy is what puts it right: refusing would leave the cell on an image no task can pull.
+        world = self.in_service(self.A)
+        del world["repositories"][cell.GATEWAY_REPOSITORY]["run-2"]
+        case = self.ran(world)
+        self.assertIn(f"no longer holds {self.A}", case.last.stdout)
+        self.assertEqual({self.served(d): d for d in self.pushed(case)}, self.tags(case))
+
+    def test_an_image_in_service_it_cannot_tag_stops_it_before_the_push(self):
+        for command, operation in (("ecr put-image", "PutImage"), ("ecr batch-get-image", "BatchGetImage"),
+                                   ("ecr describe-images", "DescribeImages"),
+                                   ("ecs describe-services", None)):
+            with self.subTest(command=command):
+                case = cell.Case(self, outputs=True, world=self.in_service(self.A))
+                if operation:
+                    case.world["faults"][command] = ["AccessDeniedException", operation]
+                    case.save()
+                else:
+                    self.refuse_the_deployments_read(case)
+                result = case.run(SCRIPT)
+                self.assertEqual(1, result.status, result.output)
+                self.assertIn("AccessDeniedException", result.stderr)
+                self.assertEqual([], self.pushed(case))
+                self.assertEqual({}, self.tags(case))
+
+    def refuse_the_deployments_read(self, case):
+        """The one describe-services that lists the deployments refused, the earlier one answered."""
+        (case.bin / "aws").rename(case.bin / "aws-double")
+        case.write_executable("aws", "#!/bin/sh\n"
+                              'case "$*" in *"].taskDefinition"*)\n'
+                              "  echo 'An error occurred (AccessDeniedException) when calling the DescribeServices operation' >&2\n"
+                              '  exit 254 ;;\nesac\nexec "${0%/*}/aws-double" "$@"\n')
+
+    def test_a_new_image_it_cannot_tag_fails_naming_that_the_gateway_runs(self):
+        world = seeded_world()
+        world["faults"]["ecr put-image"] = ["AccessDeniedException", "PutImage"]
+        case = self.ran(world, status=1)
+        self.assertIn("AccessDeniedException", case.last.stderr)
+        self.assertIn("passed every check", case.last.stderr)
+        self.assertNotIn("pass:", case.last.stdout)
+
+
+class CtrlCLetsTerraformStopCleanly(cell.CompanionTestCase):
+    """#1993: Ctrl-C reaches the filter Terraform's output goes through as well as Terraform."""
+
+    def test_ctrl_c_during_the_plan_or_the_apply_leaves_terraform_to_finish_stopping(self):
+        for command in ("plan", "apply"):
+            with self.subTest(command=command):
+                world = seeded_world()
+                world["faults"]["interrupt"] = command
+                case = cell.Case(self, outputs=True, world=world)
+                self.assertTerraformStopsCleanlyOnCtrlC(case, command, case.run(SCRIPT))
+
+    def test_no_script_sends_terraform_through_the_filter_but_by_terraform_shown(self):
+        # The one function the interrupt cases of deploy.sh, rollback.sh and teardown.sh hold, so a
+        # script added later cannot pipe Terraform's output through a filter Ctrl-C ends.
+        piped = []
+        for script in sorted(cell.SCRIPTS.rglob("*.sh")):
+            source = script.read_text().replace("\\\n", " ")
+            piped += [(script.name, line.strip()) for line in source.splitlines()
+                      if re.match(r"[^#]*\bterraform\s[^#|]*\|(?!\|)", line)]
+        self.assertEqual([("cell-common.sh", 'terraform "$@" 2>&1 | redact_through_interrupt || status=$?')], piped)
 
 
 if __name__ == "__main__":

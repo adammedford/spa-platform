@@ -40,9 +40,10 @@ public static class ContentSecurityPolicy
     /// once, at its first position. A fragment's additions are read only in
     /// <see cref="FragmentDirectives"/>; one in any other directive, which the validator refuses, is
     /// left out and not listed. A directive whose baseline is <c>'none'</c> loses it once any addition
-    /// is kept. A source carrying <c>;</c>, <c>,</c>, whitespace or a control character is left out and
-    /// listed in <see cref="MergedContentSecurityPolicy.Dropped"/>, so the policy is never looser than
-    /// the entry asked. A directive outside the baseline is never sent.
+    /// is kept. A source carrying <c>;</c>, <c>,</c> or any character outside visible ASCII is left out
+    /// and listed in <see cref="MergedContentSecurityPolicy.Dropped"/>, so the policy is never looser
+    /// than the entry asked, and no entry's source makes a header the server refuses to send (#1987).
+    /// A directive outside the baseline is never sent.
     /// </summary>
     /// <param name="formActionOrigin">
     /// <c>Issuers:{name}:BrowserOrigin</c> of the shell's issuer, as written (a <see cref="Uri"/> would
@@ -128,14 +129,18 @@ public static class ContentSecurityPolicy
 
     /// <summary>
     /// False for a source that would end its directive (<c>;</c>) or its policy (<c>,</c>), which the
-    /// CSP grammar reserves and a source expression never contains, and for whitespace or a control
-    /// character. Spliced in as written they would add directives the entry may not set; dropping the
-    /// source leaves the policy stricter than the entry asked, never looser.
+    /// CSP grammar reserves and a source expression never contains, and for any character outside
+    /// visible ASCII (0x21 to 0x7E): whitespace, a control character or a non-ASCII one. Spliced in as
+    /// written, a separator or whitespace would add directives or sources the entry may not set, and
+    /// Kestrel refuses a header value holding a control or non-ASCII character, so every response from
+    /// the host would be a bare 500 (#1987). Dropping the source leaves the policy stricter than the
+    /// entry asked, never looser.
     /// https://w3c.github.io/webappsec-csp/#parse-serialized-policy
+    /// https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.server.kestrel.core.kestrelserveroptions.responseheaderencodingselector
     /// </summary>
     private static bool CanSplice(string source) =>
         !string.IsNullOrEmpty(source)
-        && !source.Any(c => c is ';' or ',' || char.IsWhiteSpace(c) || char.IsControl(c));
+        && source.All(c => c is >= '!' and <= '~' and not (';' or ','));
 }
 
 /// <summary>

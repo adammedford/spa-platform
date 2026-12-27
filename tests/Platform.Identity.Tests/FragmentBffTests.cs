@@ -68,7 +68,7 @@ public sealed class FragmentBffTests
         string key = gateway.Sessions.Created.Single();
         SessionRecord before = (await gateway.Sessions.GetAsync(key, CancellationToken.None))!;
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        ChainContinuation valid = new(key, ["orders", "billing"], 0, "/home", now.AddMinutes(5));
+        ChainContinuation valid = new(key, ["orders", "billing"], 0, "/home", now.AddMinutes(5), "alice");
 
         // The control: the same mint, as the step would accept it, proceeds.
         Assert.StartsWith(gateway.Idp.AuthorizeEndpoint, (await StepAsync(browser, Mint(gateway, Shell.AppId, valid))).Location, StringComparison.Ordinal);

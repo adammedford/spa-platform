@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Platform.Abstractions;
@@ -32,38 +33,99 @@ namespace Platform.Identity;
 /// issuer's tokens (#1861). Here the purge is the only guard: a session record names no issuer.</item>
 /// </list>
 ///
-/// It subscribes when it is built and the options setups take it as a dependency, so it exists before
-/// the first options are built and therefore before there is anything to evict or purge. The session
-/// store is resolved only for a purge: a gateway that never purges never needs session settings.
+/// It subscribes when it is built, and <see cref="OptionsInvalidatorStartup"/> builds it as the host
+/// starts, before the registry's first swap: an instance that has served no app request has no options
+/// to evict, but a durable store can hold sessions other instances created (#1977). The options setups
+/// take it as a dependency too, so no options are ever built before it exists. It resolves the session
+/// store only for a purge, so building it at start-up builds no store.
+///
+/// A purge the store failed is tried again while the registry has no entry for the app (#1978): the
+/// sessions left would work again if the same entry were put back. No swap waits for a purge.
 /// </summary>
 public sealed partial class OptionsInvalidator : IDisposable
 {
+    /// <summary>
+    /// The wait before the first retry of a failed purge, doubled after each failure up to
+    /// <see cref="LongestRetryWait"/> and never given up on (#1978). The longest is what an operator
+    /// following docs/runbooks/end-app-sessions.md may wait after the store recovers.
+    /// </summary>
+    private static readonly TimeSpan FirstRetryWait = TimeSpan.FromSeconds(5);
+
+    private static readonly TimeSpan LongestRetryWait = TimeSpan.FromMinutes(1);
+
+    private readonly IRegistry registry;
     private readonly IServiceProvider services;
     private readonly IOptionsMonitorCache<CookieAuthenticationOptions> cookies;
     private readonly IOptionsMonitorCache<OpenIdConnectOptions> oidc;
+    private readonly TimeProvider clock;
     private readonly ILogger<OptionsInvalidator> logger;
     private readonly IDisposable subscription;
+
+    /// <summary>Cancelled when the host begins to stop, and when a host that never stopped is disposed.</summary>
+    private readonly CancellationTokenSource stopping;
+    private readonly CancellationToken stoppingToken;
+
+    private readonly Lock pendingGate = new();
+    private readonly List<PendingPurge> pending = [];
 
     public OptionsInvalidator(
         IRegistry registry,
         IServiceProvider services,
         IOptionsMonitorCache<CookieAuthenticationOptions> cookies,
         IOptionsMonitorCache<OpenIdConnectOptions> oidc,
+        TimeProvider clock,
+        IHostApplicationLifetime lifetime,
         ILogger<OptionsInvalidator> logger)
     {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(lifetime);
+        this.registry = registry;
         this.services = services;
         this.cookies = cookies;
         this.oidc = oidc;
+        this.clock = clock;
         this.logger = logger;
+        stopping = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+        stoppingToken = stopping.Token;
         subscription = registry.OnSwapped(Swapped);
     }
 
-    public void Dispose() => subscription.Dispose();
+    public void Dispose()
+    {
+        subscription.Dispose();
+        stopping.Cancel();
+        stopping.Dispose();
+    }
+
+    /// <summary>
+    /// Waits, for no longer than <paramref name="ct"/> allows, for the purge attempts in flight once the
+    /// host is stopping, when no other attempt starts. An instance that starts later purges nothing for
+    /// an app already gone, so an attempt cut short here would leave its sessions in the durable store.
+    /// </summary>
+    internal async Task DrainAsync(CancellationToken ct)
+    {
+        Task[] running;
+        lock (pendingGate)
+        {
+            running = [.. pending.Select(purge => purge.Running)];
+        }
+
+        try
+        {
+            await Task.WhenAll(running).WaitAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The host's shutdown timeout: the purge has no completed line, which the runbook reads as failed.
+        }
+    }
 
     private void Swapped(RegistrySnapshot old, RegistrySnapshot next)
     {
-        // Every eviction first, then the purges: a purge waits on the session store, and no app's
-        // eviction should wait behind another app's purge.
+        // First of all, before any session of the returned entry is likely to exist.
+        StopPurgesOfReturnedApps(old, next);
+
+        // Every eviction, then the purges: no app's eviction should wait behind another app's purge.
         List<(string AppId, string Reason)> purges = [];
         foreach (string appId in old.ByAppId.Keys.Union(next.ByAppId.Keys, StringComparer.Ordinal))
         {
@@ -102,29 +164,96 @@ public sealed partial class OptionsInvalidator : IDisposable
 
         foreach ((string appId, string reason) in purges)
         {
-            Purge(appId, reason, next.Revision);
+            StartPurge(appId, reason, next.Revision);
+        }
+    }
+
+    private void StopPurgesOfReturnedApps(RegistrySnapshot old, RegistrySnapshot next)
+    {
+        PendingPurge[] returned;
+        lock (pendingGate)
+        {
+            pending.RemoveAll(purge => purge.Running.IsCompleted);
+            returned = [.. pending.Where(purge => !old.ByAppId.ContainsKey(purge.AppId) && next.ByAppId.ContainsKey(purge.AppId))];
+        }
+
+        foreach (PendingPurge purge in returned)
+        {
+            purge.Returned.Cancel();
         }
     }
 
     /// <summary>
-    /// Removes every session of the app. <see cref="IRegistry.OnSwapped"/> takes a synchronous callback,
-    /// so the purge is waited for here, on the thread that swapped (the registry poller, never a
-    /// request), after every eviction of the swap. A purge that fails is logged and does not stop the
-    /// other apps' purges; the ticket store's client binding still refuses the sessions of a replaced
-    /// client, but not those of a replaced issuer under the same client id, which stay usable.
+    /// Starts the app's purge and does not wait for it: the thread is the registry poller's, and a store
+    /// that is failing takes its whole deadline to say so, which would hold up the next app's purge and
+    /// the next poll (#1978). A purge the store completes synchronously is done when this returns.
     /// </summary>
-    private void Purge(string appId, string reason, long revision)
+    private void StartPurge(string appId, string reason, long revision)
     {
-        try
+        CancellationTokenSource returned = new();
+        Task running = PurgeAsync(appId, reason, revision, returned.Token);
+        lock (pendingGate)
         {
-            services.GetRequiredService<ISessionStore>().RemoveAppAsync(appId, CancellationToken.None).GetAwaiter().GetResult();
-            Log.Purged(logger, appId, reason, revision);
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.PurgeFailed(logger, e, appId, reason, revision);
+            pending.Add(new PendingPurge(appId, returned, running));
         }
     }
+
+    /// <summary>
+    /// Removes every session of the app, trying again after each failure for as long as the registry has
+    /// no entry for it. <see cref="ISessionStore.RemoveAppAsync"/> names an app and no client, so an
+    /// attempt made while an entry is live would end the sessions that entry accepts. So the purge of a
+    /// replaced client or issuer has its one attempt, at the swap: after a failure the ticket store's
+    /// client binding still refuses the sessions of a replaced client, but not those of a replaced issuer
+    /// under the same client id, which stay usable (#1952).
+    /// </summary>
+    /// <param name="returned">
+    /// Cancelled when the app comes back, which also stops an attempt in flight before its next delete.
+    /// A stopping host cancels only the wait between attempts.
+    /// </param>
+    private async Task PurgeAsync(string appId, string reason, long revision, CancellationToken returned)
+    {
+        for (TimeSpan wait = FirstRetryWait; ; wait = wait * 2 < LongestRetryWait ? wait * 2 : LongestRetryWait)
+        {
+            try
+            {
+                await services.GetRequiredService<ISessionStore>().RemoveAppAsync(appId, returned);
+                Log.Purged(logger, appId, reason, revision);
+                return;
+            }
+            catch (OperationCanceledException) when (returned.IsCancellationRequested)
+            {
+                // The app came back, which is reported below: the store did not fail.
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Log.PurgeFailed(logger, e, appId, reason, revision);
+            }
+
+            if (!InRegistry())
+            {
+                using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(returned, stoppingToken);
+                await Task.Delay(wait, clock, either.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            // The live snapshot as well as the token: the registry replaces it before it tells anyone.
+            if (returned.IsCancellationRequested || InRegistry())
+            {
+                Log.NotCompleted(logger, appId, reason, revision, "the app is in the registry, and another attempt could end sessions its entry accepts");
+                return;
+            }
+
+            if (stoppingToken.IsCancellationRequested)
+            {
+                Log.NotCompleted(logger, appId, reason, revision, "the gateway is stopping");
+                return;
+            }
+        }
+
+        bool InRegistry() => registry.Current.ByAppId.ContainsKey(appId);
+    }
+
+    /// <summary>A purge that was started: what stops it when its app comes back, and its end.</summary>
+    private sealed record PendingPurge(string AppId, CancellationTokenSource Returned, Task Running);
 
     // App ids and revisions only: nothing here is a credential (contracts/telemetry.md, N-16).
     private static partial class Log
@@ -140,5 +269,9 @@ public sealed partial class OptionsInvalidator : IDisposable
         [LoggerMessage(EventId = 3603, Level = LogLevel.Error,
             Message = "Evicted the cached options of app {AppId} ({Reason}) at registry revision {Revision}, but its sessions could not be purged.")]
         public static partial void PurgeFailed(ILogger logger, Exception exception, string appId, string reason, long revision);
+
+        [LoggerMessage(EventId = 3604, Level = LogLevel.Error,
+            Message = "The purge of the sessions of app {AppId} ({Reason}) at registry revision {Revision} was not completed and is not tried again: {Cause}.")]
+        public static partial void NotCompleted(ILogger logger, string appId, string reason, long revision, string cause);
     }
 }

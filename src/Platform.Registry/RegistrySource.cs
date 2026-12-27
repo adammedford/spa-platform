@@ -58,6 +58,8 @@ public sealed class RegistrySource
     private readonly string key;
     private readonly ILogger<RegistrySource> logger;
     private readonly TimeProvider time;
+    private readonly int? maxSchemaVersion;
+    private readonly RegistryMetrics? metrics;
 
     // One poll at a time: the state below belongs to the poll in progress.
     private readonly SemaphoreSlim polling = new(1, 1);
@@ -75,6 +77,11 @@ public sealed class RegistrySource
     /// <summary>The apps of a candidate this poll did not apply for its secrets, until the poll ends.</summary>
     private ImmutableArray<AppDefinition> unapplied = [];
 
+    /// <param name="maxSchemaVersion">
+    /// The highest <c>schemaVersion</c> this source applies; null, as in production, for every one the
+    /// embedded schema accepts (<see cref="RegistrySchemaCeiling"/>).
+    /// </param>
+    /// <param name="metrics">Where each poll's result is reported; null reports none, as in a test that builds a source directly.</param>
     public RegistrySource(
         IObjectStore store,
         IClientSecretSource secrets,
@@ -82,7 +89,9 @@ public sealed class RegistrySource
         LiveRegistry registry,
         string key,
         ILogger<RegistrySource> logger,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        int? maxSchemaVersion = null,
+        RegistryMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -97,6 +106,8 @@ public sealed class RegistrySource
         this.key = key;
         this.logger = logger;
         this.time = time ?? TimeProvider.System;
+        this.maxSchemaVersion = maxSchemaVersion;
+        this.metrics = metrics;
     }
 
     /// <summary>The appIds left out of the live snapshot at a cold start because their secrets could not be read.</summary>
@@ -109,6 +120,7 @@ public sealed class RegistrySource
         try
         {
             RefreshOutcome outcome = await RefreshOnceAsync(ct);
+            Report(outcome);
             EndPoll(outcome);
             return outcome;
         }
@@ -116,6 +128,25 @@ public sealed class RegistrySource
         {
             polling.Release();
         }
+    }
+
+    /// <summary>
+    /// Reports the poll to the registry's metrics (contracts/telemetry.md, Metrics; #1775). A poll
+    /// confirms the live snapshot when it applied or matched the document in the store, no app is left
+    /// out, and that document is the live one. The last is the settled ETag's to say: after a refusal it
+    /// is the refused document's, so the store's not-modified answers are about that document, and an app
+    /// a cold start left out can still join the older one that is live.
+    /// </summary>
+    private void Report(RefreshOutcome outcome)
+    {
+        if (outcome is RefreshOutcome.Swapped or RefreshOutcome.NotModified
+            && partial is null
+            && string.Equals(settledETag, registry.Current.ETag, StringComparison.Ordinal))
+        {
+            metrics?.Confirmed();
+        }
+
+        metrics?.PollEnded(outcome);
     }
 
     private async Task<RefreshOutcome> RefreshOnceAsync(CancellationToken ct)
@@ -175,7 +206,8 @@ public sealed class RegistrySource
             }
         }
 
-        RegistryValidation validation = RegistryValidator.Validate(document, policy, ReferenceEquals(live, LiveRegistry.NoSnapshot) ? null : live.Revision);
+        RegistryValidation validation = RegistryValidator.Validate(
+            document, policy, ReferenceEquals(live, LiveRegistry.NoSnapshot) ? null : live.Revision, maxSchemaVersion);
         if (!validation.IsValid)
         {
             foreach (RegistryIssue error in validation.Errors)
@@ -271,15 +303,21 @@ public sealed class RegistrySource
     /// any more start their retirement grace and failures nothing reports any more are forgotten
     /// (#1759, decided on #1583 Q1 to Q5 and #1605 C6). After <see cref="Partition"/>, which must still
     /// see this poll's failures. The active set: every reference the live snapshot names (each read
-    /// once and never again while it is named, F-46's control); those of the apps a cold start left
-    /// out, while any are; and the unapplied candidate's only when this poll ended
+    /// once and never again while it is named for the same client, F-46's control, #1981); those of the
+    /// apps a cold start left out, while any are; and the unapplied candidate's only when this poll ended
     /// <see cref="RefreshOutcome.SecretsUnreadable"/>, so its readable references are not read again
-    /// on each poll until a later poll swaps, rejects, fails or finds the document missing.
+    /// on each poll until a later poll swaps, rejects, fails or finds the document missing. What it
+    /// read again for a replaced client is kept for as long.
     /// </summary>
     private void EndPoll(RefreshOutcome outcome)
     {
         ImmutableArray<AppDefinition> candidate = unapplied;
         unapplied = [];
+        if (outcome != RefreshOutcome.SecretsUnreadable)
+        {
+            (secrets as ICandidateSecrets)?.Discard();
+        }
+
         if (secrets is not ISecretRetirement retirement)
         {
             return;
@@ -304,7 +342,9 @@ public sealed class RegistrySource
             // IClientSecretSource: every reference before the swap, because Get never does I/O. A
             // fragment's code exchange reads its own client's secret, so its reference is preloaded
             // beside its shell's (#1538).
-            await secrets.PreloadAsync(apps.SelectMany(SecretRefs).Distinct(StringComparer.Ordinal), deadline.Token);
+            await (secrets is ICandidateSecrets candidate
+                ? candidate.PreloadAsync(ClientsByRef(apps), deadline.Token)
+                : secrets.PreloadAsync(apps.SelectMany(SecretRefs).Distinct(StringComparer.Ordinal), deadline.Token));
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -338,11 +378,19 @@ public sealed class RegistrySource
         {
             // Every reference is tried, so each unreadable one is reported, not only the first.
             bool reads = true;
-            foreach ((string? fragmentId, string secretRef) in SecretsOf(app))
+            foreach ((string? fragmentId, OAuthDefinition client) in ClientsOf(app))
             {
+                string secretRef = client.ClientSecretRef;
                 try
                 {
-                    _ = secrets.Get(secretRef);
+                    if (secrets is ICandidateSecrets candidate)
+                    {
+                        candidate.EnsureReadable(secretRef);
+                    }
+                    else
+                    {
+                        _ = secrets.Get(secretRef);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -382,17 +430,26 @@ public sealed class RegistrySource
     private void Swap(RegistryValidation validation, ImmutableArray<AppDefinition> apps, string etag)
     {
         RegistrySnapshot next = (validation with { Apps = apps }).ToSnapshot(etag);
+        (secrets as ICandidateSecrets)?.Apply();
         registry.Swap(next);
         logger.LogInformation(
             "Registry revision {Revision} ({ETag}) is live with {Count} app(s).", next.Revision, etag, next.ByAppId.Count);
     }
 
-    /// <summary>Every client secret an entry needs: its shell's, then each fragment's in document order.</summary>
-    private static IEnumerable<(string? FragmentId, string SecretRef)> SecretsOf(AppDefinition app) =>
-        app.Fragments.Select(fragment => ((string?)fragment.FragmentId, fragment.OAuth.ClientSecretRef))
-            .Prepend((null, app.OAuth.ClientSecretRef));
+    /// <summary>Every client an entry needs the secret of: its shell's, then each fragment's in document order.</summary>
+    private static IEnumerable<(string? FragmentId, OAuthDefinition Client)> ClientsOf(AppDefinition app) =>
+        app.Fragments.Select(fragment => ((string?)fragment.FragmentId, fragment.OAuth)).Prepend((null, app.OAuth));
 
-    private static IEnumerable<string> SecretRefs(AppDefinition app) => SecretsOf(app).Select(secret => secret.SecretRef);
+    private static IEnumerable<string> SecretRefs(AppDefinition app) => ClientsOf(app).Select(named => named.Client.ClientSecretRef);
+
+    /// <summary>Each reference and the clients that name it: nothing in the schema stops two from naming one.</summary>
+    private static Dictionary<string, HashSet<SecretClient>> ClientsByRef(IEnumerable<AppDefinition> apps) =>
+        apps.SelectMany(ClientsOf)
+            .GroupBy(named => named.Client.ClientSecretRef, StringComparer.Ordinal)
+            .ToDictionary(
+                named => named.Key,
+                named => named.Select(n => new SecretClient(n.Client.Issuer, n.Client.ClientId)).ToHashSet(),
+                StringComparer.Ordinal);
 
     private sealed record Partial(RegistryValidation Validation, string ETag, ImmutableArray<AppDefinition> LeftOut);
 }

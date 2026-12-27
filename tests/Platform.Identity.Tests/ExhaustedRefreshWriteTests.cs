@@ -175,6 +175,48 @@ public sealed class ExhaustedRefreshWriteTests
         Assert.Equal(grant.RefreshTokenUsed, (await FragmentRefreshTests.PropertiesAsync(store, key)).GetTokenValue("refresh_token"));
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task A_five_fragment_shells_fourth_to_sixth_replace_stops_at_the_write_deadline(int lost)
+    {
+        // #1973: five fragments allow six attempts (#1967), and a writer that leaves the presented token in
+        // place wins every one. During replace number `lost` the clock moves 11 s, so a re-apply, which needs
+        // two store deadlines (10 s), no longer fits before the write deadline at 20 s. Mutation: the deadline
+        // condition in AccessTokenSource.WriteAsync applies only when attempts < WriteAttempts; the refresh
+        // goes on to its sixth replace, and this fails (all three rows red).
+        AppDefinition shell = FragmentChainTests.Shell(
+            [.. Enumerable.Range(1, 5).Select(i => TestApps.Fragment("frag" + i, "shell"))]);
+        SteppedClock clock = new();
+        CapturedLog logs = new();
+        ScriptedSessionStore store = new(new InMemorySessionStore());
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [shell], s => s.AddSingleton<TimeProvider>(clock).AddSingleton(logs.Provider),
+            sessions: new RecordingSessionStore(store), leases: new InMemoryRefreshLeases(clock));
+        (Dictionary<string, string> jar, string key) = await FragmentRefreshTests.SignInAsync(gateway, shell, FragmentRefreshTests.AllDue);
+        int signIn = store.Replaces;
+        store.BeforeReplace = async (k, attempt) =>
+        {
+            await store.BumpAsync(k);
+            if (attempt == signIn + lost)
+            {
+                clock.Advance(TimeSpan.FromSeconds(11));
+            }
+        };
+
+        IdentityGateway.Answer answer = await FragmentRefreshTests.TokenAsync(gateway, jar, shell: shell);
+
+        Assert.Equal(signIn + lost, store.Replaces);
+        AssertExhausted(logs, null, lost);
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("WriteExhausted"));
+        Assert.Equal((LogLevel.Warning, lost), (warning.Level, warning.Field("StoreAttempts")));
+        TokenGrant grant = Assert.Single(gateway.Idp.RefreshGrants);
+        Assert.Equal((200, grant.AccessToken), (answer.Status, answer.Body));
+        Assert.NotEqual(grant.RefreshTokenIssued, grant.RefreshTokenUsed);
+        Assert.Equal(grant.RefreshTokenUsed, (await FragmentRefreshTests.PropertiesAsync(store, key)).GetTokenValue("refresh_token"));
+    }
+
     private static string? Token(AuthenticationProperties properties, FragmentDefinition? set, string name) =>
         set is null ? properties.GetTokenValue(name) : FragmentSets.Token(properties, set, name);
 

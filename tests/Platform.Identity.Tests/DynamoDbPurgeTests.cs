@@ -162,6 +162,26 @@ public sealed class DynamoDbPurgeTests : IAsyncLifetime
         Assert.Equal([DynamoDbSessionTable.HashOf(key)], fake.Items.Keys);
     }
 
+    [Fact]
+    public async Task A_purge_cancelled_while_its_query_is_in_flight_deletes_nothing()
+    {
+        // #1978: the options invalidator cancels a purge when the app returns to the registry, and the
+        // keys the query then answers can be sessions the returned entry accepts.
+        DynamoDbSessionStore store = new(DynamoDbTables.Over(fake, TestClock.New()));
+        await store.CreateAsync(Record, Ct);
+        using CancellationTokenSource returned = new();
+        fake.Next("Query", Fault.HoldBeforeCommit);
+
+        Task purge = store.RemoveAppAsync("app1", returned.Token);
+        await fake.Held.Task.WaitAsync(Ct);
+        await returned.CancelAsync();
+        fake.Release.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => purge.WaitAsync(Ct));
+        Assert.Empty(Batches());
+        Assert.Single(fake.Items);
+    }
+
     /// <summary>
     /// The first wait before unprocessed items are sent again, as #391's Answer sets it: a literal here, not
     /// the store's constant, so a store that stops waiting cannot also move what this test expects.

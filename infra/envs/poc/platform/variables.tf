@@ -91,6 +91,17 @@ variable "health_check_path" {
   default     = "/"
 }
 
+variable "alb_idle_timeout_seconds" {
+  description = <<-EOT
+    The load balancer's idle timeout, in seconds, passed unchanged to the cell. It bounds every
+    registry entry's timeoutSeconds: each has to be shorter than this. The cell module refuses a
+    value that is not a whole number from 1 to 129, below the gateway's 130 s keep-alive timeout
+    (infra/modules/cell/variables.tf).
+  EOT
+  type        = number
+  default     = 60
+}
+
 variable "gateway_writable_root" {
   description = <<-EOT
     true only while the gateway's container runs the public sample image, which writes under
@@ -226,7 +237,8 @@ variable "multi_task" {
   description = <<-EOT
     The two-task cell of #332 D6 (true) or Phase 1's one public task (false): two tasks in two
     private subnets behind one NAT gateway and the S3 and DynamoDB gateway endpoints. The module's
-    rule: true needs session_store = "dynamodb".
+    rule: true needs session_store = "dynamodb". Turning it off in place is not supported: tear the
+    cell down, then apply with false (the module's README says why).
   EOT
   type        = bool
   default     = false

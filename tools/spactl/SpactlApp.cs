@@ -7,7 +7,8 @@ namespace Spactl;
 /// spactl's commands (plan row 2.6; docs/plan/05-infrastructure-and-cost.md, "Deployment and rollback"):
 /// <c>registry validate</c>, <c>registry apply</c>, <c>registry rollback</c>, <c>release publish</c>,
 /// <c>release activate</c>, <c>fragment publish</c>, <c>fragment activate</c>, <c>app validate</c>,
-/// <c>app add</c>, <c>app remove</c>, <c>app list</c>, <c>app show</c> and <c>wait</c>.
+/// <c>app add</c>, <c>app remove</c>, <c>app list</c>, <c>app show</c> and <c>wait</c>; and
+/// <c>--version</c>, alone, which prints the build version this spactl carries (ADR-0047 decision 2).
 ///
 /// Exit codes: 0 done, 1 refused (the reason is on standard error, and nothing was written that the
 /// reason names), 2 a command line spactl cannot run. The one exit 1 after a write is a registry write's
@@ -38,6 +39,7 @@ public static class SpactlApp
           spactl app show          <appId>
           spactl wait              --url <gateway origin> --revision <N> [--instances <id,id,...>]
                                    [--timeout <seconds>]
+          spactl --version
 
         The bucket and Region come from --outputs <outputs.json>, a cell's infrastructure outputs
         document, or from --bucket and --region; there is no default. app add always needs --outputs,
@@ -51,7 +53,12 @@ public static class SpactlApp
         app list and app show read the live registry back and write nothing: list prints each app's host
         and release, and each fragment's, show one entry as the registry holds it; each ends with the
         live revision it read.
+        --version, which takes nothing else, prints the build version of this spactl. wait names the build
+        version of the gateway that answered, or of each instance, where /readyz reports one.
         """;
+
+    /// <summary>The one option that is a whole command line: no command, no value, no configuration.</summary>
+    private const string Version = "--version";
 
     /// <summary>The bucket options every command that reaches the store accepts.</summary>
     private static readonly string[] Bucket = ["--outputs", "--bucket", "--region"];
@@ -92,6 +99,18 @@ public static class SpactlApp
 
         try
         {
+            // Before the parser, which would read it as an option that needs a value (#1774).
+            if (args.Contains(Version, StringComparer.Ordinal))
+            {
+                if (args.Count != 1)
+                {
+                    throw new UsageException($"{Version} takes no other argument.");
+                }
+
+                await environment.Out.WriteLineAsync(GatewayBuild.Current.Version);
+                return 0;
+            }
+
             Arguments arguments = Arguments.Parse(args);
             Commands commands = new(arguments, environment);
             string command = string.Join(' ', arguments.Positional.Take(arguments.Positional.FirstOrDefault() == "wait" ? 1 : 2));

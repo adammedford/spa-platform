@@ -111,6 +111,10 @@ public sealed class HostingHost : IAsyncDisposable
     /// The <see cref="TimeProvider"/> the host registers, a <c>TestClock</c> for a test that drives the
     /// asset endpoint's deadlines; null registers none, and the endpoint runs on the system's (#1760).
     /// </param>
+    /// <param name="build">
+    /// The build the host reports, registered before <c>AddPlatformHosting</c>; null leaves the entry
+    /// point's own, <see cref="GatewayBuild.Current"/> (#1774).
+    /// </param>
     public static async Task<HostingHost> StartAsync(
         RegistrySnapshot initial,
         CancellationToken ct,
@@ -118,7 +122,8 @@ public sealed class HostingHost : IAsyncDisposable
         bool telemetry = false,
         GatewayInstance? instance = null,
         Func<InMemoryRegistry, IRegistry>? registryAs = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        GatewayBuild? build = null)
     {
         InMemoryRegistry registry = new(initial);
         IRegistry seen = registryAs?.Invoke(registry) ?? registry;
@@ -147,6 +152,11 @@ public sealed class HostingHost : IAsyncDisposable
                     if (instance is not null)
                     {
                         builder.Services.AddSingleton(instance);
+                    }
+
+                    if (build is not null)
+                    {
+                        builder.Services.AddSingleton(build);
                     }
 
                     builder.AddPlatformHosting();

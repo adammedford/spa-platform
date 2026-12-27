@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
@@ -8,6 +9,7 @@ using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using Platform.Abstractions;
 
 namespace Platform.Telemetry;
 
@@ -42,6 +44,9 @@ public static class PlatformTelemetryExtensions
         builder.Services.AddSingleton<RequestTelemetry>();
         PropagateTraceContextOnly(builder.Services);
 
+        // Only when the host registered none, so a test host can be given a build of its own (ADR-0047; F-54).
+        builder.Services.TryAddSingleton(GatewayBuild.Current);
+
         string? otlp = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
         string? cell = builder.Configuration["Platform:Cell"];
 
@@ -53,6 +58,13 @@ public static class PlatformTelemetryExtensions
                 {
                     resource.AddAttributes([new KeyValuePair<string, object>("cell", cell)]);
                 }
+
+                // A detector, because it is given the service provider when a telemetry provider starts,
+                // which is when the host's own GatewayBuild can be resolved. Added last: a later detector's
+                // attribute wins, so a service.version in OTEL_RESOURCE_ATTRIBUTES does not rename the build
+                // (contracts/telemetry.md -> The build version):
+                // https://github.com/open-telemetry/opentelemetry-dotnet/blob/core-1.19.1/src/OpenTelemetry/Resources/ResourceBuilder.cs.
+                resource.AddDetector(services => new BuildVersionDetector(services.GetRequiredService<GatewayBuild>()));
             })
             .WithTracing(tracing =>
             {
@@ -93,6 +105,12 @@ public static class PlatformTelemetryExtensions
             });
 
         return builder;
+    }
+
+    /// <summary><c>service.version</c>, the build version (contracts/telemetry.md -> The build version).</summary>
+    private sealed class BuildVersionDetector(GatewayBuild build) : IResourceDetector
+    {
+        public Resource Detect() => new([new KeyValuePair<string, object>("service.version", build.Version)]);
     }
 
     /// <summary>
