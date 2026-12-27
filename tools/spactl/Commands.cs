@@ -110,6 +110,10 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// A plain rollback refused because the registry moved must not be run again as typed: the version
     /// before the live one is then the revision the operator was leaving (#1982). Its refusal gives the
     /// command that names the revision it was restoring.
+    ///
+    /// The earlier content comes back whole, its client secret references included, so a rollback across
+    /// a rotation warns (<see cref="OlderSecrets"/>, #1983). It does not refuse: an urgent rollback is
+    /// not held up for one app's secret.
     /// </summary>
     public async Task<int> RegistryRollbackAsync(CancellationToken ct)
     {
@@ -160,12 +164,75 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         earlier["revision"] = live.Revision!.Value + 1;
         KeepSchemaVersion(earlier, live.Document);
         WriteMode mode = Mode();
+        List<string> olderSecrets = OlderSecrets(earlier, live.Document, mode == WriteMode.DryRun ? "would restore" : "restores");
         int result = await CheckAndWriteAsync(
             earlier.ToJsonString(Indented), live, policy, mode, ct, toRevision is null ? PlainRollbackMoved(restored) : RunAgain);
         await Out.WriteLineAsync(mode == WriteMode.DryRun
             ? $"The rollback would restore the content of revision {restored}."
             : $"Rolled back to the content of revision {restored}.");
+
+        // Said after the write, so a refused rollback never says it restored one.
+        foreach (string warning in olderSecrets)
+        {
+            WarnLine(warning);
+        }
+
         return result;
+    }
+
+    /// <summary>
+    /// One warning for each shell and each fragment of <paramref name="restored"/> whose <c>clientSecretRef</c>
+    /// names a lower version of the parameter the live one of the same id names (#1983). That version
+    /// is still readable, so nothing after this refuses it, but a rotation ends by deleting the old
+    /// secret at the provider (docs/runbooks/secret-rotation.md). An entry the live document lacks has
+    /// no version to compare. The live document has passed no validator, so what cannot be read there is
+    /// skipped, and only a parameter name the restored document holds too and a number are printed.
+    /// </summary>
+    private static List<string> OlderSecrets(JsonObject restored, JsonObject live, string restores)
+    {
+        List<string> warnings = [];
+        foreach (JsonObject entry in Objects(restored["apps"]))
+        {
+            string appId = Text(entry["appId"]);
+            JsonObject? liveEntry = live["apps"] is JsonArray liveApps ? Find(liveApps, appId) : null;
+            Compare(appId, appId, entry, liveEntry);
+            foreach (JsonObject fragment in Objects(entry["fragments"]))
+            {
+                string fragmentId = Text(fragment["fragmentId"]);
+                Compare($"fragment {fragmentId} of {appId}", appId, fragment, liveEntry is null ? null : FindFragment(liveEntry, fragmentId));
+            }
+        }
+
+        return warnings;
+
+        // The recovery is the app's whichever reference is older: app add completes the shell and its fragments together.
+        void Compare(string owner, string appId, JsonObject older, JsonObject? newer)
+        {
+            if (SecretVersion(older) is { } from && SecretVersion(newer) is { } to && from.Parameter == to.Parameter && from.Version < to.Version)
+            {
+                warnings.Add(
+                    $"the rollback {restores} the client secret of {owner} at version {from.Version} of {from.Parameter}, below the live " +
+                    $"version {to.Version}: the provider may no longer hold the older secret, and users could then not sign in. To recover, " +
+                    $"run spactl app add with the definition of {appId} and the current outputs document.");
+            }
+        }
+
+        static IEnumerable<JsonObject> Objects(JsonNode? array) => (array as JsonArray)?.OfType<JsonObject>() ?? [];
+    }
+
+    /// <summary>
+    /// The parameter and version an entry's or a fragment's <c>clientSecretRef</c> names, or null when it
+    /// is missing or is not <c>ssm:{name}:{version}</c> (registry.schema.json#/$defs/clientSecretRef).
+    /// </summary>
+    private static (string Parameter, long Version)? SecretVersion(JsonObject? entry)
+    {
+        const string prefix = "ssm:";
+        string reference = Text((entry?["oauth"] as JsonObject)?["clientSecretRef"]);
+        int colon = reference.LastIndexOf(':');
+        return reference.StartsWith(prefix, StringComparison.Ordinal) && colon > prefix.Length
+            && long.TryParse(reference.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out long version)
+                ? (reference[prefix.Length..colon], version)
+                : null;
     }
 
     /// <summary>What a plain rollback says when the registry moved under it (<see cref="RegistryRollbackAsync"/>).</summary>
