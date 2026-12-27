@@ -101,7 +101,7 @@ public sealed class BuildVersionTests
     /// The metadata read never holds up the start (change request P2-5, decision 2), so neither does the
     /// line that waits for it: the host is up while the endpoint has not answered, and the line follows
     /// the answer. A hook that awaited the id in its start would leave this host starting until the read
-    /// timed out, under a generated id.
+    /// timed out (<see cref="LookupTimeout"/>), under a generated id.
     /// </summary>
     [Fact]
     public async Task The_start_does_not_wait_for_the_instance_and_the_line_follows_it()
@@ -121,8 +121,40 @@ public sealed class BuildVersionTests
         await AssertOneStartLine(gateway, TaskId);
     }
 
+    /// <summary>
+    /// A host stopped while its id is still being read waits for the line, so it has still named itself.
+    /// The hook alone, since a host's own stop takes long enough for the line to arrive unawaited.
+    /// </summary>
+    [Fact]
+    public async Task The_stop_waits_for_a_line_still_on_its_way()
+    {
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using WebApplication metadata = await MetadataAsync(async context =>
+        {
+            await answer.Task.WaitAsync(context.RequestAborted);
+            await context.Response.WriteAsync(TaskAnswer, Ct);
+        });
+        CapturedLog log = new();
+        using LoggerFactory loggers = new([log.Provider]);
+        InstanceStartLine hook = new(Started(metadata, new CapturedLog()), new GatewayBuild("test-1"), loggers);
+        await hook.StartAsync(Ct);
+
+        Task stopping = hook.StopAsync(Ct);
+        Assert.False(stopping.IsCompleted);
+        answer.SetResult();
+        await stopping;
+
+        Assert.Equal(TaskId, Assert.Single(log.Lines).State.Single(pair => pair.Key == "Instance").Value);
+    }
+
+    /// <summary>
+    /// Longer than <see cref="GatewayInstance.MetadataTimeout"/>: under that one, a machine that took two
+    /// seconds to start the host or answer the read gave a generated id, and these tests failed for it.
+    /// </summary>
+    private static readonly TimeSpan LookupTimeout = TimeSpan.FromSeconds(30);
+
     private static GatewayInstance Started(WebApplication metadata, CapturedLog lookup) =>
-        GatewayInstance.Start(metadata.Urls.Single(), lookup.CreateLogger<BuildVersionTests>());
+        GatewayInstance.Start(metadata.Urls.Single(), lookup.CreateLogger<BuildVersionTests>(), LookupTimeout);
 
     /// <summary>The task metadata endpoint v4 on a loopback port, answering <c>/task</c>.</summary>
     private static async Task<WebApplication> MetadataAsync(RequestDelegate answer)
