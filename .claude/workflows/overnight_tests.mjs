@@ -13,7 +13,10 @@
 // holds, and no lane logs waiting on a ticket that has integrated. A fixture missing args, tickets or expect, or
 // otherwise malformed (an owner the mock has no sleep for among them), exits 2 naming what is wrong before the script
 // runs. Its stall limit is eight times the fixture's summed mock sleeps, a chosen safety factor, never under 30 s, and
-// a finished run must leave no timer behind. Its last line is `overnight_tests: forecast: pass: <n> integrated, <n>
+// a finished run must leave no timer behind. Above its pass line it prints the path waits the run's own result holds
+// (#2015), with no minutes, since a mock sleep says nothing about a real night: a line per waiter, a line per
+// ticket two or more others waited behind, and a line saying no wait is released early here; or one line saying there
+// was none. They never change the verdict. Its last line is `overnight_tests: forecast: pass: <n> integrated, <n>
 // skipped for a blocker, <n> ordering checks, on <script>`, or `overnight_tests: forecast: FAILED, ...` with exit 1.
 // The default run spawns it on fixtures/2026-10-20-tickets.json and requires that pass line (Q73).
 //
@@ -215,6 +218,20 @@ function forecastFixtureError(fixture) {
   return ''
 }
 
+// The path waits a forecast's run result holds, as lines (#2015): one per waiter, then one per predecessor two or more
+// waited behind, most first. A result with no list is said to be unread, so its silence is never read as no wait.
+function pathWaitLines(pathWaits) {
+  if (!Array.isArray(pathWaits)) return ['path waits: not read: the run result has no pathWaits list']
+  if (!pathWaits.length) return ['path waits: none: no ticket waited behind another']
+  const waiters = {}
+  for (const w of pathWaits) for (const p of w.behind) waiters[p.id] = (waiters[p.id] || 0) + 1
+  return [
+    ...pathWaits.map((w) => `path wait: ${w.id} behind ${w.behind.map((p) => `${p.id} (${p.paths.join(', ')})`).join(', ')}`),
+    ...Object.entries(waiters).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id, n]) => `path waits behind ${id}: ${n} tickets`),
+    'path waits are read from Touches paths alone: the mock implement answer lists no changed files, so no wait is released early here as one can be in the real run',
+  ]
+}
+
 // The forecast run (#740): the script on preflight's forecast fixture, fixture.args verbatim, every agent mocked, no
 // synthetic ticket, conflict, flake, change request or short run, and the four scheduling checks alone. Exits 0 on
 // its pass line, 1 when a check fails or the run stalls, 2 when the fixture or the script cannot run.
@@ -287,6 +304,7 @@ async function runForecast(fixtureArg, script) {
     failures.forEach((f) => console.log(`  - ${f}`))
     return finish(1)
   }
+  pathWaitLines(result.pathWaits).forEach((l) => console.log(l))
   console.log(`overnight_tests: forecast: pass: ${got.size} integrated, ${expect.skippedForBlocker.length} skipped for a blocker, ${expect.startsBefore.length} ordering checks, on ${name}`)
   return finish(0)
 }
@@ -3340,7 +3358,10 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
 //     the retired overnight_harness.mjs printed on that fixture (23, 6, 3). A fixture missing a key, or one the mock
 //     cannot sleep for, exits 2 naming it before the script runs: the marker script below prints a line the moment
 //     it runs, and that line must not appear. A wrong expect fails the checks. The stall limit is eight times the
-//     summed mock sleeps, never under 30 s, and a sleep that is no finite, non-negative number is refused.
+//     summed mock sleeps, never under 30 s, and a sleep that is no finite, non-negative number is refused. Above the
+//     pass line it prints the path waits the run recorded (#2015): three predecessors with three, two and one waiters
+//     prove a line per waiter and a count for the first two alone, and the same fixture without its waiters the
+//     no-wait line; a run result with no pathWaits list is said to be unread, never to hold no wait.
 {
   const self = fileURLToPath(import.meta.url)
   const forecast = (fixtureArg, script) => spawnSync(process.execPath, [self, '--forecast', fixtureArg, ...(script ? [script] : [])], { encoding: 'utf8', timeout: 120000 })
@@ -3390,6 +3411,46 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
   fs.writeFileSync(empty, 'return undefined\n')
   const none = forecast(forecastFixture, empty)
   if (none.status !== 1 || !none.stdout.includes('not a run result')) fail(`#740: a forecast whose script returned nothing did not fail: exit ${none.status}, stdout ${JSON.stringify(none.stdout.slice(0, 400))}`)
+  // The path waits (#2015), on six tickets each in a lane of its own. The tickets are the literals; so are the lines.
+  const ticket = (n, owner, touches) => ({ ...base.tickets[0], n, id: `wait-${n}`, issue: 9000 + n, title: `wait-${n}`, owner, blockedBy: [], openBoxes: 1, touches })
+  // wait-3 is in the slow lane, so wait-6 ends last and wait-1, with fewer waiters than wait-2, is recorded first: only
+  // a sort puts wait-2's count ahead of it.
+  const ahead = [
+    ticket(1, 'ws3-identity', ['tools/a']),
+    ticket(2, 'ws1-infra', ['tools/b', 'docs/b.md']),
+    ticket(3, 'integrator', ['docs/c.md']),
+  ]
+  const behind = [
+    ticket(4, 'ws2-hosting', ['tools/a/1.sh', 'tools/b/1.sh']),
+    ticket(5, 'ws4-proxy', ['tools/a/2.sh', 'docs/b.md']),
+    ticket(6, 'ws5-fixtures', ['tools/b/3.sh', 'docs/c.md']),
+  ]
+  const waitFixture = (name, tickets) => write(name, { args: { ...base.args, skip: [] }, tickets, expect: { integrated: tickets.map((t) => t.id), skippedForBlocker: [], startsBefore: [] } })
+  const lines = (r) => (r.stdout || '').trimEnd().split('\n')
+  const passLine = (n) => `overnight_tests: forecast: pass: ${n} integrated, 0 skipped for a blocker, 0 ordering checks, on ${path.basename(scriptPath)}`
+  const EARLY = 'path waits are read from Touches paths alone: the mock implement answer lists no changed files, so no wait is released early here as one can be in the real run'
+  const NO_WAIT = 'path waits: none: no ticket waited behind another'
+  const waits = forecast(waitFixture('waits.json', [...ahead, ...behind]), scriptPath)
+  const said = lines(waits)
+  // The waiters' lines are compared as a set, since two waits can end on one tick; every later line has its place.
+  const expectWaiters = [
+    'path wait: wait-4 behind wait-1 (tools/a/1.sh, tools/a), wait-2 (tools/b/1.sh, tools/b)',
+    'path wait: wait-5 behind wait-1 (tools/a/2.sh, tools/a), wait-2 (docs/b.md)',
+    'path wait: wait-6 behind wait-2 (tools/b/3.sh, tools/b), wait-3 (docs/c.md)',
+  ]
+  if (JSON.stringify(said.slice(0, 3).sort()) !== JSON.stringify(expectWaiters)) fail(`#2015: the forecast did not open with one line per waiter, naming each predecessor and the shared paths: ${JSON.stringify(said)}`)
+  const counts = said.filter((l) => l.startsWith('path waits behind '))
+  if (JSON.stringify(counts) !== JSON.stringify(['path waits behind wait-2: 3 tickets', 'path waits behind wait-1: 2 tickets'])) fail(`#2015: the forecast's count lines are not wait-2's 3 and then wait-1's 2, with none for wait-3's one waiter: ${JSON.stringify(counts)}`)
+  if (JSON.stringify(said.slice(3, 5)) !== JSON.stringify(counts)) fail(`#2015: the count lines do not follow the waiters' lines: ${JSON.stringify(said)}`)
+  if (said[5] !== EARLY) fail(`#2015: a forecast with waits did not say that none is released early in it: ${JSON.stringify(said)}`)
+  if (waits.status !== 0 || said.length !== 7 || said[6] !== passLine(6)) fail(`#2015: a forecast with waits did not end on its unchanged pass line with exit 0: exit ${waits.status}, stdout ${JSON.stringify(said)}, stderr ${JSON.stringify((waits.stderr || '').slice(0, 400))}`)
+  const calm = forecast(waitFixture('no-waits.json', ahead), scriptPath)
+  if (calm.status !== 0 || JSON.stringify(lines(calm)) !== JSON.stringify([NO_WAIT, passLine(3)])) fail(`#2015: a forecast with no path wait did not print the no-wait line and then its unchanged pass line, with exit 0: exit ${calm.status}, stdout ${JSON.stringify(lines(calm))}`)
+  // A result with no pathWaits list was not read, so the no-wait line would be a claim about nothing.
+  const listless = path.join(dir, 'listless.js')
+  fs.writeFileSync(listless, "return { integrated: ['wait-1', 'wait-2', 'wait-3'], skipped: [] }\n")
+  const unread = forecast(waitFixture('unread.json', ahead), listless)
+  if (unread.status !== 0 || JSON.stringify(lines(unread)) !== JSON.stringify(['path waits: not read: the run result has no pathWaits list', passLine(3).replace(path.basename(scriptPath), 'listless.js')])) fail(`#2015: a run result with no pathWaits list was not said to be unread, above the pass line: exit ${unread.status}, stdout ${JSON.stringify(lines(unread))}`)
   // A mock sleep for an owner the cost table lacks is refused, not slept as NaN.
   let refusedOwner = false
   try { mockSleepMs('implement', 'ws9-nobody') } catch { refusedOwner = true }
