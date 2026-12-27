@@ -407,7 +407,22 @@ resource "aws_ecs_service" "gateway" {
 
   # The target group has to be attached to the load balancer before the service registers a task in
   # it, which is what outputs.tf's https_listener_arn was published for.
-  depends_on = [aws_lb_listener.https]
+  #
+  # The rest is what a task needs before it can start, and nothing else in this block refers to
+  # (#1992). Turning multi_task on updates this service in place; without these the update waits for
+  # the private subnets alone, so the tasks can move before the subnets have a way out, fail to
+  # start, and trip the circuit breaker. The task definition refers to the two roles and not to
+  # their policies, so a first apply has the same gap. The three network resources have no instance
+  # while multi_task is false. This orders turning the switch on only: README.md, "What the two-task
+  # cell adds", says why turning it off is a teardown.
+  depends_on = [
+    aws_lb_listener.https,
+    aws_route.private_egress,
+    aws_route_table_association.private,
+    aws_vpc_endpoint.gateway,
+    aws_iam_role_policy.task_execution,
+    aws_iam_role_policy.task,
+  ]
 
   tags = { Name = "${local.name_prefix}-${local.service_name}" }
 }
