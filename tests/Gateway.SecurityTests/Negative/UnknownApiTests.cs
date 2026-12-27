@@ -46,10 +46,11 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
     private GatewayHarness Harness => cell.Harness;
 
     /// <summary>
-    /// Paths built to escape the <c>/api/{name}</c> prefix, each a shape finding T-C10 names: a dot
-    /// segment, a dot segment with a <c>;</c> parameter some servers strip before resolving it, that
-    /// <c>;</c> escaped, the escaped forms of <c>.</c>, <c>/</c> and <c>\</c>, a literal backslash, and
-    /// a doubled slash.
+    /// Paths built to escape the <c>/api/{name}</c> prefix: a dot segment, a dot segment with a
+    /// <c>;</c> parameter some servers strip before resolving it, that <c>;</c> escaped, the escaped
+    /// forms of <c>.</c>, <c>/</c> and <c>\</c>, a literal backslash, and a doubled slash. Finding T-C10
+    /// records what YARP does with the literal <c>..;</c>, the escaped slashes and the doubled slash;
+    /// it does not name the escaped <c>;</c>, which the gate reads as a literal one (#1996).
     /// The target is sent exactly as written.
     /// </summary>
     public static TheoryData<string> EscapeTargets => new(Escapes);
