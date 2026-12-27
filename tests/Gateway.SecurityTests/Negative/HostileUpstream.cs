@@ -55,6 +55,7 @@ internal sealed class HostileUpstream : IAsyncDisposable
     private readonly TcpListener listener;
     private readonly CancellationTokenSource stopping = new();
     private readonly Task serving;
+    private int requestCount;
 
     private HostileUpstream(TcpListener listener)
     {
@@ -67,10 +68,14 @@ internal sealed class HostileUpstream : IAsyncDisposable
     public Uri Address { get; }
 
     /// <summary>
-    /// Where its redirects point: at itself, so a gateway that followed one would arrive here again and
-    /// be redirected again, rather than fail to connect.
+    /// Where its redirects point: at itself, so a gateway that followed one would arrive here again. It
+    /// would then be redirected again, and the last answer of that loop reads the same as the first, so
+    /// only <see cref="RequestCount"/> tells the two apart.
     /// </summary>
     public string RedirectTarget => new Uri(Address, "/moved").AbsoluteUri;
+
+    /// <summary>How many requests arrived, so a followed redirect shows as more than one.</summary>
+    public int RequestCount => Volatile.Read(ref requestCount);
 
     /// <summary>
     /// The status it answers with. A test sets 500 to read the row's "and on a 500" half; a 3xx also
@@ -149,6 +154,13 @@ internal sealed class HostileUpstream : IAsyncDisposable
             {
                 break;
             }
+        }
+
+        // Counted before the answer is written, so a test that has read the answer reads this one in the
+        // count. A connection that closed without sending anything asked for nothing.
+        if (read > 0)
+        {
+            Interlocked.Increment(ref requestCount);
         }
 
         byte[] body = Encoding.UTF8.GetBytes(Body);

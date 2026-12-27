@@ -144,6 +144,9 @@ public sealed class UpstreamResponseTests
         Assert.Equal([HostileUpstream.Marker], received.Values(HostileUpstream.MarkerHeader));
         Assert.Equal(status == 302 ? [upstream.RedirectTarget] : [], received.Values("Location"));
 
+        // "Redirects are passed through, never followed": a followed one arrives at the upstream again.
+        Assert.Equal(1, upstream.RequestCount);
+
         // What it keeps back, as one list, so a failure names every header that got through.
         string[] keptBack = ["Set-Cookie", .. HostileUpstream.PlantedOriginHeaders.Select(header => header.Name)];
         Assert.Equal([], received.Headers.Select(header => header.Name).Where(name =>
