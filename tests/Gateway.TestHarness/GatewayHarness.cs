@@ -369,8 +369,12 @@ public sealed class GatewayHarness : IAsyncDisposable
             if (secretParameters is not null)
             {
                 // One real source per host, each with its own cache, over the cell's one store (#1516).
+                // On the host's clock, as AddPlatformRegistry builds it, so GatewayHarnessOptions.Clock drives
+                // the read deadline and the retirement grace (#1764).
                 services.AddSingleton<IClientSecretSource>(provider => new ParameterStoreClientSecretSource(
-                    secretParameters, provider.GetRequiredService<ILogger<ParameterStoreClientSecretSource>>()));
+                    secretParameters,
+                    provider.GetRequiredService<ILogger<ParameterStoreClientSecretSource>>(),
+                    provider.GetRequiredService<TimeProvider>()));
             }
             else
             {

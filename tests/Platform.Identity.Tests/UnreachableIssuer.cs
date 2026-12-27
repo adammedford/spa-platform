@@ -20,6 +20,7 @@ public enum DiscoveryOutage
 /// <summary>
 /// A loopback authority whose discovery document cannot be fetched, in one of the three ways #908
 /// names: the connection is refused, the server accepts and never answers, or it answers <c>503</c>.
+/// <see cref="RecoverAsync"/> makes one that listens answer another provider's document from then on.
 /// <see cref="Body"/> is what the failing server's answer carries, a canary a log line must not hold.
 /// </summary>
 internal sealed class UnreachableIssuer : IAsyncDisposable
@@ -31,6 +32,7 @@ internal sealed class UnreachableIssuer : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly List<TcpClient> held = [];
     private readonly Task serving = Task.CompletedTask;
+    private volatile string? document;
 
     private UnreachableIssuer(DiscoveryOutage way)
     {
@@ -56,6 +58,17 @@ internal sealed class UnreachableIssuer : IAsyncDisposable
     public int Requests { get; private set; }
 
     public static UnreachableIssuer Start(DiscoveryOutage way) => new(way);
+
+    /// <summary>
+    /// From now on answers every request with the document at <paramref name="discovery"/>, whose keys and
+    /// endpoints are that provider's own, so only the discovery read is served from here.
+    /// </summary>
+    public async Task RecoverAsync(Uri discovery, CancellationToken ct)
+    {
+        Assert.NotNull(listener);
+        using HttpClient client = new();
+        document = await client.GetStringAsync(discovery, ct);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -92,6 +105,15 @@ internal sealed class UnreachableIssuer : IAsyncDisposable
             // The request line and headers arrive in one read on loopback; nothing here needs more.
             _ = await stream.ReadAsync(buffer, token);
             Requests++;
+            if (document is { } found)
+            {
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                    + $"Content-Length: {Encoding.UTF8.GetByteCount(found)}\r\n\r\n{found}"), token);
+                client.Dispose();
+                continue;
+            }
+
             if (way == DiscoveryOutage.Silent)
             {
                 continue;

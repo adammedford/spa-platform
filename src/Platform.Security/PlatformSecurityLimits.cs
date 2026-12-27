@@ -21,7 +21,10 @@ namespace Platform.Security;
 /// https://learn.microsoft.com/aspnet/core/fundamentals/servers/kestrel/options#limits
 ///
 /// The ALB in front allows more (64 KB of headers), so these are the binding limits. A session id
-/// in one cookie and the fetch-metadata headers are far inside them.
+/// in one cookie, the fetch-metadata headers and the login-state cookies are well inside them. What
+/// keeps the login-state cookies there is the bound of ten unfinished logins on a host (#1997;
+/// <c>AuthenticationEvents.LoginsInFlight</c> in <c>Platform.Identity</c>): 20 cookies and about
+/// 4 KB, which logins started at nearly the same moment can briefly exceed.
 /// </summary>
 public static class PlatformSecurityLimits
 {

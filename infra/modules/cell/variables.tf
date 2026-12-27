@@ -129,6 +129,27 @@ variable "health_check_path" {
   }
 }
 
+variable "alb_idle_timeout_seconds" {
+  description = <<-EOT
+    The load balancer's idle timeout, in seconds. It bounds every registry entry's
+    timeoutSeconds: each has to be shorter than this, or the load balancer cuts the call before
+    the gateway's own timeout answers it (contracts/runtime-contract.md -> "In front of it").
+    Neither the module nor the gateway compares the two, so raise this before activating an entry
+    that needs longer. 60, the default, is AWS's own. Below 60, check the gateway's fixed bounds
+    too: a logout may take 40 s (contracts/http-contract.md).
+  EOT
+  type        = number
+  default     = 60
+
+  # 130 is the gateway's keep-alive timeout, PlatformSecurityLimits.KeepAliveTimeoutSeconds, which
+  # contracts/runtime-contract.md states. AWS accepts 1 to 4000 whole seconds:
+  # https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_LoadBalancerAttribute.html
+  validation {
+    condition     = var.alb_idle_timeout_seconds >= 1 && var.alb_idle_timeout_seconds < 130 && floor(var.alb_idle_timeout_seconds) == var.alb_idle_timeout_seconds
+    error_message = "alb_idle_timeout_seconds is a whole number of seconds from 1 to 129. AWS accepts none below 1, and at the gateway's 130 s keep-alive timeout or above, the load balancer could reuse a connection as the gateway closes it (contracts/runtime-contract.md -> In front of it)."
+  }
+}
+
 variable "gateway_writable_root" {
   description = <<-EOT
     true only while the gateway's container runs the public sample image, on a fresh cell's
@@ -502,6 +523,10 @@ variable "multi_task" {
     address, availability-zone rebalancing on, one NAT gateway with its Elastic IP in the first
     zone's public subnet, a private route table per zone routing out through it, and the S3 and
     DynamoDB gateway endpoints on both. The load balancer stays in the public subnets.
+
+    Turning it on in place is supported: the service moves last. Turning it off in place is not:
+    Terraform removes the private subnets and their routes before it moves the tasks out of them. A
+    cell leaves the two-task shape only through teardown, then an apply with false.
   EOT
   type        = bool
   default     = false

@@ -1,8 +1,11 @@
+using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Platform.Abstractions;
 using Platform.Security;
 using Platform.Testing;
+using Yarp.ReverseProxy;
+using Yarp.ReverseProxy.Forwarder;
 
 namespace Platform.Proxy.Tests;
 
@@ -52,6 +55,15 @@ public sealed class ProxyHost : IAsyncDisposable
     /// </summary>
     public IReadOnlyList<string?> TelemetryRules => host.TelemetryRules;
 
+    /// <summary>
+    /// The gateway's own meter factory, the scope that tells this host's instruments from another's in
+    /// the same process (<see cref="UpstreamDurations"/>).
+    /// </summary>
+    public IMeterFactory Meters => host.Services.GetRequiredService<IMeterFactory>();
+
+    /// <summary>YARP's own view of the clusters it runs, each with the client it forwards on.</summary>
+    public IProxyStateLookup ProxyState => host.Services.GetRequiredService<IProxyStateLookup>();
+
     /// <summary>Every line the gateway logged, captured at Trace, each with its event id.</summary>
     public CapturedLog Log => host.Log;
 
@@ -89,6 +101,12 @@ public sealed class ProxyHost : IAsyncDisposable
                     if (options.SecurityHeaders)
                     {
                         builder.Configuration["Issuers:primary:BrowserOrigin"] = ProxyHostOptions.BrowserOrigin;
+                    }
+
+                    // Ahead of the proxy's own registration, which adds YARP's forwarder only when none is there.
+                    if (options.Forwarder is not null)
+                    {
+                        builder.Services.AddSingleton<IHttpForwarder>(options.Forwarder);
                     }
 
                     builder.AddPlatformProxy();

@@ -49,7 +49,9 @@ It refuses, with exit 1:
 - an image the repository no longer holds, since the task could not pull it;
 - `--to-revision` naming the revision already running, or one ECS no longer describes;
 - without `--to-revision`, when none of the twenty revisions below the running one has another
-  gateway image: there is nothing to roll back to.
+  gateway image: there is nothing to roll back to;
+- without `--to-revision`, when the image it would apply was put into service after the running one:
+  "Running it a second time", below.
 
 Then it does what `deploy.sh` does after its push: it applies the platform root,
 `$SPA_PLATFORM_ROOT`, with that digest and the `/readyz` health check, records them in
@@ -67,6 +69,30 @@ so a tunnel started before it can still be up; if it has ended, start it again. 
 ```bash
 tools/scripts/verify-tunnel.sh /healthz
 ```
+
+## Running it a second time
+
+A rollback registers a new revision, so the gateway it left is then the newest one that differs.
+**A second plain `rollback.sh` therefore does not go further back**, and it does not put that gateway
+back either: it refuses with exit 1 and changes nothing. The refusal names both images, the revision
+it would have applied and an earlier revision that already ran the running image, and says an earlier
+rollback may have left the image it would have applied.
+
+Name the revision with `--to-revision` when you want:
+
+- **an older gateway**: the revision whose image is the one you want;
+- **the gateway the rollback left**, once you are sure of it: the command the refusal prints;
+- **the wait and the checks again**, after a run that applied the image and then failed its wait: the
+  revision that run printed in `rolling back to <family>:<N>`. It applies the same image and waits
+  again.
+
+If the circuit breaker undid the first rollback, the service is back on the gateway you were leaving,
+and a plain second run chooses its target as the first did. "First, is it needed?" shows which
+revision the service runs.
+
+Do not lean on the refusal in place of that look. The script cannot see a revision ECS no longer
+describes, so if every earlier revision that ran the running image is gone, a second plain run
+applies the gateway the rollback left.
 
 ## Past the fragments build
 

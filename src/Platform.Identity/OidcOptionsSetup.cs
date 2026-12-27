@@ -127,7 +127,20 @@ public sealed class OidcOptionsSetup(
             // its state and redirects, so a profile may keep that request or send the browser elsewhere
             // and mark the response handled.
             // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Security/Authentication/OpenIdConnect/src/OpenIdConnectHandler.cs, SignOutAsync
-            options.Events.OnRedirectToIdentityProviderForSignOut = context => profile.RedirectToSignOutAsync(context, app, issuer);
+            //
+            // A profile that keeps the handler's request needs the end_session_endpoint discovery names. With
+            // none, the handler throws after this event, so the logout is answered here instead (#1976). A
+            // scheme with nothing to read discovery with is the gateway's fault, and still throws (#1974).
+            options.Events.OnRedirectToIdentityProviderForSignOut = async context =>
+            {
+                await profile.RedirectToSignOutAsync(context, app, issuer);
+                if (!context.Handled && context.Options.ConfigurationManager is not null
+                    && string.IsNullOrEmpty(context.ProtocolMessage.IssuerAddress))
+                {
+                    context.HandleResponse();
+                    await ProviderDiscovery.EndLogoutWithNoEndpointAsync(context.HttpContext);
+                }
+            };
         }
 
         // The gateway's events after the profile, so they wrap what it set (plan row 3.5), and a

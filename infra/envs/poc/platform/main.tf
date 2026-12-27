@@ -208,12 +208,13 @@ locals {
 module "cell" {
   source = "../../../modules/cell"
 
-  cell                    = var.cell
-  vpc_cidr                = var.vpc_cidr
-  teardown_principal_arns = local.teardown_principal_arns
-  certificate_domain      = var.certificate_domain
-  health_check_path       = var.health_check_path
-  gateway_writable_root   = var.gateway_writable_root
+  cell                     = var.cell
+  vpc_cidr                 = var.vpc_cidr
+  teardown_principal_arns  = local.teardown_principal_arns
+  certificate_domain       = var.certificate_domain
+  health_check_path        = var.health_check_path
+  alb_idle_timeout_seconds = var.alb_idle_timeout_seconds
+  gateway_writable_root    = var.gateway_writable_root
 
   # Task 1.4a. The images, which deploy.sh passes by digest and every other apply passes back
   # unchanged from state, so a routine apply never moves a running image.

@@ -321,6 +321,29 @@ public sealed class RegistryValidatorTests
             Examples.RegistryEntry(e => e["apis"]![0]!["upstream"] = "http://127.0.0.1:99999999999"), "an upstream port too long to parse");
     }
 
+    /// <summary>
+    /// The proxy library refuses the whole configuration for one such host, so the entry is refused here
+    /// first (#1980). It looks for the characters anywhere in the host, not only where a label starts.
+    /// </summary>
+    [Theory]
+    [InlineData("xn--bcher-kva.spa-poc.test:8443")]
+    [InlineData("app2.xn--bcher-kva.spa-poc.test:8443")]
+    [InlineData("axn--b.spa-poc.test:8443")]
+    public void A_host_the_proxy_library_refuses_as_punycode_is_rejected_naming_the_entry(string host)
+    {
+        RegistryValidation result = Rejects(Examples.RegistryWithSecondEntry(e => e["host"] = host), $"a second entry at {host}");
+
+        RegistryIssue error = Assert.Single(result.Errors);
+        Assert.Equal((RegistryRules.PunycodeHost, "/apps/1/host"), (error.Rule, error.Path));
+        Assert.Contains($"'{host}'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("xn-app.spa-poc.test:8443")]
+    [InlineData("app--xn.spa-poc.test:8443")]
+    public void A_host_that_only_resembles_punycode_is_accepted(string host) =>
+        Accepts(Examples.RegistryEntry(e => e["host"] = host), $"a host at {host}");
+
     // ---- Integers the schema accepts and the model must hold. Before the review these threw out of
     // Validate instead of returning a result.
 

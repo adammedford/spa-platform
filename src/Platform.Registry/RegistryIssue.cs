@@ -14,8 +14,9 @@ public sealed record RegistryIssue(string Rule, string Path, string Message)
 }
 
 /// <summary>
-/// The rule each <see cref="RegistryIssue"/> reports. Apart from <see cref="Schema"/> and
-/// <see cref="NotJson"/>, each is one row of contracts/README.md, "Rules that JSON Schema cannot express".
+/// The rule each <see cref="RegistryIssue"/> reports. Apart from <see cref="Schema"/>,
+/// <see cref="NotJson"/> and <see cref="PunycodeHost"/>, which is the proxy library's rule, each is one
+/// row of contracts/README.md, "Rules that JSON Schema cannot express".
 /// </summary>
 public static class RegistryRules
 {
@@ -34,6 +35,12 @@ public static class RegistryRules
     public const string UpstreamNotAllowed = "upstream-not-allowed";
     public const string UnknownIssuer = "unknown-issuer";
     public const string PortOutOfRange = "port-out-of-range";
+
+    /// <summary>
+    /// A <c>host</c> holding <c>xn--</c>, for which the proxy library refuses its whole configuration
+    /// (<see cref="HostPolicy.IsPunycode"/>; #1980).
+    /// </summary>
+    public const string PunycodeHost = "punycode-host";
 
     /// <summary>A <c>fragmentId</c> repeated within one entry (the fragments spec, #961; #992).</summary>
     public const string DuplicateFragmentId = "duplicate-fragment-id";

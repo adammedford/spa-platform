@@ -1,8 +1,8 @@
 namespace Platform.Proxy;
 
 /// <summary>
-/// The bound the proxy sets on its upstream connections, on the precedent of
-/// <c>Platform.Security.PlatformSecurityLimits</c>: a constant in code rather than a setting or a
+/// The limits the proxy sets on its upstream connections, on the precedent of
+/// <c>Platform.Security.PlatformSecurityLimits</c>: each a constant in code rather than a setting or a
 /// registry key, because no case has asked for either (#715 Q4). Public, so that a composed suite
 /// reads the number rather than copying it (<c>contracts/upstream-contract.md</c> -> Timeouts and
 /// failures).
@@ -50,4 +50,27 @@ public static class ProxyLimits
     /// </para>
     /// </summary>
     public const int MaxHttp11ConnectionsPerApi = 64;
+
+    /// <summary>
+    /// How long a connection to an upstream is used before it is retired: 5 minutes, the lifetime the
+    /// identity provider's connections have (<c>IssuerDirectory</c> in <c>Platform.Identity</c>), so that
+    /// an upstream whose DNS record moves is followed without a restart (#1979). A name is resolved only
+    /// when a connection is opened, the runtime's default lifetime is infinite, and an unchanged cluster
+    /// keeps its handler across a registry swap, so without this a connection kept busy stays on the old
+    /// address for as long as that address answers.
+    ///
+    /// <para>
+    /// A connection past its lifetime takes no new request, and a request in flight on it is not cut:
+    /// the runtime does not tear a connection down while a request is using it
+    /// (https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.pooledconnectionlifetime).
+    /// </para>
+    ///
+    /// <para>
+    /// YARP's <c>HttpClientConfig</c> has no such setting, so <see cref="PlatformProxyExtensions.AddPlatformProxy"/>
+    /// sets it on every cluster's handler through <c>ConfigureHttpClient</c>, whose callback runs after YARP
+    /// has copied the cluster's own settings, <see cref="MaxHttp11ConnectionsPerApi"/> among them
+    /// (https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/CallbackHttpClientFactory.cs).
+    /// </para>
+    /// </summary>
+    public static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(5);
 }

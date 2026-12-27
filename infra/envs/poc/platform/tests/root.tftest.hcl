@@ -409,6 +409,33 @@ run "the_root_passes_fragments_per_shell_to_the_module" {
   }
 }
 
+# #1990. The root passes alb_idle_timeout_seconds to the module, read from the load balancer through
+# the module's output of the same name. The first run's value is not 60, because the module's own
+# default is 60 and would hide a dropped argument.
+# Mutations that turn these two runs red: the root's argument to the module removed, or given a
+# literal in place of the variable (the first); the root's default changed (the second).
+run "the_root_passes_alb_idle_timeout_seconds_to_the_module" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 90
+  }
+
+  assert {
+    condition     = module.cell.alb_idle_timeout_seconds == 90
+    error_message = "alb_idle_timeout_seconds = 90 at the root reaches the load balancer (#1990)."
+  }
+}
+
+run "the_root_s_default_idle_timeout_is_60_s" {
+  command = plan
+
+  assert {
+    condition     = module.cell.alb_idle_timeout_seconds == 60
+    error_message = "With alb_idle_timeout_seconds unset at the root the load balancer's idle timeout is 60 s, what an existing cell has (#1990)."
+  }
+}
+
 run "a_certificate_domain_carries_no_wildcard" {
   command = plan
 

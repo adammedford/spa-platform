@@ -15,7 +15,8 @@ namespace Platform.Registry;
 ///
 /// Task 2.5 registers the Parameter Store <see cref="IClientSecretSource"/>. Task 2.2 registers the S3
 /// object store, <see cref="PlatformPolicy"/> from configuration, the live <see cref="IRegistry"/>, and
-/// the poller that fills it. Keep this signature and add no others.
+/// the poller that fills it. Keep this signature and add no others. #1774 adds the registry start line and
+/// the one optional parameter, which <c>Program.cs</c> never passes.
 ///
 /// Task 2.1 registers nothing here: <see cref="RegistryValidator"/> is a static, pure function of the
 /// document, the policy and the live revision, so the registry source calls it directly and
@@ -28,7 +29,11 @@ public static class PlatformRegistryExtensions
     /// <summary>The category the start-up check's Error lines are logged under (#1400).</summary>
     public const string ConfigurationCategory = "Platform.Registry.Configuration";
 
-    public static IHostApplicationBuilder AddPlatformRegistry(this IHostApplicationBuilder builder)
+    /// <param name="maxSchemaVersion">
+    /// The highest registry <c>schemaVersion</c> the host applies, for a test host playing an older build;
+    /// null for every one the embedded schema accepts (<see cref="RegistrySchemaCeiling"/>).
+    /// </param>
+    public static IHostApplicationBuilder AddPlatformRegistry(this IHostApplicationBuilder builder, int? maxSchemaVersion = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
         IServiceCollection services = builder.Services;
@@ -65,8 +70,12 @@ public static class PlatformRegistryExtensions
         services.TryAddSingleton(_ => PlatformPolicyConfiguration.Read(builder.Configuration));
         services.TryAddSingleton(TimeProvider.System);
 
+        services.TryAddSingleton(new RegistrySchemaCeiling(maxSchemaVersion));
+        services.TryAddSingleton(GatewayBuild.Current);
+
         services.TryAddSingleton<LiveRegistry>();
         services.TryAddSingleton<IRegistry>(provider => provider.GetRequiredService<LiveRegistry>());
+        services.TryAddSingleton<RegistryMetrics>();
         services.TryAddSingleton(provider => new RegistrySource(
             provider.GetRequiredService<IObjectStore>(),
             provider.GetRequiredService<IClientSecretSource>(),
@@ -74,7 +83,16 @@ public static class PlatformRegistryExtensions
             provider.GetRequiredService<LiveRegistry>(),
             provider.GetRequiredService<IOptions<RegistrySourceOptions>>().Value.Key!,
             provider.GetRequiredService<ILogger<RegistrySource>>(),
-            provider.GetRequiredService<TimeProvider>()));
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<RegistrySchemaCeiling>().MaxSchemaVersion,
+            provider.GetRequiredService<RegistryMetrics>()));
+
+        // Its own service and not the poller's first act, so a host that removes the poller still writes
+        // the line (#1607, F21).
+        services.AddHostedService<RegistryStartLine>();
+
+        // Built at start-up, so the revision gauge reads 0 on a host whose source is never built (#1775).
+        services.AddHostedService(provider => provider.GetRequiredService<RegistryMetrics>());
         services.AddHostedService<RegistryPoller>();
 
         return builder;

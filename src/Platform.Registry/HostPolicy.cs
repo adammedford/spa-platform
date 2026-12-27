@@ -47,6 +47,16 @@ internal static class HostPolicy
     }
 
     /// <summary>
+    /// The proxy library's own test for a punycode host, copied as written: the characters anywhere in
+    /// the host, so <c>axn--b.spa-poc.test</c> matches too, although no label of it is internationalised.
+    /// YARP refuses the whole configuration for one such route, which freezes every app's API routes, or
+    /// leaves an instance that starts on the document with none (#1980). YARP 2.3.0's <c>HostValidator</c>:
+    /// https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Configuration/RouteValidators/HostValidator.cs#L27
+    /// The schema has already refused uppercase, so ignoring case only keeps the two tests the same.
+    /// </summary>
+    public static bool IsPunycode(string host) => host.Contains("xn--", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The origin an upstream names, normalised the way <see cref="Uri"/> normalises one: scheme and
     /// host lowercased, a default port dropped. Phase 1's <c>Policy:AllowedUpstreams</c> holds literal
     /// origins (docs/plan/02-contracts.md, Platform configuration), so the upstream rule is equality of

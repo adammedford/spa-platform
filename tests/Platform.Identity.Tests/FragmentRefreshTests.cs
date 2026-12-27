@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -229,24 +230,54 @@ public sealed class FragmentRefreshTests
     [Fact]
     public async Task A_fragments_refusal_leaves_a_set_another_writer_replaced_in_the_meantime()
     {
-        // The W3 invalid_grant row's CAS: the provider refuses the token orders' refresh presented, and
-        // meanwhile another writer replaced orders' set with one holding another refresh token and, here,
-        // no access token to hand back. The removal is made only while the set still holds the presented
+        // The W3 invalid_grant row's CAS: the provider refuses the token orders' refresh presented, the
+        // re-read still finds that token, and another writer replaces orders' set just before the removal's
+        // replace, which therefore loses. The removal is made only while the set still holds the presented
         // token, so the other writer's set stays; the call answers fragment_login_required. Mutation: remove
-        // the set unconditionally; the other writer's set is gone, and this fails (1 test red).
+        // the set unconditionally; the second replace removes the other writer's set, and this fails (1 test
+        // red).
+        CapturedLog logs = new();
+        ScriptedSessionStore store = new(new InMemorySessionStore());
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [Shell], s => s.AddSingleton(logs.Provider), sessions: new RecordingSessionStore(store));
+        (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, lifetimeOf: OnlyDue(Orders));
+        gateway.Idp.RevokeAllForClient(Orders.OAuth.ClientId);
+        SessionRecord? other = null;
+        store.BeforeReplace = async (k, _) => other ??= await ReplaceOrdersElsewhereAsync(store.Inner, k, Fresh);
+
+        IdentityGateway.Answer orders = await TokenAsync(gateway, jar, Orders);
+
+        Assert.Equal((401, "fragment_login_required"), (orders.Status, orders.Body));
+        Assert.Equal("invalid_grant", Assert.Single(gateway.Idp.RefreshGrants).Outcome);
+        Assert.NotNull(other);
+        Assert.Equal(other, await store.GetAsync(key, Ct));
+        CapturedLine ended = Assert.Single(logs.Named<AccessTokenSource>("FragmentEnded"));
+        Assert.Equal(("unchanged", 1), (ended.Field("Outcome"), ended.Field("StoreAttempts")));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(30)]
+    [InlineData(null)]
+    public async Task A_fragments_refusal_whose_successor_is_already_due_answers_fragment_login_required_and_keeps_the_set(int? expiresInSeconds)
+    {
+        // #1972: another writer rotated orders' refresh token, and its access token is expired, inside plan
+        // row 3.8's one-minute margin, or missing (null). It is not forwarded; the call answers as a
+        // superseded write does, and the set is not ended, so the record stays as the other writer left it
+        // and no line says the set has ended. Mutation: answer the successor's access token whatever its
+        // expiry; the first two rows answer 200 (2 tests red). Mutation: fall through to the set's removal
+        // when the successor is due; FragmentEnded is logged for a live set (3 tests red).
+        CapturedLog logs = new();
         HeldClock hold = new();
-        await using IdentityGateway gateway = await IdentityGateway.StartAsync([Shell], idpClock: hold);
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [Shell], s => s.AddSingleton(logs.Provider), idpClock: hold);
         (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, lifetimeOf: OnlyDue(Orders));
         gateway.Idp.Faults.TokenDelay = TimeSpan.FromSeconds(1);
         Task<IdentityGateway.Answer> call = Task.Run(() => TokenAsync(gateway, jar, Orders), Ct);
         await hold.Holding.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         gateway.Idp.Faults.TokenDelay = TimeSpan.Zero;
-        SessionRecord before = (await gateway.Sessions.GetAsync(key, Ct))!;
-        AuthenticationTicket ticket = TicketSerializer.Default.Deserialize(before.Ticket.ToArray())!;
-        ticket.Properties.Items[FragmentSets.TokenItem("refresh_token", "orders")] = "another-writers-refresh-token";
-        ticket.Properties.Items.Remove(FragmentSets.TokenItem("access_token", "orders"));
-        SessionRecord other = before with { Version = before.Version + 1, Ticket = TicketSerializer.Default.Serialize(ticket) };
-        Assert.True(await gateway.Sessions.ReplaceAsync(key, other, before.Version, Ct));
+        SessionRecord successor = await ReplaceOrdersElsewhereAsync(
+            gateway.Sessions, key, expiresInSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
         gateway.Idp.RevokeAllForClient(Orders.OAuth.ClientId);
         hold.Release();
 
@@ -254,16 +285,18 @@ public sealed class FragmentRefreshTests
 
         Assert.Equal((401, "fragment_login_required"), (orders.Status, orders.Body));
         Assert.Equal("invalid_grant", Assert.Single(gateway.Idp.RefreshGrants).Outcome);
-        Assert.Equal(other, await gateway.Sessions.GetAsync(key, Ct));
+        Assert.Equal(successor, await gateway.Sessions.GetAsync(key, Ct));
+        Assert.Empty(logs.Named<AccessTokenSource>("FragmentEnded"));
     }
 
     [Fact]
     public async Task A_fragments_refusal_answers_the_successors_token_when_another_writer_refreshed_the_set()
     {
         // The W3 invalid_grant row's first clause: the re-read finds orders' set holding a different refresh
-        // token with an access token, so another writer refreshed it in between, and its access token is the
+        // token with a fresh access token, so another writer refreshed it in between, and that token is the
         // answer; nothing is removed. Mutation: skip the successor check (end the set on every refusal); the
-        // call answers 401 and the successor's set is removed, and this fails (1 test red).
+        // call answers 401 in place of the successor's token, though the removal's compare keeps the set,
+        // and this fails.
         HeldClock hold = new();
         await using IdentityGateway gateway = await IdentityGateway.StartAsync([Shell], idpClock: hold);
         (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, lifetimeOf: OnlyDue(Orders));
@@ -271,12 +304,7 @@ public sealed class FragmentRefreshTests
         Task<IdentityGateway.Answer> call = Task.Run(() => TokenAsync(gateway, jar, Orders), Ct);
         await hold.Holding.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         gateway.Idp.Faults.TokenDelay = TimeSpan.Zero;
-        SessionRecord before = (await gateway.Sessions.GetAsync(key, Ct))!;
-        AuthenticationTicket ticket = TicketSerializer.Default.Deserialize(before.Ticket.ToArray())!;
-        ticket.Properties.Items[FragmentSets.TokenItem("refresh_token", "orders")] = "successors-refresh-token";
-        ticket.Properties.Items[FragmentSets.TokenItem("access_token", "orders")] = "successors-access-token";
-        SessionRecord successor = before with { Version = before.Version + 1, Ticket = TicketSerializer.Default.Serialize(ticket) };
-        Assert.True(await gateway.Sessions.ReplaceAsync(key, successor, before.Version, Ct));
+        SessionRecord successor = await ReplaceOrdersElsewhereAsync(gateway.Sessions, key, Fresh);
         gateway.Idp.RevokeAllForClient(Orders.OAuth.ClientId);
         hold.Release();
 
@@ -509,6 +537,31 @@ public sealed class FragmentRefreshTests
         Assert.Equal((401, "unauthenticated"), (orders.Status, orders.Body));
         Assert.Null(await store.GetAsync(key, Ct));
         Assert.Equal(signIn + 1, store.Replaces);
+    }
+
+    /// <summary>
+    /// Replaces orders' set as another writer sharing the store would, with a rotated refresh token and an
+    /// access token expiring <paramref name="expiresIn"/> from now, or none when null. Returns what it wrote.
+    /// </summary>
+    private static async Task<SessionRecord> ReplaceOrdersElsewhereAsync(ISessionStore store, string key, TimeSpan? expiresIn)
+    {
+        SessionRecord before = Assert.IsType<SessionRecord>(await store.GetAsync(key, Ct));
+        AuthenticationTicket ticket = TicketSerializer.Default.Deserialize(before.Ticket.ToArray())!;
+        ticket.Properties.Items[FragmentSets.TokenItem("refresh_token", "orders")] = "successors-refresh-token";
+        if (expiresIn is { } lifetime)
+        {
+            ticket.Properties.Items[FragmentSets.TokenItem("access_token", "orders")] = "successors-access-token";
+            ticket.Properties.Items[FragmentSets.TokenItem("expires_at", "orders")] =
+                (DateTimeOffset.UtcNow + lifetime).ToString("o", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            ticket.Properties.Items.Remove(FragmentSets.TokenItem("access_token", "orders"));
+        }
+
+        SessionRecord next = before with { Version = before.Version + 1, Ticket = TicketSerializer.Default.Serialize(ticket) };
+        Assert.True(await store.ReplaceAsync(key, next, before.Version, Ct));
+        return next;
     }
 
     /// <summary>

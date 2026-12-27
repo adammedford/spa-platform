@@ -134,6 +134,30 @@ public sealed class RegistryProxyConfigTests
         Assert.Equal(TimeSpan.FromSeconds(9), cluster.HttpRequest!.ActivityTimeout);
     }
 
+    [Fact]
+    public void Every_shell_and_fragment_route_names_its_api_in_its_metadata()
+    {
+        // The registry's name for the API, which proxy.upstream.duration's api tag reads (#1772). Two
+        // names under each owner, so a constant or the route id fails.
+        AppDefinition app = TestApps.Entry(
+            "app1",
+            apis: [TestApps.Api("orders"), TestApps.Api("reports")],
+            fragments: [TestApps.Fragment("frag1", apis: [TestApps.Api("orders"), TestApps.Api("stock")])]);
+
+        IProxyConfig config = RegistryProxyConfig.From(SnapshotOf(app));
+
+        Assert.Equal(
+            [
+                ("app1/fragments/frag1/orders", "orders"),
+                ("app1/fragments/frag1/stock", "stock"),
+                ("app1/orders", "orders"),
+                ("app1/reports", "reports"),
+            ],
+            config.Routes
+                .Select(route => (route.RouteId, route.Metadata!.GetValueOrDefault("platform.api")))
+                .OrderBy(route => route.RouteId, StringComparer.Ordinal));
+    }
+
     private static RegistrySnapshot SnapshotOf(params AppDefinition[] apps) =>
         InMemoryRegistry.SnapshotOf(1, "\"etag\"", apps);
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -85,6 +86,40 @@ public sealed class FormatterTests
         Assert.Equal(42, json.GetProperty("registry_rev").GetInt64());
         Assert.Equal("warning", json.GetProperty("level").GetString());
         Assert.Equal("poc", json.GetProperty("cell").GetString());
+    }
+
+    public static TheoryData<object> IntegerLists => new()
+    {
+        new[] { 1, 2 },
+        new List<int> { 1, 2 }.AsReadOnly(),
+        ImmutableArray.Create(1, 2),
+    };
+
+    // Mutation: dropping WriteProperty's IReadOnlyList<int> case turns every row red.
+    [Theory]
+    [MemberData(nameof(IntegerLists))]
+    public void A_list_of_integers_is_written_as_a_json_array_of_numbers(object versions)
+    {
+        // The registry start line's schema_versions (contracts/telemetry.md), whose field is an array.
+        JsonElement json = Parse(Write("Any", LogLevel.Information, "Applies {SchemaVersions}", versions));
+
+        Assert.Equal("[1,2]", json.GetProperty("schema_versions").GetRawText());
+    }
+
+    [Fact]
+    public void An_empty_list_of_integers_is_an_empty_array_and_other_values_are_written_as_before()
+    {
+        List<string> names = ["a", "b"];
+        JsonElement json = Parse(Write("Any", LogLevel.Information, "{None} {Names} {Rule} {Status} {AccessToken}",
+            Array.Empty<int>(), names, "gate.origin", 403, new[] { 7, 8 }));
+
+        Assert.Equal("[]", json.GetProperty("none").GetRawText());
+        // Mutation: widening the case to every IEnumerable turns this red.
+        Assert.Equal(names.ToString(), json.GetProperty("names").GetString());
+        Assert.Equal("gate.origin", json.GetProperty("rule").GetString());
+        Assert.Equal(403, json.GetProperty("status").GetInt32());
+        // Mutation: writing the list ahead of the credential-name check turns this red (N-16).
+        Assert.Equal("[redacted]", json.GetProperty("access_token").GetString());
     }
 
     [Theory]

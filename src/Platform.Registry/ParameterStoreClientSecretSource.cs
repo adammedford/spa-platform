@@ -14,10 +14,13 @@ namespace Platform.Registry;
 /// memory.
 ///
 /// <b>Cached by reference, in two tiers</b> (#1759, decided on #1583 Q1 to Q5 and #1605 C6). A
-/// reference pins a parameter version, and a version's value never changes, so a reference the live
-/// registry names is read once and never again while it does (F-46's control): it is held in
-/// <c>values</c>. Rotation is a new reference, not a new value under the old one
-/// (<c>docs/plan/05-infrastructure-and-cost.md</c> -> Rotating a client secret). When
+/// reference pins a parameter version, and rotation is a new reference, not a new value under the old
+/// one (<c>docs/plan/05-infrastructure-and-cost.md</c> -> Rotating a client secret), so a reference the
+/// live registry names is read once and never again while it names the same client (F-46's control): it
+/// is held in <c>values</c>. The version alone does not pin the value: a parameter deleted and
+/// re-created starts its versions again, as when an OAuth client is replaced, so a value is held with
+/// the clients it was read for, and a candidate naming another client reads the reference again (#1981,
+/// <see cref="ICandidateSecrets"/>). When
 /// <see cref="RegistrySource"/> ends a poll, through <see cref="ISecretRetirement"/>, a reference that
 /// left the active set moves to <c>retiring</c>, stamped from the clock, and is dropped once
 /// <see cref="RetirementGrace"/> has passed: a request on the outgoing snapshot can still read it,
@@ -28,7 +31,7 @@ namespace Platform.Registry;
 /// exception is neither logged nor chained as an inner exception, so what its message carries never
 /// reaches a log line or a caller.
 /// </summary>
-public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISecretRetirement
+public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISecretRetirement, ICandidateSecrets
 {
     /// <summary>
     /// One parameter's read. Above the default client's worst case for two failed attempts and their
@@ -59,9 +62,13 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
     // threads (task 2.2), so every map is concurrent. A move between tiers writes the new tier before
     // it removes the old one, so a request thread never finds a reference in neither. A reference whose
     // re-read failed is in both failures and retiring: Get checks failures first (#1605 C6).
-    private readonly ConcurrentDictionary<string, string> values = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Held> values = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Retired> retiring = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> failures = new(StringComparer.Ordinal);
+
+    // What a candidate read again for another client while values still holds the live one's (#1981).
+    // Never read by Get. Only the refresh loop uses it; concurrent because a preload's reads are.
+    private readonly ConcurrentDictionary<string, Held> replacements = new(StringComparer.Ordinal);
 
     /// <param name="ssm">The Parameter Store client.</param>
     /// <param name="logger">Where a failed read is reported, by reference.</param>
@@ -94,26 +101,79 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        await Parallel.ForEachAsync(
-            pending,
-            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
-            async (secretRef, token) => await LoadAsync(secretRef, token));
+        await LoadAllAsync(pending, _ => [], ct);
     }
+
+    /// <inheritdoc />
+    async Task ICandidateSecrets.PreloadAsync(
+        IReadOnlyDictionary<string, HashSet<SecretClient>> clientsByRef, CancellationToken ct)
+    {
+        foreach (string secretRef in replacements.Keys)
+        {
+            if (!clientsByRef.ContainsKey(secretRef))
+            {
+                replacements.TryRemove(secretRef, out _);
+            }
+        }
+
+        List<string> pending = [];
+        foreach ((string secretRef, HashSet<SecretClient> clients) in clientsByRef)
+        {
+            if (values.TryGetValue(secretRef, out Held? held) && clients.IsSubsetOf(held.Clients))
+            {
+                replacements.TryRemove(secretRef, out _);
+                // Left by a failed read for a client no longer named here.
+                failures.TryRemove(secretRef, out _);
+            }
+            else if (!replacements.TryGetValue(secretRef, out Held? replacement) || !clients.IsSubsetOf(replacement.Clients))
+            {
+                replacements.TryRemove(secretRef, out _);
+                pending.Add(secretRef);
+            }
+        }
+
+        await LoadAllAsync(pending, secretRef => clientsByRef[secretRef], ct);
+    }
+
+    /// <inheritdoc />
+    void ICandidateSecrets.EnsureReadable(string secretRef)
+    {
+        // Before values, unlike Get: the live client's value does not make the candidate's readable.
+        if (failures.TryGetValue(secretRef, out string? reason))
+        {
+            throw Unreadable(secretRef, reason);
+        }
+
+        _ = Get(secretRef);
+    }
+
+    /// <inheritdoc />
+    void ICandidateSecrets.Apply()
+    {
+        foreach ((string secretRef, Held replacement) in replacements)
+        {
+            values[secretRef] = replacement;
+        }
+
+        replacements.Clear();
+    }
+
+    /// <inheritdoc />
+    void ICandidateSecrets.Discard() => replacements.Clear();
 
     /// <inheritdoc />
     public string Get(string secretRef)
     {
         ArgumentNullException.ThrowIfNull(secretRef);
 
-        if (values.TryGetValue(secretRef, out string? value))
+        if (values.TryGetValue(secretRef, out Held? held))
         {
-            return value;
+            return held.Value;
         }
 
         if (failures.TryGetValue(secretRef, out string? reason))
         {
-            throw new InvalidOperationException(
-                $"Client secret '{secretRef}' could not be read ({reason}). The app it belongs to is left out of the snapshot.");
+            throw Unreadable(secretRef, reason);
         }
 
         if (retiring.TryGetValue(secretRef, out Retired retired))
@@ -135,12 +195,12 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
     {
         DateTimeOffset now = time.GetUtcNow();
 
-        foreach ((string secretRef, string value) in values)
+        foreach ((string secretRef, Held held) in values)
         {
             if (!active.Contains(secretRef))
             {
                 // TryAdd keeps the stamp of a reference already retiring.
-                retiring.TryAdd(secretRef, new Retired(value, now));
+                retiring.TryAdd(secretRef, new Retired(held.Value, now));
                 values.TryRemove(secretRef, out _);
             }
         }
@@ -169,7 +229,14 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
         : retiring.ContainsKey(secretRef) ? SecretTier.Retiring
         : SecretTier.None;
 
-    private async Task LoadAsync(string secretRef, CancellationToken ct)
+    private Task LoadAllAsync(
+        IEnumerable<string> pending, Func<string, HashSet<SecretClient>> clientsOf, CancellationToken ct) =>
+        Parallel.ForEachAsync(
+            pending,
+            new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
+            async (secretRef, token) => await LoadAsync(secretRef, clientsOf(secretRef), token));
+
+    private async Task LoadAsync(string secretRef, HashSet<SecretClient> clients, CancellationToken ct)
     {
         if (!TryParse(secretRef, out string? name, out long version))
         {
@@ -241,10 +308,14 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
             return;
         }
 
-        values[secretRef] = parameter.Value;
+        // A value already held is another client's, and the live snapshot may still need it.
+        (values.ContainsKey(secretRef) ? replacements : values)[secretRef] = new Held(parameter.Value, clients);
         retiring.TryRemove(secretRef, out _);
         failures.TryRemove(secretRef, out _);
     }
+
+    private static InvalidOperationException Unreadable(string secretRef, string reason) =>
+        new($"Client secret '{secretRef}' could not be read ({reason}). The app it belongs to is left out of the snapshot.");
 
     private void Fail(string secretRef, string reason)
     {
@@ -286,6 +357,17 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
 
         name = candidate;
         return true;
+    }
+
+    /// <summary>
+    /// A value and the clients it was read for, none when it was preloaded by reference alone. A class,
+    /// not a record: a record's <c>ToString</c> would print the value.
+    /// </summary>
+    private sealed class Held(string value, HashSet<SecretClient> clients)
+    {
+        public string Value { get; } = value;
+
+        public HashSet<SecretClient> Clients { get; } = clients;
     }
 
     private readonly record struct Retired(string Value, DateTimeOffset Since);
