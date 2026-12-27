@@ -40,14 +40,22 @@ public sealed class SilentUpstream : IAsyncDisposable
     public const string FirstByte = "x";
 
     private readonly WebApplication app;
+    private readonly TaskCompletionSource fellSilent;
 
-    private SilentUpstream(WebApplication app, Uri baseAddress)
+    private SilentUpstream(WebApplication app, Uri baseAddress, TaskCompletionSource fellSilent)
     {
         this.app = app;
+        this.fellSilent = fellSilent;
         BaseAddress = baseAddress;
     }
 
     public Uri BaseAddress { get; }
+
+    /// <summary>
+    /// Completes when a request has reached this upstream and it has sent all it will, so a test that
+    /// ends the call knows the gateway had forwarded it.
+    /// </summary>
+    public Task FellSilent => fellSilent.Task;
 
     public static async Task<SilentUpstream> StartAsync(CancellationToken ct) =>
         await StartAsync(Silence.BeforeHeaders, ct);
@@ -56,6 +64,7 @@ public sealed class SilentUpstream : IAsyncDisposable
     {
         WebApplicationBuilder builder = Loopback.Builder();
 
+        TaskCompletionSource fellSilent = new(TaskCreationOptions.RunContinuationsAsynchronously);
         WebApplication app = builder.Build();
         app.Run(async context =>
         {
@@ -73,12 +82,13 @@ public sealed class SilentUpstream : IAsyncDisposable
                 await context.Response.Body.FlushAsync(context.RequestAborted);
             }
 
+            fellSilent.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, context.RequestAborted);
         });
 
         await app.StartAsync(ct);
 
-        return new SilentUpstream(app, Loopback.AddressOf(app, "silent upstream"));
+        return new SilentUpstream(app, Loopback.AddressOf(app, "silent upstream"), fellSilent);
     }
 
     public async ValueTask DisposeAsync()
