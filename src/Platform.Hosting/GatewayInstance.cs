@@ -48,7 +48,11 @@ public sealed class GatewayInstance
     /// Starts the one read of the metadata endpoint and returns without waiting for it, so the start is
     /// never held up by it (P2-5, decision 2). The handler is disposed when the read ends.
     /// </summary>
-    internal static GatewayInstance Start(string? metadataUri, ILogger log)
+    /// <param name="timeout">
+    /// <see cref="MetadataTimeout"/> when null, as in production; a test whose metadata endpoint must be
+    /// heard on a loaded machine gives a longer one (#1774).
+    /// </param>
+    internal static GatewayInstance Start(string? metadataUri, ILogger log, TimeSpan? timeout = null)
     {
         HttpMessageHandler handler = new SocketsHttpHandler();
         return new GatewayInstance(ReadThenDispose());
@@ -57,7 +61,7 @@ public sealed class GatewayInstance
         {
             try
             {
-                return await ResolveAsync(metadataUri, handler, MetadataTimeout, log, CancellationToken.None);
+                return await ResolveAsync(metadataUri, handler, timeout ?? MetadataTimeout, log, CancellationToken.None);
             }
             finally
             {

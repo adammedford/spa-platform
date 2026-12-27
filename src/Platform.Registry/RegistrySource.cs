@@ -58,6 +58,7 @@ public sealed class RegistrySource
     private readonly string key;
     private readonly ILogger<RegistrySource> logger;
     private readonly TimeProvider time;
+    private readonly int? maxSchemaVersion;
 
     // One poll at a time: the state below belongs to the poll in progress.
     private readonly SemaphoreSlim polling = new(1, 1);
@@ -75,6 +76,10 @@ public sealed class RegistrySource
     /// <summary>The apps of a candidate this poll did not apply for its secrets, until the poll ends.</summary>
     private ImmutableArray<AppDefinition> unapplied = [];
 
+    /// <param name="maxSchemaVersion">
+    /// The highest <c>schemaVersion</c> this source applies; null, as in production, for every one the
+    /// embedded schema accepts (<see cref="RegistrySchemaCeiling"/>).
+    /// </param>
     public RegistrySource(
         IObjectStore store,
         IClientSecretSource secrets,
@@ -82,7 +87,8 @@ public sealed class RegistrySource
         LiveRegistry registry,
         string key,
         ILogger<RegistrySource> logger,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        int? maxSchemaVersion = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -97,6 +103,7 @@ public sealed class RegistrySource
         this.key = key;
         this.logger = logger;
         this.time = time ?? TimeProvider.System;
+        this.maxSchemaVersion = maxSchemaVersion;
     }
 
     /// <summary>The appIds left out of the live snapshot at a cold start because their secrets could not be read.</summary>
@@ -175,7 +182,8 @@ public sealed class RegistrySource
             }
         }
 
-        RegistryValidation validation = RegistryValidator.Validate(document, policy, ReferenceEquals(live, LiveRegistry.NoSnapshot) ? null : live.Revision);
+        RegistryValidation validation = RegistryValidator.Validate(
+            document, policy, ReferenceEquals(live, LiveRegistry.NoSnapshot) ? null : live.Revision, maxSchemaVersion);
         if (!validation.IsValid)
         {
             foreach (RegistryIssue error in validation.Errors)

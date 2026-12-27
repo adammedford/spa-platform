@@ -541,7 +541,8 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     ///
     /// With <c>--instances</c>, every instance listed must have answered at that revision or later,
     /// each read going through the one URL to whichever instance the ALB picks (change request P2-5,
-    /// decision 5). Without it, nothing here differs from before that option.
+    /// decision 5). Without it, nothing here differs from before that option. Either way a build version
+    /// the answer carries is printed beside what it names (#1774).
     /// </summary>
     public async Task<int> WaitAsync(CancellationToken ct)
     {
@@ -625,7 +626,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             {
                 if (answer?.Revision >= revision)
                 {
-                    await Out.WriteLineAsync($"Ready: {readyz} reports revision {answer.Revision}.");
+                    await Out.WriteLineAsync($"Ready: {readyz} reports revision {answer.Revision}{Built(answer.Version)}.");
                     return 0;
                 }
 
@@ -1181,24 +1182,44 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     }
 
     /// <summary>
-    /// A <c>/readyz</c> 200 body, read by member name: a reader takes the members it names and ignores
-    /// the rest (contracts/pipeline.md, Health endpoints).
+    /// A build version as the wait's lines carry it, or nothing for an answer that gives none, so a
+    /// gateway built before the field is named as it always was (#1602 Q2; #1774).
     /// </summary>
-    private sealed record ReadyAnswer(long? Revision, string? Instance)
+    private static string Built(string? version) => version is null ? "" : $" (version {version})";
+
+    /// <summary>
+    /// A <c>/readyz</c> 200 body, read by member name: a reader takes the members it names and ignores
+    /// the rest (contracts/runtime-contract.md, "The health paths"). <c>version</c> is optional, null when
+    /// absent or blank; one that is not a string makes the whole answer malformed, as a body that is not
+    /// JSON is (#1774).
+    /// </summary>
+    private sealed record ReadyAnswer(long? Revision, string? Instance, string? Version)
     {
+        private static readonly ReadyAnswer Malformed = new(null, null, null);
+
         public static ReadyAnswer Parse(string body)
         {
             try
             {
-                return JsonNode.Parse(body) is JsonObject document
-                    ? new ReadyAnswer(
-                        RevisionOf(document),
-                        document["instance"] is JsonValue value && value.TryGetValue(out string? instance) && instance.Length > 0 ? instance : null)
-                    : new ReadyAnswer(null, null);
+                if (JsonNode.Parse(body) is not JsonObject document)
+                {
+                    return Malformed;
+                }
+
+                string? version = null;
+                if (document["version"] is { } member && !(member is JsonValue text && text.TryGetValue(out version)))
+                {
+                    return Malformed;
+                }
+
+                return new ReadyAnswer(
+                    RevisionOf(document),
+                    document["instance"] is JsonValue value && value.TryGetValue(out string? instance) && instance.Length > 0 ? instance : null,
+                    string.IsNullOrWhiteSpace(version) ? null : version);
             }
             catch (JsonException)
             {
-                return new ReadyAnswer(null, null);
+                return Malformed;
             }
         }
     }
@@ -1207,11 +1228,13 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// The bookkeeping of <c>wait --instances</c> (change request P2-5, decision 5). An answer counts for
     /// the instance it names; one that names none (a non-200, which carries no body, or a 200 with no
     /// readable revision or instance) counts for none and is kept as the last unattributed answer. An
-    /// instance once seen at the revision stays counted.
+    /// instance once seen at the revision stays counted. Each is named with the build version its latest
+    /// answer gave.
     /// </summary>
     private sealed class InstanceWait
     {
         private readonly Dictionary<string, long?> lastRevision;
+        private readonly Dictionary<string, string?> lastVersion = new(StringComparer.Ordinal);
         private readonly HashSet<string> unlistedSeen = new(StringComparer.Ordinal);
         private string? unattributed;
 
@@ -1243,6 +1266,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             {
                 // Stays counted once at the revision: a later read cannot unsee it.
                 lastRevision[id] = before >= revision ? before : reported;
+                lastVersion[id] = answer.Version;
                 return null;
             }
 
@@ -1252,14 +1276,16 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         public bool AllAt(long revision) => lastRevision.Values.All(reported => reported >= revision);
 
         public string Summary() =>
-            string.Join(", ", lastRevision.Select(entry => $"instance {entry.Key} at revision {entry.Value}"));
+            string.Join(", ", lastRevision.Select(entry => $"{Named(entry.Key)} at revision {entry.Value}"));
 
         public string Behind(long revision) =>
             string.Join("; ", lastRevision
                 .Where(entry => !(entry.Value >= revision))
                 .Select(entry => entry.Value is { } reported
-                    ? $"instance {entry.Key} last answered revision {reported}"
+                    ? $"{Named(entry.Key)} last answered revision {reported}"
                     : $"instance {entry.Key} never answered"));
+
+        private string Named(string id) => $"instance {id}{Built(lastVersion.GetValueOrDefault(id))}";
 
         public string Unattributed() =>
             unattributed is null ? "" : $"; the last answer that named no instance was {unattributed}";

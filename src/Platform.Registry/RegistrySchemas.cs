@@ -91,6 +91,12 @@ internal static class RegistrySchemas
     /// </summary>
     private static readonly long TimeoutSecondsMaximum = ReadMaximum(Registry, TimeoutSecondsPointer);
 
+    /// <summary>
+    /// The <c>schemaVersion</c> values this build applies, ascending: what its embedded copy of the
+    /// registry schema accepts, and nothing kept beside it (ADR-0019 decision 1; ADR-0047 decision 2).
+    /// </summary>
+    public static readonly ImmutableArray<int> SchemaVersions = ReadSchemaVersions(Text(Registry));
+
     private static readonly string TimeoutCeilingMessage =
         $"timeoutSeconds is above {TimeoutSecondsMaximum.ToString(CultureInfo.InvariantCulture)}, the contract's maximum: " +
         "the longest timeout in seconds the proxy applies as written. Above it the proxy would silently apply " +
@@ -248,6 +254,24 @@ internal static class RegistrySchemas
         }
 
         return definitions;
+    }
+
+    /// <summary>
+    /// The integers a registry schema's root <c>schemaVersion</c> accepts, its <c>enum</c> or its
+    /// <c>const</c>, ascending. Only the root's: the <c>const</c> under <c>then</c> bounds a document with
+    /// fragments, not the build.
+    /// </summary>
+    internal static ImmutableArray<int> ReadSchemaVersions(string schemaText)
+    {
+        using JsonDocument schema = JsonDocument.Parse(schemaText);
+        JsonElement node = schema.RootElement.GetProperty("properties").GetProperty("schemaVersion");
+        ImmutableArray<int> versions =
+            node.TryGetProperty("enum", out JsonElement values) ? [.. values.EnumerateArray().Select(value => value.GetInt32()).Order()]
+            : node.TryGetProperty("const", out JsonElement only) ? [only.GetInt32()]
+            : [];
+        return versions.IsEmpty
+            ? throw new InvalidOperationException($"contracts/{Registry} names no schemaVersion it accepts (ADR-0019).")
+            : versions;
     }
 
     /// <summary>The integer <c>maximum</c> of the subschema at <paramref name="pointer"/> in a contract schema.</summary>
