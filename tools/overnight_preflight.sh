@@ -108,9 +108,24 @@
 #             judge() gives: the one that passes is a latest decision by the human's account that
 #             accepts with ADR: no. It is decision-form screening, not a test of every reason a lane
 #             may stop: the screen reads the decision's form and author only, and leaves the draft's
-#             identity and freshness, the frozen-contract restrictions and the edit authority to the
-#             lane, so an `accept as drafted` whose draft was edited after the decision passes here,
-#             and so does #562, which needs foreground delivery (#663).
+#             identity and freshness and the edit authority to the lane, and a frozen contract's
+#             restrictions to the frozen line, so an `accept as drafted` whose draft was edited after
+#             the decision passes here, and so does #562, which needs foreground delivery (#663).
+#   frozen    Each ticket the shape line read whose Touches line, read by origin/main's
+#             ticket_shape.touches(), names a frozen artifact. A lane drafts and never commits a
+#             frozen contract's sentence (ADR-0021 decision 4), so such a ticket is a skip candidate:
+#             in a lane it stops as needs-human and takes its dependants with it (#2014). What is
+#             frozen is read from origin/main's contracts/README.md. A row of its "What is here"
+#             table, read by origin/main's .github/steering.py index_rows(), imported unchanged, is
+#             frozen when its freeze cell names a gate or defers to a row that does; a row that names
+#             none either way is not, nor is a file no row names. A Touches path matches when it is a
+#             frozen file, is under a frozen directory, or is a directory or glob holding one, by the
+#             matches() the moves line uses. The evidence names the path, its gate and what the "What
+#             G1b froze" table says G1b froze there. Nothing is exempt: a change request whose
+#             decision the decision line passes is a candidate too, its decision's URL in the
+#             evidence, since it is ready for a foreground landing and not for a lane. One the
+#             decision line flags is named there, not twice. The line fails when a ticket could not be
+#             read, or either table, or a row of one, could not be.
 #   moves     Each ticket the shape line read whose `**Moves:**` line declares `old path -> new path`
 #             pairs (docs/agents/tracker-policy.md, rule 5): each old path is searched for, as a
 #             fixed string, in origin/main's tree with `git grep`, and a hit in a file outside the
@@ -134,17 +149,19 @@
 #             `gh issue view <n> --json labels`. It is informational and adds no skip candidate
 #             (#663).
 #
-# Each of adr, decision, moves and unblocks passes when it judged everything and fails only when it
-# could not judge: the forecast failed, origin/main's decision_citation.py or ticket_shape.py could
-# not be loaded, gh could not read a ticket, its comments or a blocker's labels, judge() raised
-# Unreadable, or git grep could not search origin/main. A candidate is never a failure, and a pass
-# means the screen completed its stated checks, not that it authorised implementation (#663).
+# Each of adr, decision, frozen, moves and unblocks passes when it judged everything and fails only
+# when it could not judge: the forecast failed, origin/main's decision_citation.py or
+# ticket_shape.py could not be loaded, gh could not read a ticket, its comments or a blocker's
+# labels, judge() raised Unreadable, git grep could not search origin/main, or, for frozen,
+# origin/main's steering.py could not be loaded or its contracts index read whole. A candidate is
+# never a failure, and a pass means the screen completed its stated checks, not that it authorised
+# implementation (#663).
 #
 # A line is `pass: <name>: <evidence>` or `fail: <name>: <evidence>`. Every line runs whatever the
 # ones before it said, so one run shows everything that blocks the launch. Then comes one verdict
 # line, `overnight_preflight: pass: ...` or `overnight_preflight: fail: ...`, and last the Workflow
 # `args` JSON for the date: repo, date, wt, maxParallel and skip (the skip candidates of the
-# demoted, shape, adr, decision and moves lines, then --skip's ids, each once). maxParallel is
+# demoted, shape, adr, decision, frozen and moves lines, then --skip's ids, each once). maxParallel is
 # min(2 x lanes, 7), lanes the number of owners with ready-for-agent tickets, at least 1, and is
 # left out when the forecast failed, so the workflow's default applies (#663). It is a launch
 # recommendation and a heuristic, which the verdict line says too, and no measured optimum: slots
@@ -614,23 +631,26 @@ pathlib.Path(out).write_text("".join(lines))
 fi
 [ -f "$scratch/shape-candidates" ] || : > "$scratch/shape-candidates"
 
-# --- adr and decision -------------------------------------------------------------------------------
-# Both read the issues the shape line read, and are judged in one pass, because the adr line's
-# exemption and its "named there, not twice" rule need the decision line's verdict on a change
-# request (#663). The comments of each change request are read as the demoted line reads timelines;
+# --- adr, decision and frozen -----------------------------------------------------------------------
+# All three read the issues the shape line read, and are judged in one pass, because the adr line's
+# exemption, and the "named there, not twice" rule of the adr and frozen lines, need the decision
+# line's verdict on a change request (#663, #2014). The comments of each change request are read as the demoted line reads timelines;
 # judge() is origin/main's tools/decision_citation.py's, and touches() origin/main's
 # tools/ticket_shape.py's, both imported unchanged, so the screen uses the rules the run will use.
 mkdir "$scratch/comments"
 : > "$scratch/unread-comments"
 : > "$scratch/adr-candidates"
 : > "$scratch/decision-candidates"
+: > "$scratch/frozen-candidates"
 unloaded="origin/main's tools/decision_citation.py or tools/ticket_shape.py could not be loaded, so no ticket was judged"
 if ! $forecast_ok; then
   row fail adr "the forecast failed, so no ticket's Touches line was read"
   row fail decision "the forecast failed, so no change request's decision was read"
+  row fail frozen "the forecast failed, so no ticket's Touches line was read"
 elif [ ! -f "$copy/tools/ticket_shape.py" ] || [ ! -f "$copy/tools/decision_citation.py" ]; then
   row fail adr "$unloaded"
   row fail decision "$unloaded"
+  row fail frozen "$unloaded"
 elif ! requests="$(python3 -I -c '
 import json, pathlib, sys
 collect, issues, unread = sys.argv[1:]
@@ -644,14 +664,15 @@ for t in json.load(open(collect))["tickets"]:
 ' "$scratch/collect.json" "$scratch/issues" "$scratch/unread-issues" 2>/dev/null)"; then
   row fail adr "the issues the shape line read could not be read for their labels, so no ticket was judged"
   row fail decision "the issues the shape line read could not be read for their labels, so no ticket was judged"
+  row fail frozen "the issues the shape line read could not be read for their labels, so no ticket was judged"
 else
   for number in $requests; do
     (cd "$repo" && gh api --paginate --slurp "repos/{owner}/{repo}/issues/$number/comments?per_page=100") \
       > "$scratch/comments/$number.json" 2>/dev/null || echo "$number" >> "$scratch/unread-comments"
   done
   python3 -I -c '
-import importlib.util, json, pathlib, sys
-copy, collect, issues, comments, unread_issues, unread_comments, adr_out, decision_out = sys.argv[1:]
+import importlib.util, json, pathlib, posixpath, re, sys
+copy, collect, issues, comments, unread_issues, unread_comments, adr_out, decision_out, frozen_out = sys.argv[1:]
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -662,7 +683,8 @@ def load(name, path):
 try:
     shape = load("ticket_shape", pathlib.Path(copy, "tools", "ticket_shape.py"))
     citation = load("decision_citation", pathlib.Path(copy, "tools", "decision_citation.py"))
-    parsed = shape.ownership().rules()
+    owned = shape.ownership()
+    parsed = owned.rules()
 except Exception:
     sys.exit(3)
 
@@ -712,9 +734,9 @@ if passed:
     found += "; these pass: " + "; ".join(passed)
 head = f"{len(requests)} change requests among the {len(judged)} ready-for-agent and needs-triage tickets"
 caveat = ("the screen reads the latest decision\x27s form and author only: the accepted draft\x27s identity "
-          "and freshness (an `accept as drafted` whose draft was edited after the decision passes here), "
-          "the frozen-contract restrictions and the edit authority are the lane\x27s to validate, so a "
-          "pass does not authorise implementation")
+          "and freshness (an `accept as drafted` whose draft was edited after the decision passes here) "
+          "and the edit authority are the lane\x27s to validate, and a frozen contract\x27s restrictions are "
+          "the frozen line\x27s to name, so a pass does not authorise implementation")
 if problems:
     decision = ("fail", f"{head}; " + "; ".join(problems) + f"; of the rest, {found}; {caveat}")
 else:
@@ -773,25 +795,177 @@ else:
     adr = ("pass", f"{len(judged)} ready-for-agent and needs-triage tickets read; {found}. A pass means "
            "the screen completed its checks, not that it authorised implementation")
 pathlib.Path(adr_out).write_text("".join(f"{ids[n]}\t#{n}\n" for n, _ in candidates))
-for name, (verdict, evidence) in (("adr", adr), ("decision", decision)):
+
+# frozen: a Touches path that is, is under or holds an artifact the contracts index freezes flags the
+# ticket, whatever its decision, unless the decision line already names it (#2014).
+INDEX = "contracts/README.md"
+PART, WHERE = "Part G1b froze", "Where"
+
+def located(target):
+    # The path in the tree of a file an index names, beside the index or from the root, or None. A
+    # fragment names a part of the file.
+    for base in (posixpath.dirname(INDEX), ""):
+        path = posixpath.normpath(posixpath.join(base, target.split("#", 1)[0]))
+        if pathlib.Path(copy, path).exists():
+            return path
+    return None
+
+def part_rows(steering, lines):
+    # The rows of the "What G1b froze" table, as steering.index_rows() gives those of the other: it
+    # reads only the table with its own three columns.
+    headers = None
+    for number, line in enumerate(lines, start=1):
+        match = steering.ROW.match(line)
+        if not match:
+            headers = None
+            continue
+        cells = [cell.strip() for cell in steering.CELL_BOUNDARY.split(match.group(1))]
+        if headers is None:
+            headers = cells if PART in cells and WHERE in cells else None
+        elif not steering.DIVIDER.match(line):
+            yield number, headers, cells
+
+def whole(steering, lines, title, found, problems):
+    # The rows of one table by line number, each as its cells by heading, with a problem for every
+    # row the reader could not give: both readers end a table at the first line that is no row, so
+    # the rest of it, up to the next heading, would go unread in silence.
+    if not found:
+        problems.append(f"{INDEX} has no \"{title}\" table that can be read")
+        return []
+    given = {number for number, _, _ in found}
+    in_table = True
+    for number in range(found[0][0], len(lines) + 1):
+        line = lines[number - 1].strip()
+        if line.startswith("#"):
+            break
+        in_table = in_table and bool(line)
+        if number not in given and (in_table or line.startswith("|")):
+            problems.append(f"{INDEX}:{number} is not read as a table row")
+    rows = []
+    for number, headers, cells in found:
+        if len(cells) != len(headers):
+            problems.append(f"{INDEX}:{number} has {len(cells)} cells in a {len(headers)}-column table")
+        else:
+            rows.append((number, dict(zip(headers, cells))))
+    return rows
+
+def files_named(number, targets, problems):
+    if not targets:
+        problems.append(f"{INDEX}:{number} names no file")
+    for target in targets:
+        path = located(target)
+        if path is None:
+            problems.append(f"{INDEX}:{number} names {target}, which origin/main does not hold")
+        else:
+            yield path
+
+def freezes(problems):
+    # Each frozen path with its gate, and each path with the parts of it G1b froze.
+    gates, parts = {}, {}
+    try:
+        steering = load("steering", pathlib.Path(copy, ".github", "steering.py"))
+    except Exception:
+        problems.append("origin/main\x27s .github/steering.py could not be loaded, so what is frozen is unread")
+        return gates, parts
+    index = pathlib.Path(copy, INDEX)
+    if not index.is_file():
+        problems.append(f"origin/main has no {INDEX}, so what is frozen is unread")
+        return gates, parts
+    text = index.read_text()
+    lines = text.splitlines()
+    rows = whole(steering, lines, "What is here", list(steering.index_rows(text)), problems)
+    by_name = {steering.spoken(cells[steering.CONTRACT_COLUMN]): cells for _, cells in rows}
+    for number, cells in rows:
+        cell = cells[steering.FREEZE_COLUMN]
+        gate = steering.GATE.search(cell)
+        if not gate:
+            named = by_name.get(steering.spoken(steering.RELATIONAL.match(cell).group("row")))
+            if named:
+                gate = steering.GATE.search(named[steering.FREEZE_COLUMN])
+            elif cell.lower().startswith("with "):
+                problems.append(f"{INDEX}:{number} has the freeze cell \x27{cell}\x27, which names no gate "
+                                "and no row of the table")
+        if gate:
+            targets = [link or path for link, path in steering.TARGET.findall(cells[steering.FILE_COLUMN])]
+            for path in files_named(number, targets, problems):
+                gates[path] = gate.group(0)
+    for number, cells in whole(steering, lines, "What G1b froze", list(part_rows(steering, lines)), problems):
+        # A code span with a dot or a slash is a path; one without, as `Profile`, names a part of one.
+        targets = [span for span in re.findall(r"`([^`]+)`", cells[WHERE]) if "." in span or "/" in span]
+        for path in files_named(number, targets, problems):
+            gates.setdefault(path, "G1b")
+            parts.setdefault(path, []).append(cells[PART])
+    return gates, parts
+
+def holds(pattern, path):
+    # As the moves line reads a Touches path: an OWNERSHIP.md pattern, or a directory without its slash.
+    return owned.matches(pattern, path) or owned.matches(pattern.rstrip("/") + "/", path)
+
+def frozen_in(touched, frozen):
+    # How a Touches path meets a frozen one, or None.
+    bare = touched.lstrip("/").rstrip("/")
+    if bare == frozen:
+        return f"{touched} is"
+    if bare.startswith(frozen + "/"):
+        return f"{touched} is under {frozen},"
+    inside = pathlib.Path(copy, frozen).rglob("*")
+    if holds(touched, frozen) or any(holds(touched, path.relative_to(copy).as_posix()) for path in inside):
+        return f"{touched} holds {frozen},"
+    return None
+
+problems = [f"gh could not read #{n}, so its Touches line is unjudged" for n in unread]
+gates, parts = freezes(problems)
+named_there = {n for n, _ in flagged}
+candidates = []
+for n in judged:
+    if n not in read or n in named_there:
+        continue
+    met = []
+    for touched in shape.touches(read[n].get("body") or "", parsed) or []:
+        for frozen, gate in gates.items():
+            how = frozen_in(touched.strip(), frozen)
+            if how:
+                there = " (what G1b froze there: " + "; ".join(parts[frozen]) + ")" if frozen in parts else ""
+                met.append(f"{how} frozen at {gate}{there}")
+    if not met:
+        continue
+    what = "; ".join(met)
+    if n in accepted:
+        what += f"; its decision passes at {accepted[n]}, so it is ready for a foreground landing"
+    elif n in unjudged:
+        what += "; its decision could not be read"
+    candidates.append((n, what))
+found = ("these name a frozen contract, which a lane drafts and never commits (ADR-0021 decision 4), and are "
+         "skip candidates: " + "; ".join(f"{ids[n]} (#{n}: {what})" for n, what in candidates)) if candidates \
+    else "none names a frozen contract on its Touches line"
+if problems:
+    frozen_row = ("fail", f"{len(judged)} ready-for-agent and needs-triage tickets; " + "; ".join(problems)
+                  + f"; of the rest, {found}")
+else:
+    frozen_row = ("pass", f"{len(judged)} ready-for-agent and needs-triage tickets read; {found}")
+pathlib.Path(frozen_out).write_text("".join(f"{ids[n]}\t#{n}\n" for n, _ in candidates))
+for name, (verdict, evidence) in (("adr", adr), ("decision", decision), ("frozen", frozen_row)):
     print(f"{verdict}\t{name}\t{one_line(evidence)}")
 ' "$copy" "$scratch/collect.json" "$scratch/issues" "$scratch/comments" "$scratch/unread-issues" \
     "$scratch/unread-comments" "$scratch/adr-candidates" "$scratch/decision-candidates" \
-    > "$scratch/judged-rows" 2> "$scratch/judged.err"
+    "$scratch/frozen-candidates" > "$scratch/judged-rows" 2> "$scratch/judged.err"
   status=$?
   if [ "$status" -eq 0 ]; then
     while IFS=$'\t' read -r verdict name evidence; do row "$verdict" "$name" "$evidence"; done < "$scratch/judged-rows"
   else
     : > "$scratch/adr-candidates"
     : > "$scratch/decision-candidates"
+    : > "$scratch/frozen-candidates"
     if [ "$status" -eq 3 ]; then
       row fail adr "$unloaded"
       row fail decision "$unloaded"
+      row fail frozen "$unloaded"
     else
       last=""
       while IFS= read -r line; do [ -n "$line" ] && last="$line"; done < "$scratch/judged.err"
       row fail adr "the screen stopped before it judged every ticket (${last:-no output}), so none was judged"
       row fail decision "the screen stopped before it judged every change request (${last:-no output}), so none was judged"
+      row fail frozen "the screen stopped before it judged every ticket (${last:-no output}), so none was judged"
     fi
   fi
 fi
@@ -996,11 +1170,11 @@ else
 fi
 python3 -I -c '
 import json, os, sys
-repo, date, wt, collect, candidates, shaped, adr, decision, moves, held, given, ok, parallel, fixture = sys.argv[1:]
+repo, date, wt, collect, candidates, shaped, adr, decision, frozen, moves, held, given, ok, parallel, fixture = sys.argv[1:]
 args = {"repo": repo, "date": date, "wt": wt}
 if ok == "true" and parallel:
     args["maxParallel"] = int(parallel)
-named = [line.split("\t")[0] for path in (candidates, shaped, adr, decision, moves) for line in open(path) if line.strip()]
+named = [line.split("\t")[0] for path in (candidates, shaped, adr, decision, frozen, moves) for line in open(path) if line.strip()]
 given = [tid for tid in given.split(",") if tid]
 args["skip"] = list(dict.fromkeys(named + given))
 print(json.dumps(args))
@@ -1054,8 +1228,8 @@ if fixture:
           "the forecast run reads it",
           file=sys.stderr)
 ' "$repo" "$date" "$wt" "$scratch/collect.json" "$scratch/candidates" "$scratch/shape-candidates" \
-  "$scratch/adr-candidates" "$scratch/decision-candidates" "$scratch/moves-candidates" "$scratch/held" \
-  "$given_skip" "$forecast_ok" "$parallel" "$fixture" ||
+  "$scratch/adr-candidates" "$scratch/decision-candidates" "$scratch/frozen-candidates" \
+  "$scratch/moves-candidates" "$scratch/held" "$given_skip" "$forecast_ok" "$parallel" "$fixture" ||
   { echo "overnight_preflight: fail: the arguments could not be written"; exit 1; }
 
 [ -z "$failed" ]
