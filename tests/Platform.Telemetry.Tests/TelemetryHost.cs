@@ -96,13 +96,21 @@ public sealed class TelemetryHost : IAsyncDisposable
 
     public IServiceProvider Services => host.Services;
 
+    /// <summary>
+    /// Starts the host. <paramref name="registeredFirst"/> registers services before
+    /// <c>AddPlatformTelemetry</c> runs, <paramref name="outermost"/> composes ahead of
+    /// <c>UsePlatformTelemetry</c>, and <paramref name="terminal"/> answers in place of the host's own.
+    /// </summary>
     public static async Task<TelemetryHost> StartAsync(
         CancellationToken ct,
         bool telemetry = true,
         IDictionary<string, string?>? configuration = null,
         string unknownHostRule = "host.unknown",
         string appId = AppId,
-        IEnumerable<FragmentDefinition>? fragments = null)
+        IEnumerable<FragmentDefinition>? fragments = null,
+        Action<IServiceCollection>? registeredFirst = null,
+        Action<WebApplication>? outermost = null,
+        RequestDelegate? terminal = null)
     {
         EchoUpstream echo = new();
         EchoUpstreamListener listener = await echo.ListenAsync(ct);
@@ -119,8 +127,8 @@ public sealed class TelemetryHost : IAsyncDisposable
         {
             host = await StageHost.StartAsync(new StageHostOptions
             {
-                Services = builder => ConfigureServices(builder, telemetry, configuration, listener.BaseAddress, spans, metrics),
-                Pipeline = web => ComposePipeline(web, telemetry, entry, unknownHostRule),
+                Services = builder => ConfigureServices(builder, telemetry, configuration, listener.BaseAddress, spans, metrics, registeredFirst),
+                Pipeline = web => ComposePipeline(web, telemetry, entry, unknownHostRule, outermost, terminal),
             }, ct);
         }
         catch
@@ -138,8 +146,10 @@ public sealed class TelemetryHost : IAsyncDisposable
         IDictionary<string, string?>? configuration,
         Uri upstreamAddress,
         ConcurrentQueue<Activity> spans,
-        List<Metric> metrics)
+        List<Metric> metrics,
+        Action<IServiceCollection>? registeredFirst)
     {
+        registeredFirst?.Invoke(builder.Services);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Platform:Cell"] = "test-cell",
@@ -178,8 +188,10 @@ public sealed class TelemetryHost : IAsyncDisposable
             });
     }
 
-    private static void ComposePipeline(WebApplication web, bool telemetry, AppDefinition entry, string unknownHostRule)
+    private static void ComposePipeline(WebApplication web, bool telemetry, AppDefinition entry, string unknownHostRule,
+        Action<WebApplication>? outermost, RequestDelegate? terminal)
     {
+        outermost?.Invoke(web);
         if (telemetry)
         {
             web.UsePlatformTelemetry();
@@ -246,6 +258,12 @@ public sealed class TelemetryHost : IAsyncDisposable
         });
 
         web.UseAuthentication();
+
+        if (terminal is not null)
+        {
+            web.Run(terminal);
+            return;
+        }
 
         web.Run(async context =>
         {
