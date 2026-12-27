@@ -18,8 +18,10 @@ public sealed class WaitOutputTests
         Assert.True(WaitOutput.NamesAt(line, 2, "host-a", "host-b"));
 
     // Mutations: dropping the digit guard turns the revision-20 row red; matching any id turns the host-c and
-    // host-bb rows red; matching any revision turns the revision-1 row red.
+    // host-bb rows red; matching any revision turns the revision-1 row red; letting text stand between two
+    // instances turns the row with host-c between them red.
     [Theory]
+    [InlineData(Ready + "instance host-a at revision 2, instance host-c at revision 2, instance host-b at revision 2.")]
     [InlineData(Ready + "instance host-a at revision 2, instance host-c at revision 2.")]
     [InlineData(Ready + "instance host-a (version new) at revision 2, instance host-bb (version new) at revision 2.")]
     [InlineData(Ready + "instance host-a at revision 2.")]
