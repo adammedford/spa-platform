@@ -44,8 +44,8 @@ public interface ISessionStore
     Task RemoveAsync(string key, CancellationToken ct);
 
     /// <summary>
-    /// Removes every session for an app: the app left the registry, or it was rotated onto a new
-    /// client (task 3.6). Must not touch another app's sessions.
+    /// Removes every session for an app: the app left the registry, or it was moved onto a new
+    /// client (task 3.6) or a new issuer (#1861). Must not touch another app's sessions.
     /// </summary>
     Task RemoveAppAsync(string appId, CancellationToken ct);
 }

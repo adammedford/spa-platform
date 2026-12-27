@@ -154,7 +154,7 @@ not one: a rejection stays on its request line under its rule id.
 | `backchannel_logout` | `sessions_removed`; `none_found`; `token_invalid` | none | the subject, except on `token_invalid` |
 | `registry_swap` | `applied` | none | none |
 | `registry_swap` | `rejected` | `invalid`, the document failed validation; `secrets_unreadable`, a client secret it names could not be read | none |
-| `sessions_purged` | `purged`; `failed`, the session store did not remove them | `removed`, the swap removed the app; `client_replaced`, the swap named a new client for it | none |
+| `sessions_purged` | `purged`; `failed`, the session store did not remove them | `removed`, the swap removed the app; `client_replaced`, the swap named a new client for it, whether or not it named a new issuer too; `issuer_replaced`, the swap named a new issuer for it under the same client id | none |
 
 Every audit event carries every field from `event` to `seq`, null where the table gives none, as
 the request line carries `rule` and `session_ref`. `ts`, `level`, `msg`, `trace_id`, `span_id` and
