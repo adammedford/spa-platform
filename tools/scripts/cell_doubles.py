@@ -1607,7 +1607,9 @@ class Case:
             shutil.copyfile(ROOT / relative, self.repo / relative)
         (self.dir / "repo-root").write_text(str(self.repo))
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             (self.bin / tool).symlink_to(TOOL_WRAPPERS.wrapper(tool, found))
         # bash for a script run by its `#!/usr/bin/env bash` line rather than by $BASH: the teardown
