@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
+import re
 import sys
 
 _spec = importlib.util.spec_from_file_location("cell_doubles", pathlib.Path(__file__).resolve().parent / "cell_doubles.py")
@@ -233,6 +234,78 @@ class RollbackRefuses(cell.CompanionTestCase):
 
     def test_a_revision_that_is_not_a_number(self):
         self.refused(deployed_twice(), "must be a revision number", "--to-revision", "x2", status=2)
+
+
+class RollbackRunAgainDoesNotPutTheBadImageBack(cell.CompanionTestCase):
+    """#1985: a rollback registers a new revision, so the image it left is the next one below."""
+
+    def failed_in_the_wait(self, world: dict | None = None, *args: str) -> cell.Case:
+        """A cell whose rollback changed the service and then failed its wait, the wait since recovered."""
+        world = world or deployed_twice()
+        world["faults"]["wait"] = True
+        case = cell.Case(self, outputs=True, world=world)
+        result = case.run(SCRIPT, *args)
+        self.assertEqual(1, result.status, result.output)
+        self.assertIn("did not become stable", result.stderr)
+        self.assertEqual(A, self.running(case))
+        case.world = case.load()
+        del case.world["faults"]["wait"]
+        case.save()
+        return case
+
+    def running(self, case) -> str:
+        world = case.load()
+        return world["task_definitions"][world["service"]["taskDefinition"]]["containers"][cell.GATEWAY]["image"]
+
+    def written(self, case) -> dict[str, bytes]:
+        return {str(path): path.read_bytes() for path in case.repo.rglob("*") if path.is_file()}
+
+    def refused_unchanged(self, case, *fragments: str):
+        world, files, calls = case.load(), self.written(case), len(case.calls())
+        result = case.run(SCRIPT)
+        self.assertEqual(1, result.status, result.output)
+        for fragment in fragments:
+            self.assertIn(fragment, result.stderr)
+        self.assertEqual(world, case.load())
+        self.assertEqual(files, self.written(case))
+        self.assertEqual([], [c for c in case.calls()[calls:] if c.get("command") in ("plan", "apply")])
+        self.assertNoUnexpectedCall(case)
+
+    def test_the_same_command_after_a_failed_wait_is_refused_with_nothing_changed(self):
+        # The revision and image it would have picked, the image running, and the way to insist.
+        self.refused_unchanged(self.failed_in_the_wait(), f"{cell.FAMILY}:3", B.split("@")[1], A.split("@")[1],
+                               "rollback.sh --to-revision 3")
+
+    def test_the_running_image_is_found_further_down_than_the_search_for_another_image_looks(self):
+        # B ran for more applies than that search's LOOKBACK, read from the script, so A's first
+        # revision is below its floor.
+        lookback = int(re.search(r"^LOOKBACK=(\d+)$", (cell.SCRIPTS / SCRIPT).read_text(), re.M)[1])
+        last = 3 + lookback
+        world = deployed_twice()
+        world["task_definitions"][f"{cell.FAMILY}:3"]["status"] = "INACTIVE"
+        for revision in range(4, last + 1):
+            world["task_definitions"][f"{cell.FAMILY}:{revision}"] = definition(B, MOCK_B)
+        world["service"]["taskDefinition"] = f"{cell.FAMILY}:{last}"
+        world["tasks"][0]["taskDefinition"] = f"{cell.FAMILY}:{last}"
+        self.refused_unchanged(self.failed_in_the_wait(world, "--to-revision", "2"), f"{cell.FAMILY}:{last}",
+                               f"rollback.sh --to-revision {last}")
+
+    def test_a_revision_ecs_did_not_answer_for_is_not_taken_for_one_that_ran_another_image(self):
+        # A throttled read of revision 2 would hide that A ran before B.
+        case = self.failed_in_the_wait()
+        (case.bin / "aws").rename(case.bin / "aws-double")
+        case.write_executable("aws", "#!/bin/sh\n"
+                              f'case "$*" in *"--task-definition {cell.FAMILY}:2 "*)\n'
+                              "  echo 'An error occurred (ThrottlingException) when calling the DescribeTaskDefinition operation' >&2\n"
+                              f'  exit 254 ;;\nesac\nexec "${{0%/*}}/aws-double" "$@"\n')
+        self.refused_unchanged(case, f"{cell.FAMILY}:2", "ThrottlingException")
+
+    def test_a_revision_named_puts_back_the_image_the_bare_command_refuses(self):
+        case = self.failed_in_the_wait()
+        result = case.run(SCRIPT, "--to-revision", "3")
+        self.assertEqual(0, result.status, result.output)
+        self.assertNoUnexpectedCall(case)
+        self.assertEqual(B, self.running(case))
 
 
 class RollbackTakesTheCellFromTheEntryValues(cell.CompanionTestCase):
