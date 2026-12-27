@@ -5,12 +5,14 @@ session theft, a permission change that must take effect now, or an app's users 
 again for any other reason.
 
 Phase 1 has no command for this, and needs none: the gateway already purges an app's sessions when
-its registry entry goes or names a new client. So the sequence is to take the entry out, wait for
-the gateway to swap to that registry, and put the entry back unchanged.
+its registry entry goes or names a new client. So the sequence is to take the entry out, wait until
+the gateway has swapped to that registry and logged a completed purge, and put the entry back
+unchanged.
 
-**The app is down between steps 2 and 4**: its host answers 404 for about two poll intervals. To end
-every session of every app instead, a gateway deployment does it on one task with sessions in
-memory, and on the durable session store it ends none ([deploy.md](deploy.md)).
+**The app is down between steps 2 and 4**: its host answers 404 for about two poll intervals, and
+for longer if step 3 finds a purge that did not complete. To end every session of every app instead,
+a gateway deployment does it on one task with sessions in memory, and on the durable session store
+it ends none ([deploy.md](deploy.md)).
 
 Start with the operator session in [README.md](README.md): the cell's entry file sourced
 (`set -a; . <entry file>; set +a`; `tools/scripts/cell-common.sh`'s header names its values), `APP`
@@ -22,16 +24,20 @@ definition's `host`:
 ORIGIN="https://$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["host"])' "$APP_DEFINITION")"
 ```
 
-## 1. Note the release the app serves
+## 1. Note the releases the app serves
 
-The entry comes back at the same release, and once it is out of the registry `spactl` can no longer
-read that release from it.
+The entry comes back at the same release, and each fragment of a shell at its own. Once the entry is
+out of the registry `spactl` can no longer read them from it, so note them all now. The same
+commands serve an app with no fragments.
 
 ```bash
 BUCKET="$(python3 -I tools/scripts/cell_documents.py field $SPA_OUTPUTS_FILE bucket "$AWS_REGION")"
 aws s3api get-object --region "$AWS_REGION" --bucket "$BUCKET" --key registry/registry.json "$RUN/registry.json" > /dev/null
 RELEASE="$(python3 -I -c 'import json,sys; print(next(a["release"] for a in json.load(open(sys.argv[1]))["apps"] if a["appId"]==sys.argv[2]))' "$RUN/registry.json" "$APP")"
-echo "$APP serves release $RELEASE"
+FRAGMENTS="$(python3 -I -c 'import json,sys; print(",".join(f["fragmentId"]+"="+f["release"] for a in json.load(open(sys.argv[1]))["apps"] if a["appId"]==sys.argv[2] for f in a.get("fragments", [])))' "$RUN/registry.json" "$APP")"
+FRAGMENT_RELEASE=()
+if [ -n "$FRAGMENTS" ]; then FRAGMENT_RELEASE=(--fragment-release "$FRAGMENTS"); fi
+echo "$APP serves release $RELEASE, fragments: ${FRAGMENTS:-none}"
 ```
 
 If the app is the registry's only one, step 2 leaves an empty registry. That is a valid document and
@@ -46,7 +52,7 @@ spactl app remove "$APP" --outputs "$SPA_OUTPUTS_FILE" --config "$CONFIG"
 
 It prints `Applied revision N` and `Removed $APP.`
 
-## 3. Wait until the gateway has swapped to it
+## 3. Wait until the gateway has swapped to it and purged
 
 ```bash
 spactl wait --url $ORIGIN --revision N
@@ -57,29 +63,94 @@ this wait.** The purge happens when the gateway swaps from a snapshot that holds
 does not. If the entry came back before the gateway polled, it would see the same entry before and
 after, and purge nothing.
 
-Then confirm the purge ran, in the gateway's log through the redaction:
+On a cell of more than one task, each task swaps and purges on its own poll, and one that still
+holds the entry can open new sessions. Wait for all of them, by their ids:
 
 ```bash
-tools/scripts/logs.sh --since 10m | grep "purged the sessions of app $APP (removed)"
+INSTANCES="$(aws ecs list-tasks --region "$AWS_REGION" --cluster "$CLUSTER" --service-name "$SERVICE" \
+  --desired-status RUNNING --query 'taskArns[].[@]' --output text | sed 's|.*/||' | paste -sd, -)"
+spactl wait --url $ORIGIN --revision N --instances "$INSTANCES"
 ```
 
-That line is the gateway's event 3602, whose message reads "Evicted the cached options and purged
-the sessions of app {AppId} ({Reason}) at registry revision {Revision}." The gateway writes JSON
-lines (`contracts/telemetry.md`); if the `grep` finds nothing, look for event id 3602 in the last ten
-minutes' lines.
-If instead the log says the sessions `could not be purged` (event 3603), the records are still in
-memory; end them with a gateway deployment ([deploy.md](deploy.md)).
+Then read what each task's purge did, in the gateway's log through the redaction:
+
+```bash
+tools/scripts/logs.sh --since 10m --container gateway | grep -F "app $APP (removed)"
+```
+
+Each line names the task in its stream, `gateway/gateway/<task id>`, and the revision the task
+swapped to. Read the lines at revision N or later:
+
+- `Evicted the cached options and purged the sessions of app ... (removed)`: that task's purge
+  completed.
+- `... but its sessions could not be purged`: that task's purge failed, and sessions may be left.
+- **No line for a task**: that task has not reported a purge. It never means there was nothing to
+  end, since a purge that finds no session logs its line too. The purge runs after the swap that
+  `/readyz` reports, so it may still be running, or its line may not have arrived: read again after
+  a minute, with a longer `--since` if step 2 was more than ten minutes ago. If there is still none,
+  the task did not purge. A task that has served no app since it started purges nothing, nor does
+  one that started after the entry went, and a task can stop before its purge ends. Treat it as a
+  failed purge.
+
+**Do not put the entry back until every task has logged a completed purge.** The gateway does not
+try a purge again while the entry is out, and any session that is left works again once the entry is
+back. If a purge failed, or a task still has no line, finish it as below first.
+
+### If a purge did not complete
+
+The remedy depends on where the cell keeps its sessions:
+
+```bash
+python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Session"]["Store"])' "$CONFIG"
+```
+
+**`memory`**: the sessions are in the task's memory, and a gateway deployment ends them, with every
+other app's ([deploy.md](deploy.md)). Deploy with the entry still out. When `deploy.sh` exits 0 the
+task that held the sessions is gone: that stands in for the purge line, and the new task logs none.
+Build `$CONFIG` again ([README.md](README.md)), then go to step 4.
+
+The exception is an app that was the registry's only one, since `deploy.sh` refuses an empty
+registry. There, do step 4 first and deploy straight after it. The sessions that were left work
+until the deployment ends.
+
+**`dynamodb`**: the sessions are in the session table, and a deployment ends none of them. Delete
+the app's records from the table by hand, with the entry still out and every task past the wait
+above. It needs `dynamodb:Query` on the table's `appId` index and `dynamodb:DeleteItem` on the
+table:
+
+```bash
+SESSION_TABLE="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Session"]["TableName"])' "$CONFIG")"
+list_sessions() {
+  aws dynamodb query --region "$AWS_REGION" --table-name "$SESSION_TABLE" --index-name appId \
+    --key-condition-expression 'appId = :app' --expression-attribute-values "{\":app\": {\"S\": \"$APP\"}}" \
+    --query 'Items[].[pk.S]' --output text > "$RUN/sessions.txt" &&
+    echo "$(grep -c . "$RUN/sessions.txt") session records of $APP left"
+}
+list_sessions
+xargs -P 8 -I PK aws dynamodb delete-item --region "$AWS_REGION" --table-name "$SESSION_TABLE" \
+  --key '{"pk": {"S": "PK"}}' < "$RUN/sessions.txt"
+list_sessions
+```
+
+The index lags the table by a moment, so repeat the last two commands until `list_sessions` prints
+`0 session records` twice, a minute apart. That stands in for the purge line: go to step 4. If it
+prints an error and no count, the table was not read, and nothing is known about what is left.
+
+Do not put the entry back and remove it again to get another purge: the sessions that were left work
+for as long as the entry is back.
 
 ## 4. Put the entry back
 
 ```bash
-spactl app add "$APP_DEFINITION" --release "$RELEASE" --outputs "$SPA_OUTPUTS_FILE" --config "$CONFIG"
+spactl app add "$APP_DEFINITION" --release "$RELEASE" "${FRAGMENT_RELEASE[@]}" --outputs "$SPA_OUTPUTS_FILE" --config "$CONFIG"
 spactl wait --url $ORIGIN --revision M
 ```
 
-`M` is the revision `app add` printed. The entry is rebuilt from the app definition and the
-infrastructure outputs, as the scripts build it, so it is the entry that went. The app serves again,
-and every user signs in afresh.
+`M` is the revision `app add` printed; on a cell of more than one task, wait with `--instances` as
+in step 3. For a shell, `app add` needs every fragment's release, which step 1 noted, and refuses
+the entry without them; for an app with no fragments step 1 left that option out. The entry is
+rebuilt from the app definition and the infrastructure outputs, as the scripts build it, so it is
+the entry that went. The app serves again, and every user signs in afresh.
 
 ## What this does not do
 
