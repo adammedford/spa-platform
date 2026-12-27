@@ -75,6 +75,7 @@ public static class PlatformRegistryExtensions
 
         services.TryAddSingleton<LiveRegistry>();
         services.TryAddSingleton<IRegistry>(provider => provider.GetRequiredService<LiveRegistry>());
+        services.TryAddSingleton<RegistryMetrics>();
         services.TryAddSingleton(provider => new RegistrySource(
             provider.GetRequiredService<IObjectStore>(),
             provider.GetRequiredService<IClientSecretSource>(),
@@ -83,11 +84,15 @@ public static class PlatformRegistryExtensions
             provider.GetRequiredService<IOptions<RegistrySourceOptions>>().Value.Key!,
             provider.GetRequiredService<ILogger<RegistrySource>>(),
             provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<RegistrySchemaCeiling>().MaxSchemaVersion));
+            provider.GetRequiredService<RegistrySchemaCeiling>().MaxSchemaVersion,
+            provider.GetRequiredService<RegistryMetrics>()));
 
         // Its own service and not the poller's first act, so a host that removes the poller still writes
         // the line (#1607, F21).
         services.AddHostedService<RegistryStartLine>();
+
+        // Built at start-up, so the revision gauge reads 0 on a host whose source is never built (#1775).
+        services.AddHostedService(provider => provider.GetRequiredService<RegistryMetrics>());
         services.AddHostedService<RegistryPoller>();
 
         return builder;
