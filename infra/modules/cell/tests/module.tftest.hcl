@@ -795,18 +795,20 @@ run "a_roll_drains_a_target_for_30_s_and_stops_the_gateway_within_30_s_with_one_
 # #1990. The load balancer's idle timeout is an input. It has to be longer than every entry's
 # timeoutSeconds and shorter than the gateway's 130 s keep-alive timeout
 # (contracts/runtime-contract.md -> "In front of it"). Read off the load balancer, not the variable.
+# The value is one second under the keep-alive timeout the contract states, read from the contract, so
+# this run and the refusal at the timeout itself below hold the validation's literal to it.
 # Mutations that turn this run red: idle_timeout removed from aws_lb.cell, or given a literal; the
-# validation's upper bound lowered below 129.
+# validation's upper bound lowered; the contract's 130 s raised.
 run "the_load_balancer_s_idle_timeout_follows_the_input" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 129
+    alb_idle_timeout_seconds = tonumber(one(regexall("([0-9]+) s keep-alive timeout", file("../../../contracts/runtime-contract.md")))[0]) - 1
   }
 
   assert {
-    condition     = aws_lb.cell.idle_timeout == 129
-    error_message = "alb_idle_timeout_seconds = 129, the longest the module accepts, is the load balancer's idle timeout (#1990)."
+    condition     = aws_lb.cell.idle_timeout == var.alb_idle_timeout_seconds
+    error_message = "One second under the contract's keep-alive timeout, the longest the module accepts, is the load balancer's idle timeout (#1990)."
   }
 }
 
@@ -839,12 +841,13 @@ run "the_load_balancer_s_idle_timeout_defaults_to_60_s" {
 
 # At the gateway's own 130 s, either side may close an idle connection first, and the load balancer
 # can send a request on one the gateway is closing.
-# Mutations that turn this run red: the validation's < 130 made <= 130, or removed.
+# Mutations that turn this run red: the validation's < 130 made <= 130, or removed; the contract's
+# 130 s lowered.
 run "an_idle_timeout_of_the_gateway_s_keep_alive_is_refused" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 130
+    alb_idle_timeout_seconds = tonumber(one(regexall("([0-9]+) s keep-alive timeout", file("../../../contracts/runtime-contract.md")))[0])
   }
 
   expect_failures = [var.alb_idle_timeout_seconds]
