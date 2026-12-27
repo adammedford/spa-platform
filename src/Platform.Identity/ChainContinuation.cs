@@ -94,6 +94,8 @@ internal sealed record ChainContinuation(
     private static IDataProtector Protector(IDataProtectionProvider provider, string appId) =>
         provider.CreateProtector(Purpose, appId);
 
-    // Subject has a default, so a payload minted before the member existed still reads.
+    // A payload minted before Subject existed reads with it null: the serializer requires no constructor
+    // parameter by default, and the default value here keeps Subject optional if it is ever told to
+    // (https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/required-properties).
     private sealed record Payload(string SessionKey, string[] Fragments, int Position, string ReturnUrl, long ExpiresAt, string? Subject = null);
 }
