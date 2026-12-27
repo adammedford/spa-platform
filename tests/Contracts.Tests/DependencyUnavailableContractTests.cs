@@ -105,8 +105,9 @@ public sealed class DependencyUnavailableContractTests
         // apps go live and the rest are left out (contracts/README.md, clientSecretRef), so the row's
         // case is the every-secret one. Mutation: drop that qualification, or the pointer to the
         // partial case, and this fails on it; say /readyz answers 200, or drop "every app path is" or
-        // "every host is unknown", and it fails on the answer; change the Logged clause for each
-        // unreadable secret or for the revision, or the Snapshot cell, and it fails on that.
+        // "every host is unknown", and it fails on the answer; drop either Warning, "or fragment", the
+        // fragment's name or "never the value", and it fails on the Warnings (#1822); change the
+        // Logged clause for the revision, or the Snapshot cell, and it fails on that.
         IReadOnlyList<string> cells = Cells(TableHeading, "Parameter Store cannot be read at a cold start");
         string row = string.Join(" | ", cells);
 
@@ -114,7 +115,7 @@ public sealed class DependencyUnavailableContractTests
         Assert.Contains("when only some cannot, those apps are left out and the rest go live: `contracts/README.md`, `clientSecretRef`", cells[0]);
         Assert.Contains("`/readyz` stays `503`", row);
         Assert.Contains("every app path is `404` `not_found`, since before a snapshot every host is unknown", cells[1]);
-        Assert.Contains("One Warning per app whose secret cannot be read, naming the app and the reference, never the value", row);
+        Assert.Contains("One Warning per unreadable secret from the secret source, naming the reference, and one per app or fragment that names it, naming the app, the fragment when the secret is a fragment's, and the reference, never the value", cells[2]);
         Assert.Contains("one Error per poll that the revision is not applied", row);
         Assert.Equal("There is none, and each poll reads the document again", cells[3]);
     }
