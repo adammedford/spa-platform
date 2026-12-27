@@ -39,7 +39,7 @@ internal sealed partial class InstanceStartLine(GatewayInstance instance, Gatewa
 
     // The event name is stated, so a rename of the method cannot move it: #1697 Q11 has every contracted
     // row but the request line and the audit event log under a named id.
-    [LoggerMessage(EventName = "instance_start", Level = LogLevel.Information,
+    [LoggerMessage(EventName = "instance_started", Level = LogLevel.Information,
         Message = "Instance {Instance} started on build {Version}.")]
     private static partial void LogStarted(ILogger logger, string instance, string version);
 }

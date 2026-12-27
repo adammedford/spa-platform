@@ -17,7 +17,7 @@ namespace Platform.Registry.Tests;
 public sealed class SchemaVersionTests
 {
     private const string Key = "registry/registry.json";
-    private const string StartEvent = "registry_start";
+    private const string StartEvent = "registry_started";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
