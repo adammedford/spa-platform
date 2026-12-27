@@ -7,7 +7,8 @@ the old number. Live after one poll interval, with no deployment.
 
 **Who is signed out.** An app whose entry is the same before and after keeps its sessions. An app the
 rollback removes, or puts on another client, loses every session as the swap lands. A change that
-keeps the client, a secret included, keeps them.
+keeps the client, a secret included, keeps them. A restored secret the provider no longer holds can
+still stop new sign-ins: "Across a secret rotation", below.
 
 Start with the operator session in [README.md](README.md): the cell's entry file sourced
 (`set -a; . <entry file>; set +a`; `tools/scripts/cell-common.sh`'s header names its values), `APP`
@@ -42,8 +43,55 @@ That takes the newest earlier version carrying revision 12.
 
 It refuses, writing nothing, when there is no live registry, no earlier version (or none with that
 revision), when the earlier content fails today's checks (a release since made unreachable, an
-issuer the gateway no longer has), or when another write landed after it read the live object. In
-the last case run it again.
+issuer the gateway no longer has), or when another write landed after it read the live object.
+
+**In that last case do not run the plain command again**: the version before the live one is now the
+revision you were leaving, so it would restore that. The refusal names the revision the rollback was
+restoring, M. Run the command it prints, with the same other options:
+
+```bash
+spactl registry rollback --to-revision M --outputs "$SPA_OUTPUTS_FILE" --config "$CONFIG"
+```
+
+That replaces the content that has just landed too, so find out what it was first. A rollback that
+already named its revision is run again as it was typed. When the version being restored carries no
+revision, the refusal says so: `--to-revision` cannot name it, and a plain rollback would restore a
+different version.
+
+## Across a secret rotation
+
+A rollback restores each entry whole, its `clientSecretRef` included, so rolling back past a
+[secret rotation](secret-rotation.md) points the app at the older version of its secret. The rollback
+still goes through, and for each app or fragment it moves to a lower version of the same parameter
+it prints, after `Rolled back to the content of revision M`, a warning that begins:
+
+```text
+warning: the rollback restores the client secret of <app> at version <older> of <parameter>, below the live version <newer>
+```
+
+With `--dry-run` it prints the same warning, worded `would restore`, and writes nothing. It gives none
+for an app or fragment the live registry does not hold, having no version to compare: for one the
+rollback brings back, compare the `clientSecretRef` that `spactl app show <app>` prints with the
+outputs document yourself.
+
+If the rotation reached its step 7, the provider no longer holds the older secret, and users cannot
+sign in to that app. `spactl wait` and `/readyz` do not show it: the older version is still readable
+in Parameter Store, so the gateway takes the revision. Before step 7 both secrets work; recover
+before finishing the rotation.
+
+To recover, for each app a warning names, a fragment's warning naming its app too, run `app add`
+with that app's definition and the current outputs document, one whose version for it is the
+newer one:
+
+```bash
+spactl app add <that app's definition file> --outputs "$SPA_OUTPUTS_FILE" --config "$CONFIG"
+```
+
+It writes a new revision that keeps the releases the rollback restored and takes everything else in
+the entry, its fragments included, from the definition. So the definition must not still hold the
+change you rolled back, or this puts it back. If the outputs document still names the older version,
+bring it up to date first ([secret-rotation.md](secret-rotation.md), step 4). Then wait for the new
+revision as below and sign in to the app.
 
 ## Wait for it
 

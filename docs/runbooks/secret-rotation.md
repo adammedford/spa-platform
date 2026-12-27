@@ -120,9 +120,30 @@ the old secret is still valid, so nothing has failed yet. Read why with
 
 ## 7. Delete the old secret at the provider
 
-Only after step 6 reported the revision: from here the old secret stops working.
+Only after step 6 reported the revision: from here the old secret stops working. If the registry was
+rolled back since step 5, recover first, as "If the registry is rolled back across the rotation"
+says, or the live entry may name the secret this step deletes.
 
 Delete the old secret at the provider, by the name step 2 kept, and check that the client holds the
 new one alone.
 
 Then `rm -rf "$RUN"`.
+
+## If the registry is rolled back across the rotation
+
+`spactl registry rollback` to a revision from before step 5 restores the older `clientSecretRef` with
+the rest of the entry. It goes through, and prints a warning that begins:
+
+```text
+warning: the rollback restores the client secret of <app> at version <older> of <parameter>, below the live version <newer>
+```
+
+Before step 7 both secrets work. After it the provider no longer holds the older one, and users
+cannot sign in to the app, though `spactl wait` and `/readyz` report the revision: the older
+parameter version is still readable.
+
+To recover, run steps 5 and 6 again for each app a warning names, with that app's definition and an
+outputs document whose `secretVersion` for it is the newer one, as step 4's last line prints.
+`app add` takes everything but the releases from the definition, so the definition must not still
+hold the change the rollback undid. [registry-rollback.md](registry-rollback.md), "Across a secret
+rotation", says when the rollback gives no warning.
