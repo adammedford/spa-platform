@@ -29,6 +29,10 @@ namespace Platform.Identity;
 /// One Warning per request names the issuer and the type of the exception that caused the failure, under
 /// this type's category, which the telemetry floor keeps (the framework handler's is floored to None). The
 /// exception is not attached and its message not written: the message holds the discovery URL (N-16).
+///
+/// A refresh needs the document too, on an instance that has served no challenge yet, and reads it here
+/// through the other overload, which answers and logs nothing: the outage is the token source's to report
+/// (#1974, <see cref="AccessTokenSource"/>).
 /// </summary>
 internal static partial class ProviderDiscovery
 {
@@ -58,6 +62,41 @@ internal static partial class ProviderDiscovery
 
             Log(context, e);
             await AnswerAsync(context);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads the discovery document a refresh needs, for at most <paramref name="deadline"/>. False when it
+    /// could not be read in that time, whatever the cause; the caller reports it, since the exception's
+    /// message holds the discovery URL (N-16).
+    ///
+    /// The wait is bounded here and not by the token handed to the manager, which does not pass a caller's
+    /// token on to a fetch every caller shares: the fetch is of two documents, discovery and then the keys,
+    /// each bounded by the backchannel's own timeout only (ConfigurationManager.GetConfigurationAsync and
+    /// OpenIdConnectConfigurationRetriever.GetAsync, 8.19.2:
+    /// https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.19.2/src/Microsoft.IdentityModel.Protocols.OpenIdConnect/Configuration/OpenIdConnectConfigurationRetriever.cs).
+    /// </summary>
+    public static async Task<bool> ReadAsync(OpenIdConnectOptions options, CancellationToken deadline)
+    {
+        if (options.ConfigurationManager is not { } manager)
+        {
+            // Nothing to read with is a fault in the options, which the library reports as itself.
+            return true;
+        }
+
+        try
+        {
+            OpenIdConnectConfiguration _ = await manager.GetConfigurationAsync(deadline).WaitAsync(deadline);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            // The deadline, waiting for this read or behind another session's.
             return false;
         }
     }
