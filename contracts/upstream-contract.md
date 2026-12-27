@@ -12,7 +12,7 @@ not "service".
 | Sent upstream | Method, query and body unchanged. Path with `/api/{name}` removed, or `/fragments/{fragmentId}/api/{name}` on a fragment's route. `Authorization: Bearer` with the access token of the token set the route belongs to: the shell's on a shell route, the fragment's on that fragment's route. `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` set by the gateway. `traceparent`. |
 | Never sent upstream | `Cookie`. Any `Authorization` the browser sent. `X-CSRF-TOKEN`. Forwarding headers the browser supplied: `Forwarded`, `Via`, `X-Real-IP`, and every `X-Forwarded-*` and `X-Original-*`. A list of names is never complete, so an API trusts only the three headers the gateway sets. |
 | Checked by the API | Signature against the issuer's keys. `iss`. `exp`. For Cognito, `token_use` is `access`. `client_id` is on the API's own allowlist. The scope the route needs. `aud` equals the API's identifier when resource binding is on. |
-| Returned to the browser | Status, headers and body from the upstream, minus `Set-Cookie`, `Access-Control-*`, `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` and `Report-To`, whatever the upstream's status. The gateway's security headers replace the upstream's. Redirects are passed through, never followed. |
+| Returned to the browser | Status, headers and body from the upstream, minus `Set-Cookie`, `Access-Control-*`, `Clear-Site-Data`, `Service-Worker-Allowed`, `NEL` and `Report-To`, whatever the upstream's status. The gateway's security headers replace the upstream's, and any `X-Trace-Id` the upstream sent is replaced by the gateway's own, the trace id of the request that reached the upstream. Redirects are passed through, never followed. |
 
 The gateway is not the only check. Assumption A5 is that upstream APIs accept a bearer token and
 validate it themselves, and criterion 7 rules out the gateway being the only one that does.
@@ -69,3 +69,6 @@ neither in connections nor in concurrent requests until a load test measures tha
 `upstream_timeout`, like any other silence before the headers. Nothing bounds a call whose upstream
 keeps sending, and nothing limits requests per client: the first is accepted, and the second stays
 deferred until a load test shows one app's traffic exhausting that connection bound or the task's.
+
+`timeoutSeconds` has to be shorter than the idle timeout of whatever sits in front of the gateway
+(`contracts/runtime-contract.md` → "In front of it"). Otherwise the front end can answer first or close a response that has started. The gateway does not check this ordering.

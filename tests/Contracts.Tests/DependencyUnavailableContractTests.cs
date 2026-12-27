@@ -50,10 +50,9 @@ public sealed class DependencyUnavailableContractTests
     [Fact]
     public void The_store_outage_is_an_errors_row()
     {
-        // The accepted draft (#543) registers the code in Errors and lists the store outage's table
-        // row among what it does not land, since the table holds only rows a landed test proves.
-        // Mutation: drop the Errors row, or give it another status, and this fails; the table's own
-        // absence of the code is The_table_lands_no_row_the_decision_left_out.
+        // The accepted draft (#543) registers the code in Errors; the table's own row for the outage
+        // is The_object_store_outage_is_a_503_before_the_response_starts_and_an_abort_after_it.
+        // Mutation: drop the Errors row, or give it another status, and this fails.
         string errors = Section(ContractFiles.ReadText("http-contract.md"), ErrorsHeading);
 
         Assert.Contains(
@@ -105,8 +104,9 @@ public sealed class DependencyUnavailableContractTests
         // apps go live and the rest are left out (contracts/README.md, clientSecretRef), so the row's
         // case is the every-secret one. Mutation: drop that qualification, or the pointer to the
         // partial case, and this fails on it; say /readyz answers 200, or drop "every app path is" or
-        // "every host is unknown", and it fails on the answer; change the Logged clause for each
-        // unreadable secret or for the revision, or the Snapshot cell, and it fails on that.
+        // "every host is unknown", and it fails on the answer; drop either Warning, "or fragment", the
+        // fragment's name or "never the value", and it fails on the Warnings (#1822); change the
+        // Logged clause for the revision, or the Snapshot cell, and it fails on that.
         IReadOnlyList<string> cells = Cells(TableHeading, "Parameter Store cannot be read at a cold start");
         string row = string.Join(" | ", cells);
 
@@ -114,7 +114,7 @@ public sealed class DependencyUnavailableContractTests
         Assert.Contains("when only some cannot, those apps are left out and the rest go live: `contracts/README.md`, `clientSecretRef`", cells[0]);
         Assert.Contains("`/readyz` stays `503`", row);
         Assert.Contains("every app path is `404` `not_found`, since before a snapshot every host is unknown", cells[1]);
-        Assert.Contains("One Warning per app whose secret cannot be read, naming the app and the reference, never the value", row);
+        Assert.Contains("One Warning per unreadable secret from the secret source, naming the reference, and one per app or fragment that names it, naming the app, the fragment when the secret is a fragment's, and the reference, never the value", cells[2]);
         Assert.Contains("one Error per poll that the revision is not applied", row);
         Assert.Equal("There is none, and each poll reads the document again", cells[3]);
     }
@@ -168,6 +168,45 @@ public sealed class DependencyUnavailableContractTests
     }
 
     [Fact]
+    public void The_object_store_outage_is_a_503_before_the_response_starts_and_an_abort_after_it()
+    {
+        // Change request #1762, proved by the component tests of #1760. Mutation: drop one of the ways
+        // the read fails, "other than a refusal", the 503, its Cache-Control, "no rule id", the
+        // document beside the asset, the abort or the 200 on the request line, and this fails on it;
+        // drop either Warning, deadline_exceeded, "never the key or the exception's message" or
+        // read_refused unset, and it fails on that; write "Is replaced", and it fails on the snapshot.
+        IReadOnlyList<string> cells = Cells(TableHeading, "The object store cannot be read to serve");
+
+        Assert.Contains("for a reason other than a refusal", cells[0]);
+        Assert.Contains("it fails, the header read or a body chunk's read runs out the gateway's deadline, or the body fails part-way", cells[0]);
+        Assert.Contains("Before the response has started (the header read or the first body chunk failed or ran out its deadline): `503` `store_unavailable` with `Cache-Control: private, no-store`, no rule id, for an asset and the app's document alike", cells[1]);
+        Assert.Contains("After the `200` headers have started on the wire: the connection is aborted", cells[1]);
+        Assert.Contains("the request line carries `200`", cells[1]);
+        Assert.Contains("Before the start, one Warning per request naming the app, the release, `asset` or `shell`, and the exception's type or `deadline_exceeded`, never the key or the exception's message (`read_refused` unset)", cells[2]);
+        Assert.Contains("after the start, one mid-response Warning with the same fields, never the key or the exception's message", cells[2]);
+        Assert.Equal("Stays", cells[3]);
+    }
+
+    [Fact]
+    public void Parameter_store_unreadable_on_a_live_poll_leaves_the_live_snapshot_serving()
+    {
+        // Change request #1762, proved by the component tests of #1759. Mutation: drop the secret's own
+        // deadline or the preload's cap, the 200 at the live revision, the serving snapshot or the
+        // spactl wait clause, and this fails on it; drop either Warning, "never the value", either
+        // poll's Error, SecretsUnreadable, Failed or deadline_exceeded, and it fails on that; change
+        // the Snapshot cell, and it fails on the last assertion.
+        IReadOnlyList<string> cells = Cells(TableHeading, "Parameter Store cannot be read on a live poll");
+
+        Assert.Contains("a read runs out the gateway's deadline, a secret's own or the cap on the poll's whole preload", cells[0]);
+        Assert.Contains("`/readyz` stays `200` at the live revision", cells[1]);
+        Assert.Contains("every live app keeps serving from the live snapshot", cells[1]);
+        Assert.Contains("`spactl wait` for the candidate revision times out", cells[1]);
+        Assert.Contains("(`SecretsUnreadable`): one Warning per unreadable secret from the secret source, naming the reference and the store's error code, the exception's type or `deadline_exceeded`, and one per app or fragment that names it, never the value, and one Error per poll that the candidate revision is not applied", cells[2]);
+        Assert.Contains("When the preload's cap runs out (`Failed`): one Error per poll naming `deadline_exceeded` and the live revision", cells[2]);
+        Assert.Equal("Stays, and each later poll reads the candidate again", cells[3]);
+    }
+
+    [Fact]
     public void The_discovery_outage_page_is_named_beside_the_callback_failure_page_in_errors()
     {
         // #1062's Errors sentence: the outage's 503 page is a second answer that is not a problem body,
@@ -186,13 +225,12 @@ public sealed class DependencyUnavailableContractTests
     {
         // The decision leaves out the P2-1, P2-5 and P2-7 rows, each to land with its own request, and
         // lands no code the Errors table does not hold. Mutation: add the draft's session-store,
-        // task-metadata or telemetry row, or its store_unavailable code, and this fails.
+        // task-metadata or telemetry row, and this fails.
         string section = Section(ContractFiles.ReadText("http-contract.md"), TableHeading);
 
         Assert.DoesNotContain("P2-1", section);
         Assert.DoesNotContain("P2-5", section);
         Assert.DoesNotContain("P2-7", section);
-        Assert.DoesNotContain("store_unavailable", section);
     }
 
     private static string Row(string heading, string firstCell) => string.Join(" | ", Cells(heading, firstCell));

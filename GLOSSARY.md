@@ -254,8 +254,8 @@ _Avoid_: "client JWT", "key assertion".
 before the browser is redirected, so the browser carries a reference and not the parameters.
 _Avoid_: "PAR" alone in prose.
 
-**Login-state cookies** — the correlation and nonce cookies a login leaves until its callback,
-`__Host-spa-corr.*` and `__Host-spa-nonce.*`, minutes long and deleted by the callback. See ADR-0007.
+**Login-state cookies** — the correlation and nonce cookies a login sets,
+`__Host-spa-corr.*` and `__Host-spa-nonce.*`, lasting minutes. A callback or a later login can delete them sooner. See ADR-0007.
 _Avoid_: "OIDC cookies", "auth cookies".
 
 **Stage** — one entry point in the middleware table of `contracts/pipeline.md`, in the position that
