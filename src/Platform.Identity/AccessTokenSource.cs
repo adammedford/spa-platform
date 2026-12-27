@@ -35,7 +35,8 @@ namespace Platform.Identity;
 /// <see cref="AccessTokenResult.ProviderUnavailable"/>, which the proxy answers 503
 /// <c>idp_unavailable</c> (contracts/http-contract.md -> Errors, change request 4.2).</item>
 /// <item>Before a refusal ends the session, the record is read again, and if it now holds a different
-/// refresh token, another writer refreshed in between and its access token is used (T-B8).</item>
+/// refresh token, another writer refreshed in between: its access token is used when it is not due
+/// (T-B8), and otherwise the call answers as a superseded write does, the session kept (#1972).</item>
 /// <item>The request's cancellation token reaches nothing here. A browser that disconnects mid-refresh
 /// would otherwise strand the rotated refresh token at the provider (T-B15, T-B16). The refresh has a
 /// deadline of its own instead (T-D9), with the caveat T-D10 records: a refresh given up on may still
@@ -355,15 +356,15 @@ internal sealed partial class AccessTokenSource(
         }
 
         // Refused. Another writer may have refreshed the set in between, so it rotated the refresh token
-        // this call presented: then the record holds its successor, and its access token is good.
+        // this call presented: then the record holds a live grant the refusal says nothing about, and the
+        // set is kept. Its access token is the answer only when it is not due (T-B8, #1972); with a due one
+        // or none, callers queued on the gate read the record and refresh with the rotated token.
         SessionRecord? reread = await turn.RereadAsync();
         if (reread is not null
-            && Deserialize(reread).Properties is var current
-            && refresh.Set.Token(current, TokenSet.RefreshTokenName) is { } newer
-            && !string.Equals(newer, refreshToken, StringComparison.Ordinal)
-            && refresh.Set.Token(current, TokenSet.AccessTokenName) is { } newerAccess)
+            && refresh.Set.Token(Deserialize(reread).Properties, TokenSet.RefreshTokenName) is { } newer
+            && !string.Equals(newer, refreshToken, StringComparison.Ordinal))
         {
-            return Finished(turn, new AccessTokenResult.Token(newerAccess), new RefreshOutcome.Refreshed());
+            return Finished(turn, Superseded(refresh, reread), new RefreshOutcome.Refreshed());
         }
 
         if (refresh.Set.Fragment is { } fragment)
@@ -596,7 +597,10 @@ internal sealed partial class AccessTokenSource(
         }
     }
 
-    /// <summary>The answer of a superseded refresh: the winner's set's token when it is fresh.</summary>
+    /// <summary>
+    /// The answer of a refresh that another writer's refresh superseded, found by a lost replace or by the
+    /// re-read after a refusal (#1972): the winner's set's token when it is fresh.
+    /// </summary>
     private AccessTokenResult Superseded(Refresh refresh, SessionRecord winner)
     {
         if (FreshAccess(winner, refresh.Set) is { } fresh)
@@ -609,7 +613,7 @@ internal sealed partial class AccessTokenSource(
             return new AccessTokenResult.FragmentLoginRequired();
         }
 
-        // The winner is a live session with no token to hand back. ProviderUnavailable is the one outcome
+        // The winner is a live session with no fresh token to hand back. ProviderUnavailable is the one outcome
         // that keeps a session without a token (change request 4.2), and the next call, finding no fresh
         // access token, tries a refresh with the winner's refresh token.
         LostToRecordWithoutToken(logger, refresh.App.AppId, SessionRef.Of(refresh.Key));
@@ -816,7 +820,7 @@ internal sealed partial class AccessTokenSource(
     private static partial void Ended(ILogger logger, string appId, string sessionRef);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Another writer replaced the session for app {AppId}, session {SessionRef} during the refresh and left no access token in it. The session is kept.")]
+        Message = "Another writer replaced the session for app {AppId}, session {SessionRef} during the refresh and left no fresh access token in it. The session is kept.")]
     private static partial void LostToRecordWithoutToken(ILogger logger, string appId, string sessionRef);
 
     [LoggerMessage(Level = LogLevel.Information,

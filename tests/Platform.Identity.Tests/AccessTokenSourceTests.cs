@@ -278,6 +278,101 @@ public sealed class AccessTokenSourceTests
         Assert.Equal(other.RefreshTokenIssued, await StoredTokenAsync(gateway, "refresh_token", key));
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(30)]
+    public async Task A_refusal_whose_successor_is_already_due_fails_the_call_and_keeps_the_session_for_the_next(int expiresInSeconds)
+    {
+        // T-B8's stale half (#1972): the other writer's access token is expired, or inside plan row 3.8's
+        // one-minute margin, by the time the refusal re-reads the record. It is not forwarded, and the
+        // session is not ended: the call fails with ProviderUnavailable, as a superseded write does, the
+        // record stays as the other writer left it, and the next call refreshes with the rotated token.
+        // Mutation: answer the successor's access token whatever its expiry; both rows answer 200 with it,
+        // and this fails (2 tests red). Mutation: compare the successor's expiry with now alone; the
+        // 30-second row fails (1 test red).
+        CapturedLog logs = new();
+        HeldClock hold = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [App1], services => services.AddSingleton(logs.Provider), idpClock: hold);
+        Dictionary<string, string> jar = await LoginDueAsync(gateway, App1);
+        (string key, _) = await gateway.Sessions.SingleAsync();
+        gateway.Idp.Faults.RefreshRotationGrace = TimeSpan.Zero;
+        SessionRecord? winner = null;
+
+        IdentityGateway.Answer answer = await WhileTheProviderHoldsTheRefreshAsync(gateway, hold, jar, async () =>
+        {
+            await RefreshElsewhereAsync(gateway, App1, key, TimeSpan.FromSeconds(expiresInSeconds));
+            winner = await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken);
+        });
+
+        Assert.Equal(["ok", "invalid_grant"], gateway.Idp.RefreshGrants.Select(g => g.Outcome));
+        Assert.Equal((503, "idp_unavailable"), (answer.Status, answer.Body));
+        Assert.Empty(answer.Cookies);
+        Assert.Equal(winner, await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
+        CapturedLine warning = Assert.Single(logs.Named<AccessTokenSource>("LostToRecordWithoutToken"));
+        Assert.Equal(SessionRef.Of(key), warning.Field("SessionRef"));
+
+        IdentityGateway.Answer next = await gateway.SendAsync(App1, IdentityGateway.TokenPath, jar);
+
+        TokenGrant recovery = gateway.Idp.RefreshGrants[^1];
+        Assert.Equal(("ok", gateway.Idp.RefreshGrants[0].RefreshTokenIssued), (recovery.Outcome, recovery.RefreshTokenUsed));
+        Assert.Equal((200, recovery.AccessToken), (next.Status, next.Body));
+    }
+
+    [Fact]
+    public async Task A_refusal_after_another_writer_rotated_the_grant_and_left_no_access_token_keeps_the_session()
+    {
+        // #1972: the rotated refresh token alone says another writer won, so the refusal of the token it
+        // replaced ends nothing, and the call answers as the contract's idp_unavailable row says for a
+        // record left with no access token. Mutation: require an access token before calling the record a
+        // successor's; the session is removed with a live grant in it, and this fails (1 test red).
+        HeldClock hold = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync([App1], idpClock: hold);
+        Dictionary<string, string> jar = await LoginDueAsync(gateway, App1);
+        (string key, _) = await gateway.Sessions.SingleAsync();
+        gateway.Idp.Faults.RefreshRotationGrace = TimeSpan.Zero;
+        SessionRecord? winner = null;
+
+        IdentityGateway.Answer answer = await WhileTheProviderHoldsTheRefreshAsync(gateway, hold, jar, async () =>
+        {
+            await RefreshElsewhereAsync(gateway, App1, key);
+            winner = await RemoveTokenElsewhereAsync(gateway, key, "access_token");
+        });
+
+        Assert.Equal(["ok", "invalid_grant"], gateway.Idp.RefreshGrants.Select(g => g.Outcome));
+        Assert.Equal((503, "idp_unavailable"), (answer.Status, answer.Body));
+        Assert.Equal(winner, await gateway.Sessions.GetAsync(key, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_caller_queued_behind_a_refusal_with_a_due_successor_refreshes_with_the_rotated_token()
+    {
+        // #1972 with T-D6: the refused call leaves a live session whose grant another writer rotated, so a
+        // call queued on the gate reads that record and refreshes it, rather than inheriting the first
+        // call's failure or its end. Mutation: finish the turn as Unavailable; the queued call answers 503
+        // without asking the provider, and this fails (1 test red).
+        HeldClock hold = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync([App1], idpClock: hold);
+        Dictionary<string, string> jar = await LoginDueAsync(gateway, App1);
+        (string key, _) = await gateway.Sessions.SingleAsync();
+        gateway.Idp.Faults.RefreshRotationGrace = TimeSpan.Zero;
+        Task<IdentityGateway.Answer>? queued = null;
+
+        IdentityGateway.Answer refused = await WhileTheProviderHoldsTheRefreshAsync(gateway, hold, jar, async () =>
+        {
+            await RefreshElsewhereAsync(gateway, App1, key, TimeSpan.FromSeconds(-1));
+            queued = Task.Run(() => gateway.SendAsync(App1, IdentityGateway.TokenPath, jar), TestContext.Current.CancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+            Assert.False(queued.IsCompleted);
+        });
+        IdentityGateway.Answer answer = await queued!.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal((503, "idp_unavailable"), (refused.Status, refused.Body));
+        Assert.Equal(["ok", "invalid_grant", "ok"], gateway.Idp.RefreshGrants.Select(g => g.Outcome));
+        Assert.Equal(gateway.Idp.RefreshGrants[0].RefreshTokenIssued, gateway.Idp.RefreshGrants[2].RefreshTokenUsed);
+        Assert.Equal((200, gateway.Idp.RefreshGrants[2].AccessToken), (answer.Status, answer.Body));
+    }
+
     [Fact]
     public async Task A_successful_refresh_that_loses_the_session_version_race_uses_the_stored_winner()
     {
@@ -601,9 +696,10 @@ public sealed class AccessTokenSourceTests
 
     /// <summary>
     /// Refreshes the session at the provider and writes the result into its record, as another gateway
-    /// task sharing the session store would: same client, same secret, the form body.
+    /// task sharing the session store would: same client, same secret, the form body. The access token is
+    /// recorded to expire <paramref name="expiresIn"/> from now, or when the provider said if null.
     /// </summary>
-    private static async Task RefreshElsewhereAsync(IdentityGateway gateway, AppDefinition app, string key)
+    private static async Task RefreshElsewhereAsync(IdentityGateway gateway, AppDefinition app, string key, TimeSpan? expiresIn = null)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         SessionRecord record = Assert.IsType<SessionRecord>(await gateway.Sessions.GetAsync(key, ct));
@@ -624,8 +720,9 @@ public sealed class AccessTokenSourceTests
         ticket.Properties.UpdateTokenValue("access_token", body.RootElement.GetProperty("access_token").GetString()!);
         ticket.Properties.UpdateTokenValue("refresh_token", body.RootElement.GetProperty("refresh_token").GetString()!);
         // The expiry the other task's library would have written beside the token (T-B10).
-        ticket.Properties.UpdateTokenValue("expires_at", DateTimeOffset.UtcNow
-            .AddSeconds(body.RootElement.GetProperty("expires_in").GetInt32()).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        TimeSpan lifetime = expiresIn ?? TimeSpan.FromSeconds(body.RootElement.GetProperty("expires_in").GetInt32());
+        ticket.Properties.UpdateTokenValue("expires_at",
+            (DateTimeOffset.UtcNow + lifetime).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         Assert.True(await gateway.Sessions.ReplaceAsync(
             key, record with { Version = record.Version + 1, Ticket = TicketSerializer.Default.Serialize(ticket) }, record.Version, ct));
     }
