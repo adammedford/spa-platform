@@ -3253,11 +3253,12 @@ run "under_multi_task_no_private_subnet_is_a_trusted_network" {
 # Turning the switch on updates the service in place, and Terraform orders that update only after what
 # the service refers to or depends on. It refers to the private subnets and not to their way out, so
 # the wait is the service's own depends_on (#1992). A plan shows no dependency, so it is read from the
-# source: comments are stripped, and the list is taken from the gateway service's block alone.
+# source: comments in all three of Terraform's forms are stripped, and the list is taken from the
+# gateway service's block alone.
 # Containment, not equality: the service may wait for more.
 #
-# Mutations that turn this run red: any one of the five taken out of the list, or commented out in it;
-# the list moved to aws_ecs_service.bastion.
+# Mutations that turn this run red: any one of the five taken out of the list; one commented out in it
+# with #, // or /* */; the list moved to aws_ecs_service.bastion.
 run "the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_roles_policies" {
   command = plan
 
@@ -3272,7 +3273,7 @@ run "the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_role
       ],
       flatten([
         for block in regexall("(?ms)^resource\\s+\"aws_ecs_service\"\\s+\"gateway\"\\s*\\{.*?^\\}", file("${path.module}/ecs.tf")) : [
-          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?m)#.*$/", "")) :
+          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?s:/\\*.*?\\*/)|(?m:(?:#|//).*$)/", "")) :
           regexall("[a-z0-9_]+\\.[a-z0-9_]+", list[0])
         ]
       ])

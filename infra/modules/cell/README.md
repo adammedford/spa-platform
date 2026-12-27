@@ -141,12 +141,15 @@ Under `multi_task = true` (#347, #332 D6):
   place, the service moves last: it depends on the private routes, their table
   associations, the gateway endpoints and both roles' policies, so the new tasks
   start in subnets that already have a way out. Turned off in place, the order is
-  wrong, and no dependency can correct it: Terraform destroys what the new
-  configuration drops before it updates what depended on it, so it removes the
-  private routes and subnets while the tasks still run in them. The tasks lose their
-  way out, and AWS does not delete a subnet that still holds a task's network
-  interface. So a cell leaves this shape only through teardown: run
-  `tools/scripts/teardown.sh`, then apply with `multi_task = false`.
+  wrong, and `depends_on` cannot correct it: these resources do not set
+  `create_before_destroy`, so Terraform destroys what the new configuration drops
+  before it updates what depended on it, and removes the private routes and subnets
+  while the tasks still run in them. The tasks lose their way out, and AWS does not
+  delete a subnet that still holds a network interface, as each task's does
+  ([AWS](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-deleting.html)).
+  So a cell leaves this shape only through teardown, which also deletes every
+  release, registry version and session (`docs/runbooks/teardown.md`): run
+  `tools/scripts/teardown.sh --yes`, then apply with `multi_task = false`.
 
 Every rule and group description keeps to the characters EC2 accepts, which exclude
 the apostrophe. EC2 refuses any other at apply, where no plan reaches.
