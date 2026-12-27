@@ -1059,6 +1059,16 @@ class ReviewRecordRefusalTests(LandTestCase):
         self.assertNotCleared(case, result, f"no review record names {HEAD}",
                               "posted by a-stranger, whose author_association is NONE")
 
+    def test_a_near_miss_from_outside_the_repository_is_named_without_its_text(self):
+        # What the reader prints lands in the session that runs land.sh.
+        entry = record_comment(HEAD, "merge", association="NONE", login="a-stranger")
+        entry["body"] = f"Reviewed {HEAD[:7]} by CANARY"
+        case = Case(self, comments=[entry])
+        result = case.run(PR, *case.with_body, "--subject", "Merge task 9.9: x")
+        self.assertNotCleared(case, result, "posted by a-stranger, whose author_association is NONE",
+                              RECORD_URL)
+        self.assertNotIn("CANARY", result.stdout + result.stderr)
+
     def test_a_record_in_a_commented_review_clears_as_a_comment_does(self):
         review = {"html_url": f"https://github.com/adammedford/spa-platform/pull/{PR}#pullrequestreview-7",
                   "body": f"Reviewed {HEAD} against {BASE_SHA}: merge", "state": "COMMENTED",

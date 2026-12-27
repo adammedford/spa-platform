@@ -43,7 +43,8 @@ alone, as it always did.
 on a line of its own, in a pull request comment or in the body of a review whose state is
 `COMMENTED`. Whitespace around the line is ignored, because Markdown renders it the same and nobody
 can see it; anything else -- backticks, an abbreviated sha, another verdict word -- makes the line
-not a record, and the refusal names it so the reviewer can post it again in the form.
+not a record, and the refusal quotes it, when an account the repository has let in posted it, so
+the reviewer can post it again in the form.
 
 **The latest record naming the head decides.** Comments are ordered by `created_at` and reviews by
 `submitted_at`. A record of another head is not read for this one: a review covers exactly the head
@@ -65,7 +66,9 @@ them holds.
   agent session (Q7, Q8). GitHub's `author_association` on each comment and review says which: its
   owner (`OWNER`), a member of the organisation that owns it (`MEMBER`) and a collaborator invited
   to it (`COLLABORATOR`) are read; every other value, `CONTRIBUTOR` and `NONE` among them, neither
-  clears nor holds.
+  clears nor holds. A refusal names such a comment or review once, by its author's login and
+  association and its URL, and prints none of its text, whether its line is in the form or close
+  to it (#1999).
 
 On this repository the only such account is its owner's, which every agent session and the human
 share, so the reader cannot tell which of them wrote a record. It is a sequencing guard against
@@ -104,7 +107,7 @@ UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 RECORD = re.compile(r"Reviewed (?P<head>[0-9a-f]{40}) against (?P<base>[0-9a-f]{40}): "
                     r"(?P<verdict>merge|hold)")
 # A line a reviewer probably meant as a record: the word, then something sha-shaped. Read only to
-# say why it did not count, never to clear anything.
+# say why it did not count, never to clear anything, and quoted only from an account let in.
 NEAR_MISS = re.compile(r"\breviewed\b.*\b[0-9a-fA-F]{7,}\b", re.IGNORECASE)
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The author_association values of an account the repository has let in. Both REST listings carry
@@ -179,18 +182,23 @@ def read_entry(entry: dict, at_field: str, name: str, not_read: list[str]) -> li
     for line in body.splitlines():
         line = line.strip()
         match = RECORD.fullmatch(line)
-        if match is None:
-            if NEAR_MISS.search(line):
-                not_read.append(f"not in the record's form, so not read: "
-                                f"{entry.get('html_url', name)}: {line}")
+        if match is None and not NEAR_MISS.search(line):
             continue
+        # The author before the line: an outsider's comment is named by its author and URL, once
+        # and with none of its text, because this output goes into the session that runs land.sh
+        # (#1999). land.sh likewise names an outsider's questions comment by login and URL (#1078).
         association = entry.get("author_association")
         if not isinstance(association, str) or not association:
-            raise Unreadable(f"a record in {name} has no author_association")
+            raise Unreadable(f"a record, or a line close to one, in {name} has no "
+                             "author_association")
         if association not in REPOSITORY_ACCOUNTS:
             login = (entry.get("user") or {}).get("login", "an unknown account")
             not_read.append(f"posted by {login}, whose author_association is {association}, "
                             f"from outside the repository, so not read: "
+                            f"{entry.get('html_url', name)}")
+            break
+        if match is None:
+            not_read.append(f"not in the record's form, so not read: "
                             f"{entry.get('html_url', name)}: {line}")
             continue
         url = entry.get("html_url")
