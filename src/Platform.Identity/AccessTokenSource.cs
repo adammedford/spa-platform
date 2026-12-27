@@ -3,9 +3,11 @@ using Duende.AccessTokenManagement;
 using Duende.AccessTokenManagement.OpenIdConnect;
 using Duende.IdentityModel;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Platform.Abstractions;
 
 namespace Platform.Identity;
@@ -33,7 +35,10 @@ namespace Platform.Identity;
 /// unreachable provider the same way, as a failed result (T-A8, T-A9, T-A15). A refusal ends the
 /// session; anything else leaves it and fails the call with
 /// <see cref="AccessTokenResult.ProviderUnavailable"/>, which the proxy answers 503
-/// <c>idp_unavailable</c> (contracts/http-contract.md -> Errors, change request 4.2).</item>
+/// <c>idp_unavailable</c> (contracts/http-contract.md -> Errors, change request 4.2). A discovery document
+/// that cannot be read is such an outage, and is read here before the library needs it, because the
+/// library reports that one failure as an exception and not as a failed result (#1974,
+/// <see cref="ProviderDiscovery.ReadAsync(OpenIdConnectOptions, CancellationToken)"/>).</item>
 /// <item>Before a refusal ends the session, the record is read again, and if it now holds a different
 /// refresh token, another writer refreshed in between: its access token is used when it is not due
 /// (T-B8), and otherwise the call answers as a superseded write does, the session kept (#1972).</item>
@@ -78,6 +83,7 @@ internal sealed partial class AccessTokenSource(
     AppSessions sessions,
     ProfileTokenEndpoints endpoints,
     CredentialStyles styles,
+    IOptionsMonitor<OpenIdConnectOptions> schemes,
     AccessTokenSourceOptions options,
     TimeProvider clock,
     ILogger<AccessTokenSource> logger,
@@ -483,6 +489,10 @@ internal sealed partial class AccessTokenSource(
     /// credential style, under a deadline tied to no request. A fragment's scheme carries the fragment's
     /// client and the shell's issuer (OidcOptionsSetup), so its refresh authenticates as the fragment's
     /// client. Returns the new tokens, or the failure as a fixed category.
+    ///
+    /// The discovery read the call needs is made first, under the same deadline, which is all the lease
+    /// budget holds for the provider (#332 D2). Only that read's failure is <c>discovery_unreadable</c>: an
+    /// exception of the library's own still leaves as it is (#1974).
     /// </summary>
     private async Task<(UserToken? Token, string? Error)> CallProviderAsync(Refresh refresh, string refreshToken)
     {
@@ -493,6 +503,11 @@ internal sealed partial class AccessTokenSource(
         };
 
         using CancellationTokenSource deadline = new(options.ProviderDeadline);
+        if (!await ProviderDiscovery.ReadAsync(schemes.Get(refresh.Set.ChallengeScheme(refresh.App)), deadline.Token))
+        {
+            return (null, "discovery_unreadable");
+        }
+
         try
         {
             TokenResult<UserToken> result = await endpoints.For(styles.Of(refresh.App)).RefreshAccessTokenAsync(
