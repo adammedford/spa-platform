@@ -332,7 +332,9 @@ class Case:
             directory.mkdir()
         self.gitconfig.write_bytes(b"")
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             runner.link_tool(self.bin / tool, os.path.realpath(found))
         runner.link_tool(self.bin / "python3", PYTHON)
