@@ -127,10 +127,20 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
 
 ### GAP-33. A removed or rotated fragment's tokens are not revoked
 
-- **Missing.** Logout revokes each token set through its own current client. A set no current
-  credential can revoke is dropped unrevoked and logged: a removed fragment's, a rotated client's
-  (outcomes `no_scheme` and `client_changed`, `contracts/telemetry.md`), a superseded successor's,
-  and a set a callback could not deliver (`contracts/http-contract.md` → "Logout").
+- **Missing.** Logout revokes each token set through its own current client, and a refresh or a
+  fragment callback that finds the session gone revokes the grant it obtained
+  (`contracts/http-contract.md` → "Sign-in" and "Logout"). Among what stays unrevoked are two
+  kinds, and one short residual:
+  - **No current credential can revoke it.** A removed fragment's set and a rotated client's are
+    dropped and logged (outcomes `no_scheme` and `client_changed`, `contracts/telemetry.md`).
+  - **Spared as a precaution,** while a live session or another user's grant may stand: a refresh
+    whose write ends `superseded` or `exhausted`, a fragment callback whose merge ends `exhausted`,
+    and a fragment callback whose tokens were issued for another `sub` than the session's. A provider
+    may keep one grant per user and client, so revoking these could end a live one.
+  - **A callback from before the upgrade.** A fragment callback that finds the session gone, but
+    whose continuation an earlier build minted, before #1763, carries no `sub` to compare and revokes
+    nothing. Such a continuation lives at most `ChainLifetime`, five minutes, so this can happen only
+    during the rolling deploy that ships #1763 (#1605, decided 2026-12-14).
 - **Risk.** Each such token lives at the provider until it expires: 780 minutes for a refresh token
   on poc (`infra/envs/poc/apps/main.tf`, the longest session plus an hour). A token copied before
   the change stays usable that long.
