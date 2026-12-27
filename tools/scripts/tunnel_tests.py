@@ -55,7 +55,8 @@ cannot show.
 back to another. --keepalive's requests are the curl double's recorded calls, made while the aws
 double holds start-session open for the world's start_session_seconds; that none is left running
 once the session ends is read from the process table, by the case's directory, which every process
-the script's copy forks names.
+the script's copy forks names. A request under way when the session ends is not one made after it
+(#2016): the requests are counted once no process of the case is left.
 
 **A universal held on every run:** nothing either script prints names the account id. Task ARNs
 carry it, and the output of a sitting is posted to a public repository (#122's rule).
@@ -383,13 +384,29 @@ def plugin_double(argv: list[str], case: pathlib.Path) -> int:
     return 97
 
 
+def wait_for_release(case: pathlib.Path):
+    """Holds a request until the case writes curl-released, which it does once it has counted the
+    requests recorded at the script's exit (#2016). Bounded, so that a case that never writes it cannot
+    leave this process running."""
+    import time
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not (case / "curl-released").exists():
+        time.sleep(0.05)
+
+
 def curl_double(argv: list[str], case: pathlib.Path) -> int:
     """curl, answering from the case's curl.json: the exit status, and on success the --write-out
-    fields. The exit codes are curl's own: https://curl.se/docs/manpage.html#EXIT"""
+    fields. The call that held_call numbers, from 1, is recorded only once the case releases it. The
+    exit codes are curl's own: https://curl.se/docs/manpage.html#EXIT"""
     world = json.loads((case / "curl.json").read_text())
     record = {"argv": argv, "env": {name: os.environ.get(name) for name in
                                     ("CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_HOME")}}
-    with open(case / "curl-calls.jsonl", "a") as log:
+    calls = case / "curl-calls.jsonl"
+    if "held_call" in world:
+        made = len(calls.read_text().splitlines()) if calls.exists() else 0
+        if made + 1 == world["held_call"]:
+            wait_for_release(case)
+    with open(calls, "a") as log:
         log.write(json.dumps(record) + "\n")
     messages = {6: "Could not resolve host", 7: "Failed to connect", 28: "Operation timed out",
                 35: "SSL connect error", 52: "Empty reply from server", 56: "Recv failure: Connection reset by peer",
@@ -826,6 +843,25 @@ class TunnelKeepsAnIdleSessionOpen(CompanionTestCase):
                                  check=True).stdout
         return [line.strip() for line in listing.splitlines() if str(case.dir) in line]
 
+    def assertNoneAfterTheSession(self, case: Case, at_exit: int):
+        """The keepalive loop ended with the session. at_exit is how many requests were recorded when the
+        script exited. One more may be recorded after it, the one then under way (#2016), so the count
+        that must hold still is taken once no process of the case is left."""
+        import time
+        # The loop looks for the session once a second. The rest is room for a slow machine.
+        bound = 10
+        deadline = time.monotonic() + bound
+        while (left := self.leftovers(case)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if left:
+            self.fail(f"still running {bound} seconds after the session ended: {'; '.join(left)}")
+        made = len(case.curl_calls())
+        # The loop makes one request at a time, so a second one began after the session's end.
+        self.assertLessEqual(made - at_exit, 1, "more than the one request under way was made after the session ended")
+        # More than two of the case's intervals of one second.
+        time.sleep(2.5)
+        self.assertEqual(made, len(case.curl_calls()), "a request was made after the session ended")
+
     def end_leftovers(self, case: Case):
         # Only matters when a mutation leaves a loop running: it must not outlive the test run.
         import signal
@@ -882,13 +918,21 @@ class TunnelKeepsAnIdleSessionOpen(CompanionTestCase):
         case = self.lasting_case(2.5)
         result = case.run(TUNNEL, "--local-port", str(free_port()), "--keepalive", "1")
         self.assertEqual(0, result.status, result.output)
-        made = len(case.curl_calls())
-        self.assertGreaterEqual(made, 1, result.output)
-        # The loop looks for the session once a second, so give it two and a half.
-        import time
-        time.sleep(2.5)
-        self.assertEqual([], self.leftovers(case), "a keepalive is still running after the session ended")
-        self.assertEqual(made, len(case.curl_calls()), "a request was made after the session ended")
+        at_exit = len(case.curl_calls())
+        self.assertGreaterEqual(at_exit, 1, result.output)
+        self.assertNoneAfterTheSession(case, at_exit)
+
+    def test_a_request_under_way_when_the_session_ends_is_not_one_made_after_it(self):
+        # #2016: the second request starts while the session lasts and is recorded after the script's exit.
+        case = self.lasting_case(3.5)
+        case.curl({"status": 0, "http_code": 200, "remote_ip": "127.0.0.1", "ssl_verify_result": 0, "held_call": 2})
+        result = case.run(TUNNEL, "--local-port", str(free_port()), "--keepalive", "1")
+        self.assertEqual(0, result.status, result.output)
+        at_exit = len(case.curl_calls())
+        self.assertEqual(1, at_exit, "the second request was not held past the script's exit")
+        (case.dir / "curl-released").touch()
+        self.assertNoneAfterTheSession(case, at_exit)
+        self.assertEqual(2, len(case.curl_calls()), "no request was under way when the session ended")
 
     def test_ctrl_c_leaves_none_running(self):
         # Ctrl-C goes to the whole foreground group, the loop among it. Killed by it or ignoring it,
