@@ -170,6 +170,12 @@ public static class RegistryValidator
             findings.Error(RegistryRules.PortOutOfRange, $"{at}/host", $"Host '{host}' names a port above 65535.");
         }
 
+        if (HostPolicy.IsPunycode(host))
+        {
+            findings.Error(RegistryRules.PunycodeHost, $"{at}/host",
+                $"Host '{host}' contains 'xn--'. The proxy cannot route a punycode host, and internationalised hosts are not supported.");
+        }
+
         string issuer = entry["oauth"]!["issuer"]!.GetValue<string>();
         if (!policy.Issuers.ContainsKey(issuer))
         {

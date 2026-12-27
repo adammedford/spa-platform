@@ -140,6 +140,23 @@ public sealed class RegistrySourceTests
     }
 
     [Fact]
+    public async Task A_document_with_a_punycode_host_changes_nothing()
+    {
+        RegistrySnapshot live = await GoLive(Examples.Registry());
+        CountSwaps();
+
+        // The only thing wrong with the document: app1's secrets are readable, and its revision rises.
+        await Replace(Examples.RegistryEntry(e => e["host"] = "xn--bcher-kva.spa-poc.test:8443").WithRevision(43));
+
+        Assert.Equal(RefreshOutcome.Rejected, await source.RefreshAsync(Ct));
+
+        Assert.Same(live, registry.Current);
+        Assert.Equal(0, swaps);
+        Assert.Contains(logs.Lines, line => line.Text.Contains(RegistryRules.PunycodeHost, StringComparison.Ordinal)
+            && line.Text.Contains("/apps/0/host", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_document_whose_revision_does_not_rise_changes_nothing()
     {
         RegistrySnapshot live = await GoLive(Examples.Registry());
