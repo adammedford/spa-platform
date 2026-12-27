@@ -39,7 +39,7 @@ public sealed class ConvergenceTests
         // Mutation that turns it red: a wait that ends on the first answer at the revision (dropping
         // --instances here) returns 0 after host-a's first read.
         Assert.Equal(1, timedOut);
-        Assert.Contains("instance host-b last answered revision 1", shortError.ToString(), StringComparison.Ordinal);
+        Assert.True(WaitOutput.NamesLagging(shortError.ToString(), "host-b", 1), $"the wait did not name host-b at revision 1: {shortError}");
         Assert.DoesNotContain("instance host-a", shortError.ToString(), StringComparison.Ordinal);
         Assert.True(shortHttp.Sent >= 2, $"the wait read /readyz {shortHttp.Sent} time(s), so it never sampled both hosts.");
 
@@ -60,7 +60,7 @@ public sealed class ConvergenceTests
         int ready = await wait.WaitAsync(TimeSpan.FromSeconds(30), Ct);
 
         Assert.Equal(0, ready);
-        Assert.Contains("instance host-a at revision 2, instance host-b at revision 2", output.ToString(), StringComparison.Ordinal);
+        Assert.True(WaitOutput.NamesAt(output.ToString(), 2, "host-a", "host-b"), $"the wait did not name both hosts at revision 2: {output}");
     }
 
     /// <summary>
