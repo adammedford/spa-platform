@@ -250,6 +250,120 @@ public sealed class WaitAndRollbackTests : IDisposable
         Assert.Equal("r1", ReleaseOf(live));
     }
 
+    /// <summary>
+    /// Revision 2 is the bad one and another write lands revision 3 while a plain rollback runs (#1982).
+    /// A second plain rollback would restore revision 2, so the refusal names revision 1, and the
+    /// command it gives restores it. The other write lands before spactl's write, and in the second row
+    /// before its version listing, where the version after the newest is the bad one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rollback_refused_because_the_registry_moved_gives_the_command_that_restores_the_same_revision(bool beforeTheListing)
+    {
+        await ThreeReleasesTwoRevisions();
+        spactl.StoreOverride = await AnotherWrite(beforeTheListing);
+
+        Assert.Equal(1, await spactl.Run("registry", "rollback"));
+
+        const string command = "registry rollback --to-revision 1";
+        string error = spactl.Error.ToString();
+        Assert.Contains($"run spactl {command} with", error, StringComparison.Ordinal);
+        Assert.Contains("restoring revision 1", error, StringComparison.Ordinal);
+        Assert.Contains("another revision has landed", error, StringComparison.Ordinal);
+        Assert.Contains("nothing was written", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("run the command again", error, StringComparison.Ordinal);
+        Assert.Equal(3, spactl.Store.VersionCount(Harness.RegistryKey));
+        Assert.Equal("r3", ReleaseOf(await Live()));
+
+        spactl.StoreOverride = null;
+        Assert.Equal(0, await spactl.Run(command.Split(' ')));
+
+        JsonObject live = await Live();
+        Assert.Equal(4, RevisionOf(live));
+        Assert.Equal("r1", ReleaseOf(live));
+    }
+
+    /// <summary>
+    /// A version written by hand can carry no revision, and no <c>--to-revision</c> names it. The refusal
+    /// says so and still does not send the operator back to the plain command (#1982).
+    /// </summary>
+    [Fact]
+    public async Task Rollback_refused_while_restoring_a_version_with_no_revision_gives_no_command()
+    {
+        await Release("r1");
+        await Release("r2");
+        await Release("r3");
+        await spactl.Store.SeedAsync(Harness.RegistryKey, "{\"schemaVersion\":1,\"apps\":[]}");
+        JsonObject live = Harness.ExampleJson("registry.example.json");
+        live["revision"] = 2;
+        live["apps"] = new JsonArray();
+        await using (MemoryStream body = new(System.Text.Encoding.UTF8.GetBytes(live.ToJsonString())))
+        {
+            string? etag = (await spactl.Store.GetAsync(Harness.RegistryKey, null, TestContext.Current.CancellationToken))?.ETag;
+            Assert.True(await spactl.Store.PutAsync(Harness.RegistryKey, body, etag, TestContext.Current.CancellationToken));
+        }
+
+        live["revision"] = 3;
+        spactl.StoreOverride = new RacingStore(spactl.Store, Harness.RegistryKey, live.ToJsonString());
+
+        Assert.Equal(1, await spactl.Run("registry", "rollback"));
+
+        string error = spactl.Error.ToString();
+        Assert.Contains("carries no revision", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("run ", error, StringComparison.Ordinal);
+        Assert.Equal(3, spactl.Store.VersionCount(Harness.RegistryKey));
+    }
+
+    /// <summary>Run again, a rollback that named its revision restores the same one, so it keeps the shared message (#1982).</summary>
+    [Fact]
+    public async Task Rollback_to_a_named_revision_refused_because_the_registry_moved_says_to_run_it_again()
+    {
+        await ThreeReleasesTwoRevisions();
+        spactl.StoreOverride = await AnotherWrite(beforeTheListing: false);
+
+        Assert.Equal(1, await spactl.Run("registry", "rollback", "--to-revision", "1"));
+
+        Assert.EndsWith(SharedRefusal, spactl.Error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(3, spactl.Store.VersionCount(Harness.RegistryKey));
+    }
+
+    /// <summary>The refusal every other registry write gives, whole, so a change to it shows here (#1982).</summary>
+    [Fact]
+    public async Task Another_command_refused_because_the_registry_moved_says_to_run_it_again()
+    {
+        await ThreeReleasesTwoRevisions();
+        spactl.StoreOverride = await AnotherWrite(beforeTheListing: false);
+
+        Assert.Equal(1, await spactl.Run("release", "activate", "app1", "r1"));
+
+        Assert.EndsWith(SharedRefusal, spactl.Error.ToString(), StringComparison.Ordinal);
+        Assert.Equal(3, spactl.Store.VersionCount(Harness.RegistryKey));
+    }
+
+    private static readonly string SharedRefusal =
+        "The live registry changed after spactl read it, so nothing was written: run the command again " +
+        "to apply against the new live version." + Environment.NewLine;
+
+    /// <summary>r1, r2 and r3 published; revision 1 serves r1 and revision 2, the live one, r2.</summary>
+    private async Task ThreeReleasesTwoRevisions()
+    {
+        await Release("r1");
+        await Release("r2");
+        await Release("r3");
+        await spactl.Run("app", "add", Harness.Example("apps", "app1.json"), "--release", "r1");
+        await spactl.Run("release", "activate", "app1", "r2");
+    }
+
+    /// <summary>A store where another operator's revision 3, serving r3, lands during spactl's next command.</summary>
+    private async Task<RacingStore> AnotherWrite(bool beforeTheListing)
+    {
+        JsonObject competing = await Live();
+        competing["revision"] = 3;
+        competing["apps"]![0]!["release"] = "r3";
+        return new RacingStore(spactl.Store, Harness.RegistryKey, competing.ToJsonString(), beforeTheListing);
+    }
+
     [Fact]
     public async Task Rollback_with_a_misspelt_option_is_a_usage_error_and_writes_nothing()
     {

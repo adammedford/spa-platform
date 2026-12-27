@@ -102,10 +102,14 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     ///
     /// The earlier version is chosen by its place in the history, never by ETag: S3 ETags are content
     /// hashes, so a registry that went A, B, A holds two versions with one ETag. Without
-    /// <c>--to-revision</c> it is the version before the newest; with it, the newest earlier version
-    /// whose document carries that revision. A second rollback therefore returns to the first state,
-    /// because the version before a rollback is the one it rolled back from; <c>--to-revision</c> is
-    /// how to go further back.
+    /// <c>--to-revision</c> it is the version before the live one this command read; with it, the newest
+    /// version before that one whose document carries that revision. A second rollback therefore returns
+    /// to the first state, because the version before a rollback is the one it rolled back from;
+    /// <c>--to-revision</c> is how to go further back.
+    ///
+    /// A plain rollback refused because the registry moved must not be run again as typed: the version
+    /// before the live one is then the revision the operator was leaving (#1982). Its refusal gives the
+    /// command that names the revision it was restoring.
     /// </summary>
     public async Task<int> RegistryRollbackAsync(CancellationToken ct)
     {
@@ -124,10 +128,20 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         IRegistryHistory history = environment.History(Location());
         IReadOnlyList<string> versions = await history.ListVersionsAsync(RegistryKey, ct);
 
+        // The listing can already hold a write that landed after the read above, so the live version is
+        // found by its revision, not taken to be the newest: the one before the newest would then be
+        // the live version itself, and the refusal would name it as the one to restore (#1982).
         JsonObject? earlier = null;
-        foreach (string versionId in versions.Skip(1))
+        bool pastLive = false;
+        foreach (string versionId in versions)
         {
             JsonObject candidate = await ReadVersionAsync(history, versionId, ct);
+            if (!pastLive)
+            {
+                pastLive = RevisionOf(candidate) == live.Revision;
+                continue;
+            }
+
             if (toRevision is null || RevisionOf(candidate) == toRevision)
             {
                 earlier = candidate;
@@ -146,12 +160,22 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         earlier["revision"] = live.Revision!.Value + 1;
         KeepSchemaVersion(earlier, live.Document);
         WriteMode mode = Mode();
-        int result = await CheckAndWriteAsync(earlier.ToJsonString(Indented), live, policy, mode, ct);
+        int result = await CheckAndWriteAsync(
+            earlier.ToJsonString(Indented), live, policy, mode, ct, toRevision is null ? PlainRollbackMoved(restored) : RunAgain);
         await Out.WriteLineAsync(mode == WriteMode.DryRun
             ? $"The rollback would restore the content of revision {restored}."
             : $"Rolled back to the content of revision {restored}.");
         return result;
     }
+
+    /// <summary>What a plain rollback says when the registry moved under it (<see cref="RegistryRollbackAsync"/>).</summary>
+    private static string PlainRollbackMoved(long? restoring) =>
+        "The live registry changed after spactl read it: another revision has landed, so nothing was written. " +
+        (restoring is { } revision
+            ? $"This rollback was restoring revision {revision}; to restore it over the new live version, " +
+              $"run spactl registry rollback --to-revision {revision} with the same other options."
+            : "The version this rollback was restoring carries no revision, so --to-revision cannot name it, and a " +
+              "plain rollback would now restore a different version.");
 
     // ---- release --------------------------------------------------------------------------------
 
@@ -714,19 +738,28 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     }
 
     /// <summary>
+    /// The refusal of a write whose live version changed under it, for a command that means the same
+    /// when it is run again. A plain rollback does not (<see cref="PlainRollbackMoved"/>).
+    /// </summary>
+    private const string RunAgain =
+        "The live registry changed after spactl read it, so nothing was written: run the command again " +
+        "to apply against the new live version.";
+
+    /// <summary>
     /// Every check a registry document must pass before it is written, then, by <paramref name="mode"/>:
     /// the write, conditional on the live object's ETag, or create-only when there is no live object
     /// (<see cref="IObjectStore.PutAsync"/>); the change printed in its place (<see cref="WriteMode.DryRun"/>);
     /// or a line saying it is valid (<see cref="WriteMode.Check"/>). Throws when refused, with the same
     /// text in every mode, since every check's refusal comes before the mode is read; the one refusal
-    /// after it is the write's own, a live version that changed under the put, which only a write meets.
+    /// after it is the write's own, a live version that changed under the put, which only a write meets,
+    /// and which says <paramref name="moved"/>.
     ///
     /// The checks run on the proposed document, every shell and every fragment of it, not only the one
     /// a command changed, so a write never leaves a live entry the gateway cannot serve
     /// (contracts/s3-layout.md, "A fragment release is complete when its entry file exists"; the
     /// fragments spec, #961, "The import map").
     /// </summary>
-    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, WriteMode mode, CancellationToken ct)
+    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, WriteMode mode, CancellationToken ct, string moved = RunAgain)
     {
         RegistryValidation validation = Validate(document, policy, live.Revision);
         JsonObject proposed = JsonNode.Parse(document)!.AsObject();
@@ -816,9 +849,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
         if (!await objects.PutAsync(RegistryKey, new MemoryStream(Utf8.GetBytes(document), writable: false), live.ETag, ct))
         {
-            throw new RefusedException(
-                "The live registry changed after spactl read it, so nothing was written: run the command again " +
-                "to apply against the new live version.");
+            throw new RefusedException(moved);
         }
 
         applied = validation.Revision;
