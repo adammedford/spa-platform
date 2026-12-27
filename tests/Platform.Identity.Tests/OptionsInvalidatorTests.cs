@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Platform.Abstractions;
 using Platform.Testing;
@@ -361,11 +362,77 @@ public sealed class OptionsInvalidatorTests
         }
     }
 
+    [Fact]
+    public async Task An_instance_that_has_served_no_app_request_purges_a_removed_apps_sessions_and_logs_it()
+    {
+        // #1977: the session is another instance's, in a store that outlives both, and this instance has
+        // answered nothing but health checks, so no request has built an app's options.
+        CapturedLog log = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [App1, App2], services => services.AddSingleton(log.Provider));
+        string removed = await gateway.Sessions.CreateAsync(SessionOf(App1), Ct);
+        string kept = await gateway.Sessions.CreateAsync(SessionOf(App2), Ct);
+        await gateway.StartHostAsync();
+
+        await gateway.SwapAsync(App2);
+
+        Assert.Null(await gateway.Sessions.GetAsync(removed, Ct));
+        Assert.NotNull(await gateway.Sessions.GetAsync(kept, Ct));
+        CapturedLine purged = Assert.Single(log.Lines, l => l.EventId.Id == 3602);
+        Assert.Contains("the sessions of app app1 (removed)", purged.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_swap_made_as_another_hosted_service_starts_is_already_heard()
+    {
+        // #1977: the registry poller is a hosted service registered ahead of AddPlatformIdentity's
+        // (contracts/pipeline.md, Service registration), so its first swap can come before any hosted
+        // service registered after it has started.
+        SwapsAsItStarts poller = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [App1, App2], services => services.Insert(0, ServiceDescriptor.Singleton<IHostedService>(poller)));
+        string removed = await gateway.Sessions.CreateAsync(SessionOf(App1), Ct);
+        poller.Swap = () => gateway.SwapAsync(App2);
+
+        await gateway.StartHostAsync();
+
+        Assert.False(gateway.Snapshot.ByAppId.ContainsKey("app1"));
+        Assert.Null(await gateway.Sessions.GetAsync(removed, Ct));
+    }
+
+    [Fact]
+    public async Task An_apps_first_snapshot_after_start_up_purges_nothing()
+    {
+        // #1977: a new instance goes from no apps to every app at its first swap, over a store that holds
+        // the sessions of the instances before it. The 3601 line shows the swap was heard and judged.
+        CapturedLog log = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync(
+            [], services => services.AddSingleton(log.Provider));
+        string held = await gateway.Sessions.CreateAsync(SessionOf(App1), Ct);
+        await gateway.StartHostAsync();
+
+        await gateway.SwapAsync(App1);
+
+        Assert.NotNull(await gateway.Sessions.GetAsync(held, Ct));
+        CapturedLine line = Assert.Single(log.Lines, l => l.EventId.Id is 3601 or 3602 or 3603);
+        Assert.Equal(3601, line.EventId.Id);
+    }
+
     private static OpenIdConnectOptions Oidc(IdentityGateway gateway, AppDefinition app, RegistrySnapshot? pinnedTo = null)
     {
         gateway.Pin(app, pinnedTo);
         return gateway.Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(SchemeNames.Oidc(app.AppId));
     }
+
+    /// <summary>A live session of <paramref name="app"/>, as a login on another instance would have stored it.</summary>
+    private static SessionRecord SessionOf(AppDefinition app) => new(
+        app.AppId,
+        app.OAuth.ClientId,
+        Subject: "alice",
+        CreatedAt: DateTimeOffset.UtcNow,
+        ExpiresAt: DateTimeOffset.UtcNow.AddHours(1),
+        Version: 1,
+        Ticket: new byte[] { 1, 2, 3 });
 
     private static Dictionary<string, string> Jar(IdentityGateway.Answer callback) => new(StringComparer.Ordinal)
     {
@@ -377,6 +444,16 @@ public sealed class OptionsInvalidatorTests
         gateway.Pin(app);
         return gateway.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(SchemeNames.Cookie(app.AppId));
     }
+}
+
+/// <summary>Stands in for the registry poller at its earliest: a hosted service that swaps in its own start.</summary>
+internal sealed class SwapsAsItStarts : IHostedService
+{
+    public Func<Task> Swap { get; set; } = () => Task.CompletedTask;
+
+    public Task StartAsync(CancellationToken cancellationToken) => Swap();
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>A session store whose purge of one app throws, and which records every purge it was asked for.</summary>

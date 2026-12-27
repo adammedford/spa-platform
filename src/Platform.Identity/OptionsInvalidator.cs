@@ -32,9 +32,11 @@ namespace Platform.Identity;
 /// issuer's tokens (#1861). Here the purge is the only guard: a session record names no issuer.</item>
 /// </list>
 ///
-/// It subscribes when it is built and the options setups take it as a dependency, so it exists before
-/// the first options are built and therefore before there is anything to evict or purge. The session
-/// store is resolved only for a purge: a gateway that never purges never needs session settings.
+/// It subscribes when it is built, and <see cref="OptionsInvalidatorStartup"/> builds it as the host
+/// starts, before the registry's first swap: an instance that has served no app request has no options
+/// to evict, but a durable store can hold sessions other instances created (#1977). The options setups
+/// take it as a dependency too, so no options are ever built before it exists. It resolves the session
+/// store only for a purge, so building it at start-up builds no store.
 /// </summary>
 public sealed partial class OptionsInvalidator : IDisposable
 {
