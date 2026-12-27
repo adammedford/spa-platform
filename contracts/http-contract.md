@@ -100,6 +100,20 @@ nothing; on a failed sign-in it writes `unavailable` only for a definitive refus
 confirmed, otherwise nothing, and redirects to `returnUrl`; on a session store failure it answers
 503 `session_store_unavailable`.
 
+A hop or a fragment login whose callback has redeemed a code for the session's `sub`, as its
+continuation records it, merges that fragment's token set into the session under the fragment's
+session gate. When the merge finds the session gone, removed by a logout, an expiry or a client
+rotation while the callback ran, the callback gives up the fragment's session gate, then revokes
+any refresh token it obtained, through the fragment's client in the profile's credential style
+under one `ProviderDeadline`, logs one orphaned fragment grant line (`contracts/telemetry.md`),
+and redirects `302` to `returnUrl` whatever the revocation answered; a token response that carried
+no refresh token is revoked by no call and logs no such line. A continuation that records no
+`sub`, as one minted by an earlier build does, leaves the subject unknown: a callback that finds
+the session gone with it revokes nothing, logs no such line and redirects `302` to `returnUrl`.
+When the merge exhausts `MergeBudget` while the session still lives, the live record stands, the unmerged tokens are
+dropped unrevoked with a Warning, and the hop continues: a chain hop to the chain's next step, a
+fragment login to `returnUrl`.
+
 ### Token sets
 
 The session holds one token set per client, the shell's and one for each fragment, each with its
@@ -128,11 +142,11 @@ links to it, calls it or reads it.
   as a callback's is its state.
 - **The continuation** `c` is minted by the shell's login callback and by each fragment hop, and
   protected by the data-protection key ring under a purpose naming the app and `chain`. It
-  carries the session key it was minted for, the snapshot of the app's `fragmentId`s in registry
-  order, the position of the next fragment, the validated local `returnUrl` from `/bff/login`,
-  and an expiry, `ChainLifetime`, five minutes from minting, renewed by each hop's new
-  continuation. Nothing in the query is read but `c`, so a caller can choose neither the position
-  nor the `returnUrl`.
+  carries the session key it was minted for, the session's subject (`sub`), the snapshot of the
+  app's `fragmentId`s in registry order, the position of the next fragment, the validated local
+  `returnUrl` from `/bff/login`, and an expiry, `ChainLifetime`, five minutes from minting,
+  renewed by each hop's new continuation. Nothing in the query is read but `c`, so a caller can
+  choose neither the position nor the `returnUrl`.
 - **Binding.** The step requires the session: a cookie that resolves to no session for this app
   gets the usual challenge, and the session's key must equal the continuation's. A continuation
   minted for another session or another app, or past its expiry, is refused.
@@ -172,7 +186,9 @@ revocations) + `StoreDeadline` (the remove, under the `continuity` spec's F11) =
 10 + 5 = 40 s at today's values, inside the load balancer's idle timeout; revocation and removal alone, from the
 re-read's return, take at most `ProviderDeadline` + `StoreDeadline`. The provider logout is the
 browser's redirect and outside the bound. So is the revocation by a refresh whose write found
-the session gone, which runs after the removal, outside the set's gate, within that refresh's call.
+the session gone, which runs after the removal, outside the set's gate, within that refresh's call. So is the revocation by a fragment's
+callback whose merge found the session gone, which likewise runs after the removal, outside the
+fragment's session gate, within that callback's call.
 
 ### Fragment activation
 
