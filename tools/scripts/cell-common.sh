@@ -574,6 +574,89 @@ docker_build() {
   return "$status"
 }
 
+# --- the images kept -------------------------------------------------------------------------------
+#
+# The cell's repositories expire images by count (infra/modules/cell/storage.tf). An image that has
+# been in service gets a second tag under this prefix, that file's served_tag_prefix, whose rule keeps
+# it whatever is pushed after it (#1994). deploy_tests.py holds the two names equal.
+SERVED_TAG_PREFIX="served-"
+
+# The image $1's manifest, repository@sha256:<hex>, in $OUT as ECR holds it: "None" when the
+# repository holds no such image, which is a failure in the answer and not an error.
+# https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_BatchGetImage.html
+read_manifest() {
+  local repository="${1%@*}"
+  aws_call ecr batch-get-image --repository-name "${repository#*/}" --image-ids "imageDigest=${1##*@}" \
+    --accepted-media-types application/vnd.oci.image.index.v1+json \
+    application/vnd.docker.distribution.manifest.list.v2+json application/vnd.oci.image.manifest.v1+json \
+    application/vnd.docker.distribution.manifest.v2+json \
+    --query 'images[0].imageManifest'
+}
+
+# Gives the image $1, repository@sha256:<hex>, its reserved tag, unless it has it. Returns 1 when it
+# could not, with OUTCOME saying why: ImageNotFoundException when the repository no longer holds the
+# image. The tag is the prefix and the digest's hex, since a tag names one image for ever there.
+#
+# Putting an image's own manifest back under another tag adds the tag, with no pull and no push:
+# https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-retag.html. --image-digest makes ECR
+# refuse a manifest that is not that image's, rather than store it as another image:
+# https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_PutImage.html#API_PutImage_Errors
+tag_served() {
+  local image="$1" repository="${1%@*}" digest="${1##*@}" tag manifest
+  tag="${SERVED_TAG_PREFIX}${digest#sha256:}"
+  aws_call ecr describe-images --repository-name "${repository#*/}" --image-ids "imageTag=${tag}" \
+    --query 'imageDetails[0].imageDigest'
+  case "$OUTCOME" in
+    success) return 0 ;;
+    ImageNotFoundException) ;;
+    *) return 1 ;;
+  esac
+  read_manifest "$image"
+  [ "$OUTCOME" = "success" ] || return 1
+  if [ "$(printed)" = "None" ]; then
+    OUTCOME="ImageNotFoundException"
+    return 1
+  fi
+  # The manifest byte for byte, since the digest is of its bytes: less the one newline the CLI ends
+  # its text with, and with any of its own, which $(...) alone would drop.
+  manifest="$(cat "$OUT" && printf x)"
+  manifest="${manifest%x}"
+  manifest="${manifest%$'\n'}"
+  aws_call ecr put-image --repository-name "${repository#*/}" --image-tag "$tag" --image-digest "$digest" \
+    --image-manifest "$manifest" --query 'image.imageId.imageDigest'
+  [ "$OUTCOME" = "success" ] || return 1
+  note "tagged ${digest} as an image that has been in service"
+}
+
+# Before a push: the gateway image in service gets its reserved tag when it has none, so that a cell
+# deployed before #1994, one rolled back to such an image, and one whose last deploy.sh stopped between
+# the apply and its own tag, are all covered. $1 the gateway's repository.
+#
+# In service means a deployment whose rollout completed, never the service's task definition alone:
+# while a failing deployment is under way that is the new image, which has passed nothing, and the
+# tasks that serve are the completed deployment's it replaces.
+# https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Deployment.html (rolloutState, status)
+tag_images_in_service() {
+  local repository="$1" definitions definition image
+  aws_read "the deployments of ${SERVICE}" ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+    --query 'services[0].deployments[?rolloutState==`COMPLETED`].taskDefinition'
+  definitions="$(tr '\t' '\n' < "$OUT")"
+  [ -n "$definitions" ] || note "no deployment of ${SERVICE} has completed, so no image is in service to keep"
+  for definition in $definitions; do
+    image="$(image_in "$definition" "$GATEWAY_CONTAINER")" || exit 1
+    # The sample image is in no repository of the cell's, so nothing here expires it.
+    case "$image" in
+      "${repository}"@sha256:*) ;;
+      *) continue ;;
+    esac
+    tag_served "$image" && continue
+    # Not a reason to stop: no later task can pull that image, and a new deployment is the way out.
+    [ "$OUTCOME" = "ImageNotFoundException" ] ||
+      fail "could not tag the image in service, ${image##*@}, to keep it: ${OUTCOME}. Nothing was built: enough pushes without that tag expire the image."
+    note "the gateway repository no longer holds ${image##*@}, the image in service: a replacement task cannot start until this deployment replaces it"
+  done
+}
+
 # --- apply, wait, assert ---------------------------------------------------------------------------
 
 # Plan and apply the platform root with the gateway's image and health path, then record them for
@@ -618,17 +701,12 @@ ROLLOUT_POLL_SECONDS=15
 # one image manifest. Whether ECS reports an index's digest for the container or its image's is what
 # #788 observes on a cell, so for an index both are taken, and nothing else: never the attestation
 # manifest, which is no image a container runs (cell_documents.py digests).
-# https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_BatchGetImage.html
 # https://docs.docker.com/build/metadata/attestations/attestation-storage/
 # linux/arm64 is the task's platform (infra/modules/cell/ecs.tf's runtime_platform).
 image_digests() {
-  local image="$1" repository="${1%@*}"
-  aws_read "the manifest of $(redact "$image")" ecr batch-get-image --repository-name "${repository#*/}" \
-    --image-ids "imageDigest=${image##*@}" \
-    --accepted-media-types application/vnd.oci.image.index.v1+json \
-    application/vnd.docker.distribution.manifest.list.v2+json application/vnd.oci.image.manifest.v1+json \
-    application/vnd.docker.distribution.manifest.v2+json \
-    --query 'images[0].imageManifest'
+  local image="$1"
+  read_manifest "$image"
+  [ "$OUTCOME" = "success" ] || fail "the manifest of $(redact "$image"): ${OUTCOME}"
   documents digests "$OUT" "${image##*@}" linux/arm64 ||
     fail "the gateway image $(redact "$image") is not one image for linux/arm64."
 }

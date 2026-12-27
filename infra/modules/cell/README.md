@@ -9,7 +9,7 @@ name carries `var.cell`.
 | File | Tickets | Holds |
 | --- | --- | --- |
 | `network.tf` | | The VPC, two public subnets in two zones, the internet gateway, one route table, the two security groups, and the VPC's default security group, adopted with no rule |
-| `storage.tf` | #784, #1342 | The platform bucket and its policy, and the image repositories, `gateway` and each of `extra_repositories`, each scanning on push at the basic level with a lifecycle policy that keeps the five most recent tagged images, so `rollback.sh`'s previous digest survives |
+| `storage.tf` | #784, #1342, #1994 | The platform bucket and its policy, and the image repositories, `gateway` and each of `extra_repositories`, each scanning on push at the basic level with a lifecycle policy that keeps the five most recent tagged images and, by a rule ahead of that one, the five most recent under the reserved `served-` prefix `deploy.sh` gives a gateway image that has been in service, so the running image and the one in service before it survive failed deploys |
 | `alb.tf` | | The internal load balancer, its one HTTPS listener, its one target group, and the lookup of the imported wildcard certificate |
 | `ecs.tf` | #787, #1168, #1342 | The ECS cluster, the log group, the task environment, the gateway's container definition followed by `extra_containers`, the task definition and the service; behind `bastion`, the bastion's task definition and service |
 | `iam.tf` | #787, #1168 | The two roles: the ECS agent's execution role and the gateway process's task role; behind `bastion`, the bastion task's role |

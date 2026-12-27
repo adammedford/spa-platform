@@ -122,6 +122,9 @@ _REPO = re.search(r'name = "(spa-\$\{var\.cell\}/)\$\{each\.key\}"', (MODULE / "
 assert _REPO, "storage.tf no longer names the repositories spa-${var.cell}/${each.key}"
 GATEWAY_REPOSITORY = _REPO[1].replace("${var.cell}", CELL) + "gateway"
 MOCK_API_REPOSITORY = _REPO[1].replace("${var.cell}", CELL) + "mock-api"
+# The reserved tag prefix whose lifecycle rule keeps an image that has been in service (#1994), read
+# from the module, so that a script giving another prefix fails the cases that look for this one.
+SERVED_TAG_PREFIX = terraform_local(MODULE / "storage.tf", "served_tag_prefix")
 ECR_GATEWAY = f"{REGISTRY_HOST}/{GATEWAY_REPOSITORY}"
 ECR_MOCK_API = f"{REGISTRY_HOST}/{MOCK_API_REPOSITORY}"
 BUCKET = f"spa-platform-{CELL}-{ACCOUNT}-{REGION}-an"
@@ -407,6 +410,8 @@ def aws_answer(world: dict, words: list[str], options: dict, case: pathlib.Path,
         return None
     if command == "ecr batch-get-image":
         return batch_get_image(world, options)
+    if command == "ecr put-image":
+        return put_image(world, options)
     if command == "ecr describe-images":
         repository = world["repositories"].get(options["repository-name"])
         if repository is None:
@@ -445,6 +450,13 @@ def aws_answer(world: dict, words: list[str], options: dict, case: pathlib.Path,
         service = world["service"]
         if service is None:
             raise ServiceError("ServiceNotFoundException", "DescribeServices")
+        if query == "services[0].deployments[?rolloutState==`COMPLETED`].taskDefinition":
+            # The primary deployment once its rollout completed, and "replacing": the task definition
+            # of a completed deployment whose tasks still run while the primary replaces it, status
+            # ACTIVE: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Deployment.html
+            settled = service["rolloutState"] == "COMPLETED" and not service.get("inProgressReads", 0)
+            return [td_arn(name) for name in ([service["taskDefinition"]] if settled else [])
+                    + ([service["replacing"]] if service.get("replacing") else [])]
         if query == "services[0].[taskDefinition, loadBalancers[0].targetGroupArn]":
             return [td_arn(service["taskDefinition"]), TARGET_GROUP_ARN]
         if query == ("services[0].[taskDefinition, deployments[?status==`PRIMARY`] | [0].rolloutState, "
@@ -1225,11 +1237,39 @@ def batch_get_image(world: dict, options: dict):
     # "manifest_text": what the registry answers instead, for a manifest the scripts cannot read.
     if "manifest_text" in world["faults"]:
         return world["faults"]["manifest_text"]
+    return manifest_of(world, digest)
+
+
+def manifest_of(world: dict, digest: str) -> str:
+    """The manifest the registry holds for a digest, as the text that was pushed. A world's own string
+    is that text as it stands."""
     if digest in world["manifests"]:
-        return json.dumps(world["manifests"][digest], indent=3)
+        held = world["manifests"][digest]
+        return held if isinstance(held, str) else json.dumps(held, indent=3)
     return json.dumps({"schemaVersion": 2, "mediaType": OCI_MANIFEST,
                        "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": digest_of(digest),
                                   "size": 4000}, "layers": []}, indent=3)
+
+
+def put_image(world: dict, options: dict):
+    """`aws ecr put-image`, as cell-common.sh's tag_served gives an image the repository holds one more
+    tag: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-retag.html. The digest is of the
+    manifest's bytes, so a manifest that is not the one held for --image-digest, byte for byte, is
+    refused, and a tag the repository holds is never moved: each error is the API reference's,
+    https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_PutImage.html#API_PutImage_Errors"""
+    if (set(options) != {"region", "output", "repository-name", "image-tag", "image-digest", "image-manifest", "query"}
+            or options["query"] != "image.imageId.imageDigest"):
+        raise Unexpected(f"put-image {options}")
+    repository = world["repositories"].get(options["repository-name"])
+    if repository is None:
+        raise ServiceError("RepositoryNotFoundException", "PutImage")
+    digest = options["image-digest"]
+    if digest not in repository.values() or options["image-manifest"] != manifest_of(world, digest):
+        raise ServiceError("ImageDigestDoesNotMatchException", "PutImage")
+    if options["image-tag"] in repository:
+        raise ServiceError("ImageTagAlreadyExistsException", "PutImage")
+    repository[options["image-tag"]] = digest
+    return digest
 
 
 def imagetools_inspect(world: dict, args: list[str], record: dict) -> int:
