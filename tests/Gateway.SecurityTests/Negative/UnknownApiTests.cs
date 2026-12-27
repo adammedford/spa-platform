@@ -47,8 +47,9 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
 
     /// <summary>
     /// Paths built to escape the <c>/api/{name}</c> prefix, each a shape finding T-C10 names: a dot
-    /// segment, a dot segment with a <c>;</c> parameter some servers strip before resolving it, the
-    /// escaped forms of <c>.</c>, <c>/</c> and <c>\</c>, a literal backslash, and a doubled slash.
+    /// segment, a dot segment with a <c>;</c> parameter some servers strip before resolving it, that
+    /// <c>;</c> escaped, the escaped forms of <c>.</c>, <c>/</c> and <c>\</c>, a literal backslash, and
+    /// a doubled slash.
     /// The target is sent exactly as written.
     /// </summary>
     public static TheoryData<string> EscapeTargets => new(Escapes);
@@ -57,6 +58,7 @@ public sealed class UnknownApiTests(UnknownApiTests.Cell cell) : IClassFixture<U
         [
             "/api/echo/../../secret",
             "/api/echo/..;/secret",
+            "/api/echo/..%3b/secret",
             "/api/echo/%2e%2e/secret",
             "/api/echo/%2fsecret",
             "/api/echo/%5csecret",
