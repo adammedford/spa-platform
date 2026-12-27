@@ -76,9 +76,10 @@ outputs document yourself.
 
 If the rotation reached its step 7, the provider no longer holds the older secret, and users cannot
 sign in to that app. A signed-in user's session stays, but its token refreshes fail, and its API
-calls with them once the access token is due for one. `spactl wait` and `/readyz` do not show it: the older version is still readable
-in Parameter Store, so the gateway takes the revision. Before step 7 both secrets work; recover
-before finishing the rotation.
+calls with them once the access token is due for one. When the warning names a fragment, it is that
+fragment's own client that fails so, not the app's. `spactl wait` and `/readyz` do not show it: the
+older version is still readable in Parameter Store, so the gateway takes the revision. Before step 7
+both secrets work; recover before finishing the rotation.
 
 To recover, for each app a warning names, a fragment's warning naming its app too, run `app add`
 with that app's definition and the current outputs document, one whose version for it is the

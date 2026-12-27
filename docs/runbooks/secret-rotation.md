@@ -138,12 +138,13 @@ the rest of the entry. It goes through, and prints a warning that begins:
 warning: the rollback restores the client secret of <app> at version <older> of <parameter>, below the live version <newer>
 ```
 
-Before step 7 both secrets work. After it the provider no longer holds the older one: users
-cannot sign in to the app and a signed-in user's token refreshes fail, though `spactl wait` and `/readyz` report the revision: the older
-parameter version is still readable.
+Before step 7 both secrets work. After it the provider no longer holds the older one: users cannot
+sign in to the app and a signed-in user's token refreshes fail. `spactl wait` and `/readyz` still
+report the revision, because the older parameter version is still readable.
 
 To recover, run steps 5 and 6 again for each app a warning names, with that app's definition and an
-outputs document whose `secretVersion` for it is the newer one, as step 4's last line prints.
+outputs document whose `secretVersion` for it is the newer one, as step 4's last line prints. Step 7
+removed `$RUN`, and `$CONFIG` with it, so after it start the operator session again first.
 `app add` takes everything but the releases from the definition, so the definition must not still
 hold the change the rollback undid. [registry-rollback.md](registry-rollback.md), "Across a secret
 rotation", says when the rollback gives no warning.
