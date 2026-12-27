@@ -341,12 +341,14 @@ public sealed class OptionsInvalidatorTests
     [Fact]
     public async Task A_purge_that_fails_leaves_the_swap_standing_and_the_other_apps_evicted_and_purged()
     {
-        // Plan row 3.6: the purge runs inside the registry's synchronous swap callback, so a session store
+        // Plan row 3.6: the purge starts inside the registry's synchronous swap callback, so a session store
         // that throws must not escape into the swap, nor stop the eviction or purge of the other apps.
         FailingPurgeStore store = new("app1");
         AppDefinition app3 = TestApps.Entry("app3", issuer: IdentityGateway.IssuerName);
         await using IdentityGateway gateway = await IdentityGateway.StartAsync(
-            [App1, App2, app3], services => services.AddSingleton<ISessionStore>(store));
+            [App1, App2, app3],
+            // A clock that never moves: a retry of app1's purge (#1978) would be counted below.
+            services => services.AddSingleton<ISessionStore>(store).AddSingleton<TimeProvider>(TestClock.New()));
         foreach (AppDefinition app in new[] { App1, App2, app3 })
         {
             Oidc(gateway, app);

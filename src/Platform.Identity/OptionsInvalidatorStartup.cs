@@ -15,12 +15,19 @@ namespace Platform.Identity;
 ///
 /// It resolves nothing else. The invalidator resolves the session store only for a purge, so start-up
 /// here builds no store and makes no call to the session table.
+///
+/// In <c>StoppedAsync</c>, which runs after every hosted service's <c>StopAsync</c>
+/// (https://learn.microsoft.com/dotnet/api/microsoft.extensions.hosting.ihostedlifecycleservice.stoppedasync),
+/// so after the registry poller's last swap, it waits for the purge attempts still in flight (#1978).
 /// </summary>
 internal sealed class OptionsInvalidatorStartup(IServiceProvider services) : IHostedLifecycleService
 {
+    /// <summary>Kept from the start, because a host can be disposed while it is still stopping.</summary>
+    private OptionsInvalidator? invalidator;
+
     public Task StartingAsync(CancellationToken cancellationToken)
     {
-        services.GetRequiredService<OptionsInvalidator>();
+        invalidator = services.GetRequiredService<OptionsInvalidator>();
         return Task.CompletedTask;
     }
 
@@ -32,5 +39,6 @@ internal sealed class OptionsInvalidatorStartup(IServiceProvider services) : IHo
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StoppedAsync(CancellationToken cancellationToken) =>
+        invalidator?.DrainAsync(cancellationToken) ?? Task.CompletedTask;
 }
