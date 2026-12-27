@@ -7,9 +7,10 @@ they share and the universal every run holds (no output names the account id) ar
 tools/scripts/cell_doubles.py's; its docstring says what a case can and cannot show.
 
 The proof cell's entry file sets every case's entry values (#1348), so a change to it runs this
-companion.
+companion. So does a change to any cell script: one case reads them all for Terraform's output piped
+past terraform_shown (#1993).
 
-Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json tools/scripts/poc/mock-api.sh
+Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json tools/scripts/*.sh
 
 Run: python3 -I tools/scripts/deploy_tests.py
 """
@@ -21,6 +22,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import socket
@@ -1235,6 +1237,28 @@ class DeployRefusesARegistryTheCheckoutCannotRead(cell.CompanionTestCase):
         case, result = self.run_with(1, {"type": "integer"})
         self.assertRefusedBeforeTheBuild(case, result)
         self.assertIn("names no schemaVersion it accepts", result.stderr)
+
+
+class CtrlCLetsTerraformStopCleanly(cell.CompanionTestCase):
+    """#1993: Ctrl-C reaches the filter Terraform's output goes through as well as Terraform."""
+
+    def test_ctrl_c_during_the_plan_or_the_apply_leaves_terraform_to_finish_stopping(self):
+        for command in ("plan", "apply"):
+            with self.subTest(command=command):
+                world = seeded_world()
+                world["faults"]["interrupt"] = command
+                case = cell.Case(self, outputs=True, world=world)
+                self.assertTerraformStopsCleanlyOnCtrlC(case, command, case.run(SCRIPT))
+
+    def test_no_script_sends_terraform_through_the_filter_but_by_terraform_shown(self):
+        # The one function the interrupt cases of deploy.sh, rollback.sh and teardown.sh hold, so a
+        # script added later cannot pipe Terraform's output through a filter Ctrl-C ends.
+        piped = []
+        for script in sorted(cell.SCRIPTS.rglob("*.sh")):
+            source = script.read_text().replace("\\\n", " ")
+            piped += [(script.name, line.strip()) for line in source.splitlines()
+                      if re.match(r"[^#]*\bterraform\s[^#|]*\|(?!\|)", line)]
+        self.assertEqual([("cell-common.sh", 'terraform "$@" 2>&1 | redact_through_interrupt || status=$?')], piped)
 
 
 if __name__ == "__main__":
