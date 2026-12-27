@@ -16,7 +16,7 @@ it, which an SPA may copy and change; this contract is the promise.
 | `GET /bff/fragments` | Fetch | 200 with `{"fragments": [{"fragmentId": …, "entryUrl": …}]}`, one item for every fragment of the app, and `Cache-Control: no-store`. `entryUrl` is `/fragments/{fragmentId}/{entry}` and names no release: the path resolves to the live one. 401 `unauthenticated` when there is no session. |
 | `GET /bff/login?returnUrl=/path` | Navigation | Discards any existing session, then redirects to the provider. `returnUrl` must be a local path, or it becomes `/`. For an app with fragments, the login callback then signs in to each fragment's client in turn through `/bff/chain` before redirecting to `returnUrl` (Fragments → "Sign-in"). |
 | `GET /bff/login?fragment={fragmentId}&returnUrl=/path` | Navigation | Signs in to that one fragment's client and redirects to `returnUrl`; discards nothing. Started only by the user (Fragments → "Sign-in"). |
-| `POST /bff/logout` | Form navigation | Attempts to revoke every token set's refresh token, the shell's and each fragment's, always removes the session even if a revocation fails, then redirects once through the provider's logout back to `/` (Fragments → "Logout"). |
+| `POST /bff/logout` | Form navigation | Attempts to revoke every token set's refresh token, the shell's and each fragment's, always removes the session even if a revocation fails, then redirects once through the provider's logout back to `/` (Fragments → "Logout"). If no usable discovery document is available for provider logout, it clears both cookies and answers with the static `503` failure page in place of the redirect, even without a live gateway session. |
 | Any method on `/api/{name}/{rest}` | Fetch | Proxied to the app's upstream called `name`, with `/api/{name}` removed. 404 for a name the app does not list. |
 | Any method on `/fragments/{fragmentId}/api/{name}/{rest}` | Fetch | Proxied to the upstream called `name` in that fragment's `apis`, with `/fragments/{fragmentId}/api/{name}` removed, carrying the fragment's access token and never the shell's. 404 for a name the fragment does not list. 401 `fragment_login_required` when the session holds no usable token set for the fragment. |
 | `GET` or `HEAD` on `/fragments/{fragmentId}/{rest}` | Subresource | The asset at `{rest}` in the fragment's live release. No `index.html` fallback. |
@@ -179,6 +179,8 @@ up the set's gate, then answers unauthenticated and logs one line with the outco
 ends any other way revokes nothing, as a precaution: the record still holds the set's provider
 grant, and whether revoking a successor reaches its predecessor is not established. A token no current credential can revoke, such as a removed fragment's or a rotated client's,
 is dropped unrevoked and logged, and lives at the provider until it expires.
+
+If the gateway has no usable discovery document for the shell and cannot obtain one within the logout bound, it cannot redirect the browser to provider logout. It still records each token set’s outcome, removes the session subject to F11 and clears the session and antiforgery cookies. Even if no gateway session was found, it answers `503` with the static failure page and `Cache-Control: no-store`. The provider session may still be live.
 
 The bound. The clock starts at logout's entry. The whole operation takes at most
 `LogoutGateBudget` + `StoreDeadline` (the re-read) + `ProviderDeadline` (the parallel
