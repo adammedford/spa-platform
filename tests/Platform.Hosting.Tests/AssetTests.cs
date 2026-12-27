@@ -479,6 +479,12 @@ public sealed class AssetTests
     [InlineData("/./index.html", false)]
     [InlineData("/assets/../index.html", false)]
     [InlineData("/..;/secret.txt", false)]
+    [InlineData("/..%3b/secret.txt", false)]
+    [InlineData("/..%3B/secret.txt", false)]
+    [InlineData("/.%3b/secret.txt", false)]
+    [InlineData("/assets/..%3b", false)]
+    [InlineData("/..%3bx;y/secret.txt", false)]
+    [InlineData("/..;x%3by/secret.txt", false)]
     [InlineData("/.%2e/secret.txt", false)]
     [InlineData("/%2E%2E/secret.txt", false)]
     [InlineData("/assets%2Fapp.js", false)]
@@ -492,6 +498,9 @@ public sealed class AssetTests
     [InlineData("/", true)]
     [InlineData("/orders/", true)]
     [InlineData("/my%20file.png?v=1", true)]
+    [InlineData("/a%3bb/app.js", true)]
+    [InlineData("/..a%3bb/app.js", true)]
+    [InlineData("/...%3b/app.js", true)]
     [InlineData("/index.html?next=/../x", true)]
     public void N_13_the_raw_target_check(string raw, bool normal)
     {
