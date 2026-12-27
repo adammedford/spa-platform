@@ -598,8 +598,8 @@ internal sealed partial class AccessTokenSource(
     }
 
     /// <summary>
-    /// The answer of a refresh another writer's superseded, found by a lost replace or by the re-read after
-    /// a refusal (#1972): the winner's set's token when it is fresh.
+    /// The answer of a refresh that another writer's refresh superseded, found by a lost replace or by the
+    /// re-read after a refusal (#1972): the winner's set's token when it is fresh.
     /// </summary>
     private AccessTokenResult Superseded(Refresh refresh, SessionRecord winner)
     {

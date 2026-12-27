@@ -295,7 +295,8 @@ public sealed class FragmentRefreshTests
         // The W3 invalid_grant row's first clause: the re-read finds orders' set holding a different refresh
         // token with a fresh access token, so another writer refreshed it in between, and that token is the
         // answer; nothing is removed. Mutation: skip the successor check (end the set on every refusal); the
-        // call answers 401 and the successor's set is removed, and this fails (1 test red).
+        // call answers 401 in place of the successor's token, though the removal's compare keeps the set,
+        // and this fails.
         HeldClock hold = new();
         await using IdentityGateway gateway = await IdentityGateway.StartAsync([Shell], idpClock: hold);
         (Dictionary<string, string> jar, string key) = await SignInAsync(gateway, lifetimeOf: OnlyDue(Orders));
