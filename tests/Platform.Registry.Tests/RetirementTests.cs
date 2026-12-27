@@ -267,6 +267,9 @@ public sealed class RetirementTests
     /// <summary>
     /// Eviction is silent: the poll that evicts writes no line, and nothing in the platform's meters
     /// records a measurement. Mutation: log a line in PollEnded's prune, and the line count rises.
+    /// A listener is process-wide, and a test running beside this one may count a refusal (#1775), so a
+    /// measurement counts only when it is recorded on this test's own flow. Mutation: count one on any
+    /// <c>Platform.*</c> meter in PollEnded, and it is measured.
     /// </summary>
     [Fact]
     public async Task Eviction_writes_no_log_line_and_records_no_metric()
@@ -277,6 +280,18 @@ public sealed class RetirementTests
         clock.Advance(Grace);
         int before = logs.Lines.Count;
         List<string> measured = [];
+        AsyncLocal<bool> thisTest = new() { Value = true };
+        void Measured(Instrument instrument)
+        {
+            if (thisTest.Value)
+            {
+                lock (measured)
+                {
+                    measured.Add(instrument.Name);
+                }
+            }
+        }
+
         using MeterListener listener = new();
         listener.InstrumentPublished = (instrument, meters) =>
         {
@@ -285,8 +300,8 @@ public sealed class RetirementTests
                 meters.EnableMeasurementEvents(instrument);
             }
         };
-        listener.SetMeasurementEventCallback<long>((instrument, _, _, _) => { lock (measured) { measured.Add(instrument.Name); } });
-        listener.SetMeasurementEventCallback<double>((instrument, _, _, _) => { lock (measured) { measured.Add(instrument.Name); } });
+        listener.SetMeasurementEventCallback<long>((instrument, _, _, _) => Measured(instrument));
+        listener.SetMeasurementEventCallback<double>((instrument, _, _, _) => Measured(instrument));
         listener.Start();
 
         Assert.Equal(RefreshOutcome.NotModified, await source.RefreshAsync(Ct));

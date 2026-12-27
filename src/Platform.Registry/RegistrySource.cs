@@ -59,6 +59,7 @@ public sealed class RegistrySource
     private readonly ILogger<RegistrySource> logger;
     private readonly TimeProvider time;
     private readonly int? maxSchemaVersion;
+    private readonly RegistryMetrics? metrics;
 
     // One poll at a time: the state below belongs to the poll in progress.
     private readonly SemaphoreSlim polling = new(1, 1);
@@ -80,6 +81,7 @@ public sealed class RegistrySource
     /// The highest <c>schemaVersion</c> this source applies; null, as in production, for every one the
     /// embedded schema accepts (<see cref="RegistrySchemaCeiling"/>).
     /// </param>
+    /// <param name="metrics">Where each poll's result is reported; null reports none, as in a test that builds a source directly.</param>
     public RegistrySource(
         IObjectStore store,
         IClientSecretSource secrets,
@@ -88,7 +90,8 @@ public sealed class RegistrySource
         string key,
         ILogger<RegistrySource> logger,
         TimeProvider? time = null,
-        int? maxSchemaVersion = null)
+        int? maxSchemaVersion = null,
+        RegistryMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(secrets);
@@ -104,6 +107,7 @@ public sealed class RegistrySource
         this.logger = logger;
         this.time = time ?? TimeProvider.System;
         this.maxSchemaVersion = maxSchemaVersion;
+        this.metrics = metrics;
     }
 
     /// <summary>The appIds left out of the live snapshot at a cold start because their secrets could not be read.</summary>
@@ -116,6 +120,7 @@ public sealed class RegistrySource
         try
         {
             RefreshOutcome outcome = await RefreshOnceAsync(ct);
+            Report(outcome);
             EndPoll(outcome);
             return outcome;
         }
@@ -123,6 +128,25 @@ public sealed class RegistrySource
         {
             polling.Release();
         }
+    }
+
+    /// <summary>
+    /// Reports the poll to the registry's metrics (contracts/telemetry.md, Metrics; #1775). A poll
+    /// confirms the live snapshot when it applied or matched the document in the store, no app is left
+    /// out, and that document is the live one. The last is the settled ETag's to say: after a refusal it
+    /// is the refused document's, so the store's not-modified answers are about that document, and an app
+    /// a cold start left out can still join the older one that is live.
+    /// </summary>
+    private void Report(RefreshOutcome outcome)
+    {
+        if (outcome is RefreshOutcome.Swapped or RefreshOutcome.NotModified
+            && partial is null
+            && string.Equals(settledETag, registry.Current.ETag, StringComparison.Ordinal))
+        {
+            metrics?.Confirmed();
+        }
+
+        metrics?.PollEnded(outcome);
     }
 
     private async Task<RefreshOutcome> RefreshOnceAsync(CancellationToken ct)
