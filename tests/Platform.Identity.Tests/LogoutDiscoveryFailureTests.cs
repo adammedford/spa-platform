@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Platform.Abstractions;
 using Platform.Testing;
+using TestIdp;
 
 namespace Platform.Identity.Tests;
 
@@ -179,6 +180,31 @@ public sealed class LogoutDiscoveryFailureTests
         Assert.Equal(first.Idp.EndSessionEndpoint, new Uri(logout.Location).GetLeftPart(UriPartial.Path));
         Assert.Equal("revoked", Assert.Single(logs.Named<SessionEnd>("Revocation")).Field("Outcome"));
         Assert.Single(first.Idp.Revocations);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_document_with_no_end_session_endpoint_is_not_usable_for_logout_and_gets_the_same_page(bool liveSession)
+    {
+        // The document is read, so the set is revoked; only the provider's logout has nowhere to go. Under
+        // cognito the same document is enough (LogoutTests' cognito logout, whose provider names none).
+        // Mutation: drop the sign-out event's check; the handler throws and both cases fail.
+        CapturedLog logs = new();
+        await using IdentityGateway gateway = await IdentityGateway.StartAsync([App1], s => s.AddSingleton(logs.Provider), stubProfile: false);
+        gateway.Idp.EndSessionStyle = EndSessionStyle.Cognito;
+        IdentityGateway.Login login = await gateway.LoginAsync(App1);
+        (string key, _) = await gateway.Sessions.SingleAsync();
+
+        IdentityGateway.Answer logout = await gateway.SendAsync(App1, IdentityGateway.LogoutPath, liveSession ? login.Jar : null, "POST");
+
+        AssertAnsweredForTheOutage(logout, login.Callback.SessionCookie.Name.Value!);
+        Assert.Equal(liveSession, await gateway.Sessions.GetAsync(key, Ct) is null);
+        Assert.Equal(liveSession ? ["revoked"] : [], logs.Named<SessionEnd>("Revocation").Select(l => l.Field("Outcome")));
+        CapturedLine warning = Assert.Single(logs.Named(typeof(ProviderDiscovery), "LogoutEndpointMissing"));
+        Assert.Equal(IdentityGateway.IssuerName, warning.Field("Issuer"));
+        Assert.DoesNotContain(gateway.Idp.BaseUrl, warning.Text, StringComparison.Ordinal);
+        Assert.Empty(logs.Named(typeof(ProviderDiscovery), "LogoutUnreadable"));
     }
 
     [Fact]

@@ -138,6 +138,8 @@ internal static class Bff
     /// the session still ends and both cookies are still cleared, and the answer is
     /// <see cref="ProviderDiscovery.EndLogoutAsync"/>'s <c>503</c> page, session or none (#1976). That holds
     /// under every profile, since the handler reads the document before it asks the profile where to go.
+    /// A document that names no <c>end_session_endpoint</c> gets the same page under a profile that needs one
+    /// (<see cref="ProviderDiscovery.EndLogoutWithNoEndpointAsync"/>), from the handler's sign-out event.
     ///
     /// The F11 exception to contracts/http-contract.md's "always removes the session" (#386, recorded on
     /// #332): a remove the session store cannot confirm by <c>StoreDeadline</c> is reported on one line by

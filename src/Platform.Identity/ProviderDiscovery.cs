@@ -114,6 +114,18 @@ internal static partial class ProviderDiscovery
         return WritePageAsync(context);
     }
 
+    /// <summary>
+    /// Ends a logout the same way when the document was read and names no <c>end_session_endpoint</c> for a
+    /// profile that needs one: it is not usable for the provider's logout (contracts/http-contract.md ->
+    /// <c>POST /bff/logout</c>, #1975). Its Warning says which of the two it was, since the provider is up
+    /// and its configuration is at fault (contracts/identity-provider-contract.md -> "The issuer").
+    /// </summary>
+    public static Task EndLogoutWithNoEndpointAsync(HttpContext context)
+    {
+        LogoutEndpointMissing(Logger(context), Issuer(context));
+        return WritePageAsync(context);
+    }
+
     private static Task AnswerAsync(HttpContext context) =>
         AuthenticationEvents.IsNavigation(context.Request)
             ? WritePageAsync(context)
@@ -154,4 +166,9 @@ internal static partial class ProviderDiscovery
         Message = "The discovery document of issuer {Issuer} could not be read for a logout. The cookies are cleared and the "
             + "logout is answered 503; the provider's own session may still be live.")]
     private static partial void LogoutUnreadable(ILogger logger, string issuer);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The discovery document of issuer {Issuer} names no end_session_endpoint. The cookies are cleared and the "
+            + "logout is answered 503; the provider's own session may still be live.")]
+    private static partial void LogoutEndpointMissing(ILogger logger, string issuer);
 }
