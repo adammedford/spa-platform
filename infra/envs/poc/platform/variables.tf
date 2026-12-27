@@ -91,6 +91,17 @@ variable "health_check_path" {
   default     = "/"
 }
 
+variable "alb_idle_timeout_seconds" {
+  description = <<-EOT
+    The load balancer's idle timeout, in seconds, passed unchanged to the cell. It bounds every
+    registry entry's timeoutSeconds: each has to be shorter than this. The cell module refuses a
+    value that is not a whole number from 1 to 129, below the gateway's 130 s keep-alive timeout
+    (infra/modules/cell/variables.tf).
+  EOT
+  type        = number
+  default     = 60
+}
+
 variable "gateway_writable_root" {
   description = <<-EOT
     true only while the gateway's container runs the public sample image, which writes under

@@ -174,6 +174,12 @@ gateway, which resolves the app by exact authority match.
   `*.{certificate_domain}` into ACM tagged with this cell, and `alb.tf` looks it up by
   that domain, the `Cell` tag and the key types `certs.sh` searches. Run it before the
   first apply, or the plan fails on the lookup.
+- **The idle timeout bounds every entry's `timeoutSeconds`.** `alb_idle_timeout_seconds`, 60 by
+  default, is the load balancer's idle timeout. An entry's `timeoutSeconds` has to be shorter, or
+  the load balancer cuts the call before the gateway answers it. Neither the module nor the gateway
+  compares the two, so raise the input before activating an entry that needs longer. The module
+  refuses anything but a whole number from 1 to 129, because the contract keeps it below the
+  gateway's 130 s keep-alive timeout, so the longest `timeoutSeconds` this cell can serve is 128.
 - **The health-check path follows the image.** `health_check_path` is `/` for the
   sample image and `/readyz` for the gateway, the path the contract names.
 

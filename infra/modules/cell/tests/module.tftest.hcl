@@ -792,6 +792,86 @@ run "a_roll_drains_a_target_for_30_s_and_stops_the_gateway_within_30_s_with_one_
   }
 }
 
+# #1990. The load balancer's idle timeout is an input. It has to be longer than every entry's
+# timeoutSeconds and shorter than the gateway's 130 s keep-alive timeout
+# (contracts/runtime-contract.md -> "In front of it"). Read off the load balancer, not the variable.
+# Mutations that turn this run red: idle_timeout removed from aws_lb.cell, or given a literal; the
+# validation's upper bound lowered below 129.
+run "the_load_balancer_s_idle_timeout_follows_the_input" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 129
+  }
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == 129
+    error_message = "alb_idle_timeout_seconds = 129, the longest the module accepts, is the load balancer's idle timeout (#1990)."
+  }
+}
+
+# Mutation that turns this run red: the validation's lower bound raised above 1.
+run "an_idle_timeout_of_1_is_accepted" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 1
+  }
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == 1
+    error_message = "alb_idle_timeout_seconds = 1, the shortest the module accepts, is the load balancer's idle timeout (#1990)."
+  }
+}
+
+# 60 s is AWS's default, which every cell had before the input, so a cell that sets nothing does not
+# change.
+# https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html#connection-idle-timeout
+# Mutation that turns this run red: the variable's default changed.
+run "the_load_balancer_s_idle_timeout_defaults_to_60_s" {
+  command = plan
+
+  assert {
+    condition     = aws_lb.cell.idle_timeout == 60
+    error_message = "With alb_idle_timeout_seconds unset the load balancer's idle timeout is 60 s, what an existing cell has (#1990)."
+  }
+}
+
+# At the gateway's own 130 s, either side may close an idle connection first, and the load balancer
+# can send a request on one the gateway is closing.
+# Mutations that turn this run red: the validation's < 130 made <= 130, or removed.
+run "an_idle_timeout_of_the_gateway_s_keep_alive_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 130
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# Mutations that turn this run red: the validation's >= 1 made >= 0, or removed.
+run "an_idle_timeout_of_0_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 0
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# Mutation that turns this run red: the floor() half of the validation removed.
+run "a_fractional_idle_timeout_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 60.5
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
 # #787. The shipping task is closed to a session: ECS Exec is off on the gateway's service and the
 # gateway's root filesystem is read-only. The tunnel's hop is the bastion's task (#1167), so nothing
 # in this task carries a session any more, and an incident uses the logs, /readyz and the bastion's
