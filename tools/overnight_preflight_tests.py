@@ -1388,7 +1388,9 @@ class FrozenTests(PreflightTestCase):
         result = case.run()
         self.assertOnlyFails(result)
         self.assertIn("skip candidates: issue-12 (#12: ", result.row("decision")[1])
-        self.assertEqual(NONE_FROZEN, result.row("frozen"))
+        # #12 does name one, so the line says which tickets its "none" leaves out.
+        self.assertEqual((NONE_FROZEN[0], NONE_FROZEN[1] + "; the change requests the decision line flags are "
+                          "not judged here"), result.row("frozen"))
         self.assertEqual(["issue-12"], result.arguments()["skip"])
 
     def test_a_request_whose_decision_cannot_be_read_is_still_a_candidate(self):
@@ -1408,6 +1410,36 @@ class FrozenTests(PreflightTestCase):
         self.assertIn("gh could not read #10, so its Touches line is unjudged; of the rest, "
                       + said("contracts/pipeline.md is frozen at G1a"), evidence)
         self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_file_only_the_g1b_table_names_is_frozen_at_g1b_and_a_part_is_said_once(self):
+        case = Case(self)
+        bff = "| The `/bff` endpoints | `http-contract.md` |\n"
+        self.assertEqual(1, INDEX_TEXT.count(bff))
+        land_on_origin(case, {"contracts/session.md": "stub\n", INDEX: INDEX_TEXT.replace(
+            bff, bff + "| The session record | `session.md#/a`, `session.md#/b` |\n")})
+        case.issue(12, "ready-for-agent", touching("`contracts/session.md`"))
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertNamed(result, "contracts/session.md is frozen at G1b (what G1b froze there: The session record)")
+
+    def test_a_file_beside_the_index_named_by_a_code_span_and_no_link_is_frozen(self):
+        case = Case(self)
+        link = "[`registry.example.json`](registry.example.json)"
+        self.assertEqual(1, INDEX_TEXT.count(link))
+        land_on_origin(case, {INDEX: INDEX_TEXT.replace(link, "`registry.example.json`")})
+        case.issue(12, "ready-for-agent", touching("`contracts/registry.example.json`"))
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertNamed(result, "contracts/registry.example.json is frozen at G1a")
+
+    def test_a_reader_that_loads_and_lacks_what_the_line_uses_fails_the_shared_pass(self):
+        case = Case(self)
+        land_on_origin(case, {STEERING: "# Nothing here.\n"})
+        case.issue(12, "ready-for-agent", touching("`contracts/pipeline.md`"))
+        result = case.run()
+        self.assertOnlyFails(result, "adr", "decision", "frozen")
+        self.assertIn("the screen stopped before it judged every ticket", result.row("frozen")[1])
+        self.assertEqual([], result.arguments()["skip"])
 
     def index_without(self, old: str, new: str) -> tuple[str, str]:
         """The frozen row once origin's index reads `new` where it read `old`."""

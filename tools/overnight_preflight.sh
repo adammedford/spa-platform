@@ -634,9 +634,10 @@ fi
 # --- adr, decision and frozen -----------------------------------------------------------------------
 # All three read the issues the shape line read, and are judged in one pass, because the adr line's
 # exemption, and the "named there, not twice" rule of the adr and frozen lines, need the decision
-# line's verdict on a change request (#663, #2014). The comments of each change request are read as the demoted line reads timelines;
-# judge() is origin/main's tools/decision_citation.py's, and touches() origin/main's
-# tools/ticket_shape.py's, both imported unchanged, so the screen uses the rules the run will use.
+# line's verdict on a change request (#663, #2014). The comments of each change request are read as
+# the demoted line reads timelines; judge() is origin/main's tools/decision_citation.py's, and
+# touches() origin/main's tools/ticket_shape.py's, both imported unchanged, so the screen uses the
+# rules the run will use.
 mkdir "$scratch/comments"
 : > "$scratch/unread-comments"
 : > "$scratch/adr-candidates"
@@ -849,15 +850,22 @@ def whole(steering, lines, title, found, problems):
             rows.append((number, dict(zip(headers, cells))))
     return rows
 
-def files_named(number, targets, problems):
+def files_named(steering, number, cell, problems):
+    # The paths a cell names, each once: its links, and its code spans with a dot or a slash. One
+    # without either, as `Profile`, names a part of a file. steering.TARGET alone passes over a file
+    # beside the index that is a code span and no link.
+    targets = [link or path for link, path in steering.TARGET.findall(cell)]
+    targets += [span for span in re.findall(r"`([^`]+)`", cell) if "." in span or "/" in span]
     if not targets:
         problems.append(f"{INDEX}:{number} names no file")
-    for target in targets:
+    paths = {}
+    for target in dict.fromkeys(targets):
         path = located(target)
         if path is None:
             problems.append(f"{INDEX}:{number} names {target}, which origin/main does not hold")
         else:
-            yield path
+            paths[path] = None
+    return list(paths)
 
 def freezes(problems):
     # Each frozen path with its gate, and each path with the parts of it G1b froze.
@@ -886,13 +894,10 @@ def freezes(problems):
                 problems.append(f"{INDEX}:{number} has the freeze cell \x27{cell}\x27, which names no gate "
                                 "and no row of the table")
         if gate:
-            targets = [link or path for link, path in steering.TARGET.findall(cells[steering.FILE_COLUMN])]
-            for path in files_named(number, targets, problems):
+            for path in files_named(steering, number, cells[steering.FILE_COLUMN], problems):
                 gates[path] = gate.group(0)
     for number, cells in whole(steering, lines, "What G1b froze", list(part_rows(steering, lines)), problems):
-        # A code span with a dot or a slash is a path; one without, as `Profile`, names a part of one.
-        targets = [span for span in re.findall(r"`([^`]+)`", cells[WHERE]) if "." in span or "/" in span]
-        for path in files_named(number, targets, problems):
+        for path in files_named(steering, number, cells[WHERE], problems):
             gates.setdefault(path, "G1b")
             parts.setdefault(path, []).append(cells[PART])
     return gates, parts
@@ -938,6 +943,8 @@ for n in judged:
 found = ("these name a frozen contract, which a lane drafts and never commits (ADR-0021 decision 4), and are "
          "skip candidates: " + "; ".join(f"{ids[n]} (#{n}: {what})" for n, what in candidates)) if candidates \
     else "none names a frozen contract on its Touches line"
+if named_there:
+    found += "; the change requests the decision line flags are not judged here"
 if problems:
     frozen_row = ("fail", f"{len(judged)} ready-for-agent and needs-triage tickets; " + "; ".join(problems)
                   + f"; of the rest, {found}")
