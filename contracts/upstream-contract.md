@@ -69,3 +69,6 @@ neither in connections nor in concurrent requests until a load test measures tha
 `upstream_timeout`, like any other silence before the headers. Nothing bounds a call whose upstream
 keeps sending, and nothing limits requests per client: the first is accepted, and the second stays
 deferred until a load test shows one app's traffic exhausting that connection bound or the task's.
+
+`timeoutSeconds` has to be shorter than the idle timeout of whatever sits in front of the gateway
+(`contracts/runtime-contract.md` → "In front of it"). Otherwise the front end can answer first or close a response that has started. The gateway does not check this ordering.

@@ -111,6 +111,7 @@ that goes with the instance is enough. It needs no other writable path and no vo
   host, which is answered 404.
 - **Every host reaches the gateway.** Routing by host is the gateway's (ADR-0010), so what sits in
   front of it needs no rule per app.
+- **Its idle timeout is longer than any entry's `timeoutSeconds`.** The front end can otherwise answer before the gateway or interrupt a response. Its idle timeout must also be shorter than the gateway’s 130 s keep-alive timeout to reduce the risk of reusing a connection as the gateway closes it.
 - **Forwarded headers are read only from the trusted networks.** `X-Forwarded-For` and
   `X-Forwarded-Proto` are read only when the connection comes from an address inside
   `ForwardedHeaders:TrustedNetworks`, and only their last hop, the address the sender itself saw.
