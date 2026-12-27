@@ -35,8 +35,8 @@ namespace Platform.Identity;
 /// It subscribes when it is built, and <see cref="OptionsInvalidatorStartup"/> builds it as the host
 /// starts, before the registry's first swap: an instance that has served no app request has no options
 /// to evict, but a durable store can hold sessions other instances created (#1977). The options setups
-/// take it as a dependency too, so no options are ever built before it exists. The session store is
-/// resolved only for a purge: a gateway that never purges never needs session settings.
+/// take it as a dependency too, so no options are ever built before it exists. It resolves the session
+/// store only for a purge, so building it at start-up builds no store.
 /// </summary>
 public sealed partial class OptionsInvalidator : IDisposable
 {

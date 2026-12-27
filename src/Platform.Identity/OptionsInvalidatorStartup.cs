@@ -13,8 +13,8 @@ namespace Platform.Identity;
 /// the registry poller is a hosted service registered ahead of this one, and a <c>StartAsync</c> here
 /// would race its first poll.
 ///
-/// It resolves nothing else. The session store in particular is still resolved only for a purge, so a
-/// gateway with no session settings starts.
+/// It resolves nothing else. The invalidator resolves the session store only for a purge, so start-up
+/// here builds no store and makes no call to the session table.
 /// </summary>
 internal sealed class OptionsInvalidatorStartup(IServiceProvider services) : IHostedLifecycleService
 {

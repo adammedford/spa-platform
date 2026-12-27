@@ -182,8 +182,9 @@ internal sealed class IdentityGateway : IAsyncDisposable
     /// <summary>
     /// Stops the host <c>AddPlatformIdentity</c> was called on, as the container's SIGTERM does, so
     /// <see cref="Lifetime"/>'s <c>ApplicationStopping</c> is signalled through production's own wiring
-    /// (change request P2-3, second amendment, decision 3). This host is built and, unless a test calls <see cref="StartHostAsync"/>, never started, and
-    /// the host's <c>StopAsync</c> signals <c>ApplicationStopping</c> on that path too: it calls
+    /// (change request P2-3, second amendment, decision 3). This host is built and, unless a test calls
+    /// <see cref="StartHostAsync"/>, never started, and the host's <c>StopAsync</c> signals
+    /// <c>ApplicationStopping</c> on that path too: it calls
     /// <c>StopApplication</c> straight away when the host never started
     /// (https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/Microsoft.Extensions.Hosting/src/Internal/Host.cs,
     /// <c>StopAsync</c>'s <c>!_hostStarting</c> branch). <see cref="StoppingHostRefreshTests"/> pins it.
