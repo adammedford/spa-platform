@@ -667,7 +667,9 @@ class Case:
         for directory in (self.bin, self.taskbin, self.dir / "home", self.dir / "taskhome"):
             directory.mkdir()
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion")
             wrapper(self.bin / tool, shlex.quote(os.path.realpath(found)))
         wrapper(self.bin / "bash", BASH)

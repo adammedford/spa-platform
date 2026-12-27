@@ -202,7 +202,9 @@ class Case:
         for directory in (self.bin, self.home):
             directory.mkdir()
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             self.write_executable(tool, f'#!/bin/sh\nexec {shlex.quote(os.path.realpath(found))} "$@"\n')
         self.write_executable("aws", (
@@ -262,7 +264,7 @@ def setUpModule():
     bin_dir = pathlib.Path(_ISSUED_DIR.name).resolve() / "bin"
     bin_dir.mkdir()
     for tool in TOOLS:
-        found = shutil.which(tool)
+        found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
         if found is None:
             raise RuntimeError(f"{tool} is required to run this companion and is not on PATH")
         (bin_dir / tool).write_text(f'#!/bin/sh\nexec {shlex.quote(os.path.realpath(found))} "$@"\n')
