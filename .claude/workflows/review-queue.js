@@ -708,7 +708,9 @@ const INVENTORY = {
     bodyClaims: { type: 'array', items: { type: 'string' } },
     // Every sha the description states as this pull request's head, as written, with its sentence (#294).
     statedHeads: { type: 'array', items: { type: 'object', properties: { sha: { type: 'string' }, quote: { type: 'string' } }, required: ['sha', 'quote'] } },
-    // The description as written, for the qualifier check of a stated test (statedName).
+    // The description as written, for the qualifier check of a stated test (statedName), its one reader. It
+    // stays outside the verified read (#1704): nothing reads its bytes separately from this return, and an
+    // index would cost every review one more reader session. statedName says what a wrong copy does.
     description: { type: 'string' },
     statedMutations: { type: 'array', items: STATED },
     candidates: { type: 'array', items: CANDIDATE },
@@ -1144,6 +1146,12 @@ const statedList = (cell) => {
 // does not define it, so the row read the right red test as caught elsewhere. The row keeps the bare
 // name, which is matched as any bare stated name is, and its why says what was stated. A cell that
 // is a file (FILE_CELL), or a description the inventory returned empty, keeps the cell as it is.
+// The description is the inventory's copy, held to no index (#1704). A wrong copy changes only which name
+// the row is matched by, never whether the mutation runs. One that holds a qualifier the body does not, or
+// is empty, keeps the inventory's cell, and a right red test can then read did-not-fail, which holds. One
+// that lost the qualifier (short, or a stand-in for the text) gives the bare name, which a test of that
+// name in another class would answer too; the row's why says the qualifier was dropped. The later dates and
+// closing references are read from GitHub by tools/commit_messages.py (#1742), not from this copy.
 const FILE_CELL = /\.(py|mjs|cjs|js|ts|cs|sh|tf|hcl|json|ya?ml|md)$/
 const statedName = (s, description) => {
   const cell = String(s.test || '').trim()
