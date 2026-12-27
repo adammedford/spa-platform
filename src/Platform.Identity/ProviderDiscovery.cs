@@ -32,7 +32,8 @@ namespace Platform.Identity;
 ///
 /// A refresh needs the document too, on an instance that has served no challenge yet, and reads it here
 /// through the other overload, which answers and logs nothing: the outage is the token source's to report
-/// (#1974, <see cref="AccessTokenSource"/>).
+/// (#1974, <see cref="AccessTokenSource"/>). A logout reads it through that overload too, inside its own bound
+/// (<see cref="SessionEnd"/>), and is answered and logged here (#1976, <see cref="EndLogoutAsync"/>).
 /// </summary>
 internal static partial class ProviderDiscovery
 {
@@ -67,7 +68,7 @@ internal static partial class ProviderDiscovery
     }
 
     /// <summary>
-    /// Reads the discovery document a refresh needs, for at most <paramref name="deadline"/>. False when it
+    /// Reads the discovery document a refresh or a logout needs, for at most <paramref name="deadline"/>. False when it
     /// could not be read in that time, whatever the cause; the caller reports it, since the exception's
     /// message holds the discovery URL (N-16).
     ///
@@ -101,13 +102,37 @@ internal static partial class ProviderDiscovery
         }
     }
 
-    private static Task AnswerAsync(HttpContext context)
+    /// <summary>
+    /// Ends a logout that cannot be handed to the provider: <c>503</c> with the static failure page, and
+    /// not a redirect to <c>/</c>, which would read as a complete sign-out while the provider's own session
+    /// may still be live (contracts/http-contract.md -> Fragments -> "Logout"). The caller has cleared the
+    /// cookies. One Warning names the issuer, since a logout with no session leaves no other line.
+    /// </summary>
+    public static Task EndLogoutAsync(HttpContext context)
     {
-        if (!AuthenticationEvents.IsNavigation(context.Request))
-        {
-            return Problems.WriteAsync(context, Problems.Unauthenticated);
-        }
+        LogoutUnreadable(Logger(context), Issuer(context));
+        return WritePageAsync(context);
+    }
 
+    /// <summary>
+    /// Ends a logout the same way when the document was read and names no <c>end_session_endpoint</c> for a
+    /// profile that needs one: it is not usable for the provider's logout (contracts/http-contract.md ->
+    /// <c>POST /bff/logout</c>, #1975). Its Warning says which of the two it was, since the provider is up
+    /// and its configuration is at fault (contracts/identity-provider-contract.md -> "The issuer").
+    /// </summary>
+    public static Task EndLogoutWithNoEndpointAsync(HttpContext context)
+    {
+        LogoutEndpointMissing(Logger(context), Issuer(context));
+        return WritePageAsync(context);
+    }
+
+    private static Task AnswerAsync(HttpContext context) =>
+        AuthenticationEvents.IsNavigation(context.Request)
+            ? WritePageAsync(context)
+            : Problems.WriteAsync(context, Problems.Unauthenticated);
+
+    private static Task WritePageAsync(HttpContext context)
+    {
         HttpResponse response = context.Response;
         response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         response.ContentType = "text/html; charset=utf-8";
@@ -124,12 +149,26 @@ internal static partial class ProviderDiscovery
         // https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/blob/8.19.2/src/Microsoft.IdentityModel.Protocols/Configuration/HttpDocumentRetriever.cs).
         // The type logged is the innermost of those two levels that exists.
         Exception cause = failure.InnerException?.InnerException ?? failure.InnerException ?? failure;
-        ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ProviderDiscovery).FullName!);
-        Unreadable(logger, context.Features.Get<IAppFeature>()?.App.OAuth.Issuer ?? "(none)", cause.GetType().Name);
+        Unreadable(Logger(context), Issuer(context), cause.GetType().Name);
     }
+
+    private static ILogger Logger(HttpContext context) =>
+        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ProviderDiscovery).FullName!);
+
+    private static string Issuer(HttpContext context) => context.Features.Get<IAppFeature>()?.App.OAuth.Issuer ?? "(none)";
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "The discovery document of issuer {Issuer} could not be read ({ExceptionType}). The challenge is answered "
             + "503 for a navigation and 401 for anything else, and no login starts.")]
     private static partial void Unreadable(ILogger logger, string issuer, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The discovery document of issuer {Issuer} could not be read for a logout. The cookies are cleared and the "
+            + "logout is answered 503; the provider's own session may still be live.")]
+    private static partial void LogoutUnreadable(ILogger logger, string issuer);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The discovery document of issuer {Issuer} names no end_session_endpoint. The cookies are cleared and the "
+            + "logout is answered 503; the provider's own session may still be live.")]
+    private static partial void LogoutEndpointMissing(ILogger logger, string issuer);
 }
