@@ -180,6 +180,36 @@ public sealed class ReplacedClientTests
         Assert.Equal("canary-newest", secrets.Get(App2Ref));
     }
 
+    /// <summary>
+    /// A shell and its fragment may name one reference. Replacing either client reads it again, though the
+    /// other is unchanged. Mutation: <c>Overlaps</c> for <c>IsSubsetOf</c>, on the held value or on the
+    /// replacement.
+    /// </summary>
+    [Fact]
+    public async Task A_reference_two_clients_name_is_read_again_when_one_of_them_is_replaced()
+    {
+        ssm.Put(ShellName, 1, OldSecret);
+        await GoLive(Examples.RegistryEntry(entry => ShareTheShellsReference(entry, "reports-client")).WithRevision(42));
+        ssm.Put(ShellName, 1, NewSecret);
+        ssm.Delete(App2FragmentName, 1);
+        Assert.Equal(RefreshOutcome.SecretsUnreadable, await Poll(Candidate("replaced-1", 43)));
+        Assert.Equal(OldSecret, secrets.Get(ShellRef));
+
+        ssm.Put(ShellName, 1, "canary-newest");
+        ssm.Put(App2FragmentName, 1, SiblingSecret);
+        Assert.Equal(RefreshOutcome.Swapped, await Poll(Candidate("replaced-2", 44)));
+
+        Assert.Equal("canary-newest", secrets.Get(ShellRef));
+        Assert.Equal(3, ssm.ReadsOf(ShellName + ":1"));
+
+        static JsonObject Candidate(string fragmentClient, int revision)
+        {
+            JsonObject document = Examples.RegistryWithSecondEntry();
+            ShareTheShellsReference(Examples.Entry(document, 0), fragmentClient);
+            return document.WithRevision(revision);
+        }
+    }
+
     public static TheoryData<string> Withdrawals => ["names the live client again", "drops the app"];
 
     /// <summary>
@@ -257,6 +287,13 @@ public sealed class ReplacedClientTests
 
     private static void FragmentClient(JsonObject entry) =>
         entry["fragments"]![0]!["oauth"]!["clientId"] = "replaced-reports";
+
+    private static void ShareTheShellsReference(JsonObject entry, string fragmentClient)
+    {
+        JsonNode oauth = entry["fragments"]![0]!["oauth"]!;
+        oauth["clientId"] = fragmentClient;
+        oauth["clientSecretRef"] = ShellRef;
+    }
 
     private static JsonObject ShellClient(int revision, string clientId) =>
         Examples.RegistryEntry(entry => entry["oauth"]!["clientId"] = clientId).WithRevision(revision);

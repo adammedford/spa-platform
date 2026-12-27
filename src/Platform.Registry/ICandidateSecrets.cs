@@ -25,7 +25,9 @@ internal interface ICandidateSecrets
 
     /// <summary>
     /// Puts the candidate's values in use. Called just before the swap: the swap evicts the options
-    /// that hold the old value, and the next ones built must find the new.
+    /// that hold the old value, and the next ones built must find the new. A request still on the
+    /// outgoing snapshot then reads the new client's value too, because <c>Get</c> takes only the
+    /// reference: the retirement grace covers a reference that left the registry, not a replaced client (#1981).
     /// </summary>
     void Apply();
 
