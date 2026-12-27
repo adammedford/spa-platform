@@ -66,9 +66,11 @@ public static class PlatformIdentityExtensions
         services.TryAddSingleton(sp => new IssuerDirectory(
             sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<AccessTokenSourceOptions>().ProviderDeadline));
 
-        // The options invalidator of task 3.6. Both options setups depend on it, so it subscribes to
-        // the registry before the first scheme's options are built.
+        // The options invalidator of task 3.6, built as the host starts, so it subscribes before the
+        // registry's first swap whatever requests have arrived (#1977). Both options setups depend on it
+        // too, so it subscribes before the first scheme's options are built in a host never started.
         services.TryAddSingleton<OptionsInvalidator>();
+        services.AddHostedService<OptionsInvalidatorStartup>();
 
         // The caches the invalidator evicts from, in place of the framework's: a closed registration wins
         // over the open-generic OptionsCache<> that AddOptions registers. They keep no failed build
