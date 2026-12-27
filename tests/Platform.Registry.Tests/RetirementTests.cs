@@ -153,7 +153,8 @@ public sealed class RetirementTests
 
     /// <summary>
     /// F-46's control: a reference the live registry names is read once, even across a new document
-    /// that names it again and with its parameter deleted since. Mutation: leave the live snapshot's
+    /// that names it again for the same client and with its parameter deleted since (a replaced client:
+    /// <see cref="ReplacedClientTests"/>). Mutation: leave the live snapshot's
     /// references out of the active set, and the next document reads it again (failed).
     /// </summary>
     [Fact]

@@ -303,15 +303,21 @@ public sealed class RegistrySource
     /// any more start their retirement grace and failures nothing reports any more are forgotten
     /// (#1759, decided on #1583 Q1 to Q5 and #1605 C6). After <see cref="Partition"/>, which must still
     /// see this poll's failures. The active set: every reference the live snapshot names (each read
-    /// once and never again while it is named, F-46's control); those of the apps a cold start left
-    /// out, while any are; and the unapplied candidate's only when this poll ended
+    /// once and never again while it is named for the same client, F-46's control, #1981); those of the
+    /// apps a cold start left out, while any are; and the unapplied candidate's only when this poll ended
     /// <see cref="RefreshOutcome.SecretsUnreadable"/>, so its readable references are not read again
-    /// on each poll until a later poll swaps, rejects, fails or finds the document missing.
+    /// on each poll until a later poll swaps, rejects, fails or finds the document missing. What it
+    /// read again for a replaced client is kept for as long.
     /// </summary>
     private void EndPoll(RefreshOutcome outcome)
     {
         ImmutableArray<AppDefinition> candidate = unapplied;
         unapplied = [];
+        if (outcome != RefreshOutcome.SecretsUnreadable)
+        {
+            (secrets as ICandidateSecrets)?.Discard();
+        }
+
         if (secrets is not ISecretRetirement retirement)
         {
             return;
@@ -336,7 +342,9 @@ public sealed class RegistrySource
             // IClientSecretSource: every reference before the swap, because Get never does I/O. A
             // fragment's code exchange reads its own client's secret, so its reference is preloaded
             // beside its shell's (#1538).
-            await secrets.PreloadAsync(apps.SelectMany(SecretRefs).Distinct(StringComparer.Ordinal), deadline.Token);
+            await (secrets is ICandidateSecrets candidate
+                ? candidate.PreloadAsync(ClientsByRef(apps), deadline.Token)
+                : secrets.PreloadAsync(apps.SelectMany(SecretRefs).Distinct(StringComparer.Ordinal), deadline.Token));
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -370,11 +378,19 @@ public sealed class RegistrySource
         {
             // Every reference is tried, so each unreadable one is reported, not only the first.
             bool reads = true;
-            foreach ((string? fragmentId, string secretRef) in SecretsOf(app))
+            foreach ((string? fragmentId, OAuthDefinition client) in ClientsOf(app))
             {
+                string secretRef = client.ClientSecretRef;
                 try
                 {
-                    _ = secrets.Get(secretRef);
+                    if (secrets is ICandidateSecrets candidate)
+                    {
+                        candidate.EnsureReadable(secretRef);
+                    }
+                    else
+                    {
+                        _ = secrets.Get(secretRef);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -414,17 +430,26 @@ public sealed class RegistrySource
     private void Swap(RegistryValidation validation, ImmutableArray<AppDefinition> apps, string etag)
     {
         RegistrySnapshot next = (validation with { Apps = apps }).ToSnapshot(etag);
+        (secrets as ICandidateSecrets)?.Apply();
         registry.Swap(next);
         logger.LogInformation(
             "Registry revision {Revision} ({ETag}) is live with {Count} app(s).", next.Revision, etag, next.ByAppId.Count);
     }
 
-    /// <summary>Every client secret an entry needs: its shell's, then each fragment's in document order.</summary>
-    private static IEnumerable<(string? FragmentId, string SecretRef)> SecretsOf(AppDefinition app) =>
-        app.Fragments.Select(fragment => ((string?)fragment.FragmentId, fragment.OAuth.ClientSecretRef))
-            .Prepend((null, app.OAuth.ClientSecretRef));
+    /// <summary>Every client an entry needs the secret of: its shell's, then each fragment's in document order.</summary>
+    private static IEnumerable<(string? FragmentId, OAuthDefinition Client)> ClientsOf(AppDefinition app) =>
+        app.Fragments.Select(fragment => ((string?)fragment.FragmentId, fragment.OAuth)).Prepend((null, app.OAuth));
 
-    private static IEnumerable<string> SecretRefs(AppDefinition app) => SecretsOf(app).Select(secret => secret.SecretRef);
+    private static IEnumerable<string> SecretRefs(AppDefinition app) => ClientsOf(app).Select(named => named.Client.ClientSecretRef);
+
+    /// <summary>Each reference and the clients that name it: nothing in the schema stops two from naming one.</summary>
+    private static Dictionary<string, HashSet<SecretClient>> ClientsByRef(IEnumerable<AppDefinition> apps) =>
+        apps.SelectMany(ClientsOf)
+            .GroupBy(named => named.Client.ClientSecretRef, StringComparer.Ordinal)
+            .ToDictionary(
+                named => named.Key,
+                named => named.Select(n => new SecretClient(n.Client.Issuer, n.Client.ClientId)).ToHashSet(),
+                StringComparer.Ordinal);
 
     private sealed record Partial(RegistryValidation Validation, string ETag, ImmutableArray<AppDefinition> LeftOut);
 }
