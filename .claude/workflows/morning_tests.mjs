@@ -1897,8 +1897,12 @@ try {
     const asked = good.labels.includes('followups-filed:1') ? good.prompt('followups-filed:1') : ''
     if (!/for n in 777; do/.test(asked) || asked.includes(FINDING_Q9) || /#287/.test(asked)) fail('#1704: the filed-issue reader is not asked for #777 alone, or is told the finding or the pull request it is checked against')
     // A match no reader confirms goes to the filer, which looks again: never suppressed on a read that failed.
-    for (const filedReader of ['nothing', 'throw', 'error', 'stranger']) {
-      const r = await execute(newRepo(), FU_ARGS, { ...held, filedReader })
+    // The log names the issue and says why it was not read.
+    const whys = { nothing: 'the reader returned nothing', throw: 'the reader session ended before it returned', error: 'HTTP 502 from gh', stranger: 'no reader said why' }
+    for (const [filedReader, why] of Object.entries(whys)) {
+      const env = newRepo()
+      const r = await execute(env, FU_ARGS, { ...held, filedReader })
+      if (!(env.logs || []).some((l) => l.includes('#777 not read again on GitHub') && l.includes(why))) fail(`#1704, filed-issue reader ${filedReader}: the log does not name the unread issue with why it was not read: ${JSON.stringify(env.logs)}`)
       if (JSON.stringify(titles(r)) !== both || already(r).length) fail(`#1704, filed-issue reader ${filedReader}: an unconfirmed match was suppressed: filed ${JSON.stringify(titles(r))}, already ${JSON.stringify(already(r))}`)
     }
     // No match, no reader; and more matches than one reader takes are split, each still confirmed.

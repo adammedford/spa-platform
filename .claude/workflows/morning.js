@@ -1787,16 +1787,17 @@ OUTPUT FILE: ${p.mdir}/followups-filed-${k}.txt
 Write the whole result as JSON to the OUTPUT FILE, then return it.`
 }
 // The issues of those numbers as GitHub holds them, each read by its number apart from the record readers.
-// One a reader did not return is left out, and named in the log: its row then goes to the filer, whose
+// One a reader did not return is left out, and named in the log with why: its row then goes to the filer, whose
 // look-again step reads GitHub before it files, so a read that failed never suppresses a follow-up.
 const confirmFiled = async (date, numbers) => {
   const batches = []
   for (let i = 0; i < numbers.length; i += FILED_PER_READER) batches.push(numbers.slice(i, i + FILED_PER_READER))
   const got = await parallel(batches.map((b, k) => () => run(filedPrompt(date, b, k + 1), { label: `followups-filed:${k + 1}`, phase: 'Follow-ups', schema: FILED_READ })
-    .then((r) => ((r && r.issues) || []).filter((i) => i && b.includes(i.number)), () => [])))
-  const issues = got.flatMap((g) => g || [])
+    .then((r) => r || { issues: [], error: 'the reader returned nothing' }, (e) => ({ issues: [], error: String((e && e.message) || e) }))
+    .then((r) => ({ issues: (r.issues || []).filter((i) => i && b.includes(i.number)), error: r.error }))))
+  const issues = got.flatMap((g) => (g ? g.issues : []))
   const unread = numbers.filter((n) => !issues.some((i) => i.number === n))
-  if (unread.length) log(`follow-ups: ${unread.map((n) => `#${n}`).join(', ')} not read again on GitHub, so the rows they seemed to hold go to the filer`)
+  if (unread.length) log(`follow-ups: ${unread.map((n) => `#${n}`).join(', ')} not read again on GitHub, so the rows they seemed to hold go to the filer: ${got.map((g) => g && g.error).filter(Boolean).join('; ') || 'no reader said why'}`)
   return issues
 }
 
