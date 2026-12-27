@@ -53,7 +53,8 @@ public sealed class OrphanedFragmentGrantTests
 
         Assert.Equal(HttpStatusCode.Redirect, logout?.StatusCode);
         Assert.True(await cell.Harness.SessionStore!.GetAsync(callback.Key, Ct) is null, "the session's record is still there.");
-        Assert.Equal((HttpStatusCode.Redirect, callback.ReturnUrl), (answer.StatusCode, Steps.Next(answer)?.PathAndQuery));
+        // The path alone: a chain step's query is its continuation, which a failure would print (N-16).
+        Assert.Equal((HttpStatusCode.Redirect, callback.ReturnUrl), (answer.StatusCode, Steps.Next(answer)?.AbsolutePath));
 
         // One revocation of the grant. The fallback's logout also revokes the orders set it found, by the same client.
         Revocation revoked = Assert.Single(cell.Harness.Idp.Revocations, r => r.Token == grant.RefreshTokenIssued);

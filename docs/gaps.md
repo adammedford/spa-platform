@@ -129,8 +129,8 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
 
 - **Missing.** Logout revokes each token set through its own current client, and a refresh or a
   fragment callback that finds the session gone revokes the grant it obtained
-  (`contracts/http-contract.md` → "Sign-in" and "Logout"). Two kinds stay unrevoked, and one short
-  residual:
+  (`contracts/http-contract.md` → "Sign-in" and "Logout"). Among what stays unrevoked are two
+  kinds, and one short residual:
   - **No current credential can revoke it.** A removed fragment's set and a rotated client's are
     dropped and logged (outcomes `no_scheme` and `client_changed`, `contracts/telemetry.md`).
   - **Spared as a precaution,** while a live session or another user's grant may stand: a refresh
