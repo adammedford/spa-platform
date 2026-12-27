@@ -16,8 +16,9 @@ namespace Platform.Identity;
 /// It resolves nothing else. The invalidator resolves the session store only for a purge, so start-up
 /// here builds no store and makes no call to the session table.
 ///
-/// In <c>StoppedAsync</c>, which runs after every hosted service's <c>StopAsync</c>, so after the registry
-/// poller's last swap, it waits for the purge attempts still in flight (#1978).
+/// In <c>StoppedAsync</c>, which runs after every hosted service's <c>StopAsync</c>
+/// (https://learn.microsoft.com/dotnet/api/microsoft.extensions.hosting.ihostedlifecycleservice.stoppedasync),
+/// so after the registry poller's last swap, it waits for the purge attempts still in flight (#1978).
 /// </summary>
 internal sealed class OptionsInvalidatorStartup(IServiceProvider services) : IHostedLifecycleService
 {
