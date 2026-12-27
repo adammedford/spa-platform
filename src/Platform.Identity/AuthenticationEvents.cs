@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using Platform.Abstractions;
 
 namespace Platform.Identity;
@@ -37,6 +38,13 @@ internal static class AuthenticationEvents
         + "</body>\n"
         + "</html>\n";
 
+    /// <summary>
+    /// How many logins one browser keeps in flight on a host, the one being started among them (#1997).
+    /// Ten logins are 20 cookies and about 4 KB, well under the 100 headers and 32 KB of them a request may
+    /// carry (<c>PlatformSecurityLimits</c>), past which every request on the host is refused.
+    /// </summary>
+    internal const int LoginsInFlight = 10;
+
     public static void Apply(OpenIdConnectOptions options)
     {
         OpenIdConnectEvents events = options.Events;
@@ -64,6 +72,7 @@ internal static class AuthenticationEvents
                 return;
             }
 
+            ExpireSurplusLoginState(context);
             await profileRedirect(context);
         };
 
@@ -134,6 +143,46 @@ internal static class AuthenticationEvents
         IHeaderDictionary headers = context.Response.Headers;
         headers.SetCookie = new([.. headers.SetCookie.Where(cookie => !prefixes.Any(prefix =>
             !string.IsNullOrEmpty(prefix) && cookie is not null && cookie.StartsWith(prefix, StringComparison.Ordinal)))]);
+    }
+
+    /// <summary>
+    /// Keeps the browser at <see cref="LoginsInFlight"/> logins by expiring the login-state cookies of
+    /// earlier ones as another starts (#1997): only a login's own callback deletes them otherwise, so those
+    /// of a login nobody finishes would stay until they expire. The login being started is always kept,
+    /// since its cookies are on this response and not in the request. An earlier one that is expired ends
+    /// as any login without its cookies does: on <see cref="FailurePage"/>, or, for a fragment's hop, with
+    /// the chain going on and that fragment reading <c>loginRequired</c>.
+    ///
+    /// Which earlier ones go follows the order the browser sent its cookies in, the only sign of age a
+    /// request carries for both kinds: a correlation cookie's name is random. RFC 6265 asks a browser to
+    /// send older cookies first, and tells a server not to rely on it
+    /// (https://www.rfc-editor.org/rfc/rfc6265#section-5.4 and #section-4.2.2). The bound does not: in any
+    /// other order as many are expired, though not the oldest, and a login may lose one cookie of its two.
+    ///
+    /// The two kinds are counted apart, because a callback refused after its correlation cookie was read
+    /// leaves its nonce cookie behind. The bound is applied only here, to what this request carried, so
+    /// logins started at nearly the same moment can briefly exceed it, until the next one starts.
+    /// </summary>
+    private static void ExpireSurplusLoginState(RedirectContext context)
+    {
+        HttpContext http = context.HttpContext;
+        // Parsed from the header, because Request.Cookies promises no order. The parser skips a pair that
+        // is no cookie, whose name could not be written back.
+        if (!CookieHeaderValue.TryParseList([.. http.Request.Headers.Cookie.OfType<string>()], out IList<CookieHeaderValue>? sent))
+        {
+            return;
+        }
+
+        foreach (CookieBuilder cookie in new[] { context.Options.CorrelationCookie, context.Options.NonceCookie })
+        {
+            string[] held = [.. sent.Select(c => c.Name.ToString()).Where(name => name.StartsWith(cookie.Name!, StringComparison.Ordinal))];
+            foreach (string name in held.SkipLast(LoginsInFlight - 1))
+            {
+                // With the attributes the cookie was set with, whatever the profile made them: a browser
+                // ignores a __Host- cookie without Secure and Path=/, a deletion included.
+                http.Response.Cookies.Delete(name, cookie.Build(http));
+            }
+        }
     }
 
     /// <summary>
