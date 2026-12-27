@@ -82,10 +82,12 @@ Each line names the task in its stream, `gateway/gateway/<task id>`, and the rev
 swapped to. Read the lines at revision N or later:
 
 - `Evicted the cached options and purged the sessions of app ... (removed)`: that task's purge
-  completed.
+  completed. On `dynamodb` it can still miss a session created in the last second before it ran,
+  because the index it reads lags the table; the count under "If a purge did not complete" shows
+  whether one is left.
 - `... but its sessions could not be purged`: that task's purge failed, and sessions may be left.
-- **No line for a task**: that task has not reported a purge. It never means there was nothing to
-  end, since a purge that finds no session logs its line too. The purge runs after the swap that
+- **No line for a task**: that task has not reported a purge. It does not show that there was nothing
+  to end, since a purge that finds no session logs its line too. The purge runs after the swap that
   `/readyz` reports, so it may still be running, or its line may not have arrived: read again after
   a minute, with a longer `--since` if step 2 was more than ten minutes ago. If there is still none,
   the task did not purge. A task that has served no app since it started purges nothing, nor does
