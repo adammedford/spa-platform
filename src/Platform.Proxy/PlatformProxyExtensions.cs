@@ -33,6 +33,7 @@ public static class PlatformProxyExtensions
         // G1a's exit test starts the composed gateway on the stubs. No registry means no route.
         builder.Services.AddSingleton<IProxyConfigProvider>(
             services => new RegistryProxyConfigProvider(services.GetService<IRegistry>()));
+        builder.Services.AddSingleton<UpstreamDuration>();
 
         return builder;
     }
@@ -45,8 +46,12 @@ public static class PlatformProxyExtensions
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformProxy(this IEndpointRouteBuilder endpoints)
     {
+        UpstreamDuration duration = endpoints.ServiceProvider.GetRequiredService<UpstreamDuration>();
         endpoints.MapReverseProxy(proxy =>
         {
+            // Outermost, so it reads the status the failure check settled (#1772).
+            duration.Use(proxy);
+
             // The token first, so a 401 or 503 is answered before anything is forwarded and the
             // failure check below never sees it.
             AccessTokenStep.Use(proxy);
