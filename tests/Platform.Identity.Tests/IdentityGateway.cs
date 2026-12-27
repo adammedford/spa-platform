@@ -191,6 +191,14 @@ internal sealed class IdentityGateway : IAsyncDisposable
     /// </summary>
     public Task StopAsync() => host.StopAsync(TestContext.Current.CancellationToken);
 
+    /// <summary>Stops the host as <see cref="StopAsync"/> does, with <paramref name="limit"/> as its shutdown timeout.</summary>
+    public async Task StopWithinAsync(TimeSpan limit)
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(limit);
+        await host.StopAsync(timeout.Token);
+    }
+
     /// <summary>
     /// Returns once the session module has a gate held, which a due token's refresh takes before it
     /// reads the session and asks the provider, or fails if <paramref name="refresh"/> ends first: how a

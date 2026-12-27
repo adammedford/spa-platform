@@ -227,6 +227,9 @@ internal sealed class DynamoDbSessionStore(DynamoDbSessionTable table) : ISessio
 
             foreach (Dictionary<string, AttributeValue>[] chunk in (page.Items ?? []).Chunk(BatchSize))
             {
+                // Between the read and each delete: the invalidator cancels when the app returns to the
+                // registry (#1978), and what this page read may be sessions the returned entry accepts.
+                ct.ThrowIfCancellationRequested();
                 await DeleteBatchAsync([.. chunk.Select(found => found["pk"].S)]);
             }
 
