@@ -31,7 +31,11 @@ public static class RegistryValidator
     /// The live snapshot's revision, which the document's must exceed; null at a cold start, when there
     /// is no live snapshot. A rollback is the old content under a new revision.
     /// </param>
-    public static RegistryValidation Validate(string document, PlatformPolicy policy, long? liveRevision)
+    /// <param name="maxSchemaVersion">
+    /// The highest <c>schemaVersion</c> to accept, null for every one the schema accepts
+    /// (<see cref="RegistrySchemaCeiling"/>).
+    /// </param>
+    public static RegistryValidation Validate(string document, PlatformPolicy policy, long? liveRevision, int? maxSchemaVersion = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(policy);
@@ -39,6 +43,14 @@ public static class RegistryValidator
         if (!TryParse(document, RegistrySchemas.Registry, out JsonObject? root, out ImmutableArray<RegistryIssue> shapeErrors))
         {
             return new RegistryValidation(0, [], shapeErrors, []);
+        }
+
+        // Reported as the schema's own refusal would be, and before any other rule: a build whose schema
+        // stops at the ceiling refuses the document by its version (ADR-0019 decision 1).
+        if (maxSchemaVersion is int ceiling && JsonInteger.Read(root["schemaVersion"]!) is long version && version > ceiling)
+        {
+            return new RegistryValidation(0, [],
+                [new RegistryIssue(RegistryRules.Schema, "/schemaVersion", $"schemaVersion {version} is above {ceiling}, the highest this host accepts.")], []);
         }
 
         Findings findings = new();

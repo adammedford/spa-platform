@@ -188,12 +188,15 @@ internal sealed class ReadyzStub(VersionedStore store) : HttpMessageHandler
     }
 }
 
-/// <summary>One <c>/readyz</c> answer: an instance at a revision, or the bodiless 503.</summary>
-internal sealed record ReadyzAnswer(string? Instance, long? Revision)
+/// <summary>One <c>/readyz</c> answer: an instance at a revision, with its build or none, or the bodiless 503.</summary>
+internal sealed record ReadyzAnswer(string? Instance, long? Revision, string? Version = null)
 {
     public static readonly ReadyzAnswer NotReady = new(null, null);
 
     public static ReadyzAnswer At(string instance, long revision) => new(instance, revision);
+
+    /// <summary>An answer whose <c>version</c> is <paramref name="version"/>, as JSON: a gateway since #1774 names its build.</summary>
+    public static ReadyzAnswer Built(string instance, long revision, string version) => new(instance, revision, version);
 
     public HttpResponseMessage Response() =>
         Revision is null
@@ -201,6 +204,6 @@ internal sealed record ReadyzAnswer(string? Instance, long? Revision)
             : new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    "{\"revision\":" + Revision + ",\"instance\":\"" + Instance + "\"}", Encoding.UTF8, "application/json"),
+                    "{\"revision\":" + Revision + ",\"instance\":\"" + Instance + "\"" + (Version is null ? "" : ",\"version\":" + Version) + "}", Encoding.UTF8, "application/json"),
             };
 }
