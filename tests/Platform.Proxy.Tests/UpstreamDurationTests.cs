@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Http;
 using Platform.Abstractions;
 using Platform.Testing;
@@ -97,6 +100,7 @@ public sealed class UpstreamDurationTests
     [Theory]
     [InlineData(nameof(AccessTokenResult.Unauthenticated), HttpStatusCode.Unauthorized)]
     [InlineData(nameof(AccessTokenResult.SessionEnded), HttpStatusCode.Unauthorized)]
+    [InlineData(nameof(AccessTokenResult.FragmentLoginRequired), HttpStatusCode.Unauthorized)]
     [InlineData(nameof(AccessTokenResult.ProviderUnavailable), HttpStatusCode.ServiceUnavailable)]
     [InlineData(nameof(AccessTokenResult.StoreUnavailable), HttpStatusCode.ServiceUnavailable)]
     public async Task A_request_the_token_step_answers_records_no_point(string outcome, HttpStatusCode status)
@@ -108,6 +112,7 @@ public sealed class UpstreamDurationTests
         {
             nameof(AccessTokenResult.Unauthenticated) => new AccessTokenResult.Unauthenticated(),
             nameof(AccessTokenResult.SessionEnded) => new AccessTokenResult.SessionEnded(),
+            nameof(AccessTokenResult.FragmentLoginRequired) => new AccessTokenResult.FragmentLoginRequired(),
             nameof(AccessTokenResult.ProviderUnavailable) => new AccessTokenResult.ProviderUnavailable(),
             nameof(AccessTokenResult.StoreUnavailable) => new AccessTokenResult.StoreUnavailable(),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "not an outcome this test arranges"),
@@ -177,6 +182,55 @@ public sealed class UpstreamDurationTests
         await AssertOnlyTheNextRequestRecordsAsync(gateway, durations);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_upload_the_client_abandons_records_no_point(bool reset)
+    {
+        // Closed or reset part-way through its body. Which of YARP and the server's abort signal comes
+        // first is a race that varies from run to run, so one upload would prove little (#1772).
+        await using SilentUpstream silent = await SilentUpstream.StartAsync(Ct);
+        await using EchoUpstreamListener listener = await new EchoUpstream().ListenAsync(Ct);
+        await using ProxyHost gateway = await ProxyHost.StartAsync(
+            Ct,
+            TestApps.Entry("app1", apis: [
+                TestApps.Api("orders", listener.BaseAddress.AbsoluteUri),
+                TestApps.Api("silent", silent.BaseAddress.AbsoluteUri),
+            ]));
+        using UpstreamDurations durations = UpstreamDurations.Watch(gateway);
+
+        for (int upload = 0; upload < 100; upload++)
+        {
+            using TcpClient client = await UploadAsync(gateway, "/api/silent/items", "Content-Length: 100\r\n\r\n0123456789");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+            if (reset)
+            {
+                client.LingerState = new LingerOption(enable: true, seconds: 0);
+            }
+        }
+
+        await silent.FellSilent.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await AssertOnlyTheNextRequestRecordsAsync(gateway, durations);
+    }
+
+    [Fact]
+    public async Task A_malformed_upload_records_the_400_its_client_was_answered()
+    {
+        // The same YARP error as an abandoned upload, from a client that is still there.
+        await using SilentUpstream silent = await SilentUpstream.StartAsync(Ct);
+        await using ProxyHost gateway = await ProxyHost.StartAsync(Ct, App(silent.BaseAddress));
+        using UpstreamDurations durations = UpstreamDurations.Watch(gateway);
+
+        using (TcpClient client = await UploadAsync(gateway, "/api/orders/items", "Transfer-Encoding: chunked\r\n\r\nZZZ\r\n"))
+        using (StreamReader answer = new(client.GetStream()))
+        {
+            Assert.Equal("HTTP/1.1 400 Bad Request", await answer.ReadLineAsync(Ct));
+        }
+
+        await gateway.DisposeAsync();
+        AssertOnly(durations, "orders", 400);
+    }
+
     [Fact]
     public async Task A_request_the_client_aborts_after_its_status_was_sent_records_that_status()
     {
@@ -194,6 +248,21 @@ public sealed class UpstreamDurationTests
 
         await gateway.DisposeAsync();
         AssertOnly(durations, "orders", SilentUpstream.Status);
+    }
+
+    [Fact]
+    public async Task An_upload_reset_after_its_status_was_sent_records_that_status()
+    {
+        // A stand-in for the forwarder, since YARP reaches this only where an upstream answers before it
+        // has read the upload, which HttpClient does not do over HTTP/1.1.
+        await using ProxyHost gateway = await ProxyHost.StartAsync(
+            Ct, new ProxyHostOptions { Forwarder = new AnsweredThenResetForwarder() }, App(new Uri("http://127.0.0.1:1")));
+        using UpstreamDurations durations = UpstreamDurations.Watch(gateway);
+
+        Assert.Equal(HttpStatusCode.Accepted, await StatusOfAsync(gateway, "/api/orders/items"));
+
+        await gateway.DisposeAsync();
+        AssertOnly(durations, "orders", 202);
     }
 
     [Fact]
@@ -244,6 +313,17 @@ public sealed class UpstreamDurationTests
             apis: [TestApps.Api("orders", upstream.AbsoluteUri, timeoutSeconds)],
             fragments: [TestApps.Fragment("frag1", apis: [TestApps.Api("stock", upstream.AbsoluteUri, timeoutSeconds)])]);
 
+    /// <summary>Sends a POST whose framing header and body are <paramref name="rest"/>, over a raw socket.</summary>
+    private static async Task<TcpClient> UploadAsync(ProxyHost gateway, string path, string rest)
+    {
+        using HttpRequestMessage target = gateway.Request(HttpMethod.Post, Host, path);
+        TcpClient client = new();
+        await client.ConnectAsync(target.RequestUri!.Host, target.RequestUri.Port, Ct);
+        await client.GetStream().WriteAsync(
+            Encoding.ASCII.GetBytes($"POST {path} HTTP/1.1\r\nHost: {Host}\r\n{rest}"), Ct);
+        return client;
+    }
+
     private static async Task<HttpStatusCode> StatusOfAsync(ProxyHost gateway, string path)
     {
         using HttpClient client = new();
@@ -283,5 +363,29 @@ public sealed class UpstreamDurationTests
             ForwarderRequestConfig requestConfig,
             HttpTransformer transformer) =>
             throw new InvalidOperationException("the forwarder failed.");
+    }
+
+    /// <summary>A forwarder that sends a status, then reports that the client reset its upload.</summary>
+    private sealed class AnsweredThenResetForwarder : IHttpForwarder
+    {
+        public async ValueTask<ForwarderError> SendAsync(
+            HttpContext context,
+            string destinationPrefix,
+            HttpMessageInvoker httpClient,
+            ForwarderRequestConfig requestConfig,
+            HttpTransformer transformer)
+        {
+            context.Response.StatusCode = StatusCodes.Status202Accepted;
+            await context.Response.StartAsync(context.RequestAborted);
+            context.Features.Set<IForwarderErrorFeature>(new ClientReset());
+            return ForwarderError.RequestBodyClient;
+        }
+
+        private sealed class ClientReset : IForwarderErrorFeature
+        {
+            public ForwarderError Error => ForwarderError.RequestBodyClient;
+
+            public Exception? Exception { get; } = new ConnectionResetException("the client reset its connection.");
+        }
     }
 }

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Http;
 using Platform.Abstractions;
+using Yarp.ReverseProxy.Forwarder;
 using Yarp.ReverseProxy.Model;
 
 namespace Platform.Proxy;
@@ -29,59 +31,64 @@ internal sealed class UpstreamDuration
 
     internal void Use(IApplicationBuilder proxy) => proxy.Use(async (context, next) =>
     {
-        bool failed = false;
         try
         {
             await next(context);
         }
-        catch
-        {
-            failed = true;
-            throw;
-        }
         finally
         {
-            Record(context, failed);
+            if (context.Features.Get<HandedOn>() is { } handedOn && !ClientResetUnanswered(context))
+            {
+                RecordOnceAnswered(context, Stopwatch.GetElapsedTime(handedOn.At));
+            }
         }
     });
 
     /// <summary>
-    /// Whether the client left before any status was sent to it. YARP still sets one, 400 or 502 by how
-    /// far the forward had got, but nobody was answered it, so it is not a status the gateway chose
-    /// (https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/HttpForwarder.cs,
-    /// HandleRequestFailureAsync and HandleResponseBodyErrorAsync), and <see cref="UpstreamFailure"/>'s body
-    /// for that 502 throws on the aborted request rather than starting the response. A response that has started keeps
-    /// the status it was sent with, whoever ended it.
+    /// Records the point when the server has finished with the request, if a response was started. A
+    /// client that left first had none, whatever status YARP set for it: Kestrel starts no response on a
+    /// connection it knows is gone
+    /// (https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Servers/Kestrel/Core/src/Internal/Http/HttpProtocol.cs,
+    /// ProcessRequests). RequestAborted cannot decide it here: Kestrel cancels it on another thread, and for
+    /// an upload cut short YARP can return first. By then an exception that escaped has become the
+    /// server's 500, too.
     /// </summary>
-    private static bool ClientLeftUnanswered(HttpContext context) =>
-        !context.Response.HasStarted && context.RequestAborted.IsCancellationRequested;
-
-    private void Record(HttpContext context, bool failed)
+    private void RecordOnceAnswered(HttpContext context, TimeSpan elapsed)
     {
-        if (context.Features.Get<HandedOn>() is not { } handedOn || ClientLeftUnanswered(context))
-        {
-            return;
-        }
-
-        // An exception the response had not started for becomes a 500 at the server, after this, as
-        // UsePlatformTelemetry reads it for gateway.requests.
-        int status = failed && !context.Response.HasStarted
-            ? StatusCodes.Status500InternalServerError
-            : context.Response.StatusCode;
-
         TagList tags = new()
         {
             { "app_id", context.Features.Get<IAppFeature>()?.App.AppId },
             { "api", context.GetReverseProxyFeature().Route.Config.Metadata?.GetValueOrDefault(RegistryProxyConfig.ApiNameKey) },
-            { "status", status },
         };
         if (context.Features.Get<IFragmentFeature>() is { } resolved)
         {
             tags.Add("fragment_id", resolved.Fragment.FragmentId);
         }
 
-        duration.Record(Stopwatch.GetElapsedTime(handedOn.At).TotalMilliseconds, tags);
+        context.Response.OnCompleted(() =>
+        {
+            if (context.Response.HasStarted)
+            {
+                tags.Add("status", context.Response.StatusCode);
+                duration.Record(elapsed.TotalMilliseconds, tags);
+            }
+
+            return Task.CompletedTask;
+        });
     }
+
+    /// <summary>
+    /// Whether the client reset its connection part-way through its upload, before any status was sent.
+    /// Kestrel can still write YARP's 400 to that connection, so a started response does not rule this
+    /// one out. The exception does: a malformed body, whose sender is still there to read its 400, fails
+    /// with another, under the same <see cref="ForwarderError.RequestBodyClient"/>.
+    /// </summary>
+    private static bool ClientResetUnanswered(HttpContext context) =>
+        !context.Response.HasStarted
+        && context.GetForwarderErrorFeature()?.Exception is { } error
+        && (error is ConnectionResetException
+            || (error is AggregateException several
+                && several.Flatten().InnerExceptions.Any(inner => inner is ConnectionResetException)));
 }
 
 /// <summary>
