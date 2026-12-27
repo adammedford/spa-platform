@@ -65,8 +65,17 @@ on:
 permissions:
   contents: read
 
+# A pull request's runs share a group, so a new push to it cancels its earlier run: each run judges
+# the pull request's whole diff against its base, so the newest answers for them all. A push to main
+# has a group of its own, its run id, and always runs to its end: the decision step below compares
+# only what that push added, so the next run can skip what a cancelled one never built, and a clash
+# between two merges goes unseen until a later change builds (#1991). A group shared with
+# cancel-in-progress off would not do, because a group by default holds one pending run and a newer
+# run replaces it:
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+# .github/touches_tests.py holds both halves.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
