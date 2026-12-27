@@ -259,6 +259,16 @@ redact_stream() {
     }'
 }
 
+# redact_stream, for the right-hand side of a pipe only, where it runs in a subshell: called anywhere
+# else, its trap would replace the script's own. The awk inherits the ignored signal
+# (https://www.gnu.org/software/bash/manual/html_node/Signals.html). tunnel.sh's session_errors resets
+# the trap first, which a process substitution needs on bash 5.3 and a pipe does not: the Ctrl-C cases
+# passed without it on bash 3.2.57, 5.2.37 and 5.3.9 (#1993).
+redact_through_interrupt() {
+  trap '' INT
+  redact_stream
+}
+
 # --- one AWS call ----------------------------------------------------------------------------------
 #
 # Standard output lands in $OUT, standard error in $ERR, and OUTCOME says how AWS answered:
@@ -362,9 +372,16 @@ tf_output() {
 
 # Terraform's own output, through the redaction: a plan names the bucket, the repositories and the
 # images, and each carries the account id.
+#
+# Ctrl-C reaches the whole foreground group, the filter with Terraform. Terraform then finishes the
+# call in hand, saves its state and releases the lock, and prints as it does
+# (https://github.com/hashicorp/terraform/blob/main/internal/command/views/operation.go,
+# `interrupted`); with the filter gone, that write would kill it, as it kills any Go program
+# (https://pkg.go.dev/os/signal#hdr-SIGPIPE). So this filter ignores the signal and ends when
+# Terraform closes the pipe (#1993), and the script's own INT trap then exits 130.
 terraform_shown() {
   local status=0
-  terraform "$@" 2>&1 | redact_stream || status=$?
+  terraform "$@" 2>&1 | redact_through_interrupt || status=$?
   return "$status"
 }
 

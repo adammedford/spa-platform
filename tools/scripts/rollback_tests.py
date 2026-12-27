@@ -337,5 +337,15 @@ class RollbackTakesTheCellFromTheEntryValues(cell.CompanionTestCase):
         self.assertNotIn("infra/envs/", result.stdout)
 
 
+class CtrlCLetsTerraformStopCleanly(cell.CompanionTestCase):
+    """#1993: Ctrl-C reaches the filter Terraform's output goes through as well as Terraform."""
+
+    def test_ctrl_c_during_the_apply_leaves_terraform_to_finish_stopping(self):
+        world = deployed_twice()
+        world["faults"]["interrupt"] = "apply"
+        case = cell.Case(self, outputs=True, world=world)
+        self.assertTerraformStopsCleanlyOnCtrlC(case, "apply", case.run(SCRIPT))
+
+
 if __name__ == "__main__":
     sys.exit(cell.main("rollback_tests"))

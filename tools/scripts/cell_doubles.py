@@ -896,7 +896,9 @@ def terraform_double(argv: list[str], case: pathlib.Path) -> int:
                 variables[name] = value
         record["vars"] = variables
         outputs = world["roots"][root]
-        if command == "output":
+        if world["faults"].get("interrupt") == command:
+            status = interrupted_terraform(record)
+        elif command == "output":
             if world["faults"].get(f"output {root}"):
                 sys.stderr.write("Error: No outputs found\n")
                 status = 1
@@ -1080,6 +1082,42 @@ def apply_platform(world: dict, variables: dict):
         group["targets"].append({"id": task_ip(world["tasks"][0]), "state": new_state})
     group["targets"] += [{"id": task_ip(task), "state": "healthy"} for task in world["tasks"][1:]]
     group["targets"] += [{"id": ident, "state": state} for ident, state in world["faults"].get("extra_targets", [])]
+
+
+# What the terraform double prints last after an interrupt, and what the scripts' filter makes of it.
+STOPPED = "Stopped after arn:aws:s3:::{bucket}; the state is saved and the lock released."
+STOPPED_LINE = STOPPED.format(bucket=BUCKET)
+STOPPED_REDACTED = STOPPED_LINE.replace(ACCOUNT, "<account>")
+
+
+def interrupted_terraform(record: dict) -> int:
+    """Ctrl-C at a terminal while Terraform runs, for faults["interrupt"], the subcommand it comes in:
+    SIGINT to the whole foreground process group, which is the script, this double and the filter its
+    output goes through. Terraform takes the first interrupt as a request to stop: it prints its notice,
+    finishes the call in hand, saves the state and releases the lock
+    (https://github.com/hashicorp/terraform/blob/main/internal/command/views/operation.go, `interrupted`;
+    https://github.com/hashicorp/terraform/blob/main/internal/command/meta.go, RunOperation). It is a Go
+    program, so a write to a standard output nobody reads any more kills it with SIGPIPE
+    (https://pkg.go.dev/os/signal#hdr-SIGPIPE), where Python would raise: hence SIG_DFL below. Only a
+    double that got to the end of its handling returns, and so is recorded, "stopped_cleanly".
+
+    Case.run gives a case with this fault a process group of its own, so nothing else is signalled."""
+    import signal
+    import time
+    received = []
+    signal.signal(signal.SIGINT, lambda *_: received.append(True))
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    os.killpg(os.getpgrp(), signal.SIGINT)
+    # Long enough for an unprotected filter to have died of the signal before a line reaches it.
+    time.sleep(0.3)
+    sys.stdout.write("\nInterrupt received.\nPlease wait for Terraform to exit or data loss may occur.\n"
+                     "Gracefully shutting down...\n\n")
+    sys.stdout.flush()
+    time.sleep(0.1)
+    sys.stderr.write(STOPPED_LINE + "\n")
+    sys.stderr.flush()
+    record["stopped_cleanly"] = bool(received)
+    return 1
 
 
 # One resource of each root, as `terraform destroy -auto-approve -no-color` names it: first in the
@@ -1688,7 +1726,10 @@ class Case:
 
     def run(self, name: str, *args: str, env: dict[str, str] | None = None) -> Result:
         completed = subprocess.run([BASH, str(self.script(name)), *args], cwd=self.dir, env=env or self.env(),
-                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+                                   # A group of its own where a double interrupts the group, as Ctrl-C
+                                   # does, so the signal never reaches this test runner.
+                                   start_new_session="interrupt" in self.world["faults"])
         result = Result(completed)
         for secret in SECRETS:
             self.test.assertNotIn(secret, result.output, "the script printed the account id, a password or a credential")
@@ -1718,6 +1759,19 @@ class Case:
 class CompanionTestCase(unittest.TestCase):
     def assertNoUnexpectedCall(self, case: Case):
         self.assertEqual([], case.unexpected(), "a script made a call the doubles do not answer")
+
+    def assertTerraformStopsCleanlyOnCtrlC(self, case: Case, command: str, result: Result):
+        """#1993. After Ctrl-C during `terraform <command>` (faults["interrupt"]): Terraform reached the
+        end of its own interrupt handling, what it printed after the signal came through and redacted,
+        and the script ran no Terraform after it and exited with the interrupt's status."""
+        self.assertNoUnexpectedCall(case)
+        ran = [call for call in case.calls("terraform") if call["command"] != "output"]
+        self.assertTrue(ran and ran[-1]["command"] == command and ran[-1].get("stopped_cleanly"),
+                        f"terraform {command} was killed before it finished stopping: {result.output}")
+        lines = result.stdout.splitlines()
+        self.assertIn("Gracefully shutting down...", lines)
+        self.assertIn(STOPPED_REDACTED, lines)
+        self.assertEqual(130, result.status, result.output)
 
 
 def bash_banner(name: str):
