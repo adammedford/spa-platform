@@ -8,6 +8,9 @@
   decision 1's labels gain three derived groups beside the triage labels, `kind:`, `area:` and
   `vendor:`, which say what an issue is and never where it stands; the other decisions are
   unchanged.
+  Status-line pointer, 2026-12-27 (#1929): decision 1's "with no local convention on top" is
+  out of date: `docs/agents/tracker-policy.md` has held this repository's own tracker conventions
+  since #432 (`9281947f`).
 - **Date:** 2026-10-17
 - **Deciders:** integrator
 - **Plan ref:** No decision row. `docs/agents/issue-tracker.md`, which this supersedes in part; the
