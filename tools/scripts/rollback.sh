@@ -25,7 +25,13 @@
 # service references them"
 # (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeTaskDefinition.html).
 # A revision ECS does not describe is passed over in the search, and refused when --to-revision
-# names it.
+# names it. Any other failure to read one stops the script: what that revision ran is not known.
+#
+# A rollback registers a new revision, so the image it left is then the newest one that differs: run
+# again after a wait that failed, it would put that image back (#1985). So without --to-revision it
+# refuses an image whose revision is above one that already ran the running image, names both images,
+# and changes nothing. It looks for that revision down to the family's first, one read each, and
+# cannot see one ECS no longer describes. --to-revision applies the image all the same.
 #
 # It refuses a revision whose gateway image is not a build in the cell's gateway repository: the
 # sample image of the first apply answers / and not /readyz, so going back to it is a platform-root
@@ -57,7 +63,8 @@
 #     clients.
 #
 # Exit status: 0 when the previous gateway runs steady and healthy; 1 when there is none to go back
-# to, or a step failed; 2 when it did not start (no outputs document among the reasons).
+# to, when it refuses the one it found, or when a step failed; 2 when it did not start (no outputs
+# document among the reasons).
 #
 # Written for the bash 3.2 that ships with macOS.
 # Owner: workstream 1, AWS and IaC.
@@ -133,11 +140,18 @@ note "the service runs ${CURRENT}, gateway ${RUNNING_IMAGE##*@}"
 # --- which revision ---------------------------------------------------------------------------------
 
 # A revision's gateway image, or nothing when ECS does not describe it: deleted, never registered, or
-# deregistered with nothing left running it (the header's two ECS references).
+# deregistered with nothing left running it (the header's two ECS references), which it answers with
+# ClientException. Any other error is no answer about the revision: passed over, a throttled read
+# would hide that the running image ran there (#1985).
+# https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeTaskDefinition.html#API_DescribeTaskDefinition_Errors
 gateway_of_revision() {
   aws_call ecs describe-task-definition --task-definition "${FAMILY}:$1" \
     --query "taskDefinition.containerDefinitions[?name=='${GATEWAY_CONTAINER}'] | [0].image"
-  if [ "$OUTCOME" = "success" ]; then printed; fi
+  case "$OUTCOME" in
+    success) printed ;;
+    ClientException) ;;
+    *) fail "the task definition ${FAMILY}:$1: ${OUTCOME}. Nothing was changed." ;;
+  esac
 }
 
 TARGET=""
@@ -145,13 +159,13 @@ TARGET_IMAGE=""
 if [ -n "$TO_REVISION" ]; then
   [ "$TO_REVISION" != "$REVISION" ] || fail "the service already runs revision ${TO_REVISION}."
   TARGET="$TO_REVISION"
-  TARGET_IMAGE="$(gateway_of_revision "$TARGET")"
+  TARGET_IMAGE="$(gateway_of_revision "$TARGET")" || exit 1
   [ -n "$TARGET_IMAGE" ] || fail "ECS does not describe ${FAMILY}:${TARGET}: it was deleted, never registered, or deregistered with nothing left running it (the header's two ECS references)."
 else
   candidate=$((REVISION - 1))
   floor=$((REVISION - LOOKBACK))
   while [ "$candidate" -ge 1 ] && [ "$candidate" -gt "$floor" ]; do
-    image="$(gateway_of_revision "$candidate")"
+    image="$(gateway_of_revision "$candidate")" || exit 1
     if [ -n "$image" ] && [ "$image" != "$RUNNING_IMAGE" ]; then
       TARGET="$candidate"
       TARGET_IMAGE="$image"
@@ -160,6 +174,16 @@ else
     candidate=$((candidate - 1))
   done
   [ -n "$TARGET" ] || fail "no revision of ${FAMILY} in the ${LOOKBACK} below ${REVISION} runs another gateway image: there is nothing to roll back to."
+  # The running image below the target: the target's image came after it, so this is no way back
+  # (#1985). Not bounded by LOOKBACK, since a miss here would put the bad image back.
+  candidate=$((TARGET - 1))
+  while [ "$candidate" -ge 1 ]; do
+    image="$(gateway_of_revision "$candidate")" || exit 1
+    if [ "$image" = "$RUNNING_IMAGE" ]; then
+      fail "the previous image is ${FAMILY}:${TARGET}'s, $(redact "$TARGET_IMAGE"), put into service after the running image, $(redact "$RUNNING_IMAGE"), which ${FAMILY}:${candidate} already ran. An earlier rollback may have left it, so nothing was changed. To apply it all the same: tools/scripts/rollback.sh --to-revision ${TARGET}. For an older gateway, name its revision the same way."
+    fi
+    candidate=$((candidate - 1))
+  done
 fi
 
 # A build in the cell's gateway repository, by digest; anything else is not a gateway this lever can
