@@ -16,7 +16,9 @@ public sealed class FallbackRoundsTests
     public async Task Every_fallback_of_every_round_returns_to_the_shell_with_a_fragment_write_in_the_gateways_log()
     {
         // Mutation: navigating to /bff/login without the fragment in BrowserOverlap.NavigateAsync writes no fragment set in
-        // a fallback and fails the write's assertion; to a returnUrl other than / it never ends on the shell.
+        // a fallback and fails the write's assertion; to a returnUrl other than / it never ends on the shell. Counting
+        // every /signin-oidc request in BrowserOverlap.SignInOverlappedAsync, the shell's own callback among them, or the
+        // /bff/chain steps, fails the chain's count.
         string[] fragments = [.. GatewayHarnessOptions.ShellFragmentIds.Take(5)];
         await using LocalStack stack = await LocalStack.StartAsync(GatewayHarnessOptions.Shell(fragments.Length));
 
@@ -40,9 +42,14 @@ public sealed class FallbackRoundsTests
             Assert.EndsWith("-" + fragment, step.Name, StringComparison.Ordinal);
         });
 
+        // The chain skips the overlapped fragment when its fallback was written first, so either count is right.
+        int chain = writes.Count(write => write.Write.Writer == FragmentsLines.Chain);
+        Assert.InRange(chain, fragments.Length - 1, fragments.Length);
+        Assert.Equal(chain, session.ChainCallbacks);
+
         int[] attempts = [.. writes.Where(write => rounds.Any(step => step.TraceId == write.Trace)).Select(write => write.Write.Attempts)];
         TestContext.Current.TestOutputHelper!.WriteLine(
-            $"{FragmentsWorkloads.OverlapRounds} rounds, {attempts.Length} writes, {attempts.Count(each => each > 1)} of more than one attempt, max {attempts.Max()}: one process over a store in memory, no figure for DynamoDB on two tasks");
+            $"{session.ChainCallbacks} chain callbacks and {chain} chain writes; {FragmentsWorkloads.OverlapRounds} rounds, {attempts.Length} writes, {attempts.Count(each => each > 1)} of more than one attempt, max {attempts.Max()}: one process over a store in memory, no figure for DynamoDB on two tasks");
     }
 
     /// <summary>The fragment a write's line names, between <c>fragment </c> and the next comma.</summary>

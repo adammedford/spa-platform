@@ -51,6 +51,12 @@ public sealed record CallbackOverlap(IReadOnlyList<string>? TasksWrote, IReadOnl
 
     /// <summary>How many of the writes read were a fallback's, whatever their outcome. A chain's write is not counted, since it cannot stand in for a fallback's (#1964).</summary>
     public int FallbackWrites { get; init; }
+
+    /// <summary>How many fragment callbacks the overlap's sign-in chain sent, as its browser counted them (<see cref="IOverlappedSession.ChainCallbacks"/>, #2033).</summary>
+    public int ChainCallbacks { get; init; }
+
+    /// <summary>How many of the writes read were the chain's, whatever their outcome (#2033).</summary>
+    public int ChainWrites { get; init; }
 }
 
 public sealed record RefreshContention(IReadOnlyList<LatencySample> Topologies, CallbackOverlap? Callbacks);
@@ -365,9 +371,10 @@ public static partial class FragmentsObserver
     /// O2 (record): both topologies at 1 + 5 due sets with a complete sample and per-write counts, and
     /// the overlapping callbacks written on two tasks, one of them in more than one attempt: with no conflict
     /// the record says nothing of how many attempts are needed (#1936). It must hold one fallback write for
-    /// each fallback started: a write whose line was not read may be the one that took the most attempts, and
-    /// MergeBudget would then be too low (#1964). Deadline misses, exhausted budgets,
-    /// callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
+    /// each fallback started, and one chain write for each callback the overlap's chain sent (#2033): a write whose
+    /// line was not read may be the one that took the most attempts, and MergeBudget would then be too low (#1964).
+    /// A chain hop that wrote no set, refused or failed, leaves the counts apart, and the row not proved.
+    /// Deadline misses, exhausted budgets, callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
     /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
     /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
     /// The sample is judged before the writes, since a short one says what the topology's calls answered, from
@@ -415,6 +422,11 @@ public static partial class FragmentsObserver
         if (callbacks.FallbacksStarted < 1 || callbacks.FallbackWrites != callbacks.FallbacksStarted)
         {
             return RowResult.NotProved($"O2 started {callbacks.FallbacksStarted} fallback(s) and read {callbacks.FallbackWrites} fallback write(s), so the most attempts a write took is not known", seen);
+        }
+
+        if (callbacks.ChainCallbacks < 1 || callbacks.ChainWrites != callbacks.ChainCallbacks)
+        {
+            return RowResult.NotProved($"O2's overlapped sign-in sent {callbacks.ChainCallbacks} chain callback(s) and read {callbacks.ChainWrites} chain write(s), so the most attempts a write took is not known", seen);
         }
 
         if (wrote.Distinct(StringComparer.Ordinal).Count() < 2)

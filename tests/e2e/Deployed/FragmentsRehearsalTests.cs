@@ -59,6 +59,7 @@ public sealed class FragmentsRehearsalTests
 
         // The overlap's chain and fallback, and each round's fallbacks, write one set each.
         Assert.True(read.Callbacks?.AttemptsPerWrite?.Count >= FragmentsWorkloads.OverlapRounds * Rehearsal.Fragments, $"{read.Callbacks?.AttemptsPerWrite?.Count ?? 0} fragment writes were read");
+        Assert.Equal(read.Callbacks!.ChainCallbacks, read.Callbacks.ChainWrites);
         rehearsal.AssertNoLongWait();
     }
 
