@@ -1,7 +1,10 @@
 using System.Collections.Frozen;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Amazon.SimpleSystemsManagement;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Platform.Abstractions;
 using Platform.Testing;
 
@@ -346,6 +349,73 @@ public sealed class RegistrySourceTests
         Assert.Empty(source.LeftOut);
         Assert.DoesNotContain(logs.Lines, line =>
             line.Text.Contains(App2Secret, StringComparison.Ordinal) || line.Text.Contains(App2ReportsSecret, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// contracts/http-contract.md, the Parameter Store rows: one Warning per app or fragment that names
+    /// an unreadable secret, naming the app, the fragment and the reference, never the value, on the line
+    /// stdout carries (#2029). The whole message is asserted, since its reason quotes the reference too
+    /// and a search for the reference alone passes while the message's own is redacted. Mutation: name
+    /// either message's hole <c>SecretRef</c> again, and both rows read <c>[redacted]</c> there.
+    /// </summary>
+    [Theory]
+    [InlineData("failure", "InternalServerError")]
+    [InlineData("deadline", "deadline_exceeded")]
+    public async Task The_rendered_app_and_fragment_warnings_name_the_reference_when_a_read_fails_or_times_out(string fault, string reason)
+    {
+        using RenderedLog rendered = new();
+        FakeTimeProvider clock = TestClock.New();
+        StubParameterStore ssm = new();
+        ssm.Put(Parameter(App1Ref), 1, App1Secret);
+        ssm.Put(Parameter(App1ReportsRef), 1, App1ReportsSecret);
+        List<Stall> stalls = [];
+        foreach (string unreadable in new[] { App2Ref, App2ReportsRef })
+        {
+            string selector = Parameter(unreadable) + ":1";
+            if (fault == "failure")
+            {
+                ssm.FailWith(selector, () => new AmazonSimpleSystemsManagementException($"value {App2Secret} rejected") { ErrorCode = reason });
+            }
+            else
+            {
+                Stall stall = new();
+                stalls.Add(stall);
+                ssm.StallOn(selector, stall);
+            }
+        }
+
+        ParameterStoreClientSecretSource parameters = new(ssm, rendered.CreateLogger<ParameterStoreClientSecretSource>(), clock);
+        RegistrySource polled = new(store, parameters, Examples.Policy(), registry, Key, rendered.CreateLogger<RegistrySource>(), clock);
+        await Publish(Examples.RegistryWithSecondEntry());
+
+        Task<RefreshOutcome> poll = polled.RefreshAsync(Ct);
+        foreach (Stall stall in stalls)
+        {
+            await stall.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        }
+
+        clock.Advance(ParameterStoreClientSecretSource.SecretLoadDeadline);
+
+        Assert.Equal(RefreshOutcome.Swapped, await poll.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.Equal(["app2"], polled.LeftOut);
+        foreach (string value in new[] { App1Secret, App1ReportsSecret, App2Secret })
+        {
+            Assert.All(rendered.Lines, line => Assert.DoesNotContain(value, line, StringComparison.Ordinal));
+        }
+
+        string Why(string secretRef) =>
+            $"Client secret '{secretRef}' could not be read ({reason}). The app it belongs to is left out of the snapshot.";
+        IReadOnlyList<JsonElement> warnings = rendered.WarningsOf<RegistrySource>();
+        Assert.Equal(
+            [
+                $"App app2 in registry revision 42: client secret {App2Ref} could not be read. {Why(App2Ref)}",
+                $"App app2 in registry revision 42: fragment reports's client secret {App2ReportsRef} could not be read. {Why(App2ReportsRef)}",
+            ],
+            warnings.Select(line => line.GetProperty("msg").GetString()));
+        Assert.Equal([App2Ref, App2ReportsRef], warnings.Select(line => line.GetProperty("reference").GetString()));
+        Assert.Equal("reports", warnings[1].GetProperty("fragment_id").GetString());
+
+        static string Parameter(string secretRef) => secretRef["ssm:".Length..^":1".Length];
     }
 
     [Fact]
