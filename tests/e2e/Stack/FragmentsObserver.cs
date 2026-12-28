@@ -373,9 +373,9 @@ public static partial class FragmentsObserver
     /// the record says nothing of how many attempts are needed (#1936). It must hold one fallback write for
     /// each fallback started, and one chain write for each callback the overlap's chain sent (#2033): a write whose
     /// line was not read may be the one that took the most attempts, and MergeBudget would then be too low (#1964).
-    /// A chain hop that wrote no set, refused or failed, leaves the counts apart, and the row not proved.
-    /// Deadline misses, exhausted budgets, callback writes that ended <c>exhausted</c> and a callback bound with no room for the attempts are
-    /// flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
+    /// A chain hop that logged no chain write, such as one the provider refused, leaves the counts apart and the
+    /// row not proved. Deadline misses, exhausted budgets, callback writes that ended <c>exhausted</c> and a
+    /// callback bound with no room for the attempts are flagged in the record (#1005 O2): the gates and leases are confirmed only with none of the first two,
     /// the third makes the MergeBudget figure a lower bound, and the fourth records a required revision to #961.
     /// The sample is judged before the writes, since a short one says what the topology's calls answered, from
     /// <paramref name="steps"/> (#1938).
