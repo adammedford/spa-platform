@@ -1,4 +1,4 @@
-# ADR-0048: Cells in one project share the operator and the account's control plane, and nothing a cell can own
+# ADR-0049: Cells in one project share the operator and the account's control plane, and nothing a cell can own
 
 - **Status:** Accepted. Amends ADR-0029 decisions 1 and 6 and its Consequences.
 - **Date:** 2026-11-24

@@ -1,10 +1,10 @@
 # ADR-0029: Prove teardown through every API that can read the platform tag, not the tagging query alone
 
 - **Status:** Accepted. Amends ADR-0013's Context (its first sentence) and its Consequences (the
-  untaggable bullet). ADR-0013's decision stands. **Amended 2026-12-17 by
-  [ADR-0048](0048-cells-in-one-project-share-the-operator-and-the-accounts-control-plane-and-nothing-a-cell-can-own.md):**
-  decision 6 is replaced by ADR-0048 decision 9, decision 1's fourth reader also drops a KMS key
-  pending deletion (ADR-0048 decision 10), and the key's tail joins the Consequences.
+  untaggable bullet). ADR-0013's decision stands. **Amended 2026-12-28 by
+  [ADR-0049](0049-cells-in-one-project-share-the-operator-and-the-accounts-control-plane-and-nothing-a-cell-can-own.md):**
+  decision 6 is replaced by ADR-0049 decision 9, decision 1's fourth reader also drops a KMS key
+  pending deletion (ADR-0049 decision 10), and the key's tail joins the Consequences.
 - **Date:** 2026-10-23
 - **Deciders:** integrator, on the confirmed answers to #118 (Q14, Q39 on #129) and #232 Q3
 - **Plan ref:** No decision row. P-05 in `docs/plan/04-tests.md` and

@@ -1,4 +1,4 @@
-# ADR-0047: Apps are assigned to cells by risk class, placed by data classification, and the gateway refuses an app its cell does not accept
+# ADR-0048: Apps are assigned to cells by risk class, placed by data classification, and the gateway refuses an app its cell does not accept
 
 - **Status:** Accepted. Amends ADR-0019 decision 1.
 - **Date:** 2026-11-24

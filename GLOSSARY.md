@@ -14,7 +14,7 @@ ring. The deployment unit. Every module takes a cell name (`Platform:Cell`) from
 name is part of every resource name. Every task of a cell shares one key ring, and no two cells
 share one. A cell serves exactly one risk class. A cell owns its identity provider's clients and
 their credentials, its domain and certificate, its state and its image repositories; what two cells
-in one platform project still share is listed in ADR-0048. Phase 1 runs one cell. See ADR-0012 and
+in one platform project still share is listed in ADR-0049. Phase 1 runs one cell. See ADR-0012 and
 ADR-0025.
 
 **Key ring** — the set of keys under which a cell's gateway protects what it hands to browsers and
@@ -43,12 +43,12 @@ is not.
 **Cell key** — a cell's own KMS key, under which its key ring's parameters are encrypted. The cell
 module declares it behind an input that is off by default, with AWS's default key policy, so the
 task role's own grant is the one statement that lets a caller use it. A cell's client secrets stay
-under `aws/ssm`. See ADR-0048.
+under `aws/ssm`. See ADR-0049.
 _Avoid_: "the KMS key", "the CMK".
 
 **Single-grant path** — a way from one cell to another's resource that only the calling role's own
 grant closes, because nothing on the resource's side refuses the caller. Plan policy holds each one,
-and each is recorded with its reason in ADR-0048.
+and each is recorded with its reason in ADR-0049.
 _Avoid_: "single layer", "weak path".
 
 **Operator** — the person, or the pipeline acting for one, who applies a cell's roots, pushes its
