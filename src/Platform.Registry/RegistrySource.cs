@@ -402,7 +402,7 @@ public sealed partial class RegistrySource
                     }
                     else
                     {
-                        LogFragmentUnreadable(logger, app.AppId, revision, fragmentId, secretRef, ex.Message, secretRef);
+                        LogFragmentUnreadable(logger, app.AppId, revision, fragmentId, secretRef, ex.Message);
                     }
                 }
             }
@@ -413,19 +413,20 @@ public sealed partial class RegistrySource
         return (readable.ToImmutable(), unreadable.ToImmutable());
     }
 
-    // Reference and not SecretRef in the message, and SecretRef in the state: as the secret source's own
-    // Warning, ParameterStoreClientSecretSource.LogUnreadable (#2029).
+    // Reference and not SecretRef in both messages, as in the secret source's own Warning,
+    // ParameterStoreClientSecretSource.LogUnreadable (#2029). SecretRef stays in the app line's state,
+    // where F-52 finds it; nothing reads it on the fragment's.
 #pragma warning disable SYSLIB1015 // #2029: SecretRef is left out of the message on purpose; F-52 reads it from the state.
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "App {AppId} in registry revision {Revision}: client secret {Reference} could not be read. {Reason}")]
     private static partial void LogAppUnreadable(
         ILogger logger, string appId, long revision, string reference, string reason, string SecretRef);
+#pragma warning restore SYSLIB1015
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "App {AppId} in registry revision {Revision}: fragment {FragmentId}'s client secret {Reference} could not be read. {Reason}")]
     private static partial void LogFragmentUnreadable(
-        ILogger logger, string appId, long revision, string fragmentId, string reference, string reason, string SecretRef);
-#pragma warning restore SYSLIB1015
+        ILogger logger, string appId, long revision, string fragmentId, string reference, string reason);
 
     /// <summary>
     /// Reads the registry document's body as UTF-8, under the read deadline the caller links, the one

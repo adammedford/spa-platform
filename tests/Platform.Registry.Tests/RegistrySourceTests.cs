@@ -335,7 +335,7 @@ public sealed class RegistrySourceTests
         Assert.Contains(logs.Lines, line =>
             line.State.Contains(new KeyValuePair<string, object?>("AppId", "app2"))
             && line.State.Contains(new KeyValuePair<string, object?>("FragmentId", "reports"))
-            && line.State.Contains(new KeyValuePair<string, object?>("SecretRef", App2ReportsRef)));
+            && line.State.Contains(new KeyValuePair<string, object?>("Reference", App2ReportsRef)));
 
         int before = secrets.Preloaded.Count;
         secrets[App2ReportsRef] = App2ReportsSecret;
