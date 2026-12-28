@@ -99,7 +99,8 @@ go by its last one:
   - `the app is in the registry, ...`: the entry came back before the purge completed, and the
     sessions that were left work again. Start again at step 2, with the releases step 1 noted, and
     read the lines at the new revision.
-  - `the gateway is stopping`: the task stopped first. Finish the purge as below.
+  - `the gateway is stopping`: the task stopped first. On `dynamodb`, finish the purge as below. On
+    `memory` the sessions went with the task, so once it has stopped there is nothing to finish.
 - **No line for a task**: that task has not reported a purge. It does not show that there was nothing
   to end, since a purge that finds no session logs its line too. The purge runs after the swap that
   `/readyz` reports, so it may still be running, or its line may not have arrived: read again after
