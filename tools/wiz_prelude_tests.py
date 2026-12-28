@@ -325,10 +325,11 @@ class FiltersOutliveCtrlC(Sitting):
     # wait for that filter; each wait is bounded. The pause is for an unprotected filter to die in: the
     # signal is already pending on it when kill returns, so it dies when it is next scheduled, and 0.3 s
     # is what the Ctrl-C cases in tools/scripts use. A filter that ignores the signal needs no pause,
-    # so its length cannot turn a sound wrapper red.
+    # so its length cannot turn a sound wrapper red. The trap marks that the signal came: without one,
+    # the cases would pass with the filters unprotected.
     STAND_IN = r"""#!/bin/bash
 recorded() { for _ in $(seq 100); do grep -qF -- "$1" "$RECORD" && return; sleep 0.05; done; }
-trap : INT
+trap 'echo INT >> "$INTERRUPTED"' INT
 echo "stdout before"; echo "stderr before" >&2
 recorded "stdout before"; recorded "stderr before"
 kill -INT 0
@@ -346,8 +347,10 @@ exit 7
         record = self.repo / ".scratch" / "sitting" / "log" / f"{day}.log"
         stand_in = self.dir / "stand-in.sh"
         stand_in.write_text(self.STAND_IN)
+        interrupted = self.dir / "interrupted"
         script = f"{SOURCE} && {call.format(command=f'/bin/bash {stand_in}')}"
-        run = subprocess.Popen(["/bin/bash", "-c", script], cwd=self.repo, env={**self.env, "RECORD": str(record)},
+        run = subprocess.Popen(["/bin/bash", "-c", script], cwd=self.repo,
+                               env={**self.env, "RECORD": str(record), "INTERRUPTED": str(interrupted)},
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                start_new_session=True,
                                # A runner started in the background ignores SIGINT, and its children with
@@ -361,6 +364,7 @@ exit 7
             except (ProcessLookupError, PermissionError):  # nothing is left; macOS says EPERM of a zombie
                 pass
             run.wait()
+        self.assertTrue(interrupted.exists(), "the stand-in was never interrupted, so this case proves nothing")
         return subprocess.CompletedProcess(script, run.returncode, stdout, stderr), record.read_text().splitlines()
 
     def test_shown_passes_what_the_command_writes_after_ctrl_c(self) -> None:

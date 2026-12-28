@@ -71,8 +71,9 @@ case "$mode" in
     # It interrupts only once the record shows the filters reading. The pause is for an unprotected
     # filter to die in: the signal is already pending on it when kill returns, so it dies when it is
     # next scheduled, and 0.3 s is what the Ctrl-C cases in tools/scripts use. A filter that ignores
-    # the signal needs no pause, so its length cannot turn a sound script red.
-    trap : INT
+    # the signal needs no pause, so its length cannot turn a sound script red. The trap marks that the
+    # signal came: without one, the case would pass with the filters unprotected.
+    trap 'echo INT >> "$WIZ_D6_CASE/interrupted"' INT
     for _ in $(seq 100); do grep -q "^deploy: the task role" "$WIZ_D6_CASE/record.log" && break; sleep 0.05; done
     kill -INT 0
     sleep 0.3
@@ -203,6 +204,8 @@ class Case(unittest.TestCase):
             except (ProcessLookupError, PermissionError):  # nothing is left; macOS says EPERM of a zombie
                 pass
             run.wait()
+        self.assertTrue((self.dir / "interrupted").exists(),
+                        "the deploy double was never interrupted, so this case proves nothing")
         return subprocess.CompletedProcess(args, run.returncode, stdout, stderr)
 
     def calls(self) -> list[str]:
