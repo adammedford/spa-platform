@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Gateway.TestHarness;
+using Microsoft.Extensions.Time.Testing;
 using Platform.Proxy;
 using Platform.Registry;
+using Platform.Testing;
 
 namespace Gateway.SecurityTests.Negative;
 
@@ -42,8 +44,15 @@ public sealed class UpstreamFailureTests
     private const string Extra = "/extra";
 
     /// <summary>
-    /// One deadline for the whole of N-35, from starting its hosts to its last assertion, so a hang in
-    /// setup is a failure as much as one in the proof (Confirm Q16).
+    /// How long N-35 may take to start its hosts and sign in, so a hang in setup is a failure as much as
+    /// one in the proof (Confirm Q16). It tells a hang from a slow start and measures nothing, so it is
+    /// long: on a loaded machine a start has taken more than two minutes (#2038).
+    /// </summary>
+    private static readonly TimeSpan StartBudget = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// One deadline for N-35's proof, from its log baseline to its last assertion. It starts once the
+    /// setup is done, so a slow start takes nothing from it (#2038).
     /// </summary>
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(120);
 
@@ -121,14 +130,15 @@ public sealed class UpstreamFailureTests
     [Fact]
     public async Task One_call_over_the_connection_bound_is_504_upstream_timeout_before_headers_and_the_upstream_never_sees_it()
     {
-        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(Suite.Ct);
-        deadline.CancelAfter(Deadline);
+        await using ControlledUpstream upstream = await ControlledUpstream.StartAsync(UpstreamBehaviour.Trickle, Suite.Ct);
+        (SignedInCell started, CancellationTokenSource proof) = await SetUpThenArmAsync(
+            starting => SignedInCell.StartAsync(upstream, BoundTimeoutSeconds, starting), StartBudget, Deadline, TimeProvider.System, Suite.Ct);
+        await using SignedInCell cell = started;
+        using CancellationTokenSource armed = proof;
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(Suite.Ct, armed.Token);
         CancellationToken ct = deadline.Token;
-
-        await using ControlledUpstream upstream = await ControlledUpstream.StartAsync(UpstreamBehaviour.Trickle, ct);
-        await using GatewayHarness harness = await StartWith(upstream, BoundTimeoutSeconds, ct);
-        using TestBrowser browser = harness.CreateBrowser();
-        await harness.SignInAsync(browser, "app1", ct);
+        GatewayHarness harness = cell.Harness;
+        TestBrowser browser = cell.Browser;
 
         // The baseline after sign-in and before the held calls (Confirm Q20). Held calls write their
         // request lines when they end, so while they are held the extra call's is the one new line.
@@ -193,6 +203,11 @@ public sealed class UpstreamFailureTests
 
             upstream.Release();
             BrowserResponse[] answers = await Task.WhenAll(held.Take(N));
+
+            // Before the bodies are compared: the upstream records what it wrote after the write that
+            // completes the answer, so an answer can be here before its record is (#2038).
+            await upstream.HandlersFinished().WaitAsync(ct);
+            Assert.False(upstream.AnyEndedEarly, upstream.Describe());
             for (int i = 0; i < N; i++)
             {
                 Assert.Equal(HttpStatusCode.OK, answers[i].StatusCode);
@@ -206,14 +221,70 @@ public sealed class UpstreamFailureTests
                 Assert.EndsWith(ControlledUpstream.EndOfBody, answers[i].Body, StringComparison.Ordinal);
             }
 
-            await upstream.HandlersFinished().WaitAsync(ct);
-            Assert.False(upstream.AnyEndedEarly, upstream.Describe());
             AssertOnlyTheHeldCallsArrived(upstream, heldPaths);
         }
         finally
         {
             await CleanUpAsync(upstream, deadline, held);
         }
+    }
+
+    /// <summary>
+    /// N-35's setup bound, against a start that blocks its thread and never looks at its token, as a hang
+    /// in the gateway's own synchronous start would: it fails by name, and a start that finishes after
+    /// that is disposed rather than left running (#2038).
+    /// </summary>
+    [Fact]
+    public async Task A_setup_that_hangs_fails_by_name_and_is_disposed_if_it_ever_finishes()
+    {
+        FakeTimeProvider clock = TestClock.New();
+        using ManualResetEventSlim hang = new();
+        LateCell late = new();
+        CancellationToken given = default;
+        try
+        {
+            Task setUp = SetUpThenArmAsync(
+                starting =>
+                {
+                    given = starting;
+                    clock.Advance(StartBudget);
+                    hang.Wait(CancellationToken.None);
+                    return Task.FromResult(late);
+                },
+                StartBudget, Deadline, clock, Suite.Ct);
+
+            // Bounded here, so a setup bound that is gone is a failure of this test and not a hang of it.
+            Exception? failure = await Record.ExceptionAsync(() => setUp.WaitAsync(CleanUpBudget, Suite.Ct));
+
+            Assert.Contains("The setup did not finish", Assert.IsType<Xunit.Sdk.FailException>(failure).Message, StringComparison.Ordinal);
+            Assert.True(given.IsCancellationRequested, "the start was not told to stop");
+        }
+        finally
+        {
+            hang.Set();
+        }
+
+        await late.Disposed.WaitAsync(CleanUpBudget, Suite.Ct);
+    }
+
+    /// <summary>N-35's proof has its whole deadline however long the setup took, and no more than it (#2038).</summary>
+    [Fact]
+    public async Task A_slow_setup_takes_nothing_from_the_proofs_deadline()
+    {
+        FakeTimeProvider clock = TestClock.New();
+        (LateCell _, CancellationTokenSource proof) = await SetUpThenArmAsync(
+            _ =>
+            {
+                clock.Advance(Deadline * 2);
+                return Task.FromResult(new LateCell());
+            },
+            StartBudget, Deadline, clock, Suite.Ct);
+        using CancellationTokenSource armed = proof;
+
+        clock.Advance(Deadline - TimeSpan.FromSeconds(1));
+        Assert.False(armed.IsCancellationRequested, "the setup used up the proof's time");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(armed.IsCancellationRequested, "the proof has no deadline");
     }
 
     /// <summary>
@@ -313,6 +384,84 @@ public sealed class UpstreamFailureTests
         Assert.DoesNotContain(requests, seen => seen.Path == Extra);
         Assert.Equal(heldPaths.Order(StringComparer.Ordinal), requests.Select(seen => seen.Path!).Order(StringComparer.Ordinal));
         Assert.All(requests, seen => Assert.Equal("HTTP/1.1", seen.Protocol));
+    }
+
+    /// <summary>
+    /// Runs <paramref name="setUp"/> under <paramref name="startBudget"/>, then arms and returns the
+    /// proof's deadline, which the caller disposes. The setup runs on its own task and is waited for, not
+    /// only cancelled, because the gateway's host start takes no token (<c>GatewayHost.StartServer</c>).
+    /// </summary>
+    private static async Task<(T Cell, CancellationTokenSource Proof)> SetUpThenArmAsync<T>(
+        Func<CancellationToken, Task<T>> setUp, TimeSpan startBudget, TimeSpan proofBudget, TimeProvider clock, CancellationToken ct)
+        where T : IAsyncDisposable
+    {
+        using CancellationTokenSource budget = new(startBudget, clock);
+        using CancellationTokenSource starting = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
+        CancellationToken token = starting.Token;
+        Task<T> started = Task.Run(() => setUp(token), CancellationToken.None);
+        try
+        {
+            T cell = await started.WaitAsync(token);
+            return (cell, new CancellationTokenSource(proofBudget, clock));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _ = DisposeIfItFinishesAsync(started);
+            ct.ThrowIfCancellationRequested();
+            Assert.Fail($"The setup did not finish within {startBudget.TotalSeconds} s: a host's start or the sign-in hung.");
+            throw;
+        }
+    }
+
+    /// <summary>Disposes what an abandoned setup produced, if it ever does; its own failure is not the one reported.</summary>
+    private static async Task DisposeIfItFinishesAsync<T>(Task<T> abandoned)
+        where T : IAsyncDisposable
+    {
+        _ = await Task.WhenAny(abandoned);
+        if (abandoned.IsCompletedSuccessfully)
+        {
+            await (await abandoned).DisposeAsync();
+        }
+    }
+
+    /// <summary>N-35's cell and the browser signed in to its app 1.</summary>
+    private sealed record SignedInCell(GatewayHarness Harness, TestBrowser Browser) : IAsyncDisposable
+    {
+        public static async Task<SignedInCell> StartAsync(ControlledUpstream upstream, int timeoutSeconds, CancellationToken ct)
+        {
+            GatewayHarness harness = await StartWith(upstream, timeoutSeconds, ct);
+            SignedInCell cell = new(harness, harness.CreateBrowser());
+            try
+            {
+                await harness.SignInAsync(cell.Browser, "app1", ct);
+                return cell;
+            }
+            catch
+            {
+                await cell.DisposeAsync();
+                throw;
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Browser.Dispose();
+            return Harness.DisposeAsync();
+        }
+    }
+
+    /// <summary>Stands in for a cell, and says when it was disposed.</summary>
+    private sealed class LateCell : IAsyncDisposable
+    {
+        private readonly TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Disposed => disposed.Task;
+
+        public ValueTask DisposeAsync()
+        {
+            disposed.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
     }
 
     /// <summary>
