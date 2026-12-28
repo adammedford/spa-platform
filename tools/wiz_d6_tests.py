@@ -16,7 +16,9 @@ from its own path. Nothing reaches AWS: no real deploy.sh or tunnel.sh is in the
 
 **The doubles.** Each appends its name and arguments to the case's `calls` file and reads what to do
 from a file of the case's. The deploy double prints `deploy.sh`'s pass line, or a failure and exit 3,
-or exits 0 with no pass line, and prints an ARN so a case can see stdout redacted. The tunnel double
+or exits 0 with no pass line, and prints an ARN so a case can see stdout redacted; or it interrupts its
+own process group, as Ctrl-C does, goes on writing and exits 130 (#2022), in a session of the case's
+own, so the signal never reaches this test runner. The tunnel double
 prints `tunnel.sh`'s `through task` line and the Session Manager plugin's `SessionId` line, then
 execs into a process whose arguments carry `AWS-StartPortForwardingSessionToRemoteHost` and the
 `localPortNumber`, as `aws ssm start-session` does once tunnel.sh execs into it; or it exits 1
@@ -65,6 +67,18 @@ case "$mode" in
     exit 3 ;;
   silent)
     exit 0 ;;
+  interrupt)
+    # It interrupts only once the record shows the filters reading. The pause is for an unprotected
+    # filter to die in: the signal is already pending on it when kill returns, so it dies when it is
+    # next scheduled, and 0.3 s is what the Ctrl-C cases in tools/scripts use. A filter that ignores
+    # the signal needs no pause, so its length cannot turn a sound script red.
+    trap : INT
+    for _ in $(seq 100); do grep -q "^deploy: the task role" "$WIZ_D6_CASE/record.log" && break; sleep 0.05; done
+    kill -INT 0
+    sleep 0.3
+    echo "deploy: the lock is released in 123456789012" >&2
+    echo "deploy: the state is saved in 123456789012"
+    exit 130 ;;
 esac
 """
 
@@ -164,12 +178,32 @@ class Case(unittest.TestCase):
             + (f"{launch_line()} (2026-11-15T16:15:11.0000000Z): {text}\n" if text is not None else ""),
             encoding="utf-8")
 
-    def run_d6(self, pid: int, *extra: str) -> subprocess.CompletedProcess:
+    def command(self, pid: int, *extra: str) -> tuple[list[str], dict[str, str]]:
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.dir), "WIZ_D6_CASE": str(self.dir)}
-        return subprocess.run(
-            ["/bin/bash", str(self.script), "--test-pid", str(pid), "--test-output", str(self.output),
-             "--record", str(self.record), "--local-port", str(self.port), "--tunnel-wait", "10", *extra],
-            capture_output=True, text=True, env=env, timeout=90, check=False)
+        return (["/bin/bash", str(self.script), "--test-pid", str(pid), "--test-output", str(self.output),
+                 "--record", str(self.record), "--local-port", str(self.port), "--tunnel-wait", "10", *extra], env)
+
+    def run_d6(self, pid: int, *extra: str) -> subprocess.CompletedProcess:
+        args, env = self.command(pid, *extra)
+        return subprocess.run(args, capture_output=True, text=True, env=env, timeout=90, check=False)
+
+    def run_d6_interrupted(self, pid: int, *extra: str) -> subprocess.CompletedProcess:
+        """run_d6 in a session of its own, for a deploy double that interrupts its process group."""
+        args, env = self.command(pid, *extra)
+        run = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, env=env, start_new_session=True,
+                               # A runner started in the background ignores SIGINT, and its children with
+                               # it, which would leave nothing here to interrupt.
+                               preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        try:
+            stdout, stderr = run.communicate(timeout=60)
+        finally:
+            try:
+                os.killpg(run.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # nothing is left; macOS says EPERM of a zombie
+                pass
+            run.wait()
+        return subprocess.CompletedProcess(args, run.returncode, stdout, stderr)
 
     def calls(self) -> list[str]:
         path = self.dir / "calls"
@@ -328,6 +362,26 @@ class WithoutThePassLine(Case):
         self.assertIsNone(old.poll(), "the tunnel was stopped though deploy.sh did not pass")
         self.assertIn("deploy.sh exited 0 without its pass line; no tunnel was stopped or started", done.stderr)
         self.assertNotIn("wiz_d6: through task", self.record_text())
+
+
+class OnCtrlC(Case):
+    def test_what_deploy_writes_after_it_is_kept_and_no_tunnel_is_touched(self) -> None:
+        # #2022: with the filters gone, the next write would kill deploy.sh's Terraform before it saved
+        # its state (#1993).
+        test, old = self.alive_test(), self.old_tunnel()
+        self.mode("deploy", "interrupt")
+        self.said("now")
+        done = self.run_d6_interrupted(test.pid, "--wait", "10")
+        record, printed = self.record_text().splitlines(), done.stdout.splitlines()
+        for line in ("deploy: the lock is released in {}", "deploy: the state is saved in {}"):
+            self.assertIn(line.format("123456789012"), record)
+            self.assertIn(line.format("<account>"), printed)
+        self.assertNotIn("123456789012", done.stdout + done.stderr)
+        self.assertIn("exit=130", record)
+        self.assertEqual(done.returncode, 130)
+        self.assertEqual(self.calls(), ["deploy.sh "])
+        self.assertIsNone(old.poll(), "the tunnel was stopped though deploy.sh was interrupted")
+        self.assertIn("deploy.sh exited 130 without its pass line; no tunnel was stopped or started", done.stderr)
 
 
 class Header(unittest.TestCase):

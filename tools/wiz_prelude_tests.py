@@ -84,6 +84,12 @@ its flags before any `--`, runs after D0's reads and before its post, and reads 
 summary, since an all-skipped run exits 0; and that D0's retry is one `reload`, with the sitting
 browser's own verbs and `signed-in` token, and every failed D0 a rule 7 stop that offers D10.
 
+**Ctrl-C under the wrappers (#2022).** Ctrl-C goes to the whole foreground group, and with the filters
+of `shown` and `captured` gone, Terraform's next write would kill it before it saved its state (#1993).
+`FiltersOutliveCtrlC` runs each wrapper over a stand-in that interrupts its own process group and goes on
+writing, in a session of the case's own, so the signal never reaches this test runner. It is a stand-in,
+not Terraform at a terminal.
+
 **The bastion in sitting D and from nothing (#1395).** `deploy.sh` and `tunnel.sh` refuse a platform
 root without `bastion = true` (#1168), and Stage 0 took the bastion's keys for G6 inputs while N
 step 3 wrote neither. `SkillAdmitsTheBastionToSittingD` runs Stage 0's own check against the tree's
@@ -118,6 +124,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import ssl
 import stat
 import subprocess
@@ -308,13 +315,85 @@ class StageZeroPins(Sitting):
                 self.assertFalse((self.repo / PIN).exists())
 
 
+class FiltersOutliveCtrlC(Sitting):
+    """After Ctrl-C, the filters of `shown` and `captured` read until the command ends (#2022)."""
+
+    ACCOUNT = "123456789012"  # made up
+    # A command that takes Ctrl-C as Terraform does: it goes on, writes what it did, and exits 7. bash
+    # dies of SIGPIPE on a write nobody reads, as Terraform does. It interrupts only once the record
+    # shows both filters reading, and exits only once its stderr line is there, since captured does not
+    # wait for that filter; each wait is bounded. The pause is for an unprotected filter to die in: the
+    # signal is already pending on it when kill returns, so it dies when it is next scheduled, and 0.3 s
+    # is what the Ctrl-C cases in tools/scripts use. A filter that ignores the signal needs no pause,
+    # so its length cannot turn a sound wrapper red.
+    STAND_IN = r"""#!/bin/bash
+recorded() { for _ in $(seq 100); do grep -qF -- "$1" "$RECORD" && return; sleep 0.05; done; }
+trap : INT
+echo "stdout before"; echo "stderr before" >&2
+recorded "stdout before"; recorded "stderr before"
+kill -INT 0
+sleep 0.3
+echo "stderr after: lock released in ACCOUNT" >&2
+recorded "stderr after"
+echo "stdout after: state saved in ACCOUNT"
+exit 7
+""".replace("ACCOUNT", ACCOUNT)
+
+    def interrupt(self, call: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """The call, made over the stand-in in a session of its own; how it ended, and the record's lines."""
+        day = utc_day(-1)
+        self.pin(day + "\n")
+        record = self.repo / ".scratch" / "sitting" / "log" / f"{day}.log"
+        stand_in = self.dir / "stand-in.sh"
+        stand_in.write_text(self.STAND_IN)
+        script = f"{SOURCE} && {call.format(command=f'/bin/bash {stand_in}')}"
+        run = subprocess.Popen(["/bin/bash", "-c", script], cwd=self.repo, env={**self.env, "RECORD": str(record)},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               start_new_session=True,
+                               # A runner started in the background ignores SIGINT, and its children with
+                               # it, which would leave nothing here to interrupt.
+                               preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        try:
+            stdout, stderr = run.communicate(timeout=60)
+        finally:
+            try:
+                os.killpg(run.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # nothing is left; macOS says EPERM of a zombie
+                pass
+            run.wait()
+        return subprocess.CompletedProcess(script, run.returncode, stdout, stderr), record.read_text().splitlines()
+
+    def test_shown_passes_what_the_command_writes_after_ctrl_c(self) -> None:
+        done, record = self.interrupt("shown {command}")
+        self.assertIn(f"stderr after: lock released in {self.ACCOUNT}", record)
+        self.assertIn(f"stdout after: state saved in {self.ACCOUNT}", record)
+        self.assertEqual(record[-1], "exit=7")
+        printed = done.stdout.splitlines()
+        self.assertIn("stderr after: lock released in <account>", printed)
+        self.assertIn("stdout after: state saved in <account>", printed)
+        self.assertNotIn(self.ACCOUNT, done.stdout + done.stderr)
+
+    def test_captured_passes_what_the_command_writes_after_ctrl_c(self) -> None:
+        """Nothing is asserted of X or of the calling shell's status: that shell ends on the signal.
+
+        On macOS's bash 3.2 this can fail only for the stdout filter. The stderr filter is a process
+        substitution, which 3.2 starts with SIGINT ignored: its trap needs bash 5.2 to fail, and the
+        reset before the trap needs 5.3."""
+        done, record = self.interrupt("X=$(captured {command})")
+        self.assertIn(f"stderr after: lock released in {self.ACCOUNT}", record)
+        self.assertIn(f"stdout after: state saved in {self.ACCOUNT}", record)
+        self.assertEqual(record[-1], "exit=7")
+        self.assertIn("stderr after: lock released in <account>", done.stderr.splitlines())
+        self.assertNotIn(self.ACCOUNT, done.stderr)
+
+
 class SkillHoldsNoCopy(unittest.TestCase):
     """The skill describes the prelude and sources it; it never repeats its commands (#1010)."""
 
     # The commands a hand copy of the old block carried, written out here rather than read from the
     # prelude, so a copy is caught even when the prelude changes.
     SIGNATURES = ("date -u", ".docker/bin", "umask 077;", "aws-project.env && set +a", ". infra/envs/poc/cell.env && set +a", "shown() {", "captured() {",
-                  "spactl() {", "sitting_browser() {", "wiz_password() {", "guarded_init() {", "wiz_redact.py --stream; echo", "git check-ignore -q \"$E/x\"")
+                  "spactl() {", "sitting_browser() {", "wiz_password() {", "guarded_init() {", "wiz_redact.py --stream; echo", "wiz_redact.py --stream); echo", "git check-ignore -q \"$E/x\"")
 
     def skill_lines(self) -> list[tuple[str, int, str]]:
         return [(path.name, n, line) for path in SKILL_FILES
