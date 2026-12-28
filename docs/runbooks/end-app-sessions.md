@@ -100,7 +100,8 @@ go by its last one:
     sessions that were left work again. Start again at step 2, with the releases step 1 noted, and
     read the lines at the new revision.
   - `the gateway is stopping`: the task stopped first. On `dynamodb`, finish the purge as below. On
-    `memory` the sessions went with the task, so once it has stopped there is nothing to finish.
+    `memory` the sessions went with the task: once it has stopped, that stands in for its completed
+    line, and there is nothing to finish.
 - **No line for a task**: that task has not reported a purge. It does not show that there was nothing
   to end, since a purge that finds no session logs its line too. The purge runs after the swap that
   `/readyz` reports, so it may still be running, or its line may not have arrived: read again after
