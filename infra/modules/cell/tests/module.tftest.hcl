@@ -928,17 +928,22 @@ run "the_load_balancer_s_idle_timeout_follows_the_input" {
   }
 }
 
-# Mutation that turns this run red: the validation's lower bound raised above 1.
-run "an_idle_timeout_of_1_is_accepted" {
+# #2031. The contract lets a logout take 40 s (contracts/http-contract.md -> "The bound"). A load
+# balancer that gives up sooner cuts it before the gateway has cleared the cookies. The value is one
+# second over the bound, read from the contract, so this run and the refusal at the bound below hold
+# the validation's literal to it.
+# Mutations that turn this run red: the validation's lower bound raised above 41; the contract's
+# 40 s lowered.
+run "an_idle_timeout_one_second_over_the_logout_bound_is_accepted" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 1
+    alb_idle_timeout_seconds = tonumber(one(regexall("= ([0-9]+) s at today's values", file("../../../contracts/http-contract.md")))[0]) + 1
   }
 
   assert {
-    condition     = aws_lb.cell.idle_timeout == 1
-    error_message = "alb_idle_timeout_seconds = 1, the shortest the module accepts, is the load balancer's idle timeout (#1990)."
+    condition     = aws_lb.cell.idle_timeout == var.alb_idle_timeout_seconds
+    error_message = "One second over the contract's logout bound, the shortest the module accepts, is the load balancer's idle timeout (#2031)."
   }
 }
 
@@ -969,12 +974,27 @@ run "an_idle_timeout_of_the_gateway_s_keep_alive_is_refused" {
   expect_failures = [var.alb_idle_timeout_seconds]
 }
 
-# Mutations that turn this run red: the validation's >= 1 made >= 0, or removed.
-run "an_idle_timeout_of_0_is_refused" {
+# At the logout bound itself the load balancer can give up as the gateway answers.
+# Mutations that turn this run red: the validation's > 40 made >= 40, or removed; the contract's
+# 40 s raised.
+run "an_idle_timeout_of_the_logout_bound_is_refused" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 0
+    alb_idle_timeout_seconds = tonumber(one(regexall("= ([0-9]+) s at today's values", file("../../../contracts/http-contract.md")))[0])
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# The value #2031 was filed on, which AWS accepts.
+# Mutation that turns this run red: the validation letting 30 through beside its lower bound. A bound
+# lowered to 30 or below fails the run above first, and terraform then skips this one.
+run "an_idle_timeout_of_30_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 30
   }
 
   expect_failures = [var.alb_idle_timeout_seconds]
