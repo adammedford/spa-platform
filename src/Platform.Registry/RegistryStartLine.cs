@@ -26,7 +26,7 @@ internal sealed partial class RegistryStartLine(GatewayBuild build, RegistrySche
 
     // The event name is stated, so a rename of the method cannot move it: #1697 Q11 has every contracted
     // row but the request line and the audit event log under a named id.
-    [LoggerMessage(EventName = "registry_start", Level = LogLevel.Information,
+    [LoggerMessage(EventName = "registry_started", Level = LogLevel.Information,
         Message = "Build {Version} applies registry documents at schemaVersion {SchemaVersions}.")]
     private static partial void LogStarted(ILogger logger, string version, IReadOnlyList<int> schemaVersions);
 }

@@ -16,7 +16,7 @@ namespace Platform.Hosting.Tests;
 public sealed class BuildVersionTests
 {
     private const string Category = "Platform.Hosting.Instance";
-    private const string StartEvent = "instance_start";
+    private const string StartEvent = "instance_started";
     private const string TaskId = "158d1c8083dd49d6b527399fd6414f5c";
     private const string TaskAnswer = $$"""{"TaskARN": "arn:aws:ecs:us-west-2:111122223333:task/default/{{TaskId}}"}""";
 
