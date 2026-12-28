@@ -99,6 +99,8 @@ public sealed class FragmentsAdmissionTests
 
         public string[] Paths => [.. paths];
 
+        public int ChainCallbacks => 0;
+
         public Task<(Step Step, SessionCookies? Cookies)> SignInAsync(string name, CancellationToken ct) =>
             Task.FromResult<(Step, SessionCookies?)>((Answered(name, 302), new SessionCookies("")));
 

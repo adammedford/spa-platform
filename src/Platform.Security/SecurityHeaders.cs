@@ -66,13 +66,13 @@ internal sealed partial class SecurityHeaders(IConfiguration configuration, ILog
     }
 
     // The app, the fragment and the directive, not the source: the entry is the registry's to read,
-    // and the line says where to look.
+    // and the line says where to look. The reason names everything the merge drops a source for (#2032).
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "A content security policy source was dropped: it carries a separator or whitespace. app={AppId} directive={Directive}")]
+        Message = "A content security policy source was dropped: it is empty, or it carries a separator (';' or ','), whitespace, a control character or a non-ASCII character. app={AppId} directive={Directive}")]
     private static partial void SourceDropped(ILogger logger, string appId, string directive);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "A content security policy source was dropped: it carries a separator or whitespace. app={AppId} fragment={FragmentId} directive={Directive}")]
+        Message = "A content security policy source was dropped: it is empty, or it carries a separator (';' or ','), whitespace, a control character or a non-ASCII character. app={AppId} fragment={FragmentId} directive={Directive}")]
     private static partial void FragmentSourceDropped(ILogger logger, string appId, string fragmentId, string directive);
 
     private static bool IsAccessControl(string name) =>

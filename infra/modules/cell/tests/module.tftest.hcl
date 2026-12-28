@@ -928,17 +928,22 @@ run "the_load_balancer_s_idle_timeout_follows_the_input" {
   }
 }
 
-# Mutation that turns this run red: the validation's lower bound raised above 1.
-run "an_idle_timeout_of_1_is_accepted" {
+# #2031. The contract lets a logout take 40 s (contracts/http-contract.md -> "The bound"). A load
+# balancer that gives up sooner cuts it before the gateway has cleared the cookies. The value is one
+# second over the bound, read from the contract, so this run and the refusal at the bound below hold
+# the validation's literal to it.
+# Mutations that turn this run red: the validation's lower bound raised above 41; the contract's
+# 40 s lowered.
+run "an_idle_timeout_one_second_over_the_logout_bound_is_accepted" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 1
+    alb_idle_timeout_seconds = tonumber(one(regexall("= ([0-9]+) s at today's values", file("../../../contracts/http-contract.md")))[0]) + 1
   }
 
   assert {
-    condition     = aws_lb.cell.idle_timeout == 1
-    error_message = "alb_idle_timeout_seconds = 1, the shortest the module accepts, is the load balancer's idle timeout (#1990)."
+    condition     = aws_lb.cell.idle_timeout == var.alb_idle_timeout_seconds
+    error_message = "One second over the contract's logout bound, the shortest the module accepts, is the load balancer's idle timeout (#2031)."
   }
 }
 
@@ -969,12 +974,27 @@ run "an_idle_timeout_of_the_gateway_s_keep_alive_is_refused" {
   expect_failures = [var.alb_idle_timeout_seconds]
 }
 
-# Mutations that turn this run red: the validation's >= 1 made >= 0, or removed.
-run "an_idle_timeout_of_0_is_refused" {
+# At the logout bound itself the load balancer can give up as the gateway answers.
+# Mutations that turn this run red: the validation's > 40 made >= 40, or removed; the contract's
+# 40 s raised.
+run "an_idle_timeout_of_the_logout_bound_is_refused" {
   command = plan
 
   variables {
-    alb_idle_timeout_seconds = 0
+    alb_idle_timeout_seconds = tonumber(one(regexall("= ([0-9]+) s at today's values", file("../../../contracts/http-contract.md")))[0])
+  }
+
+  expect_failures = [var.alb_idle_timeout_seconds]
+}
+
+# The value #2031 was filed on, which AWS accepts.
+# Mutation that turns this run red: the validation letting 30 through beside its lower bound. A bound
+# lowered to 30 or below fails the run above first, and terraform then skips this one.
+run "an_idle_timeout_of_30_is_refused" {
+  command = plan
+
+  variables {
+    alb_idle_timeout_seconds = 30
   }
 
   expect_failures = [var.alb_idle_timeout_seconds]
@@ -3633,6 +3653,36 @@ run "under_multi_task_the_bastion_runs_where_the_gateway_s_tasks_run" {
       && aws_ecs_service.bastion[0].desired_count == 1
     )
     error_message = "Under multi_task the bastion's one task sits where the gateway's two do, in the private subnets with no public address and in the task security group, and goes out through the NAT gateway (#1167)."
+  }
+}
+
+# The bastion's service has the gateway service's gap in the same subnets, so it carries its own wait
+# (#2037): the three network resources, and its one role's policy where the gateway has two. It is read
+# from the source as the gateway's is, in
+# the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_roles_policies, whose comment
+# says how. The list is a literal with no condition on multi_task, so one read covers both its values.
+#
+# Mutations that turn this run red: any one of the four taken out of the list; one commented out in it
+# with #, // or /* */; the list left on aws_ecs_service.gateway alone.
+run "the_bastion_service_waits_for_its_private_route_its_endpoints_and_its_role_s_policy" {
+  command = plan
+
+  assert {
+    condition = length(setsubtract(
+      [
+        "aws_route.private_egress",
+        "aws_route_table_association.private",
+        "aws_vpc_endpoint.gateway",
+        "aws_iam_role_policy.bastion_task",
+      ],
+      flatten([
+        for block in regexall("(?ms)^resource\\s+\"aws_ecs_service\"\\s+\"bastion\"\\s*\\{.*?^\\}", file("${path.module}/ecs.tf")) : [
+          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?s:/\\*.*?\\*/)|(?m:(?:#|//).*$)/", "")) :
+          regexall("[a-z0-9_]+\\.[a-z0-9_]+", list[0])
+        ]
+      ])
+    )) == 0
+    error_message = "aws_ecs_service.bastion's depends_on names the private route, its table associations, the gateway endpoints and the bastion role's policy, so its task starts after its way out and its permissions exist (#2037)."
   }
 }
 

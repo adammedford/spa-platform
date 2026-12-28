@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Amazon.Runtime;
 using Amazon.SimpleSystemsManagement;
 using Amazon.SimpleSystemsManagement.Model;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Platform.Testing;
 
 namespace Platform.Registry.Tests;
@@ -263,5 +265,48 @@ public sealed class ParameterStoreClientSecretSourceTests
         Assert.All(refs.Skip(1), secretRef => Assert.Contains(logs.Lines, line => line.Text.Contains(secretRef)));
         Assert.All(logs.Lines, line => Assert.DoesNotContain(Canary, line.Text));
         Assert.All(thrown, text => Assert.DoesNotContain(Canary, text));
+    }
+
+    /// <summary>
+    /// contracts/http-contract.md, the Parameter Store rows: the secret source's Warning names the
+    /// reference and why the read failed, never the value, on the line stdout carries and not only on
+    /// the one the logger was handed (#2029). Mutation: name the message's hole <c>SecretRef</c> again,
+    /// and both rows read <c>[redacted]</c>; log <c>ex.Message</c> as the reason, and the canary appears.
+    /// </summary>
+    [Theory]
+    [InlineData("failure", "InternalServerError")]
+    [InlineData("deadline", "deadline_exceeded")]
+    public async Task The_rendered_warning_names_the_reference_when_a_read_fails_or_times_out(string fault, string reason)
+    {
+        const string Canary = "CANARY-client-secret-7f3a9c";
+        using RenderedLog logs = new();
+        FakeTimeProvider clock = TestClock.New();
+        StubParameterStore ssm = new();
+        ssm.Put(App2Name, 1, Canary);
+        Stall stall = new();
+        if (fault == "failure")
+        {
+            ssm.FailWith(App1Name + ":1", () => new AmazonSimpleSystemsManagementException($"value {Canary} rejected") { ErrorCode = reason });
+        }
+        else
+        {
+            ssm.StallOn(App1Name + ":1", stall);
+        }
+
+        ParameterStoreClientSecretSource source = new(ssm, logs.CreateLogger<ParameterStoreClientSecretSource>(), clock);
+        Task preload = source.PreloadAsync([App1Ref, App2Ref], Ct);
+        if (fault == "deadline")
+        {
+            await stall.Entered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            clock.Advance(ParameterStoreClientSecretSource.SecretLoadDeadline);
+        }
+
+        await preload.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(Canary, source.Get(App2Ref));
+        Assert.All(logs.Lines, line => Assert.DoesNotContain(Canary, line, StringComparison.Ordinal));
+        JsonElement warning = Assert.Single(logs.WarningsOf<ParameterStoreClientSecretSource>());
+        Assert.Equal($"Client secret {App1Ref} could not be read: {reason}", warning.GetProperty("msg").GetString());
+        Assert.Equal(App1Ref, warning.GetProperty("reference").GetString());
     }
 }

@@ -5,6 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Platform.Registry/Platform.Registry.csproj" />
     <ProjectReference Include="../../src/Platform.Abstractions/Platform.Abstractions.csproj" />
+    <!-- The formatter the gateway's stdout is written with, so a test reads a line as an operator does,
+         after the redaction (#2029). A-03 binds src projects only. -->
+    <ProjectReference Include="../../src/Platform.Telemetry/Platform.Telemetry.csproj" />
     <ProjectReference Include="../../src/Platform.Testing/Platform.Testing.csproj" />
   </ItemGroup>
 

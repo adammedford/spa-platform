@@ -193,11 +193,11 @@ public sealed class FragmentsObserverTests
 
     // ---- O2, refresh latency and write contention (record) ----
 
-    /// <summary>A callback record that holds every fallback's write: its first write is the chain's when it has more than one, and each other one a fallback's.</summary>
+    /// <summary>A callback record that holds every write its workload started, two at least: its first write is the chain's, and each other one a fallback's.</summary>
     private static CallbackOverlap Overlap(IReadOnlyList<string> tasks, IReadOnlyList<int> attempts, int outerGets, double restSeconds)
     {
-        int fallbacks = Math.Max(1, attempts.Count - 1);
-        return new CallbackOverlap(tasks, attempts, outerGets, restSeconds) { FallbacksStarted = fallbacks, FallbackWrites = fallbacks };
+        int fallbacks = attempts.Count - 1;
+        return new CallbackOverlap(tasks, attempts, outerGets, restSeconds) { FallbacksStarted = fallbacks, FallbackWrites = fallbacks, ChainCallbacks = 1, ChainWrites = 1 };
     }
 
     internal static RefreshContention GoodContention() => new(
@@ -333,6 +333,24 @@ public sealed class FragmentsObserverTests
 
         Assert.Equal(Verdict.NotProved, result.Verdict);
         Assert.Contains($"O2 started {started} fallback(s) and read {read} fallback write(s)", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Observations, line => line.Contains("MergeBudget", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(5, 4)]
+    [InlineData(5, 6)]
+    [InlineData(0, 0)]
+    public void O2_a_record_whose_chain_writes_are_not_one_for_each_chain_callback_sent_is_not_proved(int sent, int read)
+    {
+        // Mutation: `ChainWrites < ChainCallbacks` in FragmentsObserver.Contention passes the surplus, `>` passes the
+        // missing write, and leaving out `ChainCallbacks < 1` passes the record that counts none.
+        RefreshContention good = GoodContention();
+
+        RowResult result = FragmentsObserver.Contention([], good with { Callbacks = good.Callbacks! with { ChainCallbacks = sent, ChainWrites = read } });
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.Contains($"sent {sent} chain callback(s) and read {read} chain write(s)", result.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(result.Observations, line => line.Contains("MergeBudget", StringComparison.Ordinal));
     }

@@ -30,7 +30,7 @@ namespace Platform.Registry;
 /// keeps the live snapshot. The deadlines are constants, the same whatever <c>Registry:PollSeconds</c>
 /// is, and each one's token source links the poll's token, so a stop ends a poll in flight at once.
 /// </summary>
-public sealed class RegistrySource
+public sealed partial class RegistrySource
 {
     /// <summary>
     /// The registry object's response. Above the default S3 client's worst case for two failed
@@ -398,15 +398,11 @@ public sealed class RegistrySource
                     reads = false;
                     if (fragmentId is null)
                     {
-                        logger.LogWarning(
-                            "App {AppId} in registry revision {Revision}: client secret {SecretRef} could not be read. {Reason}",
-                            app.AppId, revision, secretRef, ex.Message);
+                        LogAppUnreadable(logger, app.AppId, revision, secretRef, ex.Message, secretRef);
                     }
                     else
                     {
-                        logger.LogWarning(
-                            "App {AppId} in registry revision {Revision}: fragment {FragmentId}'s client secret {SecretRef} could not be read. {Reason}",
-                            app.AppId, revision, fragmentId, secretRef, ex.Message);
+                        LogFragmentUnreadable(logger, app.AppId, revision, fragmentId, secretRef, ex.Message);
                     }
                 }
             }
@@ -416,6 +412,21 @@ public sealed class RegistrySource
 
         return (readable.ToImmutable(), unreadable.ToImmutable());
     }
+
+    // Reference and not SecretRef in both messages, as in the secret source's own Warning,
+    // ParameterStoreClientSecretSource.LogUnreadable (#2029). SecretRef stays in the app line's state,
+    // where F-52 finds it; nothing reads it on the fragment's.
+#pragma warning disable SYSLIB1015 // #2029: SecretRef is left out of the message on purpose; F-52 reads it from the state.
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "App {AppId} in registry revision {Revision}: client secret {Reference} could not be read. {Reason}")]
+    private static partial void LogAppUnreadable(
+        ILogger logger, string appId, long revision, string reference, string reason, string SecretRef);
+#pragma warning restore SYSLIB1015
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "App {AppId} in registry revision {Revision}: fragment {FragmentId}'s client secret {Reference} could not be read. {Reason}")]
+    private static partial void LogFragmentUnreadable(
+        ILogger logger, string appId, long revision, string fragmentId, string reference, string reason);
 
     /// <summary>
     /// Reads the registry document's body as UTF-8, under the read deadline the caller links, the one

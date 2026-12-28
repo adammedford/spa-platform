@@ -191,8 +191,10 @@ gateway, which resolves the app by exact authority match.
   default, is the load balancer's idle timeout. An entry's `timeoutSeconds` has to be shorter, or
   the load balancer cuts the call before the gateway answers it. Neither the module nor the gateway
   compares the two, so raise the input before activating an entry that needs longer. The module
-  refuses anything but a whole number from 1 to 129, because the contract keeps it below the
-  gateway's 130 s keep-alive timeout, so the longest `timeoutSeconds` this cell can serve is 128.
+  refuses anything but a whole number from 41 to 129. At 40 s or below, the load balancer could cut
+  a logout, which may take 40 s, before the gateway clears the cookies. The contract keeps it below
+  the gateway's 130 s keep-alive timeout, so the longest `timeoutSeconds` this cell can serve is
+  128.
 - **The health-check path follows the image.** `health_check_path` is `/` for the
   sample image and `/readyz` for the gateway, the path the contract names.
 
