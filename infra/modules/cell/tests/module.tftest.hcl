@@ -3656,6 +3656,36 @@ run "under_multi_task_the_bastion_runs_where_the_gateway_s_tasks_run" {
   }
 }
 
+# The bastion's service has the gateway service's gap in the same subnets, so it carries its own wait
+# (#2037): the three network resources, and its one role's policy where the gateway has two. It is read
+# from the source as the gateway's is, in
+# the_gateway_service_waits_for_its_private_route_its_endpoints_and_both_roles_policies, whose comment
+# says how. The list is a literal with no condition on multi_task, so one read covers both its values.
+#
+# Mutations that turn this run red: any one of the four taken out of the list; one commented out in it
+# with #, // or /* */; the list left on aws_ecs_service.gateway alone.
+run "the_bastion_service_waits_for_its_private_route_its_endpoints_and_its_role_s_policy" {
+  command = plan
+
+  assert {
+    condition = length(setsubtract(
+      [
+        "aws_route.private_egress",
+        "aws_route_table_association.private",
+        "aws_vpc_endpoint.gateway",
+        "aws_iam_role_policy.bastion_task",
+      ],
+      flatten([
+        for block in regexall("(?ms)^resource\\s+\"aws_ecs_service\"\\s+\"bastion\"\\s*\\{.*?^\\}", file("${path.module}/ecs.tf")) : [
+          for list in regexall("(?ms)^  depends_on\\s*=\\s*\\[(.*?)\\]", replace(block, "/(?s:/\\*.*?\\*/)|(?m:(?:#|//).*$)/", "")) :
+          regexall("[a-z0-9_]+\\.[a-z0-9_]+", list[0])
+        ]
+      ])
+    )) == 0
+    error_message = "aws_ecs_service.bastion's depends_on names the private route, its table associations, the gateway endpoints and the bastion role's policy, so its task starts after its way out and its permissions exist (#2037)."
+  }
+}
+
 # The task and its one container. Mutations that turn this run red, one each:
 # readonlyRootFilesystem true; the image a constant rather than var.bastion_image; a second
 # container; linuxParameters left out; capabilities.add left out; mountPoints left out.
