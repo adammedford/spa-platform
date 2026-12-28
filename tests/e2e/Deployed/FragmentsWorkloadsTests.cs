@@ -87,6 +87,9 @@ public sealed partial class FragmentsWorkloadsTests
         {
             private readonly Dictionary<string, (int Started, TaskCompletionSource All)> rounds = new(StringComparer.Ordinal);
 
+            /// <summary>One: <see cref="ContentionLines"/> writes one chain write for the overlap.</summary>
+            public int ChainCallbacks => 1;
+
             public async Task<Step> FallbackAsync(string name, string fragmentId, CancellationToken ct)
             {
                 string round = name[..name.LastIndexOf('-')];
@@ -144,7 +147,7 @@ public sealed partial class FragmentsWorkloadsTests
     }
 
     /// <summary>The lines the cell writes for the drive: a request line per step on its session, the overlap's steps with lines on two tasks, a refresh write per call, and the overlap's two fragment writes.</summary>
-    private static CellLine[] ContentionLines(Sessions sessions, int attempts = 1, string outcome = "written")
+    private static CellLine[] ContentionLines(Sessions sessions, int attempts = 1, string outcome = "written", int chainAttempts = 1)
     {
         List<CellLine> lines = [];
         foreach ((Step step, string session) in sessions.SignIns)
@@ -169,7 +172,7 @@ public sealed partial class FragmentsWorkloadsTests
         }
 
         DateTimeOffset at = sessions.SignIns[^1].Step.At;
-        lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, new JsonObject { ["msg"] = "Fragment sign-in for app shell, fragment orders, session overlap: the chain write ended written after 1 versioned replaces.", ["session_ref"] = "overlap" }));
+        lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, at, new JsonObject { ["msg"] = $"Fragment sign-in for app shell, fragment orders, session overlap: the chain write ended written after {chainAttempts} versioned replaces.", ["session_ref"] = "overlap" }));
         lines.Add(FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at, new JsonObject { ["msg"] = "Fragment sign-in for app shell, fragment archive, session overlap: the fallback write ended written after 2 versioned replaces.", ["session_ref"] = "overlap" }));
         return [.. lines];
     }
@@ -244,6 +247,36 @@ public sealed partial class FragmentsWorkloadsTests
         Assert.Equal(Verdict.NotProved, result.Verdict);
         int started = 1 + (FragmentsWorkloads.OverlapRounds * Fragments.Count);
         Assert.Contains($"O2 started {started} fallback(s) and read {started + change} fallback write(s)", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task O2_sets_MergeBudget_only_when_it_read_one_write_for_each_callback_the_overlaps_chain_sent(int change)
+    {
+        // The chain's write took three attempts, the overlap's fallback two, on another task, and every fallback's
+        // write is there in every case, so only the chain's count can say that its line is missing.
+        // Mutation: dropping the chain's comparison from FragmentsObserver.Contention passes the missing line with
+        // MergeBudget 3, as before #2033; leaving ChainCallbacks out of FragmentsWorkloads.ContentionAsync, or
+        // ChainWrites out of WithWrites, fails the complete case.
+        (RefreshContention record, IReadOnlyList<Step> steps, Sessions sessions, _, _) = await ContentionAsync();
+        CellLine[] lines = [.. ContentionLines(sessions, chainAttempts: 3), .. RoundLines(sessions, _ => (1, "written"))];
+        CellLine chain = Assert.Single(lines, line => line.Message.Contains("the chain write ended", StringComparison.Ordinal));
+        lines = change switch { < 0 => [.. lines.Where(line => line != chain)], > 0 => [.. lines, chain], _ => lines };
+
+        RowResult result = FragmentsObserver.Contention(steps, FragmentsWorkloads.WithWrites(record, steps, await FragmentsObserverTests.CaptureAsync(lines)));
+
+        if (change == 0)
+        {
+            Assert.True(result.Verdict == Verdict.Passed, result.Message);
+            Assert.Contains("MergeBudget 4", result.Message, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.Contains($"sent 1 chain callback(s) and read {1 + change} chain write(s)", result.Reason, StringComparison.Ordinal);
         Assert.DoesNotContain("MergeBudget", result.Message, StringComparison.Ordinal);
     }
 
@@ -623,7 +656,8 @@ public sealed partial class FragmentsWorkloadsTests
     public void The_write_lines_are_read_in_the_wording_the_identity_project_writes()
     {
         // Mutation: changing FragmentsLines' patterns to "after {N} replaces" fails the parses below; a change to any of
-        // the three LoggerMessages' wording fails the source checks.
+        // the three LoggerMessages' wording fails the source checks, as does another writer name in either
+        // FragmentsLines.Fallback or FragmentsLines.Chain.
         string source = Joined(File.ReadAllText(Path.Combine(FixtureFiles.RepositoryRoot, "src", "Platform.Identity", "AccessTokenSource.cs")));
         string events = Joined(File.ReadAllText(Path.Combine(FixtureFiles.RepositoryRoot, "src", "Platform.Identity", "FragmentEvents.cs")));
         string fragmentRefresh = FragmentsLines.RefreshWritePrefix + "{AppId}, fragment {FragmentId}, session {SessionRef}: ended {Outcome} after {StoreAttempts} versioned replaces.";
@@ -632,6 +666,8 @@ public sealed partial class FragmentsWorkloadsTests
         Assert.Contains("\"" + fragmentRefresh + "\"", source, StringComparison.Ordinal);
         Assert.Contains("\"" + refresh + "\"", source, StringComparison.Ordinal);
         Assert.Contains("\"" + fragmentWrite + "\"", events, StringComparison.Ordinal);
+        Assert.Contains($"const string Fallback = \"{FragmentsLines.Fallback}\";", events, StringComparison.Ordinal);
+        Assert.Contains($"const string Chain = \"{FragmentsLines.Chain}\";", events, StringComparison.Ordinal);
         Assert.Contains($"LogWrite(refresh, \"{FragmentsLines.Exhausted}\", attempts)", source, StringComparison.Ordinal);
         Assert.Contains($"MergeOutcome.Exhausted => \"{FragmentsLines.Exhausted}\"", events, StringComparison.Ordinal);
         Assert.Contains($"LogWrite(refresh, \"{FragmentsLines.Written}\", attempts)", source, StringComparison.Ordinal);

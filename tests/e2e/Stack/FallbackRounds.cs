@@ -1,12 +1,20 @@
 using System.Collections.Concurrent;
 using Gateway.TestHarness;
 using Microsoft.Playwright;
+using Platform.Abstractions;
 
 namespace Gateway.E2ETests.Stack;
 
 /// <summary>The session O2's overlap signed in, still open in its browser profile, so more fallbacks can be started on it.</summary>
 public interface IOverlappedSession : IAsyncDisposable
 {
+    /// <summary>
+    /// How many fragment callbacks the overlapped sign-in's page sent: the chain's, and none of a fallback's. The
+    /// browser counts them because the chain skips a fragment whose fallback was written first
+    /// (<c>BffFragments.ChainAsync</c>), so the live fragments do not say how many there were (#2033).
+    /// </summary>
+    int ChainCallbacks { get; }
+
     /// <summary>One <c>/bff/login?fragment=</c> for <paramref name="fragmentId"/> on the session, in a page of the fragment's own, once it is back on the shell.</summary>
     Task<Step> FallbackAsync(string name, string fragmentId, CancellationToken ct);
 }
@@ -44,6 +52,13 @@ public sealed class BrowserOverlap : IOverlappedSession
     /// <summary>One page per fragment, kept from round to round, so a round after the first starts with every page open.</summary>
     private readonly ConcurrentDictionary<string, IPage> pages = new(StringComparer.Ordinal);
 
+    /// <summary>What every fragment's callback path starts with; the shell's own callback, <c>/signin-oidc</c>, does not.</summary>
+    private static readonly string FragmentCallbacks = PlatformPaths.FragmentCallback("").Value!;
+
+    private int chainCallbacks;
+
+    public int ChainCallbacks => Volatile.Read(ref chainCallbacks);
+
     private BrowserOverlap(Profile profile, HarnessApp app)
     {
         this.profile = profile;
@@ -72,9 +87,14 @@ public sealed class BrowserOverlap : IOverlappedSession
         TaskCompletionSource chained = new(TaskCreationOptions.RunContinuationsAsynchronously);
         profile.Page.Request += (_, request) =>
         {
-            if (new Uri(request.Url).AbsolutePath == FragmentsWorkloads.ChainPath)
+            string path = new Uri(request.Url).AbsolutePath;
+            if (path == FragmentsWorkloads.ChainPath)
             {
                 chained.TrySetResult();
+            }
+            else if (path.StartsWith(FragmentCallbacks, StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref chainCallbacks);
             }
         };
         Task<Step> signIn = ContinuityDriver.BrowserStepAsync(profile, app, name + "-sign-in", "/bff/login", "bff", 302, () => profile.SignInAsync(app));

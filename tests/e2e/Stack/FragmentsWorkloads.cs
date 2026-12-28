@@ -126,7 +126,11 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
                     steps.AddRange(overlap);
                     IReadOnlyList<Step> rounds = await FallbackRounds.RunAsync(session, OverlapName, [.. fragments.Select(fragment => fragment.FragmentId)], OverlapRounds, ct);
                     steps.AddRange(rounds);
-                    callbacks = new CallbackOverlap(null, null, OuterGets, RestSeconds) { FallbacksStarted = OverlapFallbacks + rounds.Count };
+                    callbacks = new CallbackOverlap(null, null, OuterGets, RestSeconds)
+                    {
+                        FallbacksStarted = OverlapFallbacks + rounds.Count,
+                        ChainCallbacks = session.ChainCallbacks,
+                    };
                 }
             }
 
@@ -168,7 +172,7 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
     /// <summary>
     /// O2's record with its writes read from the lines: each topology's refresh writes on the sessions its
     /// steps reached, and the fragment sign-in writes of the overlap and of every round after it, with the
-    /// tasks that wrote them, how many ended <c>exhausted</c> and how many were a fallback's.
+    /// tasks that wrote them, how many ended <c>exhausted</c>, how many were a fallback's and how many the chain's.
     /// </summary>
     public static RefreshContention WithWrites(RefreshContention record, IReadOnlyList<Step> steps, GatewayCapture capture)
     {
@@ -200,6 +204,7 @@ public sealed class FragmentsWorkloads(Cell cell, ICommandRunner runner, IFragme
                     AttemptsPerWrite = [.. writes.Select(write => write.Attempts)],
                     ExhaustedWrites = writes.Count(write => write.Outcome == FragmentsLines.Exhausted),
                     FallbackWrites = writes.Count(write => write.Writer == FragmentsLines.Fallback),
+                    ChainWrites = writes.Count(write => write.Writer == FragmentsLines.Chain),
                 },
         };
     }
