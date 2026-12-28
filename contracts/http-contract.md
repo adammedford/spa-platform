@@ -119,8 +119,11 @@ fragment login to `returnUrl`.
 The session holds one token set per client, the shell's and one for each fragment, each with its
 own expiry and refresh token. `expiresAt` is the shell's and the session's only expiry. A
 fragment's refresh refused with `invalid_grant` ends only that fragment's set, and the call
-answers 401 `fragment_login_required`; the shell's ends the session, 401 `session_ended`. A
-fragment API call with no usable token set for its fragment answers 401
+answers 401 `fragment_login_required`; the shell's ends the session, 401 `session_ended`. When the
+gateway finds that another writer replaced the set during the refresh, it keeps that writer's set,
+after a refusal too; if the set then has no access token, or one already due for refresh, the call
+answers 503 `idp_unavailable` for the shell's set and 401 `fragment_login_required` for a
+fragment's. A fragment API call with no usable token set for its fragment answers 401
 `fragment_login_required`; with no session at all, 401 `unauthenticated`. A token set recorded to
 a client the entry no longer names reads as absent.
 
@@ -286,7 +289,7 @@ itself, with 431 and no body.
 | 405 | `method_not_allowed` | The path does not accept the method |
 | 500 | `shell_unavailable` | The app's release has no readable index.html |
 | 502 | `upstream_unavailable` | The upstream could not be reached |
-| 503 | `idp_unavailable` | The identity provider could not be reached to refresh the token or failed the refresh other than with `invalid_grant`, no refresh was started because the gateway is stopping, or another writer replaced the session during the refresh and left it with no access token; the session is kept |
+| 503 | `idp_unavailable` | The identity provider could not be reached to refresh the token or failed the refresh other than with `invalid_grant`, no refresh was started because the gateway is stopping, or another writer replaced the shell's token set during the refresh and left it with no access token, or with one already due for refresh; the session is kept |
 | 503 | `store_unavailable` | The object store could not be read to serve an asset or the app's document, for a reason other than a refusal; the live snapshot is unaffected |
 | 503 | `session_store_unavailable` | A session store operation failed or ran out `StoreDeadline`, or a refresh ended at the store's bound (2 × TTL, the `continuity` spec's D2); not the session remove `POST /bff/logout` makes, which answers the usual logout (F11); no cookie is cleared and the session, if it exists, is kept |
 | 504 | `upstream_timeout` | The upstream exceeded the entry's timeout |
