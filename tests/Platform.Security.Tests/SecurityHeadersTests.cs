@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Platform.Abstractions;
 using Platform.Testing;
 
@@ -309,6 +310,59 @@ public sealed class SecurityHeadersTests
             && line.Text.Contains("fragment=frag1", StringComparison.Ordinal)
             && line.Text.Contains("directive=script-src", StringComparison.Ordinal));
         Assert.False(host.Log.Contains("cdn.example.test"), "the dropped source was logged");
+    }
+
+    /// <summary>One source for each reason the merge drops one; every source but the empty one carries "dropped.test".</summary>
+    public static TheoryData<string> DroppedSources() =>
+    [
+        "https://dropped.test;script-src",
+        "https://dropped.test,https://b.test",
+        "https://dropped.test https://b.test",
+        "https://dropped.test\u0001",
+        "https://dropped.test/b\u00fccher",
+        "",
+    ];
+
+    [Theory]
+    [MemberData(nameof(DroppedSources))]
+    public async Task The_warning_for_an_apps_dropped_source_gives_a_reason_true_of_every_drop_and_never_the_source(string source)
+    {
+        // #2032: a source dropped for a non-ASCII letter was said to carry a separator or whitespace.
+        AppDefinition app = TestApps.Entry("app1", csp: Csp(("img-src", [source])));
+        await using HeadersHost host = await HeadersHost.StartAsync(Ct, [app]);
+
+        using HttpResponseMessage response = await host.SendAsync(app, "GET", "/", Ct);
+
+        Assert.Equal(Baseline, Single(response, "Content-Security-Policy"));
+        CapturedLine warning = Assert.Single(host.Log.Lines, line => line.Text.Contains("source was dropped", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(
+            "A content security policy source was dropped: it is empty, or it carries a separator (';' or ','), "
+            + "whitespace, a control character or a non-ASCII character. app=app1 directive=img-src",
+            warning.Message);
+        Assert.False(host.Log.Contains("dropped.test"), "the dropped source was logged");
+    }
+
+    [Theory]
+    [MemberData(nameof(DroppedSources))]
+    public async Task The_warning_for_a_fragments_dropped_source_gives_a_reason_true_of_every_drop_and_never_the_source(string source)
+    {
+        AppDefinition shell = TestApps.Entry("shell", fragments:
+        [
+            TestApps.Fragment("frag1", appId: "shell", csp: Csp(("script-src", [source]))),
+        ]);
+        await using HeadersHost host = await HeadersHost.StartAsync(Ct, [shell]);
+
+        using HttpResponseMessage response = await host.SendAsync(shell, "GET", "/", Ct);
+
+        Assert.Equal(Baseline, Single(response, "Content-Security-Policy"));
+        CapturedLine warning = Assert.Single(host.Log.Lines, line => line.Text.Contains("source was dropped", StringComparison.Ordinal));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(
+            "A content security policy source was dropped: it is empty, or it carries a separator (';' or ','), "
+            + "whitespace, a control character or a non-ASCII character. app=shell fragment=frag1 directive=script-src",
+            warning.Message);
+        Assert.False(host.Log.Contains("dropped.test"), "the dropped source was logged");
     }
 
     private static ImmutableDictionary<string, ImmutableArray<string>> Csp(params (string Directive, string[] Sources)[] additions) =>
