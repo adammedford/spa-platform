@@ -31,7 +31,7 @@ namespace Platform.Registry;
 /// exception is neither logged nor chained as an inner exception, so what its message carries never
 /// reaches a log line or a caller.
 /// </summary>
-public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISecretRetirement, ICandidateSecrets
+public sealed partial class ParameterStoreClientSecretSource : IClientSecretSource, ISecretRetirement, ICandidateSecrets
 {
     /// <summary>
     /// One parameter's read. Above the default client's worst case for two failed attempts and their
@@ -320,8 +320,16 @@ public sealed class ParameterStoreClientSecretSource : IClientSecretSource, ISec
     private void Fail(string secretRef, string reason)
     {
         failures[secretRef] = reason;
-        logger.LogWarning("Client secret {SecretRef} could not be read: {Reason}", secretRef, reason);
+        LogUnreadable(logger, secretRef, reason, secretRef);
     }
+
+    // The message's hole is Reference because the formatter redacts any property whose name holds
+    // "secret", and contracts/http-contract.md has this line name the reference (#2029). SecretRef stays
+    // in the line's state, outside the message, for F-52, which finds the line by it.
+#pragma warning disable SYSLIB1015 // #2029: SecretRef is left out of the message on purpose; F-52 reads it from the state.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Client secret {Reference} could not be read: {Reason}")]
+    private static partial void LogUnreadable(ILogger logger, string reference, string reason, string SecretRef);
+#pragma warning restore SYSLIB1015
 
     /// <summary>
     /// Splits <c>ssm:{name}:{version}</c> at the last colon, as <c>contracts/registry.schema.json</c>
