@@ -277,9 +277,9 @@ locals {
   # tagged before that push, the one before. And --to-revision can put back an image older than the
   # five, which is then tagged and may still be the oldest.
   #
-  # The one before is the image that was last in service, which is not always rollback.sh's default:
-  # that takes the newest earlier revision with another image, a failed attempt's included, and
-  # --to-revision names the one kept here. Nor has every image kept passed every check: one whose
+  # The one before is the image that was last in service. rollback.sh with no argument takes the newest
+  # earlier revision with another image that has this tag, so a failed attempt's is passed over
+  # (#2030), and --to-revision names any other. Nor has every image kept passed every check: one whose
   # rollout completed before a later check failed is in service, so the next run tags it, and enough
   # of those in a row age out the last that passed.
   kept_served_images = 5

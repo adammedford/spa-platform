@@ -593,9 +593,24 @@ read_manifest() {
     --query 'images[0].imageManifest'
 }
 
+# The reserved tag of the image $1, repository@sha256:<hex>: the prefix and the digest's hex, since a
+# tag names one image for ever there.
+served_tag() { printf '%s' "${SERVED_TAG_PREFIX}${1##*@sha256:}"; }
+
+# Asks the repository for the image $1's reserved tag. OUTCOME is "success" when the image has it,
+# ImageNotFoundException when it does not, and anything else is no answer.
+#
+# deploy.sh gives the tag to an image that passed every check, and to one whose rollout completed
+# before a later check failed. So it says that the image completed service, never that it passed.
+read_served_tag() {
+  local repository="${1%@*}"
+  aws_call ecr describe-images --repository-name "${repository#*/}" --image-ids "imageTag=$(served_tag "$1")" \
+    --query 'imageDetails[0].imageDigest'
+}
+
 # Gives the image $1, repository@sha256:<hex>, its reserved tag, unless it has it. Returns 1 when it
 # could not, with OUTCOME saying why: ImageNotFoundException when the repository no longer holds the
-# image. The tag is the prefix and the digest's hex, since a tag names one image for ever there.
+# image.
 #
 # Putting an image's own manifest back under another tag adds the tag, with no pull and no push:
 # https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-retag.html. --image-digest makes ECR
@@ -603,9 +618,8 @@ read_manifest() {
 # https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_PutImage.html#API_PutImage_Errors
 tag_served() {
   local image="$1" repository="${1%@*}" digest="${1##*@}" tag manifest
-  tag="${SERVED_TAG_PREFIX}${digest#sha256:}"
-  aws_call ecr describe-images --repository-name "${repository#*/}" --image-ids "imageTag=${tag}" \
-    --query 'imageDetails[0].imageDigest'
+  tag="$(served_tag "$image")"
+  read_served_tag "$image"
   case "$OUTCOME" in
     success) return 0 ;;
     ImageNotFoundException) ;;
