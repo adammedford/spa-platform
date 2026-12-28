@@ -79,37 +79,54 @@ tools/scripts/logs.sh --since 10m --container gateway | grep -F "app $APP (remov
 ```
 
 Each line names the task in its stream, `gateway/gateway/<task id>`, and the revision the task
-swapped to. Read the lines at revision N or later:
+swapped to, which a retry's line repeats. Read the lines at revision N or later, and for each task
+go by its last one:
 
 - `Evicted the cached options and purged the sessions of app ... (removed)`: that task's purge
-  completed. On `dynamodb` it can still miss a session created in the last second before it ran,
+  completed, at the first attempt or a later one, whatever lines came before. That task needs
+  nothing more. On `dynamodb` it can still miss a session created in the last second before it ran,
   because the index it reads lags the table; the count under "If a purge did not complete" shows
   whether one is left.
-- `... but its sessions could not be purged`: that task's purge failed, and sessions may be left.
+- `... but its sessions could not be purged` (an error): one attempt failed, and sessions may be
+  left. It is not final. The task tries again by itself while the entry is out, first after 5
+  seconds, then doubling the wait up to a minute, until an attempt completes, and each failure logs
+  this line again. Leave the entry out and read again after a minute or two. If the line keeps
+  coming, the session store is still failing: once it recovers the next attempt, about a minute away
+  at most, completes the purge, or finish it by hand as below.
+- `The purge of the sessions of app ... (removed) ... was not completed and is not tried again` (an
+  error): the retries have ended, sessions may be left, and no completed line will follow from this
+  purge. The line ends with the cause:
+  - `the app is in the registry, ...`: the entry came back before the purge completed, and the
+    sessions that were left work again. Start again at step 2, with the releases step 1 noted, and
+    read the lines at the new revision.
+  - `the gateway is stopping`: the task stopped first. On `dynamodb`, finish the purge as below. On
+    `memory` the sessions went with the task: once it has stopped, that stands in for its completed
+    line, and there is nothing to finish.
 - **No line for a task**: that task has not reported a purge. It does not show that there was nothing
   to end, since a purge that finds no session logs its line too. The purge runs after the swap that
   `/readyz` reports, so it may still be running, or its line may not have arrived: read again after
   a minute, with a longer `--since` if step 2 was more than ten minutes ago. If there is still none,
-  the task did not purge. A task that has served no app since it started purges nothing, nor does
-  one that started after the entry went, and a task can stop before its purge ends. Treat it as a
-  failed purge.
+  the task did not purge: one that started after the entry went purges nothing, and a task can stop
+  before its purge ends. Treat it as a purge that did not complete.
 
-**Do not put the entry back until every task has logged a completed purge.** The gateway does not
-try a purge again while the entry is out, and any session that is left works again once the entry is
-back. If a purge failed, or a task still has no line, finish it as below first.
+**Do not put the entry back until every task has logged a completed purge.** Putting it back ends
+the retries, and any session that is left works again. If a task's purge keeps failing or has ended
+without completing, or a task still has no line, finish it as below first.
 
 ### If a purge did not complete
 
-The remedy depends on where the cell keeps its sessions:
+This is for a purge the gateway will not complete by itself, or one you will not wait for. The
+remedy depends on where the cell keeps its sessions:
 
 ```bash
 python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["Session"]["Store"])' "$CONFIG"
 ```
 
 **`memory`**: the sessions are in the task's memory, and a gateway deployment ends them, with every
-other app's ([deploy.md](deploy.md)). Deploy with the entry still out. When `deploy.sh` exits 0 the
-task that held the sessions is gone: that stands in for the purge line, and the new task logs none.
-Build `$CONFIG` again ([README.md](README.md)), then go to step 4.
+other app's ([deploy.md](deploy.md)). Deploy with the entry still out. When `deploy.sh` exits 0, or
+exits 1 on its final tag alone (deploy.md, "If it fails"), the task that held the sessions is gone:
+that stands in for the purge line, and the new task logs none. Build `$CONFIG` again
+([README.md](README.md)), then go to step 4.
 
 The exception is an app that was the registry's only one, since `deploy.sh` refuses an empty
 registry. There, do step 4 first and deploy straight after it. The sessions that were left work
@@ -137,6 +154,9 @@ list_sessions
 The index lags the table by a moment, so repeat the last two commands until `list_sessions` prints
 `0 session records` twice, a minute apart. That stands in for the purge line: go to step 4. If it
 prints an error and no count, the table was not read, and nothing is known about what is left.
+A task that was still retrying when you put the entry back logs `was not completed and is not tried
+again`, because the app is in the registry. After those two counts of 0 that is expected, and asks
+nothing of you.
 
 Do not put the entry back and remove it again to get another purge: the sessions that were left work
 for as long as the entry is back.
