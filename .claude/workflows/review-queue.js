@@ -129,7 +129,9 @@ export const meta = {
 // agent, which has the head checked out, before it breaks anything (statedProse, readProse); the row
 // is judged by that name, its why reading '(stated as <phrase>; read as <test>)', and a phrase no
 // single test answers is could-not-run, never did-not-fail. The inventory still hands the cell over
-// as the body writes it. And a break
+// as the body writes it, and the script drops its backticks before it reads it (statedCell, #2039). A
+// cell that names the .NET test project the row ran, 'Platform.Hosting.Tests', owns every failing test
+// of that run (namesProject). And a break
 // that fails only in one image runs there: the body's environment for a stated mutation, the Broken
 // cell's ` (run in <image>)` for a held one (RUN_IN), once, in a container of that image; the agent
 // reports where it ran, the cell records it when that was not the host, and a run anywhere else is
@@ -1116,6 +1118,20 @@ const nominated = (s, byTest, i = 0) => {
   return { ...(byTest.get(test) || byTest.get(bare)), ...s, test, why, kind: 'nominated', cls }
 }
 
+// A stated cell without its backticks (#2039), as nominated() reads a nomination's. On #2034 the cell
+// '`ResponseHeaderTests`', red only in that class, matched no failing name and read did-not-fail, and
+// its Broken cell carried two pairs, which BROKEN_CELL does not read, so the hold on it was lost to
+// the next review. A cell of backticks and spaces alone names no test and keeps its text, since a row
+// with an empty test is dropped from the list.
+const statedCell = (s) => ({ ...s, test: String(s.test || '').replace(/`/g, '').trim() || s.test })
+// Whether a cell names the .NET test project a row runs (#2039): a project named *Tests (AGENTS.md),
+// given by its name, its directory or its project file. On #2028 the cells Platform.Hosting.Tests and
+// Platform.Registry.Tests went red with the counts the body states and matched no failing name, since
+// a name ends in its class and method. No other project qualifies: a Terraform directory is no test
+// project, and a companion file is read by wholeFile in mutationRow.
+const projectName = (p) => String(p || '').trim().replace(/\/+$/, '').replace(/\.csproj$/, '').split('/').pop()
+const namesProject = (cell, project) => /Tests$/.test(projectName(cell)) && projectName(cell) === projectName(project)
+
 // A stated cell that lists tests (#1327): a leading token and one parenthesis which, after an
 // optional `<label>:`, holds two or more comma-separated bare or dotted identifiers. On #1316 the
 // cell 'tools/scripts/tunnel_tests.py (both Ctrl-C cases: test_a, test_b)' was no whole file and
@@ -1145,7 +1161,8 @@ const statedList = (cell) => {
 // it. On #1316 the body wrote test_ctrl_c_leaves_none_running and the inventory gave it a class that
 // does not define it, so the row read the right red test as caught elsewhere. The row keeps the bare
 // name, which is matched as any bare stated name is, and its why says what was stated. A cell that
-// is a file (FILE_CELL), or a description the inventory returned empty, keeps the cell as it is.
+// names the row's test project (namesProject) or is a file (FILE_CELL), or a description the
+// inventory returned empty, keeps the cell as it is.
 // The description is the inventory's copy, held to no index (#1704). A wrong copy changes only which name
 // the row is matched by, never whether the mutation runs. One that holds a qualifier the body does not, or
 // is empty, keeps the inventory's cell, and a right red test can then read did-not-fail, which holds. One
@@ -1155,6 +1172,7 @@ const statedList = (cell) => {
 const FILE_CELL = /\.(py|mjs|cjs|js|ts|cs|sh|tf|hcl|json|ya?ml|md)$/
 const statedName = (s, description) => {
   const cell = String(s.test || '').trim()
+  if (namesProject(cell, s.project)) return s
   if (!description || FILE_CELL.test(cell) || !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$/.test(cell)) return s
   const at = cell.lastIndexOf('.')
   const qualifier = cell.slice(0, at)
@@ -1163,8 +1181,8 @@ const statedName = (s, description) => {
 }
 // A stated test the body names in prose (#1436). On #1435 the cell was 'the refusal case', which no
 // runner name can end in, so a run red on the test the body meant read did-not-fail and held. A cell
-// is prose as a nomination is (nominated() above): with its backticks dropped, its text before any
-// '(' holds a space. It is not
+// is prose as a nomination is (nominated() above): with its backticks dropped (statedCell), its text
+// before any '(' holds a space. It is not
 // prose when it lists tests (statedList), is itself a candidate's test, or starts with a candidate's
 // test or a file, as 'x_tests.mjs `#1327 cause 3` checks' or 'x.py (companion)' does: those keep their
 // reading. A Node companion prints no test names, so a phrase on an .mjs project stays the caught row
@@ -1172,7 +1190,7 @@ const statedName = (s, description) => {
 // has the head checked out and runs the test, and the inventory judges nothing; readProse in
 // mutationRow judges the row by its reading.
 const statedProse = (s, byTest) => {
-  const cell = String(s.test || '').replace(/`/g, '').trim()
+  const cell = String(s.test || '').trim()
   const first = (/^[^\s(]*/.exec(cell) || [''])[0]
   if (!/\s/.test(cell.split('(')[0].trim()) || statedList(cell) || byTest.has(cell) || byTest.has(first)) return null
   if (first.includes('/') || FILE_CELL.test(first) || /\.mjs$/.test(s.project || '')) return null
@@ -1246,7 +1264,7 @@ const mutationList = (inv, standards, d, prior = { held: null, clearers: [] }) =
   const touched = (c) => [c.file, c.breaks].some((f) => f && reviewed.has(f))
   const all = [
     ...held,
-    ...(inv.statedMutations || []).map((s) => {
+    ...(inv.statedMutations || []).map(statedCell).map((s) => {
       const tests = statedList(s.test)
       const prose = !tests && statedProse(s, byTest)
       const read = tests ? { ...s, tests } : prose ? { ...s, prose } : statedName(s, inv.description)
@@ -1373,7 +1391,11 @@ const mutationRow = (n, given, i, got) => {
   // ConfigurationTests is not PolicyConfigurationTests, and an empty cell names no class.
   const classOf = (f) => dotted(f).split('.').slice(0, -1).join('.')
   const isClass = (f) => !!m.test && `.${classOf(f)}`.endsWith(`.${m.test}`)
-  const isNamed = (f) => wholeFile || `.${dotted(f)}`.endsWith(`.${nameIn(f)}`) || isClass(f)
+  // A stated cell that names the test project the row ran owns every failing test of that run (#2039).
+  // Only the author's own cell: a phrase was read as one test, which a project is not, and a nominated
+  // or held row keeps its reading.
+  const wholeProject = m.kind === 'stated' && !m.prose && namesProject(cell, m.project)
+  const isNamed = (f) => wholeFile || wholeProject || `.${dotted(f)}`.endsWith(`.${nameIn(f)}`) || isClass(f)
   const caughtElsewhere = row.result === 'reproduced' && row.failingNames.length > 0 && !row.failingNames.some(isNamed)
   // A Node companion, identified by its project or by nodeFile above, prints no test names: a
   // check is a block of the file, and its failures are its fail() messages, which no cell such as

@@ -714,6 +714,83 @@ try {
         if (m.result !== want || c.verdict !== verdict) fail(`PR 206 with the stated row ${cell} red on ${JSON.stringify(names)}: row ${m.result}, verdict ${c.verdict}, expected ${want} and ${verdict}`)
       }
     }
+    // A stated cell's backticks are no part of its test's name (#2039): on #2034 the cell
+    // `ResponseHeaderTests`, red only in that class, matched no failing name and read did-not-fail,
+    // and its Broken cell carried two pairs, which no later review reads back. The row's test is the
+    // cell without them, whether the cell is one name or a backticked list, its Broken cell holds one
+    // pair, and red only on another class it still holds.
+    {
+      const P = 'tests/Platform.Registry.Tests'
+      const [A, B] = ['Platform.Registry.Tests.AlphaTests.Nom', 'Platform.Registry.Tests.BetaTests.Nom']
+      for (const [cell, names, want, verdict] of [
+        ['`AlphaTests`', [A], [['AlphaTests', 'reproduced']], 'merge'],
+        ['`AlphaTests.Nom`', [A], [['AlphaTests.Nom', 'reproduced']], 'merge'],
+        ['`AlphaTests`, `BetaTests`', [A, B], [['AlphaTests', 'reproduced'], ['BetaTests', 'reproduced']], 'merge'],
+        ['`AlphaTests`', [B], [['AlphaTests', 'did-not-fail']], 'hold'],
+        ['`AlphaTests.Nom`', [B], [['AlphaTests.Nom', 'did-not-fail']], 'hold'],
+      ]) {
+        const SERVED = { 206: pr(206, [P], { statedMutations: [stated(cell, names.length, 164, P)] }) }
+        // The stubbed agent answers by the test its prompt names, with or without the backticks.
+        env = run({ prs: [206] }, SERVED, { mutate: Object.fromEntries([cell, cell.replace(/`/g, '')].map((t) => [t, { ...row('reproduced', names.length, 164), failingNames: names }])) })
+        result = await execute(env)
+        const c = resultOf(206, result)
+        const got = (c.mutations || []).map((x) => [x.test, x.result])
+        if (JSON.stringify(got) !== JSON.stringify(want) || c.verdict !== verdict) fail(`#2039 the stated cell ${JSON.stringify(cell)} red on ${JSON.stringify(names)} gives ${JSON.stringify(got)}, verdict ${c.verdict}, expected ${JSON.stringify(want)} and ${verdict}`)
+        const lines = commentOf(env, 206).split('\n')
+        for (const [test] of want) if (!lines.some((l) => l.startsWith(`| \`${test}\`: `))) fail(`#2039 the stated cell ${JSON.stringify(cell)}: no Mutations row carries ${test} in one pair of backticks`)
+      }
+      // A cell of backticks alone names no test, and still holds rather than dropping its mutation.
+      env = run({ prs: [206] }, { 206: pr(206, [P], { statedMutations: [stated('``', 1, 164, P)] }) }, { mutate: { '``': { ...row('reproduced', 1, 164), failingNames: [A] } } })
+      result = await execute(env)
+      const blank = resultOf(206, result)
+      if ((blank.mutations || []).length !== 1 || blank.verdict !== 'hold') fail(`#2039 a stated cell of backticks alone gives ${(blank.mutations || []).length} rows, verdict ${blank.verdict}, expected one row and hold`)
+    }
+    // A stated cell that names the .NET test project its row ran owns every failing test of that run
+    // (#2039): on #2028 the cells Platform.Hosting.Tests and Platform.Registry.Tests, red 5 and 1
+    // times as the body states, matched no failing name. The project is read from the inventory's
+    // path, bare name or project file, and the cell keeps its whole name whatever the description
+    // writes. A cell naming another project, or a class or method, red on other tests, still holds,
+    // and so does a project that is no *Tests project, whose run is no test project's.
+    {
+      const H = 'Platform.Hosting.Tests'
+      const RED = [`${H}.BuildVersionTests.A_fixed_instance_writes_one_start_line`, `${H}.StartTests.Other(value: "a.b")`]
+      for (const [cell, project, want, verdict, description = ''] of [
+        [H, `tests/${H}`, 'reproduced', 'merge'],
+        [`\`${H}\``, `tests/${H}`, 'reproduced', 'merge'],
+        [H, H, 'reproduced', 'merge'],
+        [H, `tests/${H}/${H}.csproj`, 'reproduced', 'merge'],
+        [H, `tests/${H}/`, 'reproduced', 'merge'],
+        [`tests/${H}`, `tests/${H}`, 'reproduced', 'merge'],
+        [H, `tests/${H}`, 'reproduced', 'merge', 'the start lines log under their new names'],
+        ['Platform.Registry.Tests', `tests/${H}`, 'did-not-fail', 'hold'],
+        ['Hosting.Tests', `tests/${H}`, 'did-not-fail', 'hold'],
+        [H, '', 'did-not-fail', 'hold'],
+        ['NomTests', `tests/${H}`, 'did-not-fail', 'hold'],
+        ['BuildVersionTests.Nom', `tests/${H}`, 'did-not-fail', 'hold'],
+        ['cell', 'infra/modules/cell', 'did-not-fail', 'hold'],
+      ]) {
+        const test = cell.replace(/`/g, '')
+        const SERVED = { 206: pr(206, ['src/x.cs'], { statedMutations: [stated(cell, 2, 333, project)], description }) }
+        env = run({ prs: [206] }, SERVED, { mutate: Object.fromEntries([cell, test, 'Tests'].map((t) => [t, { ...row('reproduced', 2, 333), failingNames: RED }])) })
+        result = await execute(env)
+        const c = resultOf(206, result)
+        const m = (c.mutations || [])[0] || {}
+        if (m.test !== test || m.result !== want || c.verdict !== verdict) fail(`#2039 the stated cell ${JSON.stringify(cell)} on project ${JSON.stringify(project)}, description ${JSON.stringify(description)}, red on ${H}'s tests gives ${JSON.stringify({ test: m.test, result: m.result })}, verdict ${c.verdict}, expected ${test} ${want} and ${verdict}`)
+      }
+      // Only the author's own cell owns the run: a nomination of the project, and a phrase the agent
+      // read as the project where it was asked for one test, red on its tests are did-not-fail.
+      const red = { ...row('reproduced', 2, 333), failingNames: RED }
+      for (const [what, served, behave] of [
+        ['a nomination', {}, { nominations: { 206: [{ test: H, project: `tests/${H}`, why: 'asserts nothing' }] }, mutate: { [H]: red } }],
+        ['a phrase read', { statedMutations: [stated('the start cases', 2, 333, `tests/${H}`)] }, { mutate: { 'the start cases': { ...red, readAs: H } } }],
+      ]) {
+        env = run({ prs: [206] }, { 206: pr(206, ['src/x.cs'], served) }, behave)
+        result = await execute(env)
+        const c = resultOf(206, result)
+        const m = (c.mutations || [])[0] || {}
+        if (m.test !== H || m.result !== 'did-not-fail' || c.verdict !== 'hold') fail(`#2039 ${what} as the project ${H}, red on its tests, gives ${JSON.stringify({ test: m.test, result: m.result })}, verdict ${c.verdict}, expected did-not-fail and hold`)
+      }
+    }
     // A nomination whose test carries a qualifier after its name is mutated under the bare name, and
     // red on that test it reads reproduced and merges (#763): on #762 the qualifier turned it did-not-fail.
     {
@@ -1239,19 +1316,21 @@ try {
   {
     const MJS = '.claude/workflows/review-queue_tests.mjs'
     const MSGS = ['#1327 cause 3: the Broken cell does not record the image the break needs']
-    const T = 'review-queue_tests.mjs `#1327 cause 3` checks'
+    // The author's cell, and the row's test, the cell without its backticks (#2039).
+    const SAID = 'review-queue_tests.mjs `#1327 cause 3` checks'
+    const T = 'review-queue_tests.mjs #1327 cause 3 checks'
     const OTHER = 'review-queue_tests.mjs check 12 (#905)'
     const PAREN = 'review-queue_tests.mjs (stated mutation cells and could-not-run environment cases)'
     const red = { ...row('reproduced', 1, 1), failingNames: MSGS }
     const SENTENCE = "The string that goes in caughtAccepted, here and below, is the row's test name without its kind: the mutation list above prints each row as its test name and then its kind in parentheses, and the kind is not part of the name."
     // The stated row T beside the candidate row OTHER, each red only on its own checks' messages.
-    const SHAPE = { 215: pr(215, [MJS, '.claude/workflows/review-queue.js'], { statedMutations: [stated(T, 1, -1, MJS)], candidates: [{ test: OTHER, project: MJS, file: MJS, guards: 'the fail() messages', breaks: '.claude/workflows/review-queue.js' }] }) }
+    const SHAPE = { 215: pr(215, [MJS, '.claude/workflows/review-queue.js'], { statedMutations: [stated(SAID, 1, -1, MJS)], candidates: [{ test: OTHER, project: MJS, file: MJS, guards: 'the fail() messages', breaks: '.claude/workflows/review-queue.js' }] }) }
     for (const [label, entry, want, verdict] of [
       ['its bare name', T, 'reproduced', 'merge'],
       ['its name and its own kind', `${T} (stated)`, 'reproduced', 'merge'],
       ["its name and the other row's kind", `${T} (candidate)`, 'did-not-fail', 'hold'],
       ['its name and a kind no row has', `${T} (held)`, 'did-not-fail', 'hold'],
-      ['a name no row has, with its kind', 'review-queue_tests.mjs `#1327 cause 4` checks (stated)', 'did-not-fail', 'hold'],
+      ['a name no row has, with its kind', 'review-queue_tests.mjs #1327 cause 4 checks (stated)', 'did-not-fail', 'hold'],
     ]) {
       // OTHER is accepted by its bare name throughout, so a hold can only be T's.
       env = run({ prs: [215] }, SHAPE, { mutate: { [T]: red, [OTHER]: red }, caught: { 215: [OTHER, entry] } })
