@@ -526,5 +526,16 @@ resource "aws_ecs_service" "bastion" {
     assign_public_ip = local.task_assign_public_ip
   }
 
+  # What the bastion's task needs before it can start or carry a session, and nothing else in this
+  # block refers to: the gateway service's list and reasons, above, with the bastion's one role
+  # policy in place of the gateway's two (#2037). While this task cannot start,
+  # tools/scripts/tunnel.sh and deploy.sh's last wait have no way in.
+  depends_on = [
+    aws_route.private_egress,
+    aws_route_table_association.private,
+    aws_vpc_endpoint.gateway,
+    aws_iam_role_policy.bastion_task,
+  ]
+
   tags = { Name = "${local.name_prefix}-${local.bastion_service_name}" }
 }
