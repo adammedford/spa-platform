@@ -68,7 +68,7 @@
       "minLength": 1,
       "maxLength": 255,
       "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$",
-      "description": "The exact authority the browser sends, lowercase, with the port when one is used. Uppercase, a scheme, a path, userinfo or a trailing dot are rejected here. Two rules are not: the host is unique across entries, and it must end with a suffix Policy:AllowedHostSuffixes allows. Both are the validator's. The numeric port range is bounded loosely here (1 to 99999); the validator bounds it to 65535."
+      "description": "The exact authority the browser sends, lowercase, with the port when one is used. Uppercase, a scheme, a path, userinfo or a trailing dot are rejected here. Three rules are not: the host is unique across entries, it must end with a suffix Policy:AllowedHostSuffixes allows, and it must not contain 'xn--' anywhere, because the gateway's proxy library refuses its whole configuration for a route with such a host. All three are the validator's. The numeric port range is bounded loosely here (1 to 99999); the validator bounds it to 65535."
     },
 
     "release": {

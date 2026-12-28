@@ -158,8 +158,10 @@ Three readings are the integrator's, because the plan states a shape and not a r
 
 Each of these is in the one validation library of task 2.1, which the gateway and `spactl` share so
 they cannot disagree. The schema files repeat each note in the `description` of the property it
-belongs to, with one exception: the last row below was added after G1a froze the schemas, so it is
-recorded here only.
+belongs to, with one exception: the integer the platform cannot hold or apply was added after G1a
+froze the schemas, so it is recorded here only, apart from the `timeoutSeconds` maximum, which the
+schema has carried since G2. The fingerprint and the wildcard source are not rules a document is
+held to, and no schema mentions them.
 
 | Rule | Why not expressible | Checked by |
 | --- | --- | --- |
@@ -178,6 +180,7 @@ recorded here only.
 | More than one upstream origin on one token set | A warning, and a schema has no notion of one. Counted once over the shell's `apis` and once over each fragment's, so one upstream shared by a shell and a fragment does not warn. Task 2.1 keeps errors and warnings apart. | Task 2.1 |
 | The `release` prefix exists in S3 | Needs I/O, and only `spactl` does it; the gateway does not | Task 2.6 |
 | A port above 65535 | The pattern bounds the port's shape, not its value | Task 2.1 |
+| `host` does not contain `xn--` | A pattern could say it, but the limit is the proxy library's, not the document format's: YARP 2.3.0 refuses its whole configuration for a route whose host contains those characters anywhere, which freezes every app's API routes, or leaves an instance that starts on the document with none. An entry with no `apis` is refused too. Reported as `punycode-host`. | Task 2.1 (#1980) |
 | A schema-valid integer the platform cannot hold or apply | Draft 2020-12 reads `30`, `30.0` and `3e1` all as integers. `revision` has no schema maximum; G2 bounds `apis[].timeoutSeconds` to 2147483. The limits are the runtime's, not the document format's: a `revision` beyond Int64, and a `timeoutSeconds` the proxy cannot apply exactly. Reported as `integer-out-of-range`. | Task 2.1 |
 | The per-entry fingerprint, and eviction when it changes | Not validation at all: a hash of the entry's canonical JSON | Task 2.1 |
 | A content security policy source that embeds a wildcard, such as `https://*.example` | The plan rejects the source `*`, which the schema rejects, and says nothing about wildcards inside a host | Task 2.1, if the platform wants it. A change request would be the way to add it. |
