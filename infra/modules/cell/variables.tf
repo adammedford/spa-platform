@@ -135,18 +135,20 @@ variable "alb_idle_timeout_seconds" {
     timeoutSeconds: each has to be shorter than this, or the load balancer cuts the call before
     the gateway's own timeout answers it (contracts/runtime-contract.md -> "In front of it").
     Neither the module nor the gateway compares the two, so raise this before activating an entry
-    that needs longer. 60, the default, is AWS's own. Below 60, check the gateway's fixed bounds
-    too: a logout may take 40 s (contracts/http-contract.md).
+    that needs longer. 60, the default, is AWS's own. It also has to be longer than the 40 s a
+    logout may take (contracts/http-contract.md -> "The bound"), or the load balancer cuts a slow
+    logout before the gateway clears the cookies. So it is a whole number from 41 to 129.
   EOT
   type        = number
   default     = 60
 
   # 130 is the gateway's keep-alive timeout, PlatformSecurityLimits.KeepAliveTimeoutSeconds, which
-  # contracts/runtime-contract.md states. AWS accepts 1 to 4000 whole seconds:
+  # contracts/runtime-contract.md states. 40 is the logout bound contracts/http-contract.md states
+  # (#2031). AWS accepts 1 to 4000 whole seconds:
   # https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_LoadBalancerAttribute.html
   validation {
-    condition     = var.alb_idle_timeout_seconds >= 1 && var.alb_idle_timeout_seconds < 130 && floor(var.alb_idle_timeout_seconds) == var.alb_idle_timeout_seconds
-    error_message = "alb_idle_timeout_seconds is a whole number of seconds from 1 to 129. AWS accepts none below 1, and at the gateway's 130 s keep-alive timeout or above, the load balancer could reuse a connection as the gateway closes it (contracts/runtime-contract.md -> In front of it)."
+    condition     = var.alb_idle_timeout_seconds > 40 && var.alb_idle_timeout_seconds < 130 && floor(var.alb_idle_timeout_seconds) == var.alb_idle_timeout_seconds
+    error_message = "alb_idle_timeout_seconds is a whole number of seconds from 41 to 129. At 40 s or below, the load balancer could cut a logout before the gateway clears the cookies (contracts/http-contract.md -> The bound), and at the gateway's 130 s keep-alive timeout or above, it could reuse a connection as the gateway closes it (contracts/runtime-contract.md -> In front of it)."
   }
 }
 
