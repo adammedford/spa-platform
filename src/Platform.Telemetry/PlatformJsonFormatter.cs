@@ -135,6 +135,17 @@ internal sealed class PlatformJsonFormatter : ConsoleFormatter
             case double or float or decimal:
                 json.WriteNumber(name, Convert.ToDouble(value, CultureInfo.InvariantCulture));
                 break;
+            // A list of integers is an array of numbers, as contracts/telemetry.md has the registry start
+            // line's schema_versions. Any other list is still written as its text.
+            case IReadOnlyList<int> integers:
+                json.WriteStartArray(name);
+                foreach (int integer in integers)
+                {
+                    json.WriteNumberValue(integer);
+                }
+
+                json.WriteEndArray();
+                break;
             default:
                 json.WriteString(name, Redaction.WithoutQueryStrings(
                     Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty));

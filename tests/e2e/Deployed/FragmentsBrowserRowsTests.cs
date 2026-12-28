@@ -25,8 +25,9 @@ public sealed class FragmentsBrowserRowsTests
 
     private static Hop Provider(int status, string path) => new(status, path, true, "cross-site", "navigate", "document");
 
-    /// <summary>A sign-in at N as the cell answers it: the provider's form when <paramref name="prompt"/>, each fragment's hop, then the chain's last step to returnUrl.</summary>
-    private static Navigation SignIn(int n, bool prompt)
+    /// <summary>A sign-in at N as the cell answers it: the provider's form when <paramref name="prompt"/>, each fragment's hop, then the chain's last step to returnUrl, in a browser
+    /// that follows <paramref name="limit"/> redirects and, with <paramref name="recordsUnfollowed"/>, reports the one after them that it does not follow.</summary>
+    private static Navigation SignIn(int n, bool prompt, int limit = FragmentsObserverTests.FetchRedirectLimit, bool recordsUnfollowed = false)
     {
         List<Hop> hops = [App(302, "/bff/login"), Provider(302, "/oauth2/authorize")];
         if (prompt)
@@ -47,10 +48,10 @@ public sealed class FragmentsBrowserRowsTests
 
         hops.Add(App(200, "/"));
         int redirects = 0;
-        int cut = hops.FindIndex(hop => (redirects = hop.IsRedirect ? redirects + 1 : 0) > FragmentsObserver.FetchRedirectLimit);
+        int cut = hops.FindIndex(hop => (redirects = hop.IsRedirect ? redirects + 1 : 0) > limit);
 
-        // A browser stops past the Fetch standard's limit with a network error, so the navigation lands nowhere.
-        return cut >= 0 ? new Navigation(hops[..cut], null, prompt) : new Navigation(hops, "/", prompt);
+        // A browser stops past its limit with a network error, so the navigation lands nowhere.
+        return cut >= 0 ? new Navigation(hops[..(recordsUnfollowed ? cut + 1 : cut)], null, prompt) : new Navigation(hops, "/", prompt);
     }
 
     /// <summary>An engine whose pages answer from the shell's N, the managed-login session each page holds, and the probe's chain.</summary>
@@ -59,6 +60,9 @@ public sealed class FragmentsBrowserRowsTests
         public string Name => name;
 
         public int Limit => limit;
+
+        /// <summary>Whether a navigation's hops hold the redirect past <see cref="Limit"/>, received and not followed, as Firefox's did at N = 6 (#1011 row 1).</summary>
+        public bool RecordsUnfollowed { get; init; }
 
         public int N => n();
 
@@ -95,7 +99,7 @@ public sealed class FragmentsBrowserRowsTests
                     return Task.FromResult(new Navigation([App(302, "/bff/login"), Provider(200, "/login")], null, true));
                 }
 
-                Navigation signIn = SignIn(engine.N, !providerSession);
+                Navigation signIn = SignIn(engine.N, !providerSession, engine.Limit, engine.RecordsUnfollowed);
                 providerSession = true;
                 return Task.FromResult(signIn);
             }
@@ -133,6 +137,19 @@ public sealed class FragmentsBrowserRowsTests
         Assert.All(hops, hop => Assert.Equal(3, Assert.Single(hop).Count));
         Assert.Equal([new ChainStep("cross-site", "navigate", "document"), new ChainStep("cross-site", "navigate", "document")], FragmentsNavigations.ChainSteps(SignIn(2, prompt: false)));
         Assert.Empty(FragmentsNavigations.ChainHops(SignIn(0, prompt: false)));
+    }
+
+    [Fact]
+    public void A_304_is_no_redirect_and_each_status_that_sends_the_browser_on_is_one()
+    {
+        // Mutation: taking every status from 300 to 399 as a redirect in Hop.IsRedirect, as before #1933, counts the 304
+        // Firefox recorded for / at N = 0 (#1011 row 1) and fails the first assertion. Dropping any one of the five
+        // statuses fails the second.
+        Navigation revalidated = new([App(302, "/bff/login"), Provider(302, "/oauth2/authorize"), App(302, "/signin-oidc"), App(304, "/")], "/", false);
+        Assert.Equal(3, Assert.Single(revalidated.Runs).Count);
+
+        Navigation five = new([App(301, "/a"), App(302, "/b"), App(303, "/c"), App(307, "/d"), App(308, "/e"), App(200, "/")], "/", false);
+        Assert.Equal(5, Assert.Single(five.Runs).Count);
     }
 
     [Fact]
@@ -186,18 +203,20 @@ public sealed class FragmentsBrowserRowsTests
         Assert.Contains("import(root + entry)", FragmentsBrowserRows.ImportScript, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task O8_opens_the_fallback_inside_the_hour_and_again_once_it_has_passed()
+    private static readonly LiveFragment Orders = new("orders", "f1", "entry.js", []);
+
+    /// <summary>
+    /// O8's drive for <see cref="Orders"/> over a clock its own wait moves: a fallback inside the hour comes back
+    /// with no page, and one after it is answered by <paramref name="afterTheHour"/>, with <paramref name="live"/>
+    /// the shell's live fragments then.
+    /// </summary>
+    private static async Task<(FallbackRecord Record, Scripted Chromium)> FallbackAsync(Navigation afterTheHour, params LiveFragment[] live)
     {
-        // Mutation: dropping the wait for the managed-login hour from FragmentsBrowserRows.FallbackAsync sends both halves
-        // inside the hour and fails the verdict.
         ManualClock clock = new(FragmentsObserverTests.SignedIn);
-        bool expired = false;
+        bool Expired() => clock.GetUtcNow() - FragmentsObserverTests.SignedIn >= FragmentsBounds.ManagedLoginHour;
         Scripted chromium = new("chromium", () => 2, 19)
         {
-            Answer = (url, fill) => url.Query.Contains("fragment=", StringComparison.Ordinal)
-                ? expired ? new Navigation([App(302, "/bff/login"), Provider(200, "/login")], null, true) : new Navigation([App(302, "/bff/login"), App(200, "/")], "/", false)
-                : null,
+            Answer = (url, _) => url.Query.Contains("fragment=", StringComparison.Ordinal) ? Expired() ? afterTheHour : PageLess : null,
         };
         FragmentsBrowserRows rows = new(new Engines([chromium], []), Shell)
         {
@@ -205,12 +224,24 @@ public sealed class FragmentsBrowserRowsTests
             Delay = (by, _) =>
             {
                 clock.Advance(by);
-                expired = clock.GetUtcNow() - FragmentsObserverTests.SignedIn >= FragmentsBounds.ManagedLoginHour;
                 return Task.CompletedTask;
             },
         };
 
-        (FallbackRecord record, _) = await rows.FallbackAsync(new LiveFragment("orders", "f1", "entry.js", []), Ct);
+        (FallbackRecord record, _) = await rows.FallbackAsync(Orders, _ => Task.FromResult<IReadOnlyList<LiveFragment>>(Expired() ? live : [Orders]), Ct);
+        return (record, chromium);
+    }
+
+    private static readonly Navigation PageLess = new([App(302, "/bff/login"), App(200, "/")], "/", false);
+
+    private static readonly Navigation Prompted = new([App(302, "/bff/login"), Provider(200, "/login")], null, true);
+
+    [Fact]
+    public async Task O8_opens_the_fallback_inside_the_hour_and_again_once_it_has_passed()
+    {
+        // Mutation: dropping the wait for the managed-login hour from FragmentsBrowserRows.FallbackAsync sends both halves
+        // inside the hour and fails the verdict.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(Prompted, new LiveFragment("alerts", "f1", "entry.js", []), Orders);
 
         RowResult result = FragmentsObserver.Fallback(record);
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
@@ -218,6 +249,34 @@ public sealed class FragmentsBrowserRowsTests
         Assert.Equal((false, false), (record.Inside!.ShowedPage, record.Inside.Prompted));
         Assert.Equal((true, true), (record.After!.ShowedPage, record.After.Prompted));
         Assert.Equal(Shell.Url("/bff/login?fragment=orders&returnUrl=%2F"), chromium.Navigations[^1].Url);
+    }
+
+    [Fact]
+    public async Task O8_with_the_fragment_still_live_and_no_prompt_after_the_hour_fails()
+    {
+        // Mutation: taking every page-less second half for a fragment that left (LeftLiveEntry set whatever the live
+        // entry holds, in FragmentsBrowserRows.FallbackAsync) makes this not proved.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(PageLess, Orders);
+
+        RowResult result = FragmentsObserver.Fallback(record);
+        Assert.Equal(Verdict.Failed, result.Verdict);
+        Assert.Contains("did not prompt", result.Message, StringComparison.Ordinal);
+        Assert.Equal(3, chromium.Navigations.Count);
+    }
+
+    [Fact]
+    public async Task O8_opens_no_second_fallback_for_a_fragment_that_left_the_live_entry_during_the_hour()
+    {
+        // The gateway answers a fallback for a fragment it does not hold with a redirect to the shell, as #1011 row 6's
+        // first run met it. Mutation: dropping the read after the wait from FragmentsBrowserRows.FallbackAsync, or making
+        // it before the wait, opens the second fallback and fails the row, as before #1936.
+        (FallbackRecord record, Scripted chromium) = await FallbackAsync(PageLess, new LiveFragment("alerts", "f1", "entry.js", []));
+
+        RowResult result = FragmentsObserver.Fallback(record);
+        Assert.Equal(Verdict.NotProved, result.Verdict);
+        Assert.StartsWith("not proved: orders left the live entry during the hour", result.Message, StringComparison.Ordinal);
+        Assert.Null(record.After);
+        Assert.Single(chromium.Navigations, each => each.Url.Query.Contains("fragment=", StringComparison.Ordinal));
     }
 
     private sealed class Spactl
@@ -260,7 +319,7 @@ public sealed class FragmentsBrowserRowsTests
         // started at 2, and fails the first assertion.
         Spactl spactl = new();
         O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
-        Scripted[] engines = [new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20), new("webkit", () => spactl.Live, 20)];
+        Scripted[] engines = [new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20) { RecordsUnfollowed = true }, new("webkit", () => spactl.Live, 20)];
         FragmentsBrowserRows rows = new(new Engines(engines, []), Shell) { Delay = (_, _) => Task.CompletedTask };
 
         RedirectRecord record = await rows.RedirectsAsync(lever, Ct);
@@ -274,6 +333,11 @@ public sealed class FragmentsBrowserRowsTests
         Assert.True(result.Verdict == Verdict.Passed, result.Message);
         Assert.Equal(new BoundaryProbe(19, 20), record.Engines.Single(each => each.Engine == "chromium").Probe);
         Assert.Contains("the cap is 5", result.Message, StringComparison.Ordinal);
+
+        // Firefox's record holds the redirect it did not follow. Mutation: judging a run against 20 in
+        // FragmentsObserver.Redirects, as before #1933, fails the verdict above.
+        RedirectRun six = record.Engines.Single(each => each.Engine == "firefox").Runs.Single(run => run.N == 6);
+        Assert.Equal((21, false), (Assert.Single(six.Uninterrupted!).Count, six.ReachedReturnUrl));
     }
 
     [Fact]
@@ -291,35 +355,117 @@ public sealed class FragmentsBrowserRowsTests
     }
 
     [Fact]
-    public async Task O1_puts_the_shell_back_when_an_N_is_refused_and_says_the_policy_must_be_raised()
+    public async Task O1_puts_the_shell_back_when_an_N_is_refused_and_names_N_the_exit_and_the_file()
     {
-        // Mutation: Restoring.RunAsync rethrowing before its restore leaves the shell at the last N written and fails this test.
-        Spactl spactl = new() { Exit = n => n == 6 ? 1 : 0 };
-        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
-        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19)], []), Shell) { Delay = (_, _) => Task.CompletedTask };
+        // Mutation: Restoring.RunAsync rethrowing before its restore leaves the shell at the last N written and fails the last
+        // two assertions; the cap given as the reason again in O1Lever.WriteAsync fails the message's.
+        using KeptErrors kept = new();
+        Spactl spactl = new() { Exit = n => n == 5 ? 1 : 0 };
+        SpactlRun run = PublishRaceSetup.Keeping(async (arguments, store, error, ct) =>
+        {
+            int? exit = await spactl.RunAsync(arguments, store, ct);
+            if (exit != 0)
+            {
+                await error.WriteLineAsync(KeptErrors.ArnError);
+            }
 
-        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.RedirectsAsync(lever, Ct));
-
-        Assert.Contains("Policy:FragmentsPerShell", refused.Message, StringComparison.Ordinal);
-        Assert.Equal(2, spactl.Fragments[^1]);
-        Assert.Equal(2, spactl.Live);
-    }
-
-    [Fact]
-    public async Task O1_with_an_engine_that_did_not_launch_is_not_proved_naming_it()
-    {
-        // Mutation: filling a missing engine's runs from another engine's in FragmentsBrowserRows.RedirectsAsync passes this record.
-        Spactl spactl = new();
-        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 6, "platform.json", "outputs.json", TimeSpan.Zero);
-        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19), new("webkit", () => spactl.Live, 20)], ["firefox: Failed to launch the browser process."]), Shell)
+            return exit;
+        }, kept.Errors);
+        O1Lever lever = new(run, new InMemoryObjectStore(), Definition(), Releases, 2, "platform.json", "outputs.json", TimeSpan.Zero);
+        FragmentsBrowserRows rows = new(new Engines([new("chromium", () => spactl.Live, 19), new("firefox", () => spactl.Live, 20), new("webkit", () => spactl.Live, 20)], []), Shell)
         {
             Delay = (_, _) => Task.CompletedTask,
         };
 
-        RowResult result = FragmentsObserver.Redirects(await rows.RedirectsAsync(lever, Ct));
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => rows.RedirectsAsync(lever, Ct));
 
-        Assert.Equal(Verdict.NotProved, result.Verdict);
-        Assert.Contains("firefox has no run", result.Message, StringComparison.Ordinal);
+        Assert.Equal("spactl app add of the shell at N = 5 exited 1; spactl's error is in spactl-errors.txt. One thing to check is Policy:FragmentsPerShell.", refused.Message);
+        kept.AssertKeptTheArnAndNamedTheFile(refused);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 2], spactl.Fragments);
+        Assert.Equal(2, spactl.Live);
+    }
+
+    [Fact]
+    public async Task O1_with_an_engine_that_did_not_launch_is_refused_naming_it_before_any_write_or_navigation()
+    {
+        // Mutation: dropping the launch check from FragmentsBrowserRows.RedirectsAsync writes the entry at every N and answers a record.
+        const string reason = "firefox: Failed to launch the browser process. (exit code 1) [err] Could not find profile folder.";
+        Spactl spactl = new();
+        O1Lever lever = new(spactl.RunAsync, new InMemoryObjectStore(), Definition(), Releases, 6, "platform.json", "outputs.json", TimeSpan.Zero);
+        Scripted[] launched = [new("chromium", () => spactl.Live, 19), new("webkit", () => spactl.Live, 20)];
+        FragmentsBrowserRows rows = new(new Engines(launched, [reason]), Shell) { Delay = (_, _) => Task.CompletedTask };
+
+        RowRefusedException refused = await Assert.ThrowsAsync<RowRefusedException>(() => rows.RedirectsAsync(lever, Ct));
+
+        Assert.Contains(reason, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("chromium:", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(spactl.Commands);
+        Assert.All(launched, engine => Assert.Empty(engine.Navigations));
+
+        // Every engine refused is named. Mutation: naming the first missing engine alone fails here.
+        RowRefusedException none = await Assert.ThrowsAsync<RowRefusedException>(() =>
+            new FragmentsBrowserRows(new Engines([], ["chromium: a", "firefox: b", "webkit: c"]), Shell).RedirectsAsync(lever, Ct));
+        Assert.All(["chromium: a", "firefox: b", "webkit: c"], each => Assert.Contains(each, none.Message, StringComparison.Ordinal));
+    }
+
+    private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>
+    /// The message Microsoft.Playwright 1.63.0 gave on 2026-12-24 for Firefox on macOS, refused its profile folder as in
+    /// #1011 row 1, with <paramref name="errors"/> as the browser's own lines.
+    /// </summary>
+    private static string LaunchMessage(params string[] errors)
+    {
+        string launching = $"<launching> {Home}/Library/Caches/ms-playwright/firefox-1543/firefox/Nightly.app/Contents/MacOS/firefox -no-remote -headless -profile /var/folders/x/T/playwright_firefoxdev_profile-XxFxem -juggler-pipe -silent";
+        string[] log = [launching, "<launched> pid=28326", .. errors.Select(error => $"[pid=28326][err] {error}"),
+            "[pid=28326] <process did exit: exitCode=1, signal=null>", "[pid=28326] starting temporary directories cleanup"];
+        return string.Join('\n', ["Failed to launch the browser process.", "Browser logs:", "", .. log, "Call log:", .. log.Select(line => $"  - {line}")]);
+    }
+
+    [Fact]
+    public void A_refused_engines_reason_is_the_browsers_own_lines_and_exit_code_without_its_command_line_or_the_home_directory()
+    {
+        // Mutation: keeping the message's first line alone in PlaywrightEngines.ReasonOf, as before #1935, fails the first
+        // assertion, and so does BrowserError without its anchor, which reads the repeat under "Call log:" too; dropping the home directory's replacement fails the second.
+        Assert.Equal(
+            "firefox: Failed to launch the browser process. (exit code 1) [err] *** You are running in headless mode. [err] Could not find profile folder.",
+            PlaywrightEngines.ReasonOf("firefox", LaunchMessage("*** You are running in headless mode.", "Could not find profile folder.")));
+
+        Assert.True(Home.Length > 1, "this machine names no home directory, so nothing here could show it left out");
+        Assert.Equal(
+            "firefox: Failed to launch the browser process. (exit code 1) [err] cannot open ~/Library/Application Support/Firefox",
+            PlaywrightEngines.ReasonOf("firefox", LaunchMessage($"cannot open {Home}/Library/Application Support/Firefox")));
+    }
+
+    [Fact]
+    public void A_refused_engine_with_no_line_of_its_own_gives_the_messages_first_line()
+    {
+        // Mutation: adding the exit code whether or not the browser wrote a line (PlaywrightEngines.ReasonOf) fails the first assertion.
+        Assert.Equal("firefox: Failed to launch the browser process.", PlaywrightEngines.ReasonOf("firefox", LaunchMessage()));
+        Assert.Equal("webkit: Executable doesn't exist at ~/ms-playwright/webkit", PlaywrightEngines.ReasonOf("webkit", $"Executable doesn't exist at {Home}/ms-playwright/webkit\nLooks like Playwright was just installed"));
+    }
+
+    [Fact]
+    public void A_refused_engine_killed_by_a_signal_names_the_signal()
+    {
+        // Mutation: reading a digit-only exit code in PlaywrightEngines.ReasonOf leaves the signal out.
+        string killed = LaunchMessage("Trace/BPT trap").Replace("exitCode=1, signal=null", "exitCode=null, signal=SIGTRAP", StringComparison.Ordinal);
+
+        Assert.Equal("chromium: Failed to launch the browser process. (signal SIGTRAP) [err] Trace/BPT trap", PlaywrightEngines.ReasonOf("chromium", killed));
+    }
+
+    [Theory]
+    [InlineData("CfDJ8canary-continuation")]
+    [InlineData("/signin-oidc?code=canary")]
+    [InlineData("__Host-spa-session=canary")]
+    public void A_refused_engines_line_holding_a_canary_gives_the_kind_alone(string leaked)
+    {
+        // Mutation: Redacted.Text in place of FragmentsEvidence.Screened in PlaywrightEngines.ReasonOf prints the canary.
+        string reason = PlaywrightEngines.ReasonOf("firefox", LaunchMessage($"stopped at {leaked}"));
+
+        Assert.StartsWith("firefox: withheld: the text held a", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("canary", reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("[err]", reason, StringComparison.Ordinal);
     }
 
     [Fact]

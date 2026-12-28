@@ -170,6 +170,9 @@ a team has no runtime resource and the gateway does not know it exists.
 
 **Unit of adoption** — the artefacts an adopter takes as they stand, built from one ref: the gateway image, its contracts and `spactl`. See ADR-0039.
 
+**Build version** — the deterministic string stamped at compile time into the unit of adoption (`Gateway` and `spactl`) that identifies the build: `<VERSION>+<12-hex-sha>` when both a release version and a commit are supplied (`<VERSION>` alone with no commit), `0.0.0-dev+<12-hex-sha>` when built from a commit with no release version, or `unset` when built with neither; either form carrying a commit is suffixed `.dirty` when tracked files differ. Reported on `/readyz`, on startup logs, on OpenTelemetry `service.version` and by `spactl --version` and `spactl wait`; never written on per-request log lines. See ADR-0047.
+_Avoid_: bare "version", where `schemaVersion` or an S3 object version could be meant; bare "revision", which is the registry's monotonic integer or an ECS task-definition revision.
+
 **Reference** — a part an adopter may copy and change, with no promise that it stays as it is: the cell module, the operator scripts, the runbooks and the browser client. A reference names no part of the proof cell. _Avoid_: "configuration reference" for a contract, which is a promise.
 
 **Support statement** — what the gateway promises an adopter it supports, and what it states it does not: browsers, identity providers, apps per cell, upstream shapes, runtime and hosting. A line it does not list carries no promise. Service objectives are separate.
@@ -215,6 +218,14 @@ _Avoid_: "immutable prefix". The prefix can grow; only its keys are fixed.
 **Release key** — the key of one object under a release. It is the unit the platform bucket keeps
 write-once, and the unit P-04 tests.
 _Avoid_: "release" on its own when one object is meant.
+
+**Retained releases** — the bounded list of immediately preceding releases an app's entry or a
+fragment names beside its live release so that immutable `assets/` keys a loaded document or a
+lagging instance still requests continue to resolve after a release switch. Never contains the live
+release, and never serves an app's `index.html`, a fragment's entry module or any file outside
+`assets/`.
+_Avoid_: "previous releases" (every published release stays in the bucket), "fallback releases",
+"release history" (S3's version history of the registry object).
 
 **Platform bucket** — a cell's one private bucket, holding the registry and every release. It is not the state bucket, which holds Terraform state and no platform data.
 _Avoid_: "the bucket" where the state bucket could be meant; "assets bucket".
@@ -288,8 +299,8 @@ _Avoid_: "client JWT", "key assertion".
 before the browser is redirected, so the browser carries a reference and not the parameters.
 _Avoid_: "PAR" alone in prose.
 
-**Login-state cookies** — the correlation and nonce cookies a login leaves until its callback,
-`__Host-spa-corr.*` and `__Host-spa-nonce.*`, minutes long and deleted by the callback. See ADR-0007.
+**Login-state cookies** — the correlation and nonce cookies a login sets,
+`__Host-spa-corr.*` and `__Host-spa-nonce.*`, lasting minutes. A callback or a later login can delete them sooner. See ADR-0007.
 _Avoid_: "OIDC cookies", "auth cookies".
 
 **Stage** — one entry point in the middleware table of `contracts/pipeline.md`, in the position that
@@ -349,6 +360,20 @@ bound to app and client. The browser cookie carries a session id and nothing els
 
 **Session key** — the identifier in the cookie's session-id claim. Every sign-in creates a new one,
 because the session cookie is not read on the callback path.
+
+**Phishing-resistant sign-in** — a sign-in whose identity provider asserts that the user
+authenticated with a method a look-alike site cannot relay, such as a passkey. The gateway reads the
+assertion through that issuer's evidence rule. An app entry can require it, and then no session is
+established without it. What counts is the issuer's definition, synced passkeys included. The term
+promises nothing about a hardware-bound authenticator, multi-factor or user verification. It is
+checked once, at sign-in.
+_Avoid_: "passkey sign-in" (the issuer may admit other methods), "authentication strength" (Entra's
+product name, and it implies levels), "step-up" (mid-session, out of scope).
+
+**Evidence rule** — for one issuer, the ID token claim and the values of it that prove a
+phishing-resistant sign-in. A token whose claim holds none of those values proves nothing, whatever
+the sign-in asked for.
+_Avoid_: "acr rule", "strength mapping", "passkey claim".
 
 **session_ref** — the first 12 hex characters of a SHA-256 of the session key, used in logs. It
 correlates a session's requests without being usable as a credential. Log this, never the session

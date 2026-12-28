@@ -43,10 +43,12 @@ public sealed class AppDefinitionValidationTests
     }
 
     [Fact]
-    public void The_policy_rules_apply_to_a_definition()
+    public void The_rules_for_one_entry_apply_to_a_definition()
     {
         Assert.Contains(Validate(Definition(d => d["host"] = "app1.example.test:8443")).Errors,
             error => error.Rule == RegistryRules.HostSuffixNotAllowed && error.Path == "/host");
+        Assert.Contains(Validate(Definition(d => d["host"] = "xn--bcher-kva.spa-poc.test:8443")).Errors,
+            error => error.Rule == RegistryRules.PunycodeHost && error.Path == "/host");
         Assert.Contains(Validate(Definition(d => d["oauth"]!["issuer"] = "primary")).Errors,
             error => error.Rule == RegistryRules.UnknownIssuer && error.Path == "/oauth/issuer");
         Assert.Contains(Validate(Definition(d => d["apis"]![0]!["upstream"] = "http://127.0.0.1:5082")).Errors,

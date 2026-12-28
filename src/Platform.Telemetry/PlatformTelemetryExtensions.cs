@@ -1,11 +1,15 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using Platform.Abstractions;
 
 namespace Platform.Telemetry;
 
@@ -38,6 +42,10 @@ public static class PlatformTelemetryExtensions
         }
 
         builder.Services.AddSingleton<RequestTelemetry>();
+        PropagateTraceContextOnly(builder.Services);
+
+        // Only when the host registered none, so a test host can be given a build of its own (ADR-0047; F-54).
+        builder.Services.TryAddSingleton(GatewayBuild.Current);
 
         string? otlp = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
         string? cell = builder.Configuration["Platform:Cell"];
@@ -50,6 +58,13 @@ public static class PlatformTelemetryExtensions
                 {
                     resource.AddAttributes([new KeyValuePair<string, object>("cell", cell)]);
                 }
+
+                // A detector, because it is given the service provider when a telemetry provider starts,
+                // which is when the host's own GatewayBuild can be resolved. Added last: a later detector's
+                // attribute wins, so a service.version in OTEL_RESOURCE_ATTRIBUTES does not rename the build
+                // (contracts/telemetry.md -> The build version):
+                // https://github.com/open-telemetry/opentelemetry-dotnet/blob/core-1.19.1/src/OpenTelemetry/Resources/ResourceBuilder.cs.
+                resource.AddDetector(services => new BuildVersionDetector(services.GetRequiredService<GatewayBuild>()));
             })
             .WithTracing(tracing =>
             {
@@ -90,6 +105,36 @@ public static class PlatformTelemetryExtensions
             });
 
         return builder;
+    }
+
+    /// <summary><c>service.version</c>, the build version (contracts/telemetry.md -> The build version).</summary>
+    private sealed class BuildVersionDetector(GatewayBuild build) : IResourceDetector
+    {
+        public Resource Detect() => new([new KeyValuePair<string, object>("service.version", build.Version)]);
+    }
+
+    /// <summary>
+    /// The gateway's own calls carry the W3C trace context and never a client's baggage (#1998). Two
+    /// libraries each copy baggage from a request to the calls made for that request, so each is told
+    /// not to.
+    /// </summary>
+    private static void PropagateTraceContextOnly(IServiceCollection services)
+    {
+        // OpenTelemetry's default propagator reads and writes baggage. Given this one, its instrumentation
+        // leaves the headers to the framework:
+        // https://github.com/open-telemetry/opentelemetry-dotnet-contrib/blob/Instrumentation.Http-1.19.0/src/OpenTelemetry.Instrumentation.Http/Implementation/HttpHandlerDiagnosticListener.cs.
+        Sdk.SetDefaultTextMapPropagator(new TraceContextPropagator());
+
+        // The propagator ASP.NET Core starts a request's activity with. The host has already registered the
+        // default one, so a TryAdd would change nothing:
+        // https://github.com/dotnet/aspnetcore/blob/v10.0.0/src/Hosting/Hosting/src/GenericHost/GenericWebHostBuilder.cs.
+        services.AddSingleton<DistributedContextPropagator>(TraceContextOnlyPropagator.Instance);
+
+        // YARP removes from a proxied request every header this one owns (TraceContextOnlyPropagator.Fields),
+        // and the runtime's default owns baggage. With this one, the baggage a front end sends its own API
+        // still arrives, as any header that contracts/upstream-contract.md does not name does:
+        // https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/ForwarderHttpClientFactory.cs.
+        DistributedContextPropagator.Current = TraceContextOnlyPropagator.Instance;
     }
 
     /// <summary>

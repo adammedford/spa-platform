@@ -86,6 +86,67 @@
            Text="$(MSBuildThisFileDirectory).globalconfig is missing. Directory.Build.props runs the analysis with every rule at error, and that file holds the per-id exceptions, each pending rule and decline (ADR-0035)." />
   </Target>
 
+  <!-- The build version, stamped into every assembly as its informational version (ADR-0047 decision
+       1; #1769). GLOSSARY.md's Build version is the grammar, and Platform.Abstractions' GatewayBuild
+       reads it back. Two properties give it, -p:SpaVersion, a release version, and -p:SpaRevision, a
+       commit of 12 or more hexadecimal characters, ending in -dirty or .dirty when its tree had
+       changes. SpaVersion=unset is the same as no SpaVersion; SpaRevision=unset says there is no commit.
+       With no SpaRevision, and only then, the target asks git for this checkout's HEAD and whether a
+       tracked file differs from it, so a local build needs no argument and SpaRevision=unset probes
+       nothing. It asks only when .git is beside this file: an archive unpacked inside some other
+       repository must not take that repository's commit. A git that is missing or finds no HEAD
+       leaves no commit and fails nothing. A SpaRevision that is no commit does fail the build, since
+       whoever gave it expects it in the stamp.
+       "git diff" and not the plumbing "git diff-index", which reports a file rewritten with the same
+       content until something refreshes the index (https://git-scm.com/docs/git-diff-index,
+       "Non-cached Mode"); without the optional locks, so parallel builds never hold the index
+       against a commit being made. A diff that fails to answer counts as dirty.
+       A target and not evaluated properties, because only a target can run git. The SDK's own
+       suffix, the full commit it finds in .git, is off, so the stamp is exactly what this computes:
+       https://learn.microsoft.com/dotnet/core/project-sdk/msbuild-props#includesourcerevisionininformationalversion
+       tools/build_version_stamp_tests.py builds each case and reads the assembly. -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <Target Name="_SpaStampBuildVersion" BeforeTargets="GetAssemblyVersion">
+    <PropertyGroup>
+      <_SpaStampVersion Condition="'$(SpaVersion)' != 'unset'">$(SpaVersion)</_SpaStampVersion>
+      <_SpaStampRevision Condition="'$(SpaRevision)' != 'unset'">$(SpaRevision)</_SpaStampRevision>
+      <_SpaStampDirty Condition="$(_SpaStampRevision.EndsWith('-dirty')) or $(_SpaStampRevision.EndsWith('.dirty'))">.dirty</_SpaStampDirty>
+      <_SpaStampCommit>$([System.Text.RegularExpressions.Regex]::Replace('$(_SpaStampRevision)', '[-.]dirty$', '').ToLowerInvariant())</_SpaStampCommit>
+    </PropertyGroup>
+    <Error Condition="'$(_SpaStampRevision)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(_SpaStampCommit)', '^[0-9a-f]{12,}$'))"
+           Text="SpaRevision is '$(SpaRevision)', which is no commit of 12 or more hexadecimal characters, with or without -dirty. Give one, or unset for a build with no commit (ADR-0047)." />
+
+    <Exec Condition="'$(SpaRevision)' == '' and Exists('$(MSBuildThisFileDirectory).git')"
+          Command="git rev-parse --verify --quiet HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_SpaStampHead" />
+    </Exec>
+    <!-- What git printed is a commit only when it reads as one: a shell with no git prints its complaint. -->
+    <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_SpaStampHead)', '^[0-9a-f]{40,}$'))">
+      <_SpaStampCommit>$(_SpaStampHead)</_SpaStampCommit>
+    </PropertyGroup>
+    <Exec Condition="'$(SpaRevision)' == '' and '$(_SpaStampCommit)' != ''"
+          Command="git --no-optional-locks diff --quiet --no-ext-diff HEAD --" WorkingDirectory="$(MSBuildThisFileDirectory)"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_SpaStampDiffers" />
+    </Exec>
+
+    <PropertyGroup>
+      <_SpaStampDirty Condition="'$(_SpaStampDiffers)' != '' and '$(_SpaStampDiffers)' != '0'">.dirty</_SpaStampDirty>
+      <InformationalVersion>unset</InformationalVersion>
+      <InformationalVersion Condition="'$(_SpaStampVersion)' != ''">$(_SpaStampVersion)</InformationalVersion>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_SpaStampCommit)' != ''">
+      <InformationalVersion Condition="'$(_SpaStampVersion)' == ''">0.0.0-dev</InformationalVersion>
+      <InformationalVersion>$(InformationalVersion)+$(_SpaStampCommit.Substring(0, 12))$(_SpaStampDirty)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
   <!-- The analysis tier a project's files are in, by folder (ADR-0035 decision 3): the relaxed tier is
        every project under tests/, fixtures/, tools/spactl/, tools/bench/floor/ or src/Platform.Testing/,
        and everything else is the strict tier. The same five folders are .editorconfig's last *.cs

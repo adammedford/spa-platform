@@ -142,12 +142,13 @@ the worktree, then `gh pr create --head <branch> --base main --title <the ticket
 --body-file <description>`, then `gh issue comment <n> --body-file <answer>`, in that order, stopping
 at the first that fails (state `fail`, exit 1), and recording what each returned in writes. Each is
 skipped as `found` when it was already made: the push when origin's branch is at HEAD, the request
-when gh lists an open one for the branch, and the Answer when an earlier --push posted one for this
-HEAD. What the writes made is kept in pushed.json beside the records, which a refused or unjudged run
-does not overwrite. The record ends on steps, what remains: the handover --push command until the
-request exists; the review-queue launch, from a fresh top-level session Adam starts, with the
-request's number in prs; and `land <number>` with the merge subject. handover never merges, runs
-tools/land.sh or writes a review record (ADR-0021, ADR-0022).
+when gh lists an open one from this repository's branch, not a fork's of the same name, and the
+Answer when an earlier --push posted one for this HEAD. What the writes made is kept in pushed.json
+beside the records, which a refused or unjudged run does not overwrite. The record ends on steps,
+what remains: the handover --push command until the request exists; the review-queue launch, from a
+fresh top-level session Adam starts, with the request's number in prs; and `land <number>` with the
+merge subject. handover never merges, runs tools/land.sh or writes a review record (ADR-0021,
+ADR-0022).
 
 release removes the assignee, reads the assignees again, and records who still holds the issue,
 with the branch and worktree it left in place: it says the issue is unassigned only when nobody
@@ -177,10 +178,13 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG_ROOT = ROOT / ".scratch" / "implement" / "log"
-FIELDS = "number,title,state,body,labels,assignees,blockedBy,subIssuesSummary,url"
+FIELDS = "number,title,state,body,labels,assignees,blockedBy,subIssuesSummary,url,author"
 READY = "ready-for-agent"
 DEFAULT_PORT = 5180
 SCRIPT_PATH = ".claude/workflows/implement-ticket.js"
+# How many open pull requests the listing for a branch asks for. gh stops at 30 when it is not told,
+# and a listing that comes back this long may be cut short.
+REQUEST_LIMIT = 1000
 # The Bash tool's limit is 600 s. A call returns within WAIT_BOUND, so its wait ends JUDGING_RESERVE
 # earlier, leaving room for A-05 and test_reach.py after it; run() gives every command only the time
 # left before the call's deadline, so the reserve holds (#1569's review).
@@ -1393,15 +1397,25 @@ def remote_head(branch: str, wt: pathlib.Path) -> str | None:
 
 
 def open_request(branch: str) -> dict | None:
+    """The open pull request from this repository's branch, or None. `gh pr list --head` matches the
+    branch's name alone (https://cli.github.com/manual/gh_pr_list), so it lists a fork's request from
+    a branch of that name too, and isCrossRepository tells the two apart. The heads are not compared:
+    this is read before the push, when the branch's own request may still be at an earlier head."""
     try:
-        listed = json.loads(gh("pr", "list", "--head", branch, "--state", "open", "--json",
-                               "number,url"))
+        listed = json.loads(gh("pr", "list", "--head", branch, "--state", "open", "--limit",
+                               str(REQUEST_LIMIT), "--json", "number,url,isCrossRepository"))
     except json.JSONDecodeError as error:
         raise Unjudged(f"gh gave the pull requests for {branch} in no JSON: {error}") from error
-    if not isinstance(listed, list) or len(listed) > 1:
-        raise Unjudged(f"gh gave {len(listed) if isinstance(listed, list) else 'no list of'} open "
-                       f"pull request(s) for {branch}, where one or none is expected")
-    return listed[0] if listed else None
+    if not isinstance(listed, list):
+        raise Unjudged(f"gh gave no list of open pull requests for {branch}")
+    if len(listed) >= REQUEST_LIMIT:
+        raise Unjudged(f"gh gave {len(listed)} open pull requests for {branch}, its limit, so the "
+                       "listing may be cut short")
+    own = [request for request in listed if not request["isCrossRepository"]]
+    if len(own) > 1:
+        raise Unjudged(f"gh gave {len(own)} open pull requests from this repository's {branch}, "
+                       "where one or none is expected")
+    return own[0] if own else None
 
 
 def last_url(out: str) -> str | None:

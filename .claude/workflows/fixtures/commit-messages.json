@@ -1,0 +1,96 @@
+{
+ "note": "The records tools/commit_messages.py prints, for review-queue_tests.mjs to serve as the commit-message courier's returns (#1742). Written by running tools/commit_messages_tests.py --write-fixture, which runs that companion's fixture scenarios against its gh double and throwaway repositories, with the temporary directory replaced by /tmp/commit-messages-fixture. That companion's FixtureKeys fails when a record the reader prints and the one held here differ in a key, so a record's shape changes in the reader, this file and the script together.",
+ "references": {
+  "step": "commit-messages",
+  "pr": 601,
+  "fork": "f7c465c6c1f290d2730e3e05d722c43dc47c1081",
+  "head": "c37def5d785991ae9cbe72641dccbe8003561806",
+  "date": "2026-10-21",
+  "commits": 1,
+  "laterDates": [],
+  "laterDatesCount": 0,
+  "references": [
+   "#41"
+  ],
+  "referencesCount": 1,
+  "closing": "references",
+  "closingSaid": "",
+  "failed": "",
+  "log": "/tmp/commit-messages-fixture/repo/.scratch/review-queue/log/2026-10-21/pr-601/commit-messages.json"
+ },
+ "refused": {
+  "step": "commit-messages",
+  "pr": 601,
+  "fork": "f7c465c6c1f290d2730e3e05d722c43dc47c1081",
+  "head": "62cb98f78d38c42480f36c00a514a83302a26b3c",
+  "date": "2026-10-21",
+  "commits": 1,
+  "laterDates": [],
+  "laterDatesCount": 0,
+  "references": [],
+  "referencesCount": 0,
+  "closing": "refused",
+  "closingSaid": "the description closes #41, which no non-merge commit names as #n or issue-n, so it does not merge. Name each in the commit that did its work; a ticket the branch only advances takes a Ticket: #n line instead (docs/agents/landing-work.md -> Land it).",
+  "failed": "",
+  "log": "/tmp/commit-messages-fixture/repo/.scratch/review-queue/log/2026-10-21/pr-601/commit-messages.json"
+ },
+ "unjudged": {
+  "step": "commit-messages",
+  "pr": 601,
+  "fork": "f7c465c6c1f290d2730e3e05d722c43dc47c1081",
+  "head": "62cb98f78d38c42480f36c00a514a83302a26b3c",
+  "date": "2026-10-21",
+  "commits": 1,
+  "laterDates": [],
+  "laterDatesCount": 0,
+  "references": [],
+  "referencesCount": 0,
+  "closing": "unjudged",
+  "closingSaid": "description holds a lone surrogate outside U+DC80 to U+DCFF, which stands for no byte, so it cannot be read as the bytes git or gh would give",
+  "failed": "",
+  "log": "/tmp/commit-messages-fixture/repo/.scratch/review-queue/log/2026-10-21/pr-601/commit-messages.json"
+ },
+ "laterDates": {
+  "step": "commit-messages",
+  "pr": 601,
+  "fork": "f7c465c6c1f290d2730e3e05d722c43dc47c1081",
+  "head": "92feb931590b04208af8ec4d5c4828701714f89e",
+  "date": "2026-10-21",
+  "commits": 1,
+  "laterDates": [
+   {
+    "where": "the pull request description",
+    "date": "2026-10-22",
+    "quote": "#44's was re-checked on 2026-10-22, a day after the run."
+   },
+   {
+    "where": "the commit message of 92feb931590b04208af8ec4d5c4828701714f89e",
+    "date": "2027-01-02",
+    "quote": "Verified green on 2027-01-02 by the check."
+   }
+  ],
+  "laterDatesCount": 2,
+  "references": [],
+  "referencesCount": 0,
+  "closing": "references",
+  "closingSaid": "",
+  "failed": "",
+  "log": "/tmp/commit-messages-fixture/repo/.scratch/review-queue/log/2026-10-21/pr-601/commit-messages.json"
+ },
+ "failed": {
+  "step": "commit-messages",
+  "pr": 601,
+  "fork": "f7c465c6c1f290d2730e3e05d722c43dc47c1081",
+  "head": "62cb98f78d38c42480f36c00a514a83302a26b3c",
+  "date": "2026-10-21",
+  "commits": 0,
+  "laterDates": [],
+  "laterDatesCount": 0,
+  "references": [],
+  "referencesCount": 0,
+  "closing": "unjudged",
+  "closingSaid": "`gh pr view` exited 1: HTTP 502",
+  "failed": "`gh pr view` exited 1: HTTP 502",
+  "log": "/tmp/commit-messages-fixture/repo/.scratch/review-queue/log/2026-10-21/pr-601/commit-messages.json"
+ }
+}

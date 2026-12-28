@@ -65,8 +65,17 @@ on:
 permissions:
   contents: read
 
+# A pull request's runs share a group, so a new push to it cancels its earlier run: each run judges
+# the pull request's whole diff against its base, so the newest answers for them all. A push to main
+# has a group of its own, its run id, and always runs to its end: the decision step below compares
+# only what that push added, so the next run can skip what a cancelled one never built, and a clash
+# between two merges goes unseen until a later change builds (#1991). A group shared with
+# cancel-in-progress off would not do, because a group by default holds one pending run and a newer
+# run replaces it:
+# https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+# .github/touches_tests.py holds both halves.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -291,6 +300,18 @@ jobs:
           python3 -I tools/mode_split_tests.py
           python3 -I tools/mode_split.py
 
+      - name: The registry schema accepts every schemaVersion the base and the latest gate accepted
+        # ADR-0047 decision 3 (#1769): two builds read one registry document during a rolling
+        # deployment, so no change may drop a schemaVersion. The check reads the schema committed at
+        # HEAD, at the base the decision step resolved, empty when there was none, and at the latest
+        # merged gate tag, which is why it needs this job's whole history and tags. Its companion
+        # runs first, over throwaway repositories that break each rule.
+        env:
+          BASE: ${{ steps.touches.outputs.base }}
+        run: |
+          python3 -I tools/schema_version_monotonicity_tests.py
+          python3 -I tools/schema_version_monotonicity.py --base "$BASE"
+
       - name: A-05's two rules hold
         # The ownership check is the one guard with no CI job of its own: it runs in the pre-push
         # hook, where a failure costs an amended commit instead of a red pull request. Its rules
@@ -335,6 +356,15 @@ jobs:
         # and each input it cannot judge, with no git and no gh; the land.sh companion below runs
         # the rows again through the lookup form.
         run: python3 -I tools/closing_references_tests.py
+
+      - name: The commit-message reader finds later dates and carries the closing-reference answer whole
+        # A review reads a pull request's description and commit messages through a courier that runs
+        # tools/commit_messages.py (#1742): the dates later than the run's (#525) and the
+        # closing-reference reader's answer (#688). Its companion puts a strict gh double alone on PATH,
+        # builds a throwaway git repository for each case, runs the real closing-reference reader, and
+        # holds the fixture review-queue_tests.mjs serves as the courier's return to the keys the reader
+        # prints, so the reader and the script cannot drift.
+        run: python3 -I tools/commit_messages_tests.py
 
       - name: The ticket-shape check fails each rule's breach and passes the bodies it must pass
         # When tools/ticket_shape.py rejects a ready-for-agent ticket, ticket-shape.yml
@@ -517,6 +547,14 @@ jobs:
         # line and deploy.sh's exit kept, and on the pass line the old tunnel stopped, a new one started
         # and the times and the task id recorded, with nothing printed that names an account or a session.
         run: python3 -I tools/wiz_d6_tests.py
+
+      - name: A deployed row's script keeps the row's own exit, passes only one passed test, and prints no credential
+        # tools/wiz_row.sh (#1939) runs one deployed row with the browser home and AWS configuration it
+        # needs, and --check launches each engine first. In sitting E a row was spent on a Firefox that did
+        # not launch, and the untracked script that fixed it returned `tail`'s exit. Its companion runs the
+        # real script under /bin/bash against doubles of dotnet, aws and the Playwright driver: the exits, the
+        # refusals, the switches, the private directory's removal, and the wiz skill's own lines.
+        run: python3 -I tools/wiz_row_tests.py
 
       - name: A continuity row's draft post names its verdict as the evidence file does and leaves out session ids
         # tools/wiz_row_post.py (#1204) drafts rows 3 to 9's posts from the bundle. Its companion runs it on
@@ -822,6 +860,15 @@ jobs:
         # analyzer packages in the cache, which the Documents job has neither of. The companion is a
         # build input in .github/touches.sh, so a change to it alone still runs this job.
         run: python3 -I tools/analyzer_configs_build_tests.py
+
+      - name: A build stamps the build version its arguments and its checkout give it
+        # Directory.Build.props's _SpaStampBuildVersion target (ADR-0047 decision 1; #1769). The
+        # companion builds and runs one project in throwaway trees, with and without a release
+        # version, a commit, a repository and a git, and compares what the assembly says. It runs
+        # here, after the build, for the reason the step above does: it needs the SDK and the
+        # analyzer packages in the cache. It too is a build input in .github/touches.sh, so a
+        # change to it alone still runs this job.
+        run: python3 -I tools/build_version_stamp_tests.py
 
       - name: Tests
         # Every test project in the solution: the component tests, the hermetic gateway suites and

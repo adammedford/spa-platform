@@ -13,7 +13,10 @@
 // holds, and no lane logs waiting on a ticket that has integrated. A fixture missing args, tickets or expect, or
 // otherwise malformed (an owner the mock has no sleep for among them), exits 2 naming what is wrong before the script
 // runs. Its stall limit is eight times the fixture's summed mock sleeps, a chosen safety factor, never under 30 s, and
-// a finished run must leave no timer behind. Its last line is `overnight_tests: forecast: pass: <n> integrated, <n>
+// a finished run must leave no timer behind. Above its pass line it prints the path waits the run's own result holds
+// (#2015), with no minutes, since a mock sleep says nothing about a real night: a line per waiter, a line per
+// ticket two or more others waited behind, and a line saying no wait is released early here; or one line saying there
+// was none, or that the result's list could not be read. They never change the verdict. Its last line is `overnight_tests: forecast: pass: <n> integrated, <n>
 // skipped for a blocker, <n> ordering checks, on <script>`, or `overnight_tests: forecast: FAILED, ...` with exit 1.
 // The default run spawns it on fixtures/2026-10-20-tickets.json and requires that pass line (Q73).
 //
@@ -77,7 +80,9 @@
 // report lists it under that request, its dependant skips at once naming it, and neither counts as a failure; a red
 // check whose request blocks nothing or another ticket, a green check with a self-blocking request, and a self-blocking
 // request with no verdict line keep today's routing. Every house-rules prompt sends docker to ~/.docker/bin before an agent may call it
-// absent (#742). No prompt names run_in_background or asks for a sub-agent, since a workflow agent has no Agent
+// absent (#742). Three short runs prove that a ticket with an unmet blocker, left out of the run or failed, is skipped
+// once every blocker is decided, with no path wait and with nothing held behind it, its own lane busy or not, while a
+// blocker still in flight keeps its ticket waiting (#1821). No prompt names run_in_background or asks for a sub-agent, since a workflow agent has no Agent
 // tool, and every review prompt asks for the Standards and Spec axes in turn, as two reports (#1475). No agent, gh or git
 // call is made.
 import fs from 'node:fs'
@@ -213,6 +218,22 @@ function forecastFixtureError(fixture) {
   return ''
 }
 
+// The path waits a forecast's run result holds, as lines (#2015): one per waiter, then one per predecessor two or more
+// waited behind, most first. A result with no list, or with an entry these lines cannot be built from, is said to be
+// unread: its silence is never read as no wait, and it never stops the forecast short of its verdict line.
+function pathWaitLines(pathWaits) {
+  const readable = (w) => w && w.id && Array.isArray(w.behind) && w.behind.every((p) => p && p.id && Array.isArray(p.paths))
+  if (!Array.isArray(pathWaits) || !pathWaits.every(readable)) return ['path waits: not read: the run result has no readable pathWaits list']
+  if (!pathWaits.length) return ['path waits: none: no ticket waited behind another']
+  const waiters = {}
+  for (const w of pathWaits) for (const p of w.behind) waiters[p.id] = (waiters[p.id] || 0) + 1
+  return [
+    ...pathWaits.map((w) => `path wait: ${w.id} behind ${w.behind.map((p) => `${p.id} (${p.paths.join(', ')})`).join(', ')}`),
+    ...Object.entries(waiters).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id, n]) => `path waits behind ${id}: ${n} tickets`),
+    'path waits are read from Touches paths alone: the mock implement answer lists no changed files, so no wait is released early here as one can be in the real run',
+  ]
+}
+
 // The forecast run (#740): the script on preflight's forecast fixture, fixture.args verbatim, every agent mocked, no
 // synthetic ticket, conflict, flake, change request or short run, and the four scheduling checks alone. Exits 0 on
 // its pass line, 1 when a check fails or the run stalls, 2 when the fixture or the script cannot run.
@@ -285,6 +306,7 @@ async function runForecast(fixtureArg, script) {
     failures.forEach((f) => console.log(`  - ${f}`))
     return finish(1)
   }
+  pathWaitLines(result.pathWaits).forEach((l) => console.log(l))
   console.log(`overnight_tests: forecast: pass: ${got.size} integrated, ${expect.skippedForBlocker.length} skipped for a blocker, ${expect.startsBefore.length} ordering checks, on ${name}`)
   return finish(0)
 }
@@ -386,6 +408,9 @@ const reviewCalls = {}     // id -> review calls so far, so a ticket's first and
 // none, which collect gives the status foreground: no lane, no Route, no grill, and the report's Foreground section.
 const FOREGROUND_T = { ...synthetic(908, 'issue-908', 'foreground', [], 1), title: 'Apply Q4 of Overnight 2026-10-28 to #248' }
 tickets.push(FOREGROUND_T); byId[FOREGROUND_T.id] = FOREGROUND_T
+// And one the human's account did not open (#1995), which collect gives the status outside: no lane, no Route, no grill.
+const OUTSIDE_T = { ...synthetic(909, 'issue-909', 'outside', [], 1), touches: [], why: 'opened by `@mallory`, not by the account' }
+tickets.push(OUTSIDE_T); byId[OUTSIDE_T.id] = OUTSIDE_T
 // Every ticket above names a Touches path of its own (#665), so none waits to start behind another and the checks
 // above keep their meaning: a ticket with no readable path would wait on every ticket ahead of it in its lane. Checks
 // 43 to 46 run ticket sets of their own whose paths overlap.
@@ -1006,6 +1031,56 @@ const HOUSE_CREATE = 'gh issue create` only for a change request, after the sear
   if (!report || !report.prompt.includes('A foreground ticket\'s step names the issue it edits (#480): "edit #<m> in a foreground session"')) fail('the report prompt does not give each foreground ticket its target issue')
   const FG_RULE = '`**Touches:** none` line, whatever its label -> "foreground"'
   for (const c of allPrompts.filter((x) => x.label === 'collect')) if (!c.prompt.includes(FG_RULE)) fail('the collect prompt does not give a Touches: none ticket the status foreground')
+}
+
+// 18c. A ticket the human's account did not open or did not label is outside (#1995): no agent runs for it, no prompt
+//      but the report's holds its url, and the report gives it a "carried (outside)" row. Only the collect tool reads who
+//      opened a needs-triage ticket, so a run whose forecast failed routes none.
+{
+  const id = OUTSIDE_T.id
+  const report = allPrompts.find((x) => x.label === 'report')
+  const summary = report ? JSON.parse((/^Run results \(JSON\): (.*)$/m.exec(report.prompt) || [, 'null'])[1]) : null
+  for (const x of allPrompts) if (x.label !== 'report' && x.prompt.includes(OUTSIDE_T.url)) fail(`${id} is outside, yet the ${x.label} prompt names it`)
+  for (const x of allPrompts) if (x.label.split(':')[1] === id) fail(`${id} is outside, yet a ${x.label} agent ran for it`)
+  if (!(result.outside || []).includes(id)) fail(`${id} is not in the run's outside`)
+  if ((result.needsHuman || []).includes(id) || (result.skipped || []).includes(id)) fail(`${id} is outside, yet the run reports it needs-human or skipped`)
+  if (!summary || !(summary.outside || []).some((o) => o.id === id && o.issue === OUTSIDE_T.issue && o.why === OUTSIDE_T.why)) fail(`the report's results do not list ${id} with its why as outside`)
+  if (!report || !report.prompt.includes('"carried (outside)", with its "why" as printed') || !report.prompt.includes('An outside ticket\'s step is "read #<issue>, then replace its triage label with ready-for-agent or ready-for-human"')) fail('the report prompt does not give each outside ticket a carried (outside) row and its step')
+  const collects = allPrompts.filter((x) => x.label === 'collect')
+  if (!collects.length) fail('no collect prompt was rendered, so its outside rules were not read')
+  for (const c of collects) {
+    // Every listing that reads a title or a body names the account, the NEW TICKETS search of every state included.
+    const lists = [...c.prompt.matchAll(/gh issue list [^`\n]*--json [^`\n]*/g)].map((m) => m[0]).filter((x) => /--json \S*(title|body)/.test(x))
+    if (lists.length < 4) fail(`the collect prompt has ${lists.length} listings that read issue text, not the 4 this check knows`)
+    for (const x of lists) if (!x.includes(' --author @me ')) fail(`the collect prompt reads the issue text of every account: ${x.slice(0, 90)}`)
+    if (!c.prompt.includes('so never list, view or read its body or comments')) fail('the collect prompt does not keep the agent from the text of an issue another account opened')
+    if (!c.prompt.includes('Leave out of "tickets" each one the tool does not list')) fail('the collect prompt keeps a ticket whose labeller the tool did not read')
+    if (/(\[\]|-1) for a ticket the tool does not list|a ticket the tool does not list keeps/.test(c.prompt)) fail('the collect prompt gives fallback values to a ticket it leaves out')
+    if (!c.prompt.includes('Add to "tickets" each ticket the tool lists that you have not listed (#1995), every field copied as printed; read nothing else of its issue')) fail('the collect prompt does not take the outside tickets from the tool')
+  }
+
+  const src = fs.readFileSync(scriptPath, 'utf8').replace(/^export const meta/m, 'const meta')
+  const kept = { args: globalThis.args, log: globalThis.log, agent: globalThis.agent }
+  const triaged = { ...synthetic(910, 'issue-910', 'needs-triage', [], 1) }
+  const routes = async (forecastFailed) => {
+    const labels = [], statuses = []
+    const inner = mockAgent({ tickets: [triaged], byId: { [triaged.id]: triaged }, events: [], now: () => tick, grill: grillResult, answer: () => null })
+    globalThis.args = { ...fixture.args, skills: OTHER_SKILLS, only: null, skip: [] }
+    globalThis.log = () => {}
+    globalThis.agent = async (prompt, opts) => {
+      labels.push(opts.label)
+      if (opts.label === 'collect') statuses.push(...opts.schema.properties.tickets.items.properties.status.enum)
+      const r = await inner(prompt, opts)
+      return opts.label === 'collect' ? { ...r, forecastFailed } : r
+    }
+    try { return { labels, statuses, result: await new Function('return (async () => {' + src + '\n})()')() } } finally { Object.assign(globalThis, kept) }
+  }
+  const failed = await routes('exit 1'), ran = await routes('')
+  // The mock agent applies no schema, so the status the tool prints is held against the one collect is started with.
+  if (!ran.statuses.includes(OUTSIDE_T.status)) fail(`the collect schema refuses the status ${OUTSIDE_T.status}, which the tool prints`)
+  if (!ran.labels.includes(`route:${triaged.id}`)) fail(`${triaged.id} is needs-triage and the forecast ran, yet it was not routed`)
+  for (const x of failed.labels) if (x.endsWith(`:${triaged.id}`)) fail(`the forecast did not run, yet a ${x} agent ran for the needs-triage ${triaged.id}`)
+  if (!(failed.result.blocked || []).includes(triaged.id)) fail(`the forecast did not run, yet ${triaged.id} is not reported blocked`)
 }
 
 // 19. One grammar where a ticket is filed (#248): the ticket-shape check at creation, the collect tool's forecast,
@@ -2200,12 +2275,12 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
     // #1070: a body with no Owner line is owned by the role its paths derive, which only the tool reads; a lane
     // keyed by the agent's own reading would run a ws6 ticket in the integrator's lane.
     if (!c.prompt.includes('Give each ticket in "tickets" the "owner" of the tool\'s ticket with the same issue number, copied as printed, in place of yours (#1070)')) fail('#1070: the collect prompt does not copy each ticket\'s owner from tools/overnight_collect.py')
-    if (!c.prompt.includes('so never derive one yourself; a ticket the tool does not list keeps yours.')) fail('#1070: the collect prompt lets the agent derive an owner from Touches paths')
+    if (!c.prompt.includes('so never derive one yourself.')) fail('#1070: the collect prompt lets the agent derive an owner from Touches paths')
     // #1750: the open-box count is the forecast's, so a later fix to how a box is read reaches collect through the
     // tool; the prompt holds no reading of its own, and a ticket with no count of the tool's is -1, never 0.
     if (!c.prompt.includes('Give each ticket in "tickets" the "openBoxes" of the tool\'s ticket with the same issue number, copied as printed (#1750)')) fail('#1750: the collect prompt does not copy each ticket\'s openBoxes from tools/overnight_collect.py')
     for (const banned of ['re.findall', 'Count it, do not estimate']) if (c.prompt.includes(banned)) fail(`#1750: the collect prompt still counts boxes itself: it holds "${banned}"`)
-    if (!c.prompt.includes('-1 for a ticket the tool does not list, and never count a box yourself')) fail('#1750: the collect prompt does not give openBoxes -1 to a ticket the tool does not list')
+    if (!c.prompt.includes('the count the close-in-morning status rule reads; never count a box yourself')) fail('#1750: the collect prompt lets the agent count openBoxes itself')
     if (!c.prompt.includes('give every ticket [] for willEndPartial and for touches, and -1 for openBoxes,')) fail('#1750: the collect prompt does not give every ticket openBoxes -1 when the forecast exits non-zero')
     if (!c.prompt.includes('The count the close-in-morning status rule above reads is the forecast\'s')) fail('#1750: the collect prompt does not say the close-in-morning status rule reads the forecast\'s count')
   }
@@ -2621,6 +2696,121 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
       const before = x.greens.filter((g) => g.seq < x.startSeq(W))
       const want = before.length ? before[before.length - 1].head : RUN_BASE_665
       if (fork !== want || fork === `verified-${Q2}`) fail(`#1385 two, release last: ${W} forks from ${fork}, not ${want}, the last verified tip when it started`)
+    }
+  }
+}
+
+// 55. A ticket with an unmet blocker is skipped the moment every blocker is decided, before any path wait (#1821). On
+//     2026-12-15 #1777, whose blocker was left out of the run, waited 593 minutes behind two path predecessors before
+//     the skip it was always going to get (#1816), and held the tickets behind it. Three runs. In each, D is the ticket
+//     that will be skipped, P its slow path predecessor, and W a ticket in a third lane that overlaps D alone, so W
+//     starting before P's implement returns shows that D settled by then. Run "left out": D's blocker is in skip. Run
+//     "failed": D's blocker fails its implement while D's own lane is busy with G, and P's diff would release D. Run
+//     "in flight": D's one blocker is left out and its other is still running, so D waits for that one and its reason
+//     names both, and K, blocked only by a ticket in flight, waits for it and integrates.
+{
+  const T = (base, n, owner, touches, blockedBy = []) => ({ n, id: `issue-${base + n}`, slug: `u${base + n}`, issue: base + n, url: `https://example.invalid/${base + n}`,
+    title: `Unmet ${base + n}`, status: 'ready-for-agent', owner, blockedBy, why: 'companion', openBoxes: 1, changeRequest: false, willEndPartial: [], touches })
+  // cfg: id -> {impl: ms, dies: the implement agent returns nothing, files: the implement's changedFiles}
+  const run = async (set, skip, cfg, label) => {
+    const ev = [], logged = [], clocks = []
+    let seq = 0
+    globalThis.args = { ...fixture.args, skills: OTHER_SKILLS, only: null, skip, maxParallel: 6, maxFailures: 8 }
+    globalThis.log = (text) => logged.push(text)
+    globalThis.agent = async (prompt, opts) => {
+      const [kind, tid] = opts.label.split(':')
+      if (kind === 'collect') return { outcome: 'ok', reason: 'companion', tickets: set.map((t) => ({ ...t })), landed: [], base: RUN_BASE_665, shell: '3.2', shellCommand: '/bin/bash' }
+      if (kind === 'resume') return NOT_MERGED
+      if (kind === 'live') return LIVE_READY
+      if (kind === 'clock') { clocks.push(tid); return { epoch: tick * 6 } }
+      if (kind === 'report') return { questions: 0, mainCheckoutClean: true, leftovers: '', issue: 0, url: '' }
+      if (kind === 'closing') return { ok: true, headSha: 'd'.repeat(40), lastLine: 'check: pass: companion', notes: '' }
+      const c = cfg[tid] || {}
+      ev.push({ kind, id: tid, edge: 'start', seq: ++seq })
+      await sleep(kind === 'implement' ? (c.impl || 15) : 15)
+      ev.push({ kind, id: tid, edge: 'end', seq: ++seq })
+      if (kind === 'implement') return c.dies ? null : { outcome: 'resolved', branch: `b-${tid}`, forkSha: 'f', headSha: 'h', complete: true, outstanding: '', summary: 's', question: '', delegatedDecisions: [], changeRequests: [], changedFiles: c.files || [`files/${tid}.txt`] }
+      if (kind === 'review') return { outcome: 'committed', headSha: 'h', findingsFixed: [], findingsSkipped: [], summary: 's', question: '', changeRequests: [], changedFiles: [`files/${tid}.txt`] }
+      if (kind === 'integrate') return { ok: true, mergeSha: 'm', notes: '', conflictFiles: [], headSha: `verified-${tid}`, old: '', redHead: '', reach: '', lastLine: 'check: pass: companion.' }
+      throw new Error(`unexpected agent label ${opts.label} in the unmet-blocker run ${label}`)
+    }
+    const src = fs.readFileSync(scriptPath, 'utf8').replace(/^export const meta/m, 'const meta')
+    const unmetTick = setInterval(() => { tick++ }, 1)
+    let stop
+    const r = await Promise.race([new Function('return (async () => {' + src + '\n})()')(), new Promise((res) => { stop = setTimeout(() => res(STALLED), LIMIT_MS) })])
+    clearTimeout(stop)
+    clearInterval(unmetTick)
+    const startSeq = (x) => (ev.find((e) => e.kind === 'implement' && e.id === x && e.edge === 'start') || {}).seq
+    const implEnd = (x) => (ev.find((e) => e.kind === 'implement' && e.id === x && e.edge === 'end') || {}).seq
+    const settledSeq = (x) => Math.max(...ev.filter((e) => e.id === x && e.edge === 'end').map((e) => e.seq))
+    return { r, logged, clocks, startSeq, implEnd, settledSeq }
+  }
+  // D is skipped at implement for exactly this reason, and no path wait or release of it is logged, clocked or reported.
+  const skippedUnwaited = (x, label, D, reason) => {
+    const why = (x.r.reasons || []).find((y) => y.id === D)
+    // Mutation: call unmetBlockers without its "left out of this run" clause: "left out" and "in flight" turn red.
+    if (!(x.r.skipped || []).includes(D) || !why || why.stage !== 'implement' || why.reason !== reason) fail(`#1821 "${label}": ${D} is not skipped at implement with "${reason}": ${JSON.stringify(why)}`)
+    // Mutation: remove the skipUnmet() call before the lanes start: "left out" turns red; the one in settle: "in flight" does.
+    if ((x.r.pathWaits || []).some((w) => w.id === D) || x.clocks.includes(D) || x.logged.some((l) => l.startsWith(`${D}: waiting to start behind `))) fail(`#1821 "${label}": ${D} started a path wait: ${JSON.stringify(x.r.pathWaits)}`)
+    // Mutation: drop releaseBehind's `t.id in settled` test: "failed" turns red.
+    if ((x.r.pathReleases || []).some((e) => e.id === D)) fail(`#1821 "${label}": ${D}, skipped before its predecessor's implement returned, is reported as released: ${JSON.stringify(x.r.pathReleases)}`)
+  }
+  // Mutation: drop skipUnmet's `if (!unmet.length) continue`: tickets with nothing unmet are skipped, and all three runs turn red.
+  const integrates = (x, label, ids) => { for (const t of ids) if (!(x.r.integrated || []).includes(t)) fail(`#1821 "${label}": ${t} did not integrate: ${JSON.stringify((x.r.reasons || []).find((y) => y.id === t))}`) }
+
+  {
+    const base = 8100, [L, P, D, W] = [1, 2, 3, 4].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws6-verification', ['l/l.txt']),                  // L: left out of the run
+      T(base, 2, 'ws1-infra', ['x/a.txt']),                         // P: slow
+      T(base, 3, 'integrator', ['x/a.txt', 'y/b.txt'], [L]),        // D
+      T(base, 4, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+    ], [L], { [P]: { impl: 200, files: ['x/a.txt'] } }, 'left out')
+    // Mutation, for the three runs' finish: drop skipUnmet's settle(t, false): W waits on D for ever.
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "left out" did not finish')
+    else {
+      skippedUnwaited(x, 'left out', D, `blocker not integrated: ${L} (ready-for-agent, left out of this run, so no lane ran it)`)
+      integrates(x, 'left out', [P, W])
+      // Mutation: remove the skipUnmet() call before the lanes start: W waits behind D until another ticket settles.
+      if (!(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "left out": ${W} started at ${x.startSeq(W)}, not before ${P}'s implement returned at ${x.implEnd(P)}: ${D} held it`)
+    }
+  }
+  {
+    const base = 8200, [F, P, G, D, W] = [1, 2, 3, 4, 5].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws3-identity', ['f/f.txt']),                      // F: fails while P runs
+      T(base, 2, 'ws1-infra', ['x']),                               // P: slow, its diff disjoint from D's paths
+      T(base, 3, 'integrator', ['g/g.txt']),                        // G: holds D's lane longer than P runs
+      T(base, 4, 'integrator', ['x/a.txt', 'y/b.txt'], [F]),        // D
+      T(base, 5, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+    ], [], { [F]: { impl: 30, dies: true }, [P]: { impl: 200, files: ['x/other.txt'] }, [G]: { impl: 300 } }, 'failed')
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "failed" did not finish')
+    else {
+      skippedUnwaited(x, 'failed', D, `blocker not integrated: ${F} (failed at implement)`)
+      integrates(x, 'failed', [P, G, W])
+      // Mutation: remove the skipUnmet() call in settle: D stays queued behind G, and W behind D.
+      if (!(x.startSeq(W) > x.implEnd(F)) || !(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "failed": ${W} started at ${x.startSeq(W)}, not between ${F}'s failure at ${x.implEnd(F)} and ${P}'s implement returning at ${x.implEnd(P)}`)
+    }
+  }
+  {
+    const base = 8300, [L, F, B, P, D, W, K] = [1, 2, 3, 4, 5, 6, 7].map((n) => `issue-${base + n}`)
+    const x = await run([
+      T(base, 1, 'ws6-verification', ['l/l.txt']),                  // L: left out of the run
+      T(base, 2, 'ws3-identity', ['f/f.txt']),                      // F: in flight, then fails
+      T(base, 3, 'ws4-proxy', ['b/b.txt']),                         // B: in flight, then integrates
+      T(base, 4, 'ws1-infra', ['x/a.txt']),                         // P: slow
+      T(base, 5, 'integrator', ['x/a.txt', 'y/b.txt'], [L, F]),     // D
+      T(base, 6, 'ws2-hosting', ['y/b.txt']),                       // W: overlaps D alone
+      T(base, 7, 'ws5-fixtures', ['k/k.txt'], [B]),                 // K: needs B alone
+    ], [L], { [F]: { impl: 60, dies: true }, [B]: { impl: 60 }, [P]: { impl: 250, files: ['x/a.txt'] } }, 'in flight')
+    if (x.r === STALLED) fail('#1821: the unmet-blocker run "in flight" did not finish')
+    else {
+      // Mutation: drop skipUnmet's test that every lane blocker has settled: D's reason names F as undecided, W starts early.
+      skippedUnwaited(x, 'in flight', D, `blocker not integrated: ${L} (ready-for-agent, left out of this run, so no lane ran it), ${F} (failed at implement)`)
+      if (!(x.startSeq(W) > x.implEnd(F)) || !(x.startSeq(W) < x.implEnd(P))) fail(`#1821 "in flight": ${W} started at ${x.startSeq(W)}, not between ${F}'s failure at ${x.implEnd(F)} and ${P}'s implement returning at ${x.implEnd(P)}`)
+      integrates(x, 'in flight', [B, P, W, K])
+      // Mutation: the same one: K, blocked by a ticket in flight, is skipped. Or drop ready's blocker test: K starts early.
+      if (!(x.startSeq(K) > x.settledSeq(B))) fail(`#1821 "in flight": ${K} started at ${x.startSeq(K)}, before its blocker ${B} settled at ${x.settledSeq(B)}`)
     }
   }
 }
@@ -3170,7 +3360,10 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
 //     the retired overnight_harness.mjs printed on that fixture (23, 6, 3). A fixture missing a key, or one the mock
 //     cannot sleep for, exits 2 naming it before the script runs: the marker script below prints a line the moment
 //     it runs, and that line must not appear. A wrong expect fails the checks. The stall limit is eight times the
-//     summed mock sleeps, never under 30 s, and a sleep that is no finite, non-negative number is refused.
+//     summed mock sleeps, never under 30 s, and a sleep that is no finite, non-negative number is refused. Above the
+//     pass line it prints the path waits the run recorded (#2015): three predecessors with three, two and one waiters
+//     prove a line per waiter and a count for the first two alone, and the same fixture without its waiters the
+//     no-wait line; a run result with no readable pathWaits list is said to be unread, never to hold no wait.
 {
   const self = fileURLToPath(import.meta.url)
   const forecast = (fixtureArg, script) => spawnSync(process.execPath, [self, '--forecast', fixtureArg, ...(script ? [script] : [])], { encoding: 'utf8', timeout: 120000 })
@@ -3220,6 +3413,50 @@ const forkOf = (prompt) => (/Otherwise fork from [^:]+: forkSha = (\S+?)\. Take 
   fs.writeFileSync(empty, 'return undefined\n')
   const none = forecast(forecastFixture, empty)
   if (none.status !== 1 || !none.stdout.includes('not a run result')) fail(`#740: a forecast whose script returned nothing did not fail: exit ${none.status}, stdout ${JSON.stringify(none.stdout.slice(0, 400))}`)
+  // The path waits (#2015), on six tickets each in a lane of its own. The tickets are the literals; so are the lines.
+  const ticket = (n, owner, touches) => ({ ...base.tickets[0], n, id: `wait-${n}`, issue: 9000 + n, title: `wait-${n}`, owner, blockedBy: [], openBoxes: 1, touches })
+  // wait-3 is in the slow lane, so wait-6 ends last and wait-1, with fewer waiters than wait-2, is recorded first: only
+  // a sort puts wait-2's count ahead of it.
+  const ahead = [
+    ticket(1, 'ws3-identity', ['tools/a']),
+    ticket(2, 'ws1-infra', ['tools/b', 'docs/b.md']),
+    ticket(3, 'integrator', ['docs/c.md']),
+  ]
+  const behind = [
+    ticket(4, 'ws2-hosting', ['tools/a/1.sh', 'tools/b/1.sh']),
+    ticket(5, 'ws4-proxy', ['tools/a/2.sh', 'docs/b.md']),
+    ticket(6, 'ws5-fixtures', ['tools/b/3.sh', 'docs/c.md']),
+  ]
+  const waitFixture = (name, tickets) => write(name, { args: { ...base.args, skip: [] }, tickets, expect: { integrated: tickets.map((t) => t.id), skippedForBlocker: [], startsBefore: [] } })
+  const lines = (r) => (r.stdout || '').trimEnd().split('\n')
+  const passLine = (n) => `overnight_tests: forecast: pass: ${n} integrated, 0 skipped for a blocker, 0 ordering checks, on ${path.basename(scriptPath)}`
+  const EARLY = 'path waits are read from Touches paths alone: the mock implement answer lists no changed files, so no wait is released early here as one can be in the real run'
+  const NO_WAIT = 'path waits: none: no ticket waited behind another'
+  const waits = forecast(waitFixture('waits.json', [...ahead, ...behind]), scriptPath)
+  const said = lines(waits)
+  // The waiters' lines are compared as a set, since two waits can end on one tick; every later line has its place.
+  const expectWaiters = [
+    'path wait: wait-4 behind wait-1 (tools/a/1.sh, tools/a), wait-2 (tools/b/1.sh, tools/b)',
+    'path wait: wait-5 behind wait-1 (tools/a/2.sh, tools/a), wait-2 (docs/b.md)',
+    'path wait: wait-6 behind wait-2 (tools/b/3.sh, tools/b), wait-3 (docs/c.md)',
+  ]
+  if (JSON.stringify(said.slice(0, 3).sort()) !== JSON.stringify(expectWaiters)) fail(`#2015: the forecast did not open with one line per waiter, naming each predecessor and the shared paths: ${JSON.stringify(said)}`)
+  const counts = said.filter((l) => l.startsWith('path waits behind '))
+  if (JSON.stringify(counts) !== JSON.stringify(['path waits behind wait-2: 3 tickets', 'path waits behind wait-1: 2 tickets'])) fail(`#2015: the forecast's count lines are not wait-2's 3 and then wait-1's 2, with none for wait-3's one waiter: ${JSON.stringify(counts)}`)
+  if (JSON.stringify(said.slice(3, 5)) !== JSON.stringify(counts)) fail(`#2015: the count lines do not follow the waiters' lines: ${JSON.stringify(said)}`)
+  if (said[5] !== EARLY) fail(`#2015: a forecast with waits did not say that none is released early in it: ${JSON.stringify(said)}`)
+  if (waits.status !== 0 || said.length !== 7 || said[6] !== passLine(6)) fail(`#2015: a forecast with waits did not end on its unchanged pass line with exit 0: exit ${waits.status}, stdout ${JSON.stringify(said)}, stderr ${JSON.stringify((waits.stderr || '').slice(0, 400))}`)
+  const calm = forecast(waitFixture('no-waits.json', ahead), scriptPath)
+  if (calm.status !== 0 || JSON.stringify(lines(calm)) !== JSON.stringify([NO_WAIT, passLine(3)])) fail(`#2015: a forecast with no path wait did not print the no-wait line and then its unchanged pass line, with exit 0: exit ${calm.status}, stdout ${JSON.stringify(lines(calm))}`)
+  // A result whose pathWaits list is missing or malformed was not read, so the no-wait line would be a claim about
+  // nothing, and a throw on it would end the forecast with no verdict line.
+  const unreadLines = JSON.stringify(['path waits: not read: the run result has no readable pathWaits list', passLine(3).replace(path.basename(scriptPath), 'unread.js')])
+  for (const field of ['', ', pathWaits: [null]', ", pathWaits: [{ id: 'wait-1' }]", ", pathWaits: [{ id: 'wait-1', behind: [{ id: 'wait-2' }] }]"]) {
+    const unreadScript = path.join(dir, 'unread.js')
+    fs.writeFileSync(unreadScript, `return { integrated: ['wait-1', 'wait-2', 'wait-3'], skipped: []${field} }\n`)
+    const unread = forecast(waitFixture('unread.json', ahead), unreadScript)
+    if (unread.status !== 0 || JSON.stringify(lines(unread)) !== unreadLines) fail(`#2015: a run result with ${field ? `the malformed list${field.slice(1)}` : 'no pathWaits list'} was not said to be unread, above the pass line: exit ${unread.status}, stdout ${JSON.stringify(lines(unread))}, stderr ${JSON.stringify((unread.stderr || '').slice(0, 400))}`)
+  }
   // A mock sleep for an owner the cost table lacks is refused, not slept as NaN.
   let refusedOwner = false
   try { mockSleepMs('implement', 'ws9-nobody') } catch { refusedOwner = true }

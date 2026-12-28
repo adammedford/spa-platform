@@ -188,7 +188,7 @@ public sealed class O5Lever(
         int? exit = await spactl(arguments, store, ct);
         if (exit != 0)
         {
-            throw new InvalidOperationException($"{what} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}.");
+            throw new InvalidOperationException($"{what} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}; {SpactlErrors.Where}.");
         }
     }
 

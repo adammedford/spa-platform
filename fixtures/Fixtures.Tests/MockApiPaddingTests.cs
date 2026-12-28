@@ -151,9 +151,10 @@ public sealed class MockApiPaddingTests
     [InlineData("reports")]
     public async Task A_configured_fragment_client_is_served_on_pad_and_refused_on_every_other_route(string listener)
     {
-        // #1662: O9's drive reaches /pad through a fragment's API route, so the gateway sends the
-        // fragment's own client's token. MockApi:FragmentClients admits it on /pad of each listener,
-        // and nowhere else: the value cannot say which listener a fragment's API is. Mutations:
+        // #1662, #1932: O2's, O3's and O9's drives reach /pad through a fragment's API route, so the
+        // gateway sends the fragment's own client's token. MockApi:FragmentClients admits it on /pad
+        // of each listener, and nowhere else: the value cannot say which listener a client calls. The
+        // client of an app that has fragments is listed too, and is admitted alike. Mutations:
         // reading the key as MockApi:FragmentClient fails both rows; admitting on /whoami in place
         // of /pad, or on every route, fails both; admitting on the first listener alone fails reports.
         await using MockApiHarness harness = await StartFromConfigurationAsync($"{OtherFragmentClient},{FragmentClient}");
@@ -176,7 +177,7 @@ public sealed class MockApiPaddingTests
     {
         // A route admission replaces the listener's clients on that route (ClientAdmission), so the
         // fragment clients are added to the listener's own app on /pad, not put in its place: the
-        // shell's own /pad calls go on being served. The other app is still refused there.
+        // listener's own app's /pad calls go on being served. The other app is still refused there.
         // Mutation: a /pad admission of the fragment clients alone fails both rows.
         await using MockApiHarness harness = await StartFromConfigurationAsync(FragmentClient);
         string other = await OtherAppTokenAsync(harness, listener);

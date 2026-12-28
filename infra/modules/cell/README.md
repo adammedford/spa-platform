@@ -9,7 +9,7 @@ name carries `var.cell`.
 | File | Tickets | Holds |
 | --- | --- | --- |
 | `network.tf` | | The VPC, two public subnets in two zones, the internet gateway, one route table, the two security groups, and the VPC's default security group, adopted with no rule |
-| `storage.tf` | #784, #1342 | The platform bucket and its policy, and the image repositories, `gateway` and each of `extra_repositories`, each scanning on push at the basic level with a lifecycle policy that keeps the five most recent tagged images, so `rollback.sh`'s previous digest survives |
+| `storage.tf` | #784, #1342, #1994 | The platform bucket and its policy, and the image repositories, `gateway` and each of `extra_repositories`, each scanning on push at the basic level with a lifecycle policy that keeps the five most recent tagged images and, by a rule ahead of that one, the five most recent under the reserved `served-` prefix `deploy.sh` gives a gateway image that has been in service, so the running image and the one in service before it survive failed deploys |
 | `alb.tf` | | The internal load balancer, its one HTTPS listener, its one target group, and the lookup of the imported wildcard certificate |
 | `ecs.tf` | #787, #1168, #1342 | The ECS cluster, the log group, the task environment, the gateway's container definition followed by `extra_containers`, the task definition and the service; behind `bastion`, the bastion's task definition and service |
 | `iam.tf` | #787, #1168 | The two roles: the ECS agent's execution role and the gateway process's task role; behind `bastion`, the bastion task's role |
@@ -137,6 +137,19 @@ Under `multi_task = true` (#347, #332 D6):
   endpoints among what must be gone.
 - **P-06's second sentence** reads, under this shape, as "the task has no public
   address" (#583): the first sentence holds under both.
+- **Turning it on is an apply; turning it off is a teardown** (#1992). Turned on in
+  place, the service moves last: it depends on the private routes, their table
+  associations, the gateway endpoints and both roles' policies, so the new tasks
+  start in subnets that already have a way out. Turned off in place, the order is
+  wrong, and `depends_on` cannot correct it: these resources do not set
+  `create_before_destroy`, so Terraform destroys what the new configuration drops
+  before it updates what depended on it, and removes the private routes and subnets
+  while the tasks still run in them. The tasks lose their way out, and AWS does not
+  delete a subnet that still holds a network interface, as each task's does
+  ([AWS](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-deleting.html)).
+  So a cell leaves this shape only through teardown, which also deletes every
+  release, registry version and session (`docs/runbooks/teardown.md`): run
+  `tools/scripts/teardown.sh --yes`, then apply with `multi_task = false`.
 
 Every rule and group description keeps to the characters EC2 accepts, which exclude
 the apostrophe. EC2 refuses any other at apply, where no plan reaches.
@@ -174,6 +187,14 @@ gateway, which resolves the app by exact authority match.
   `*.{certificate_domain}` into ACM tagged with this cell, and `alb.tf` looks it up by
   that domain, the `Cell` tag and the key types `certs.sh` searches. Run it before the
   first apply, or the plan fails on the lookup.
+- **The idle timeout bounds every entry's `timeoutSeconds`.** `alb_idle_timeout_seconds`, 60 by
+  default, is the load balancer's idle timeout. An entry's `timeoutSeconds` has to be shorter, or
+  the load balancer cuts the call before the gateway answers it. Neither the module nor the gateway
+  compares the two, so raise the input before activating an entry that needs longer. The module
+  refuses anything but a whole number from 41 to 129. At 40 s or below, the load balancer could cut
+  a logout, which may take 40 s, before the gateway clears the cookies. The contract keeps it below
+  the gateway's 130 s keep-alive timeout, so the longest `timeoutSeconds` this cell can serve is
+  128.
 - **The health-check path follows the image.** `health_check_path` is `/` for the
   sample image and `/readyz` for the gateway, the path the contract names.
 

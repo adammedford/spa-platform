@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +50,9 @@ internal static class AccessTokenStep
             {
                 case AccessTokenResult.Token token:
                     context.Features.Set(new AcquiredToken(token.Value));
+
+                    // Last, so proxy.upstream.duration counts no time spent acquiring the token (#1772).
+                    context.Features.Set(new HandedOn(Stopwatch.GetTimestamp()));
                     await next(context);
                     break;
 

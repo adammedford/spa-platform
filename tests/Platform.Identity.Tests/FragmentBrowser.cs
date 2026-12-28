@@ -40,6 +40,9 @@ internal sealed class FragmentBrowser(IdentityGateway gateway, AppDefinition app
     /// <summary>True to stop at the first <c>/bff/chain</c> step and return its redirect unsent.</summary>
     public bool StopAtChain { get; set; }
 
+    /// <summary>The browser going away, when a test cancels it: what every request's <c>RequestAborted</c> is.</summary>
+    public CancellationTokenSource? Leaving { get; set; }
+
     /// <summary>The session cookie the browser holds, once the shell's callback set it.</summary>
     public Dictionary<string, string> Jar { get; } = new(StringComparer.Ordinal);
 
@@ -106,7 +109,7 @@ internal sealed class FragmentBrowser(IdentityGateway gateway, AppDefinition app
             cookies[name] = value;
         }
 
-        IdentityGateway.Answer answer = await gateway.SendAsync(app, pathAndQuery, cookies, headers: headers);
+        IdentityGateway.Answer answer = await gateway.SendAsync(app, pathAndQuery, cookies, headers: headers, browser: Leaving);
         Answers.Add(answer);
         if (answer.Status == 302)
         {

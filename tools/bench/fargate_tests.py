@@ -765,7 +765,11 @@ class Endings(CaseBase):
 
 
 # The three messages a one-task premise gives before restart 1, and restart()'s (#975 Q213, Q214).
-SHAPE_MESSAGE = "not 1: the benchmark runs on one task, one old and new pair per restart. Apply the cell with multi_task = false"
+# The first names the way to one task, a teardown, and what that deletes: in place, multi_task turned
+# off takes the private routes and subnets from under the running tasks (#1992, #2036).
+SHAPE_MESSAGE = ("not 1: the benchmark runs on one task, one old and new pair per restart. A two-task cell reaches one task "
+                 "only through a teardown, which deletes every release, registry version and session: see "
+                 "docs/runbooks/teardown.md.")
 COUNT_MESSAGE = "is not stable on gatewayImage: it runs 2 tasks, not one."
 DIGEST_MESSAGE = "is not stable on gatewayImage: its running task does not carry that digest."
 RESTART_MESSAGE = ("the benchmark runs on one task, and a second task between settled restarts means the service "
@@ -791,6 +795,8 @@ class TheOneTaskShape(CaseBase):
     def test_two_tasks_on_the_digest_are_the_shape_refusal_not_the_digest_one(self):
         run = run_case(world(desired_count=2, second_task={}))
         self.assertRefusedSaying(run, f"{SERVICE}'s desiredCount is 2, {SHAPE_MESSAGE}", DIGEST_MESSAGE, COUNT_MESSAGE)
+        # No advice to change the running cell in place, whatever else the refusal comes to say (#2036).
+        self.assertNotIn("multi_task = false", run.stderr)
         # Refused on describe-services' answer, before the waiter or any task is listed.
         self.assertEqual([], run.aws("ecs", "wait"))
         self.assertEqual([], run.aws("ecs", "list-tasks"))

@@ -87,6 +87,12 @@ public sealed class RegistryProxyConfig : IProxyConfig
     /// </summary>
     internal const string FragmentIdKey = "platform.fragmentId";
 
+    /// <summary>
+    /// The route metadata key naming the API as its entry does, which <see cref="UpstreamDuration"/>
+    /// tags its points with. The route id is no substitute: it holds the owner as well.
+    /// </summary>
+    internal const string ApiNameKey = "platform.api";
+
     /// <summary>The prefix the browser contract puts a shell's API behind.</summary>
     private const string ShellApi = "/api";
 
@@ -101,7 +107,11 @@ public sealed class RegistryProxyConfig : IProxyConfig
         string id = RouteId(app.AppId, fragmentId, api.Name);
         string prefix = apiPrefix.Add("/" + api.Name).Value!;
 
-        Dictionary<string, string> metadata = new(StringComparer.Ordinal) { [AppIdKey] = app.AppId };
+        Dictionary<string, string> metadata = new(StringComparer.Ordinal)
+        {
+            [AppIdKey] = app.AppId,
+            [ApiNameKey] = api.Name,
+        };
         if (fragmentId is not null)
         {
             metadata[FragmentIdKey] = fragmentId;

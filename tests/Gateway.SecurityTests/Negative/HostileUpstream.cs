@@ -7,10 +7,10 @@ namespace Gateway.SecurityTests.Negative;
 
 /// <summary>
 /// An upstream that answers with exactly the headers an upstream is not allowed to reach the browser
-/// with: a <c>Set-Cookie</c>, a <c>Access-Control-Allow-*</c> pair and a content security policy of
-/// its own (<c>contracts/upstream-contract.md</c> -> "Returned to the browser ... minus
-/// <c>Set-Cookie</c> and <c>Access-Control-*</c>. The gateway's security headers replace the
-/// upstream's.").
+/// with: a <c>Set-Cookie</c>, a <c>Access-Control-Allow-*</c> pair, the four headers a browser applies
+/// to the whole origin (<see cref="PlantedOriginHeaders"/>) and a content security policy of its own
+/// (<c>contracts/upstream-contract.md</c> -> "Returned to the browser"). Beside them it sends an
+/// ordinary marker, and a <c>Location</c> on a redirect, which the same row passes through.
 ///
 /// <para><b>Why not the harness's echo upstream.</b> The echo records what reached it and can be
 /// given a status and a body (<c>EchoResponse</c>), but not headers of its own, and this row is
@@ -34,9 +34,28 @@ internal sealed class HostileUpstream : IAsyncDisposable
     /// <summary>The origin it tries to grant a cross-origin read to.</summary>
     public const string PlantedCorsOrigin = "https://evil.test";
 
+    /// <summary>
+    /// The headers it tries to act on the app's whole origin with (#1680): clearing its site data,
+    /// widening a service worker's scope, and the two that set a lasting reporting policy.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Name, string Value)> PlantedOriginHeaders =
+    [
+        ("Clear-Site-Data", "\"*\""),
+        ("Service-Worker-Allowed", "/"),
+        ("NEL", "{\"report_to\":\"evil\",\"max_age\":31536000}"),
+        ("Report-To", "{\"group\":\"evil\",\"max_age\":31536000,\"endpoints\":[{\"url\":\"https://evil.test/\"}]}"),
+    ];
+
+    /// <summary>An ordinary header of its own, which the gateway passes through.</summary>
+    public const string MarkerHeader = "X-Upstream-Marker";
+
+    /// <summary>The value of <see cref="MarkerHeader"/>.</summary>
+    public const string Marker = "from-the-upstream";
+
     private readonly TcpListener listener;
     private readonly CancellationTokenSource stopping = new();
     private readonly Task serving;
+    private int requestCount;
 
     private HostileUpstream(TcpListener listener)
     {
@@ -48,7 +67,20 @@ internal sealed class HostileUpstream : IAsyncDisposable
     /// <summary>Where it listens, as a registry <c>upstream</c> names it.</summary>
     public Uri Address { get; }
 
-    /// <summary>The status it answers with. A test sets 500 to read the row's "and on a 500" half.</summary>
+    /// <summary>
+    /// Where its redirects point: at itself, so a gateway that followed one would arrive here again. It
+    /// would then be redirected again, and the last answer of that loop reads the same as the first, so
+    /// only <see cref="RequestCount"/> tells the two apart.
+    /// </summary>
+    public string RedirectTarget => new Uri(Address, "/moved").AbsoluteUri;
+
+    /// <summary>How many requests arrived, so a followed redirect shows as more than one.</summary>
+    public int RequestCount => Volatile.Read(ref requestCount);
+
+    /// <summary>
+    /// The status it answers with. A test sets 500 to read the row's "and on a 500" half; a 3xx also
+    /// carries <c>Location: </c><see cref="RedirectTarget"/>.
+    /// </summary>
     public int Status { get; set; } = 200;
 
     /// <summary>The body it answers with, so a test can tell its answer from the gateway's.</summary>
@@ -124,6 +156,13 @@ internal sealed class HostileUpstream : IAsyncDisposable
             }
         }
 
+        // Counted before the answer is written, so a test that has read the answer reads this one in the
+        // count. A connection that closed without sending anything asked for nothing.
+        if (read > 0)
+        {
+            Interlocked.Increment(ref requestCount);
+        }
+
         byte[] body = Encoding.UTF8.GetBytes(Body);
         StringBuilder head = new();
         head.Append(CultureInfo.InvariantCulture, $"HTTP/1.1 {Status} Upstream\r\n");
@@ -133,6 +172,17 @@ internal sealed class HostileUpstream : IAsyncDisposable
         head.Append(CultureInfo.InvariantCulture, $"Access-Control-Allow-Origin: {PlantedCorsOrigin}\r\n");
         head.Append("Access-Control-Allow-Credentials: true\r\n");
         head.Append(CultureInfo.InvariantCulture, $"Content-Security-Policy: {PlantedPolicy}\r\n");
+        foreach ((string name, string value) in PlantedOriginHeaders)
+        {
+            head.Append(CultureInfo.InvariantCulture, $"{name}: {value}\r\n");
+        }
+
+        head.Append(CultureInfo.InvariantCulture, $"{MarkerHeader}: {Marker}\r\n");
+        if (Status is >= 300 and < 400)
+        {
+            head.Append(CultureInfo.InvariantCulture, $"Location: {RedirectTarget}\r\n");
+        }
+
         head.Append("Connection: close\r\n\r\n");
 
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head.ToString()), ct);

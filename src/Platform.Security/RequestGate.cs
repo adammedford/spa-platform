@@ -231,7 +231,12 @@ internal sealed partial class RequestGate(ILogger logger)
         }
 
         // Segments: none empty but the last (a trailing slash), and none that is '.' or '..', with or
-        // without a ';' parameter after it, which some servers strip before resolving the segment.
+        // without a ';' parameter after it, which some servers strip before resolving the segment. The
+        // ';' counts escaped too (N-10). Kestrel decodes it: Request.Path "is fully decoded by the server
+        // except for '%2F'"
+        // (https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.features.ihttprequestfeature.path).
+        // YARP builds the upstream's path from that, and its EncodePath leaves ';' as it is
+        // (https://github.com/dotnet/yarp/blob/v2.3.0/src/ReverseProxy/Forwarder/RequestUtilities.cs).
         int segmentStart = 1;
         while (segmentStart <= path.Length)
         {
@@ -244,9 +249,7 @@ internal sealed partial class RequestGate(ILogger logger)
                 return false;
             }
 
-            int parameter = segment.IndexOf(';');
-            ReadOnlySpan<char> name = parameter < 0 ? segment : segment[..parameter];
-            if (name is "." or "..")
+            if (BeforeParameter(segment) is "." or "..")
             {
                 return false;
             }
@@ -260,6 +263,15 @@ internal sealed partial class RequestGate(ILogger logger)
         }
 
         return true;
+    }
+
+    /// <summary>The segment up to its first <c>;</c>, sent as itself or as <c>%3B</c>.</summary>
+    private static ReadOnlySpan<char> BeforeParameter(ReadOnlySpan<char> segment)
+    {
+        int literal = segment.IndexOf(';');
+        ReadOnlySpan<char> name = literal < 0 ? segment : segment[..literal];
+        int escaped = name.IndexOf("%3b", StringComparison.OrdinalIgnoreCase);
+        return escaped < 0 ? name : name[..escaped];
     }
 
     private static int NextEscape(ReadOnlySpan<char> path, int from)

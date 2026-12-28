@@ -107,10 +107,11 @@ ADR-0020 records the decision and its reasons. What it adds to `docs/agents/issu
   before this one was written.
 - **A body is rewritten only to carry confirmed decisions.** An answer is confirmed when the human
   wrote it, or confirmed a pre-accepted one on the run's `Overnight <date>` issue; a pre-accepted
-  answer alone rewrites nothing. A ticket's body is rewritten by the morning run or by the session
-  implementing it; a spec's body only by the session that grilled it. Whoever rewrites names every
-  question number applied and posts the changed paragraphs as a diff in a comment headed with the
-  date; the previous body verbatim is the issue's edit history, which GitHub keeps for every edit.
+  answer alone rewrites nothing. A ticket's body is rewritten by the morning run, by the session
+  implementing it, or by a triage session once Adam has confirmed the new text in it; a spec's body
+  only by the session that grilled it. Whoever rewrites names every question number applied and
+  posts the changed paragraphs as a diff in a comment headed with the date; the previous body
+  verbatim is the issue's edit history, which GitHub keeps for every edit.
   Whoever rewrites ticks or unticks an acceptance box only for work done or undone. The overnight
   grill comments; it never rewrites. A `Confirm` comment is the human's act: no scripted session
   writes one, and a foreground session posts one only on Adam's words given in that session, after
@@ -230,6 +231,31 @@ in the title, the Touches or Vendor line or the table, never on the label.
 The archive's `**Status:**` lines (`claimed`, `blocked`, `resolved`, `closed`, `partial`, `moved to #NNN`)
 are dated records of the tickets filed before ADR-0020. Read them as history; never write one, and
 never take one for the current state of a moved ticket, whose issue holds it.
+
+## Where this repository overrides the engineering skills
+
+The engineering skills are installed for the user, outside this repository (ADR-0027), so an edit
+made to one reaches every project and an update can replace it. This repository's rules hold over
+any skill, listed here or not. For these skills, this is what to do instead:
+
+- **`/to-spec` puts no triage label on the spec.** A spec is the parent of its tickets, and the
+  ticket-shape check fails a `ready-for-agent` issue that has a sub-issue.
+- **`/to-tickets` files each ticket in "The shape of a ticket a lane can finish"** (above), its
+  `**Touches:**` and `**Vendor:**` lines included, whatever the skill says about leaving paths out.
+  A slice that crosses owners is split as rule 4 there says. `ready-for-agent` goes only on a ticket
+  an agent can finish under those rules; any other is `ready-for-human`, and a change request is
+  labelled as "Change requests" (below) says.
+- **`/triage` writes what to build in the issue's body, not in an agent brief comment**, under "A
+  body is rewritten only to carry confirmed decisions" (above). A body that already says what to
+  build stays as it is. A declined request is closed as "Lifecycle: not labels" says, and nothing is
+  written to `.out-of-scope/`.
+- **`/domain-modeling` proposes glossary entries and ADRs, and edits neither as it goes**, whichever
+  skill calls it: `/grill-with-docs`, `/triage` and `/improve-codebase-architecture` among them. The
+  proposed text goes in a comment on the ticket or spec the session serves; a session that will
+  publish a spec keeps it until then and posts it there. Where that issue does not ask for the edit,
+  or there is no such issue, the text goes in a change request. When a decision gets an ADR, and in
+  what format: `docs/adr/README.md`. Where `/wayfinder` puts a proposed term:
+  `docs/agents/issue-tracker.md` → "Wayfinding operations".
 
 ## Change requests
 

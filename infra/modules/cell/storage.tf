@@ -249,13 +249,40 @@ locals {
   # for_each key, so a root that adds or keeps a name keeps that repository's address.
   repositories = setunion(["gateway"], var.extra_repositories)
 
-  # How many tagged images each repository keeps (#784). rollback.sh applies the previous task
-  # definition's images and refuses one the repository no longer holds, so the running image and the
-  # previous one must both survive. deploy.sh pushes one tag per run before its apply, so a run whose
-  # apply failed, or whose deployment the circuit breaker rolled back, adds a tagged image that never
-  # ran: at a count of two, one such run expires the previous task definition's image. Five leaves
-  # room for three of them between two good deploys.
+  # How many tagged images each repository keeps whatever their tags (#784). deploy.sh pushes one tag
+  # per run before its apply, so a run whose apply failed, or whose deployment the circuit breaker
+  # rolled back, adds a tagged image that never ran. This count alone would let five of them in a row
+  # expire the image in service, so it is not what keeps that one (#1994): served_tag_prefix is. It is
+  # all that keeps an extra repository's images, since only deploy.sh gives the reserved tag, and only
+  # to the gateway's.
   kept_tagged_images = 5
+
+  # The reserved tag prefix of an image that has been in service (#1994). rollback.sh applies the
+  # previous task definition's image and refuses one the repository no longer holds, so the running
+  # image and the one before it must both survive any number of failed attempts. deploy.sh tags an
+  # image served-<its digest's hex> once it has passed every check, and before each push gives the
+  # tag to the image in service when it has none (tools/scripts/cell-common.sh, SERVED_TAG_PREFIX).
+  # Nothing else may push a tag under it.
+  served_tag_prefix = "served-"
+
+  # How many of those are kept. A rule counts by push time, and AWS does not say whether adding a tag
+  # changes an image's, so the count leaves room under either answer. Two would do if each deployment
+  # were newer than the last, but a rollback puts an older image in service without making it newer:
+  # after deploying A and B, going back to A, and deploying C, the image before the running one is the
+  # third newest. Each further deployment that passes and is rolled back to A ages A by one more, so
+  # five keeps the running image and the one before it through three such rounds.
+  #
+  # Two images are outside it. The image before the running one has no reserved tag on a cell last
+  # deployed before #1994, until the first deployment that passes makes the running one, which is
+  # tagged before that push, the one before. And --to-revision can put back an image older than the
+  # five, which is then tagged and may still be the oldest.
+  #
+  # The one before is the image that was last in service. rollback.sh with no argument takes the newest
+  # earlier revision with another image that has this tag, so a failed attempt's is passed over
+  # (#2030), and --to-revision names any other. Nor has every image kept passed every check: one whose
+  # rollout completed before a later check failed is in service, so the next run tags it, and enough
+  # of those in a row age out the last that passed.
+  kept_served_images = 5
 
   # The rules, as a local so that tests/module.tftest.hcl decodes the planned policy and compares
   # its structure. Rule properties: https://docs.aws.amazon.com/AmazonECR/latest/userguide/lifecycle_policy_parameters.html
@@ -266,12 +293,19 @@ locals {
   #      an image is referenced by a manifest list, it cannot be expired or archived without the
   #      manifest list being deleted or archived first"
   #      (https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html). So no
-  #      attestation of a kept image expires; once rule 2 expires an index, its children follow on a
+  #      attestation of a kept image expires; once rule 2 or 3 expires an index, its children follow on a
   #      later evaluation. By age and not by count, so a child pushed moments before its index is
   #      never a candidate while the push is still under way.
-  #   2. A tagged image is kept by count, the newest kept_tagged_images, and never by age: an age
-  #      rule would expire the running image of a cell nobody has deployed for that long. The
-  #      pattern "*" counts every tag, deploy.sh's and any pushed by hand.
+  #   2. An image that has been in service is kept by count, the newest kept_served_images, and by
+  #      no later rule: "An image that matches the tagging requirements of a rule cannot be expired or
+  #      archived by a rule with a lower priority", and "a rule with priority 1 takes precedence over
+  #      a rule with priority 2" (LifecyclePolicies.html, above). So it has to come before rule 3,
+  #      whose pattern matches its tags too.
+  #   3. Any other tagged image is kept by count, while it is among the newest kept_tagged_images of
+  #      all tagged ones, rule 2's included.
+  #
+  # Both count and neither ages: an age rule would expire the running image of a cell nobody has
+  # deployed for that long. The pattern "*" counts every tag, deploy.sh's and any pushed by hand.
   #
   # No rule selects tagStatus "any": it would count the untagged children among the images kept.
   lifecycle_rules = [
@@ -288,7 +322,18 @@ locals {
     },
     {
       rulePriority = 2
-      description  = "Keep the five most recently pushed tagged images: rollback.sh applies the previous task definition's"
+      description  = "Keep the five most recently pushed images that have been in service: the running one, and the one before it, which rollback.sh applies"
+      selection = {
+        tagStatus      = "tagged"
+        tagPatternList = ["${local.served_tag_prefix}*"]
+        countType      = "imageCountMoreThan"
+        countNumber    = local.kept_served_images
+      }
+      action = { type = "expire" }
+    },
+    {
+      rulePriority = 3
+      description  = "Keep the five most recently pushed tagged images, so failed attempts do not accumulate"
       selection = {
         tagStatus      = "tagged"
         tagPatternList = ["*"]
@@ -337,9 +382,8 @@ resource "aws_ecr_repository" "repository" {
   tags = { Name = "spa-${var.cell}/${each.key}" }
 }
 
-# One policy for each repository: rollback.sh applies the previous task definition's images, the
-# gateway's and each extra container's deployed with it, so every repository keeps the same images.
-# The rules are above.
+# One policy for each repository, all with the rules above. In an extra repository rule 2 matches
+# nothing, since deploy.sh tags the gateway's images alone.
 resource "aws_ecr_lifecycle_policy" "repository" {
   for_each = local.repositories
 

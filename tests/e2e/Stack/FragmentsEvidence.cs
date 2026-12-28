@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Gateway.TestHarness;
 
@@ -78,11 +81,53 @@ public sealed record RowBound(int Attempts, TimeSpan Wall)
 public sealed record FragmentsContext(int? N, IReadOnlyList<string> UserAgents, IReadOnlyList<string> TaskIds);
 
 /// <summary>
-/// One attempt of a fragments row: its context, the requests it sent, its recording as the observer read
-/// it, and its read's <see cref="ControlClock"/> (#1708), null for an attempt that made no read or for
-/// one a file written before it holds.
+/// One attempt of a fragments row: its number, its context, the requests it sent, its recording as the
+/// observer read it, its read's <see cref="ControlClock"/> (#1708), and where that read placed each step
+/// and then the control (#1938). The number counts on from the row's earlier runs in the same directory, and
+/// the attempt's lines file carries it (<see cref="FragmentsEvidence.WriteLinesAsync"/>). The clock and the
+/// placements are null for an attempt that made no read or for one a file written before them holds.
 /// </summary>
-public sealed record FragmentsAttempt(int Number, FragmentsContext Context, IReadOnlyList<Step> Steps, JsonElement Record, ControlClock? Clock = null);
+public sealed record FragmentsAttempt(
+    int Number,
+    FragmentsContext Context,
+    IReadOnlyList<Step> Steps,
+    JsonElement Record,
+    ControlClock? Clock = null,
+    IReadOnlyList<StepPlacement>? Placements = null);
+
+/// <summary>One step as the read placed it (<see cref="GatewayCapture.Locate"/>, #1938).</summary>
+public sealed record StepPlacement(string Name, string TraceId, PlacementKind Kind, string? TaskId)
+{
+    /// <summary>
+    /// For a step with no line, the routes of the request lines that do carry its trace id, so the file says
+    /// that a line existed under another route than the step's; empty when none does. Null for any other step.
+    /// </summary>
+    public IReadOnlyList<string>? Routes { get; init; }
+
+    public static StepPlacement Of(Step step, GatewayCapture capture)
+    {
+        Placement place = capture.Locate(step);
+        return new StepPlacement(step.Name, step.TraceId, place.Kind, place.TaskId)
+        {
+            Routes = place.Kind == PlacementKind.NoLine
+                ? [.. capture.RequestLines(step with { Route = null }).Select(line => line.Field("route") ?? "none").Distinct(StringComparer.Ordinal)]
+                : null,
+        };
+    }
+}
+
+/// <summary>
+/// One gateway line of an attempt's read, as its lines file holds it (#1938): the task that wrote it, its CloudWatch
+/// timestamp, and the line whole, or, for a line that held a credential's shape, the kind in <see cref="Withheld"/>.
+/// </summary>
+public sealed record KeptLine(string TaskId, DateTimeOffset Timestamp)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? Line { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Withheld { get; init; }
+}
 
 /// <summary>
 /// What a fragments row writes when it ends: its attempts and wall time so far, reruns included, its
@@ -104,7 +149,7 @@ public sealed record FragmentsRowEvidence(
 
 /// <summary>
 /// The fragments rows' evidence directory, <c>SPA_E2E_EVIDENCE</c> (#1005 "Evidence"), one JSON file per
-/// row. As <see cref="ContinuityEvidence"/> does, a path <c>git check-ignore</c> does not report is
+/// row and one per attempt with the lines its read gave (#1938). As <see cref="ContinuityEvidence"/> does, a path <c>git check-ignore</c> does not report is
 /// refused before anything is read or written, and a rerun reads the row's earlier file and spends only
 /// what is left of its bound.
 /// </summary>
@@ -114,19 +159,19 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    private readonly Lock appending = new();
+
     public string PathOf(string row) => Path.Combine(Path.GetFullPath(directory), row + ".json");
 
     public async Task<FragmentsRowEvidence?> EarlierAsync(string row, CancellationToken ct)
     {
-        await RefuseUnlessIgnoredAsync(row, ct);
         string path = PathOf(row);
+        await RefuseUnlessIgnoredAsync(path, ct);
         return File.Exists(path)
             ? JsonSerializer.Deserialize<FragmentsRowEvidence>(await File.ReadAllTextAsync(path, ct), Json)
                 ?? throw new InvalidOperationException($"{path} holds no evidence.")
             : null;
     }
-
-    public async Task<RowBound> BudgetAsync(string row, CancellationToken ct) => Left(row, await EarlierAsync(row, ct));
 
     /// <summary>The row's bound less the earlier runs' attempts and wall time.</summary>
     public static RowBound Left(string row, FragmentsRowEvidence? earlier)
@@ -167,21 +212,90 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
     }
 
     /// <summary>
+    /// Writes every line of an attempt's read to <c>&lt;row&gt;.attempt&lt;n&gt;.lines.json</c>, one to a line of the file and in
+    /// the capture's order (#1938), so a verdict can be checked once the cell and its log are gone. A line whose text
+    /// holds a credential's shape keeps its task, its timestamp and the kind alone, and the file then passes the same
+    /// check whole (N-16). Nothing else is taken out: a line keeps its <c>session_ref</c> and an audit event the test
+    /// user's <c>sub</c>, so the file is private, under the same <c>git check-ignore</c> refusal, and nothing prints
+    /// from it. A file already there is never written over: that fails.
+    /// </summary>
+    public async Task WriteLinesAsync(string row, int attempt, GatewayCapture capture, CancellationToken ct)
+    {
+        string path = PathOf($"{row}.attempt{attempt.ToString(CultureInfo.InvariantCulture)}.lines");
+        await RefuseUnlessIgnoredAsync(path, ct);
+        string text = $"[\n{string.Join(",\n", capture.Events.Select(Kept))}\n]\n";
+        if (Unsafe(text) is { } kind)
+        {
+            throw new UnsafeEvidenceException(path, kind);
+        }
+
+        Directory.CreateDirectory(Path.GetFullPath(directory));
+        await using FileStream file = new(path, FileMode.CreateNew, FileAccess.Write);
+        await file.WriteAsync(Encoding.UTF8.GetBytes(text), ct);
+    }
+
+    /// <summary>A line as the file holds it, judged as it is written: the serializer's escapes are part of the text checked.</summary>
+    private static string Kept(GatewayEvent line)
+    {
+        KeptLine kept = new(line.TaskId, line.Timestamp);
+        string whole = JsonSerializer.Serialize(line.Line);
+        return JsonSerializer.Serialize(Unsafe(whole) is { } kind ? kept with { Withheld = kind } : kept with { Line = line.Line });
+    }
+
+    /// <summary>
+    /// Appends <paramref name="entry"/> to <paramref name="file"/> beside the rows' files, under the same
+    /// <c>git check-ignore</c> refusal. One entry is written at a time, since F-T5's two runs may fail together (#1935).
+    /// The caller screens the text first (<see cref="Screened"/>).
+    /// </summary>
+    public async Task AppendAsync(string file, string entry, CancellationToken ct)
+    {
+        string path = Path.Combine(Path.GetFullPath(directory), file);
+        await RefuseUnlessIgnoredAsync(path, ct);
+        Append(path, entry);
+    }
+
+    private void Append(string path, string entry)
+    {
+        lock (appending)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(path, entry);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> as it may be kept or printed (N-16): through <see cref="Redacted.Text"/>, and with the
+    /// kind in its place when <see cref="Unsafe"/> still finds a credential's shape. It finds shapes only: an opaque
+    /// secret that has none passes.
+    /// </summary>
+    public static string Screened(string text)
+    {
+        string redacted = Redacted.Text(text, []);
+        return Unsafe(redacted) is { } kind ? $"withheld: the text held {kind}" : redacted;
+    }
+
+    /// <summary>
     /// The kind of credential whose shape <paramref name="text"/> holds, or null: a JWT
     /// (<see cref="TokenShape.Jwt"/>), an ASP.NET Core data-protection payload, which every session
     /// cookie, ticket and continuation the gateway issues is (its base64url form starts <c>CfDJ8</c>,
     /// the magic header 0x09F0C9F0 of
     /// https://learn.microsoft.com/aspnet/core/security/data-protection/implementation/authenticated-encryption-details),
     /// a query parameter that carries a code, state, continuation or token (its <c>&amp;</c> as System.Text.Json
-    /// escapes it, <c>\u0026</c>, too), or a <c>__Host-</c> cookie
-    /// with a value. Printed and written text alike passes through this (N-16's canaries).
+    /// escapes it, <c>\u0026</c>, too), a <c>__Host-</c> cookie
+    /// with a value, or an AWS access key id (<c>AKIA</c> or <c>ASIA</c>,
+    /// https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html#identifiers-prefixes, and at least 16
+    /// characters, https://docs.aws.amazon.com/IAM/latest/APIReference/API_AccessKey.html). Printed and written text alike passes through this (N-16's canaries).
     /// </summary>
     public static string? Unsafe(string text) =>
         TokenShape.Jwt().IsMatch(text) ? "a JWT-shaped value"
         : text.Contains("CfDJ8", StringComparison.Ordinal) ? "a data-protection payload (a cookie, ticket or continuation)"
         : SecretParameter().IsMatch(text) ? "a query parameter carrying a code, state, continuation or token"
         : HostCookie().IsMatch(text) ? "a __Host- cookie with its value"
+        : AccessKeyId().IsMatch(text) ? "an AWS access key id"
         : null;
+
+    [GeneratedRegex("(?:AKIA|ASIA)[A-Z0-9]{12,}", RegexOptions.None, RegexTimeout.Milliseconds)]
+    private static partial Regex AccessKeyId();
 
     [GeneratedRegex(@"(?:[?&#]|\\u0026)(code|state|session_state|continuation|c|token|access_token|refresh_token|id_token)=", RegexOptions.IgnoreCase, RegexTimeout.Milliseconds)]
     private static partial Regex SecretParameter();
@@ -191,9 +305,8 @@ public sealed partial class FragmentsEvidence(string directory, ICommandRunner r
     [GeneratedRegex(@"__Host-[A-Za-z0-9_.-]+=[^;\s""]", RegexOptions.None, RegexTimeout.Milliseconds)]
     private static partial Regex HostCookie();
 
-    private async Task RefuseUnlessIgnoredAsync(string row, CancellationToken ct)
+    private async Task RefuseUnlessIgnoredAsync(string path, CancellationToken ct)
     {
-        string path = PathOf(row);
         string from = Path.GetDirectoryName(path)!;
         while (!Directory.Exists(from) && Path.GetDirectoryName(from) is { } parent)
         {

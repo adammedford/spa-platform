@@ -61,6 +61,14 @@ public sealed class RegistryValidatorTests
         Assert.Contains(result.Errors, error => error.Rule == rule && error.Path == path);
     }
 
+    /// <summary>The highest <c>schemaVersion</c> the registry schema's enum names, from the text the validator's engine is built from.</summary>
+    private static long HighestSchemaVersion()
+    {
+        JsonNode? versions = JsonNode.Parse(RegistrySchemas.SchemaText(RegistrySchemas.Registry))!["properties"]!["schemaVersion"]!["enum"];
+        Assert.True(versions is JsonArray, $"contracts/{RegistrySchemas.Registry} names no enum at /properties/schemaVersion.");
+        return versions!.AsArray().Max(version => version!.GetValue<long>());
+    }
+
     // ---- The schema, through the validator. Contracts.Tests covers every schema rule against the
     // schema itself; these prove the validator runs that schema, and runs it before anything else.
 
@@ -89,17 +97,25 @@ public sealed class RegistryValidatorTests
     [Fact]
     public void The_schema_is_checked()
     {
-        // schemaVersion is enum [1, 2], and a document whose entries carry any fragments declares 2 (the
-        // schema's root if/then, #980). The example's app1 carries one fragment; the fragments-free
-        // documents remove it, so the 3 case fails the enum alone and not the if/then as well.
-        // Red if schemaVersion goes back to const: 1 (the first case), or the root if/then is removed (the
-        // third case).
+        // schemaVersion is an enum, and the schema's root if/then (#980) refuses 1 on a document whose entries
+        // carry any fragments. The example's app1 carries one fragment; the fragments-free documents remove
+        // it, so the out-of-enum case fails the enum alone and not the if/then as well. That case tries one
+        // above the highest version the enum names, read from the schema the validator loads, so it stays
+        // outside the enum as versions are added (#1905). It looks for one error at /schemaVersion, not one in
+        // all: the validator also reports why the root "if" did not match, at /apps.
+        // Red if schemaVersion goes back to const: 1 (the first case), the enum is replaced by an open
+        // integer (the second case, which then has no highest version to read), or the root if/then is
+        // removed (the third case).
         Accepts(Examples.Registry(d => Examples.Entry(d, 0).Remove("fragments")), "schemaVersion 2 with no fragments");
-        RejectsFor(RegistryRules.Schema, "/schemaVersion", Examples.Registry(d =>
+        long unnamed = HighestSchemaVersion() + 1;
+        RegistryValidation refused = Rejects(Examples.Registry(d =>
         {
             Examples.Entry(d, 0).Remove("fragments");
-            d["schemaVersion"] = 3;
-        }), "schemaVersion 3");
+            d["schemaVersion"] = unnamed;
+        }), $"schemaVersion {unnamed}, one above the highest the enum names");
+        RegistryIssue refusal = Assert.Single(refused.Errors, error => error.Path == "/schemaVersion");
+        Assert.Equal(RegistryRules.Schema, refusal.Rule);
+        Assert.Contains("(enum at /properties/schemaVersion)", refusal.Message, StringComparison.Ordinal);
         RejectsFor(RegistryRules.Schema, "/schemaVersion", Examples.Registry(d => d["schemaVersion"] = 1),
             "a document whose entry carries fragments at schemaVersion 1");
         RejectsFor(RegistryRules.Schema, "/apps/0/hosts", Examples.RegistryEntry(e => e["hosts"] = "typo"), "an unknown property");
@@ -304,6 +320,29 @@ public sealed class RegistryValidatorTests
         RejectsFor(RegistryRules.PortOutOfRange, "/apps/0/apis/0/upstream",
             Examples.RegistryEntry(e => e["apis"]![0]!["upstream"] = "http://127.0.0.1:99999999999"), "an upstream port too long to parse");
     }
+
+    /// <summary>
+    /// The proxy library refuses the whole configuration for one such host, so the entry is refused here
+    /// first (#1980). It looks for the characters anywhere in the host, not only where a label starts.
+    /// </summary>
+    [Theory]
+    [InlineData("xn--bcher-kva.spa-poc.test:8443")]
+    [InlineData("app2.xn--bcher-kva.spa-poc.test:8443")]
+    [InlineData("axn--b.spa-poc.test:8443")]
+    public void A_host_the_proxy_library_refuses_as_punycode_is_rejected_naming_the_entry(string host)
+    {
+        RegistryValidation result = Rejects(Examples.RegistryWithSecondEntry(e => e["host"] = host), $"a second entry at {host}");
+
+        RegistryIssue error = Assert.Single(result.Errors);
+        Assert.Equal((RegistryRules.PunycodeHost, "/apps/1/host"), (error.Rule, error.Path));
+        Assert.Contains($"'{host}'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("xn-app.spa-poc.test:8443")]
+    [InlineData("app--xn.spa-poc.test:8443")]
+    public void A_host_that_only_resembles_punycode_is_accepted(string host) =>
+        Accepts(Examples.RegistryEntry(e => e["host"] = host), $"a host at {host}");
 
     // ---- Integers the schema accepts and the model must hold. Before the review these threw out of
     // Validate instead of returning a result.

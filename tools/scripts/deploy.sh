@@ -23,6 +23,12 @@
 #      build cannot read that document (ADR-0019 decision 1; #1767). Rolling back across a
 #      schemaVersion boundary first rolls the registry document back to a schemaVersion both builds
 #      accept.
+#      Then, before anything is pushed, it gives the gateway image in service the reserved tag of
+#      step 6 when it has none (#1994): the repository keeps the five most recently pushed tagged
+#      images, each attempt pushes one, and five failed attempts would expire an image without that
+#      tag. In service is a deployment whose rollout completed. It stops here when it cannot give
+#      the tag, and goes on when the repository no longer holds that image, since this deployment is
+#      then the way out.
 #   2. It builds the gateway's image for ARM64 and pushes it under a tag of this run's own, since the
 #      repositories' tags are immutable, then takes its digest from ECR. It builds nothing else: an
 #      image a cell runs beside the gateway is that cell's to build, and this apply leaves it at what
@@ -79,6 +85,15 @@
 #      https://<that app host>:<that port>; it closes it when the wait ends, pass, fail or
 #      Ctrl-C (#1008). An operator's tunnel on 8443 is left alone, and none need be running. --url
 #      names an origin to wait through instead, and then no tunnel is opened.
+#   6. It gives the image that passed all of step 5 a second tag, served-<the digest's hex>. The
+#      repository's lifecycle policy keeps the five most recently pushed images under that prefix by
+#      a rule of their own, ahead of the one that counts every tag (infra/modules/cell/storage.tf),
+#      so attempts that push an image and fail cannot expire them (#1994). An image that fails a
+#      check gets no tag here. One whose rollout completed before a later check failed is in service
+#      all the same, and the next run tags it as step 1 says. A cell has that rule from the first
+#      apply of its platform root at a module that holds it, this script's step 3 included. When the
+#      tag cannot be given it fails, though the gateway runs and passed: the next run gives it before
+#      its push.
 #
 # Without --url it needs the bastion, which the platform root declares only with bastion = true in
 # its terraform.tfvars, and it never turns that on or off. It refuses, exit 2, before anything is
@@ -113,9 +128,9 @@
 #     document was last written is not on it. Rewrite it after any apply of the root that holds the
 #     clients.
 #
-# Exit status: 0 when the applied gateway runs steady and healthy; 1 when a step failed; 2 when it
-# did not start (a usage error, an entry value unset, a missing tool, no Region, no credentials, no
-# outputs document).
+# Exit status: 0 when the applied gateway runs steady and healthy and has its reserved tag; 1 when a
+# step failed; 2 when it did not start (a usage error, an entry value unset, a missing tool, no
+# Region, no credentials, no outputs document).
 #
 # Written for the bash 3.2 that ships with macOS.
 # Owner: workstream 1, AWS and IaC.
@@ -248,6 +263,9 @@ if [ -z "$ORIGIN" ]; then
     fail "the live registry at ${REGISTRY_KEY}: its first app names no host for the wait to read through. Pass --url with an origin this workstation already reaches."
 fi
 
+# Before the push, and before the build that ends in it (#1994).
+tag_images_in_service "$ECR_GATEWAY"
+
 # --- 2. build and push -----------------------------------------------------------------------------
 #
 # cell-common.sh's build_and_push, under one tag of this run's own (push_tag). The Dockerfile says to
@@ -258,9 +276,11 @@ ecr_login "$ECR_GATEWAY"
 GATEWAY_IMAGE="$(build_and_push src/Gateway/Dockerfile "$ECR_GATEWAY" "$TAG")" || exit 1
 note "pushed the gateway as ${GATEWAY_IMAGE##*@}"
 
-# --- 3, 4 and 5 ------------------------------------------------------------------------------------
+# --- 3, 4, 5 and 6 ---------------------------------------------------------------------------------
 
 apply_images "$GATEWAY_IMAGE"
 wait_and_assert "$GATEWAY_IMAGE"
 wait_for_revision "$REVISION" "$ORIGIN" "$WAIT_HOST"
+tag_served "$GATEWAY_IMAGE" ||
+  fail "the gateway ${GATEWAY_IMAGE##*@} runs steady in ${CLUSTER} and passed every check, but it could not be tagged to keep it: ${OUTCOME}. The next deploy.sh tags it before its push."
 note "pass: the gateway ${GATEWAY_IMAGE##*@} runs steady in ${CLUSTER}, and every running task reports revision ${REVISION} or later on ${READY_PATH}"

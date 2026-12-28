@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Exercise the shared path classifier through its pipefail caller (PR #50)."""
+"""Exercise the shared path classifier through its pipefail caller (PR #50), and what ci.yml decides
+with it: which jobs a change runs, and which runs a newer one cancels (#1991)."""
 
 import os
 import pathlib
@@ -71,6 +72,14 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(1, self.classify("terraform", ["tools/package_advisories_switch_tests.py"]))
         self.assertEqual(1, self.classify("build", ["tools/package_advisories_switch_tests.py.orig"]))
         self.assertEqual(1, self.classify("build", ["docs/tools/package_advisories_switch_tests.py"]))
+
+    def test_the_build_version_stamp_companion_triggers_the_build(self):
+        # The companion runs dotnet build, which only the build job can do, so a change to it alone
+        # must still run that job (#1769); a near name must not.
+        self.assertEqual(0, self.classify("build", ["tools/build_version_stamp_tests.py"]))
+        self.assertEqual(1, self.classify("terraform", ["tools/build_version_stamp_tests.py"]))
+        self.assertEqual(1, self.classify("build", ["tools/build_version_stamp_tests.py.orig"]))
+        self.assertEqual(1, self.classify("build", ["docs/tools/build_version_stamp_tests.py"]))
 
     def test_what_the_gateway_image_is_built_from_triggers_the_build(self):
         # The build half builds the gateway's image too, and .dockerignore decides its context (#210).
@@ -301,6 +310,100 @@ class WorkflowCompanionDecisionTests(unittest.TestCase):
         for path in (".github/workflows/ci.yml", ".github/touches.sh"):
             with self.subTest(path=path):
                 self.assertEqual("true", self.workflows([path]))
+
+
+class ConcurrencyTests(unittest.TestCase):
+    """#1991: each push to main runs to its end, because the decision step above compares only the
+    push's own files, so the next run can skip what a cancelled one never built. A newer push to a
+    pull request still cancels that pull request's earlier run.
+
+    The settings are read from the workflow and evaluated for two runs, under GitHub's rule: a group
+    holds one run in progress and, by default, one pending, and a newer run replaces the pending one
+    even where cancel-in-progress is false. So only runs in different groups leave each other alone.
+    https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency"""
+
+    def settings(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        # One block, the workflow's: a job's own would be a second rule this test does not judge.
+        blocks = re.findall(r"^( *)concurrency:(.*)\n((?:\1 +.*\n)*)", workflow, re.M)
+        self.assertEqual(1, len(blocks), "ci.yml holds exactly one concurrency block")
+        indent, inline, body = blocks[0]
+        self.assertEqual(("", ""), (indent, inline), "the block is the workflow's, one key a line")
+        settings = dict(line.strip().split(": ", 1) for line in body.splitlines()
+                        if not line.strip().startswith("#"))
+        self.assertEqual({"group", "cancel-in-progress"}, set(settings))
+        return settings
+
+    def evaluate(self, expression, github):
+        """The part of GitHub's expression language the settings use; anything else fails."""
+        def operand(text):
+            text = text.strip()
+            if literal := re.fullmatch(r"'([^']*)'", text):
+                return literal.group(1)
+            name = re.fullmatch(r"github\.(\w+)", text)
+            self.assertIsNotNone(name, f"this test cannot evaluate {text!r}")
+            return github[name.group(1)]
+
+        def comparison(text):
+            left, *right = text.split("==")
+            self.assertLessEqual(len(right), 1, f"this test cannot evaluate {text!r}")
+            # GitHub ignores case when it compares strings.
+            return operand(left).lower() == operand(right[0]).lower() if right else operand(left)
+
+        # && binds tighter than ||, and each returns an operand, as Python's `and` and `or` do.
+        value = ""
+        for alternative in expression.split("||"):
+            value = True
+            for term in alternative.split("&&"):
+                value = value and comparison(term)
+            if value:
+                break
+        return value
+
+    def render(self, setting, github):
+        def text(match):
+            value = self.evaluate(match.group(1), github)
+            return str(value).lower() if isinstance(value, bool) else value
+        return re.sub(r"\$\{\{(.*?)\}\}", text, setting)
+
+    def fate(self, earlier, newer):
+        """What the newer run does to the earlier: cancels it, at most replaces it, or nothing."""
+        settings = self.settings()
+        # A group's name is case-insensitive.
+        groups = [self.render(settings["group"], run).lower() for run in (earlier, newer)]
+        if groups[0] != groups[1]:
+            return "leaves it alone"
+        cancel = self.render(settings["cancel-in-progress"], newer)
+        self.assertIn(cancel, ("true", "false"))
+        return "cancels it" if cancel == "true" else "replaces it while it is pending"
+
+    @staticmethod
+    def push(run_id):
+        # The same commit both times, so a group told apart by the commit alone is not enough.
+        return {"event_name": "push", "ref": "refs/heads/main", "ref_name": "main", "head_ref": "",
+                "sha": "a" * 40, "workflow": "CI", "run_id": run_id}
+
+    @staticmethod
+    def pull_request(number, run_id):
+        # The same branch name on every pull request, as two forks can have.
+        return {"event_name": "pull_request", "ref": f"refs/pull/{number}/merge",
+                "ref_name": f"{number}/merge", "head_ref": "fix", "sha": run_id * 40,
+                "workflow": "CI", "run_id": run_id}
+
+    def test_two_pushes_to_main_neither_cancel_nor_replace_each_other(self):
+        self.assertEqual("leaves it alone", self.fate(self.push("1"), self.push("2")))
+
+    def test_a_newer_run_of_one_pull_request_cancels_the_older(self):
+        self.assertEqual("cancels it",
+                         self.fate(self.pull_request(7, "1"), self.pull_request(7, "2")))
+
+    def test_two_pull_requests_leave_each_other_alone(self):
+        self.assertEqual("leaves it alone",
+                         self.fate(self.pull_request(7, "1"), self.pull_request(8, "2")))
+
+    def test_a_push_to_main_and_a_pull_request_leave_each_other_alone(self):
+        self.assertEqual("leaves it alone", self.fate(self.push("1"), self.pull_request(7, "2")))
+        self.assertEqual("leaves it alone", self.fate(self.pull_request(7, "1"), self.push("2")))
 
 
 if __name__ == "__main__":

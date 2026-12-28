@@ -26,6 +26,9 @@ public static class PlatformHostingExtensions
     /// <c>AddPlatformRegistry</c> registers before this runs (contracts/pipeline.md, Service
     /// registration).
     ///
+    /// Registers the <see cref="GatewayBuild"/> <c>/readyz</c> reports on the same terms, and the hook
+    /// that writes the instance start line (contracts/telemetry.md; #1774).
+    ///
     /// Also registers the cell's key ring when a <c>DataProtection</c> section is present, and refuses a
     /// configuration the ring cannot honour (plan row P2-2; ADR-0025; see <see cref="KeyRing"/>).
     ///
@@ -46,7 +49,12 @@ public static class PlatformHostingExtensions
         // P2-5 (decision 2) rules out a configuration key for the instance.
         builder.Services.TryAddSingleton(services => GatewayInstance.Start(
             Environment.GetEnvironmentVariable(GatewayInstance.MetadataVariable),
-            services.GetRequiredService<ILoggerFactory>().CreateLogger("Platform.Hosting.Instance")));
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(InstanceStartLine.Category)));
+
+        // The build /readyz and the instance start line name (ADR-0047 decision 2). TryAdd, so a test host
+        // that registers its own plays another build.
+        builder.Services.TryAddSingleton(GatewayBuild.Current);
+        builder.Services.AddHostedService<InstanceStartLine>();
         return builder;
     }
 
@@ -65,7 +73,8 @@ public static class PlatformHostingExtensions
         // Resolved here too, so the instance's one metadata read starts with the pipeline, not on the
         // first probe (change request P2-5, decision 2: read once at start-up).
         GatewayInstance instance = app.ApplicationServices.GetRequiredService<GatewayInstance>();
-        return app.Use((context, next) => Health.TryAnswerAsync(context, registry, instance) ?? next(context));
+        GatewayBuild build = app.ApplicationServices.GetRequiredService<GatewayBuild>();
+        return app.Use((context, next) => Health.TryAnswerAsync(context, registry, instance, build) ?? next(context));
     }
 
     /// <summary>

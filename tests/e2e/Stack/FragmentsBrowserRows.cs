@@ -103,10 +103,14 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
     /// <summary>
     /// O8 (F-40) in the first engine that launched: an interactive sign-in, then the fragment's
     /// <c>/bff/login?fragment=</c> inside the managed-login hour, with no form filled, and again once the
-    /// hour and two minutes have passed since the sign-in.
+    /// hour and two minutes have passed since the sign-in. The shell's live fragments (<paramref name="live"/>)
+    /// are read again after that wait, since another row may write the entry inside the hour: a fragment that is
+    /// gone gets no second fallback, and the record names it (#1936).
     /// </summary>
-    public async Task<(FallbackRecord Record, IReadOnlyList<string> Agents)> FallbackAsync(LiveFragment fragment, CancellationToken ct)
+    public async Task<(FallbackRecord Record, IReadOnlyList<string> Agents)> FallbackAsync(
+        LiveFragment fragment, Func<CancellationToken, Task<IReadOnlyList<LiveFragment>>> live, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(live);
         (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(["chromium"], ct);
         if (launched.Count == 0)
         {
@@ -123,6 +127,11 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
         DateTimeOffset signedIn = Clock.GetUtcNow();
         FallbackHalf inside = await HalfAsync(page, fragment, ct);
         await Delay(signedIn + FragmentsBounds.ManagedLoginHour + TimeSpan.FromMinutes(2) - Clock.GetUtcNow(), ct);
+        if ((await live(ct)).All(each => each.FragmentId != fragment.FragmentId))
+        {
+            return (new FallbackRecord(signedIn, inside, null) { LeftLiveEntry = fragment.FragmentId }, [AgentOf(launched[0])]);
+        }
+
         FallbackHalf after = await HalfAsync(page, fragment, ct);
         return (new FallbackRecord(signedIn, inside, after), [AgentOf(launched[0])]);
     }
@@ -334,11 +343,19 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
     /// with the managed-login session live and the gateway's cookies dropped, an uninterrupted one, whose
     /// chain hops are recorded and whose end must be <c>returnUrl</c>. Each engine's boundary probe follows
     /// a loopback redirect chain across <see cref="ProbeRange"/>. The shell's entry is written back at the N it
-    /// had, whatever happened.
+    /// had, whatever happened. O1 needs all three engines, so one that did not launch refuses the row before the
+    /// first write, outside the restore, which would write the entry too (#1935).
     /// </summary>
     public async Task<RedirectRecord> RedirectsAsync(O1Lever lever, CancellationToken ct)
     {
-        (IReadOnlyList<IEngine> launched, _) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        (IReadOnlyList<IEngine> launched, IReadOnlyList<string> refused) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        string[] missing = [.. FragmentsObserver.Engines.Where(name => launched.All(engine => engine.Name != name))];
+        if (missing.Length > 0)
+        {
+            IEnumerable<string> reasons = missing.Select(name => refused.FirstOrDefault(reason => reason.StartsWith(name + ":", StringComparison.Ordinal)) ?? $"{name}: did not launch, with no reason given");
+            throw new RowRefusedException($"O1 runs in each of {string.Join(", ", FragmentsObserver.Engines)}, and wrote nothing because not every one launched: {string.Join("; ", reasons)}");
+        }
+
         Dictionary<string, List<RedirectRun>> runs = launched.ToDictionary(engine => engine.Name, _ => new List<RedirectRun>(), StringComparer.Ordinal);
         return await Restoring.RunAsync(async () =>
         {
@@ -450,7 +467,7 @@ public sealed class O1Lever(SpactlRun spactl, IObjectStore store, JsonObject def
             if (exit != 0)
             {
                 throw new InvalidOperationException(
-                    $"spactl app add of the shell at N = {n.ToString(CultureInfo.InvariantCulture)} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}; O1 needs Policy:FragmentsPerShell raised to 6 for its run (#1011 row 1).");
+                    $"spactl app add of the shell at N = {n.ToString(CultureInfo.InvariantCulture)} exited {exit?.ToString(CultureInfo.InvariantCulture) ?? "by an exception"}; {SpactlErrors.Where}. One thing to check is Policy:FragmentsPerShell.");
             }
         }
         finally

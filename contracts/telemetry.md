@@ -2,13 +2,16 @@
 
 - **Freezes at:** G1a
 - **Read by:** the gateway, and whoever reads its log stream, traces and metrics
-- **Source:** ADR-0007 → Logging rules this forces
+- **Source:** ADR-0007 → Logging rules this forces; ADR-0047, the build version
 
 One JSON log line per request; one audit event, an event line of one fixed shape (below), for each
 login, refresh, logout, back-channel logout and registry swap, and for the sessions a swap purges;
 and a logout's revocation line for each token set it finds (below). Traces carry W3C context to
-upstreams, and metrics are tagged by app, and `gateway.requests` and `security.rejections` by fragment as
-well, for a request that resolved one.
+upstreams and on the calls the gateway makes itself, such as those to the identity provider. A
+client's `baggage` and `Correlation-Context` headers are not copied onto the gateway's own calls; on
+an API call they reach the app's own upstream as they were sent. Every response the gateway writes
+carries its request's trace id (`contracts/http-contract.md` → "Response headers"), and each metric
+carries the tags its row under "Metrics" (below) names.
 
 | Kind | Names |
 | --- | --- |
@@ -17,7 +20,10 @@ well, for a request that resolved one.
 | Audit event fields | `ts`, `level`, `msg`, `trace_id`, `span_id`, `cell`, `event`, `outcome`, `reason`, `app_id`, `registry_rev`, `session_ref`, `sub`, `instance`, `seq` |
 | Logout revocation line | One per token set a logout finds in the record, the shell's and each fragment's, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of: `revoked`; `http_{status}`, the provider's refusal; `unreachable`; `deadline_exceeded`, `ProviderDeadline` ran out; `no_refresh_token`; `no_revocation_endpoint`; `no_scheme`, the set's fragment has no live scheme; `client_changed`, the set was recorded to a client the entry no longer names; `gate_timeout`, the set's session gate was not entered within `LogoutGateBudget`. Every outcome but `revoked` is a set left to expire at the provider. |
 | Orphaned successor line | One per refresh whose write finds the session gone, written by the task that made the refresh, carrying `app_id`, `session_ref`, `fragment_id` (on a fragment's set only) and `outcome`, one of the logout revocation line's: `revoked`, `http_{status}`, `unreachable`, `deadline_exceeded`, `no_revocation_endpoint`, `no_scheme` or `client_changed`. Every outcome but `revoked` is a successor left to expire at the provider. |
-| Metrics | `gateway.requests`, `auth.logins`, `auth.refreshes`, `auth.sessions.active`, `security.rejections`, `registry.revision`, `registry.age_seconds`, `registry.rejected`, `proxy.upstream.duration`, `storage.read_refusals` |
+| Orphaned fragment grant line | One per fragment callback, a chain hop or a fragment login, whose merge finds the session gone when the token response carried a refresh token issued to the session's `sub`, as the hop's continuation records it, written by the task handling the callback, carrying `app_id`, `session_ref`, `fragment_id` and `outcome`, one of the logout revocation line's: `revoked`, `http_{status}`, `unreachable`, `deadline_exceeded` or `no_revocation_endpoint`. Every outcome but `revoked` is a grant left to expire at the provider. |
+| Instance start line | One when an instance starts, at `information`, carrying `instance`, the id `/readyz` reports, and `version`, the instance's build version ("The build version", below). Written whichever way the instance's id was found: from the container platform, generated, or after a failed lookup. |
+| Registry start line | One when an instance starts, at `information`, carrying `version` and `schema_versions`, the registry `schemaVersion` values that instance applies, as a JSON array of integers in ascending order. |
+| Metrics | `gateway.requests`, `auth.logins`, `auth.refreshes`, `security.rejections`, `registry.revision`, `registry.age_seconds`, `registry.rejected`, `proxy.upstream.duration`, `storage.read_refusals`; each one's meter, kind, unit, tags and when it is recorded are under Metrics, below |
 | Never logged | `Authorization`, `Cookie`, `Set-Cookie`, query strings, tokens, authorization codes, state, client secrets, session keys |
 
 `rule` carries the rule ids in `contracts/request-gate.md`, and `security.rejections` is counted by
@@ -45,7 +51,8 @@ feature after the rest of the pipeline has returned and, as with `read_refused`,
 `fragment_id` only on the line of a request that resolved a fragment and leaves it off every other
 line. A shell's request, a request on a host with no fragments and a request whose `fragmentId`
 names no fragment of the app carry none, so no value an unchecked path segment supplied reaches a
-line or a tag. `gateway.requests` and `security.rejections` carry it as a tag on the same terms.
+line or a tag. A metric whose row under "Metrics" names `fragment_id` carries it as a tag on the
+same terms.
 
 ## How `rule` and `session_ref` reach the request line
 
@@ -82,9 +89,10 @@ starts the activity before any stage runs, so the order of these two stages does
 ## The instruments
 
 Every platform `Meter` and `ActivitySource` is named `Platform.<Project>` — `Platform.Registry` for
-`registry.*`, `Platform.Identity` for `auth.sessions.active` — and a `Meter` is created through `IMeterFactory`
-rather than with `new Meter(...)`. `Platform.Telemetry` subscribes metrics to `Platform.*` and
-nothing else, and traces to `Platform.*` plus the proxy's own `Yarp.ReverseProxy`, so an instrument
+`registry.*`, `Platform.Proxy` for `proxy.upstream.duration` — and a `Meter` is created through
+`IMeterFactory` rather than with `new Meter(...)`. `Platform.Telemetry` subscribes metrics to
+`Platform.*` and to the framework's own ASP.NET Core and `HttpClient` instrumentation, and traces to
+the same plus the proxy's own `Yarp.ReverseProxy`, and to nothing else, so a platform instrument
 named outside that shape is one nobody sees.
 
 `security.rejections` is the first of three exceptions to "the instrument belongs to the project that
@@ -104,6 +112,31 @@ agree in production. The evidence is tiered to what Phase 1 exports: hermeticall
 line's field agree over an in-memory metric exporter with Information logging on; deployed,
 `read_refused` appears on the log stream, since Phase 1 exports no metrics.
 
+## Metrics
+
+Every instrument on a `Platform.*` meter is a row of this table, and no `Platform.*` meter carries
+one that is not. A metric carries the tags its row names and no other; a tag the row gives "for a
+request that resolved a fragment" is left off every other measurement, as `fragment_id` is left off
+a line. The framework's ASP.NET Core and `HttpClient` metrics, which `Platform.Telemetry` also
+subscribes ("The instruments"), are named and tagged by their libraries, and this table does not
+describe them.
+
+| Name | Meter | Kind | Unit | Tags | Recorded when |
+| --- | --- | --- | --- | --- | --- |
+| `gateway.requests` | `Platform.Telemetry` | `Counter<long>` | `{request}` | `app_id`, `route`, `status`; `fragment_id` for a request that resolved a fragment | Once per request `UsePlatformTelemetry` handles, whether or not its request line is written. `app_id` is null for a request answered before its app was resolved. |
+| `security.rejections` | `Platform.Telemetry` | `Counter<long>` | `{request}` | `rule`, `app_id`; `fragment_id` for a request that resolved a fragment | Once per request `UsePlatformTelemetry` handles whose feature field logged as `rule` is set, whether or not its request line is written. `app_id` is null for a request rejected before its app was resolved. |
+| `storage.read_refusals` | `Platform.Telemetry` | `Counter<long>` | `{request}` | `app_id`, `key_class` (`asset` or `shell`) | Once per request `UsePlatformTelemetry` handles whose feature field logged as `read_refused` is set, whether or not its request line is written. |
+| `auth.logins` | `Platform.Telemetry` | `Counter<long>` | `{login}` | `app_id`, `outcome` | Once per `login` audit event. |
+| `auth.refreshes` | `Platform.Telemetry` | `Counter<long>` | `{refresh}` | `app_id`, `outcome` | Once per `refresh` audit event. |
+| `proxy.upstream.duration` | `Platform.Proxy` | `Histogram<double>` | `ms` | `app_id`, `api`, the API's name in the entry, `status`, the status the gateway answered; `fragment_id` for a request that resolved a fragment | Once per API request the gateway forwarded to its upstream, measured from forwarding to the final status, an upstream failure's `502` or `504` included. A request answered before it was forwarded, such as a `401` for want of a token, a `404` for an API the entry does not list or a `503`, records none. |
+| `registry.revision` | `Platform.Registry` | `ObservableGauge<long>` | `{revision}` | none | Observed on collection: the live registry revision, `0` before a snapshot is live. |
+| `registry.age_seconds` | `Platform.Registry` | `ObservableGauge<double>` | `s` | none | Observed on collection: the seconds since the instance last confirmed that the document in the store is the one it serves in full. Nothing is observed before the first full adoption. A refused document leaves it climbing, however often the store answers that the document has not changed since. |
+| `registry.rejected` | `Platform.Registry` | `Counter<long>` | `{candidate}` | `reason`: `invalid` or `secrets_unreadable`, as the `registry_swap` audit event's `rejected` names them | Once per poll or start-up read that refuses a document. A document refused as `invalid` is not read again until it changes, so it counts once; one refused as `secrets_unreadable` is read again at every poll and counts each time, though its audit event is written once. A cold start that puts a document live without the apps whose secrets cannot be read refuses nothing and counts none, as its audit event is `applied`. A read that fails, of the store or of a secret, counts none. |
+
+No metric carries `app_id` but those whose row names it: a registry metric describes the instance
+that observed it, not an app. The resource it is exported with carries `cell` where one is
+configured; this contract does not yet tie the resource to the `instance` that `/readyz` reports.
+
 ## Audit events
 
 An audit event records that the gateway changed, or refused to change, security-relevant state: a
@@ -121,7 +154,7 @@ not one: a rejection stays on its request line under its rule id.
 | `backchannel_logout` | `sessions_removed`; `none_found`; `token_invalid` | none | the subject, except on `token_invalid` |
 | `registry_swap` | `applied` | none | none |
 | `registry_swap` | `rejected` | `invalid`, the document failed validation; `secrets_unreadable`, a client secret it names could not be read | none |
-| `sessions_purged` | `purged`; `failed`, the session store did not remove them | `removed`, the swap removed the app; `client_replaced`, the swap named a new client for it | none |
+| `sessions_purged` | `purged`; `failed`, the session store did not remove them | `removed`, the swap removed the app; `client_replaced`, the swap named a new client for it, whether or not it named a new issuer too; `issuer_replaced`, the swap named a new issuer for it under the same client id | none |
 
 Every audit event carries every field from `event` to `seq`, null where the table gives none, as
 the request line carries `rule` and `session_ref`. `ts`, `level`, `msg`, `trace_id`, `span_id` and
@@ -197,6 +230,29 @@ this contract's, not one project's preference:
   the request line and counters remain available (N-16).
 - Test N-16 runs the full suite with canary values for tokens, secrets, cookies, codes and state,
   then searches every log line. No canary may appear.
+
+## The build version
+
+The build version is the string the gateway's build stamped into it. It is fixed when the image is
+built and never read from the environment the image runs in. It is `<version>+<commit>` when the
+build was given a release version and a commit, where `<commit>` is the commit's first twelve
+hexadecimal characters in lowercase; `<version>` when it was given a release version and no
+commit; `0.0.0-dev+<commit>` when it was given a commit and no release version; and `unset` when
+it was given neither. A commit is suffixed `.dirty` when the build's tracked files differed from
+it. `spactl` carries the build version of the build it came from, and `spactl --version` prints
+it.
+
+The gateway reports its build version in four places and no other: the `version` member of
+`/readyz`'s `200` body (`contracts/runtime-contract.md` → "The health paths"), the instance start
+line, the registry start line, and `service.version` on the OpenTelemetry resource its traces and
+metrics carry. The request line does not carry it: a line is the "Log fields" row and nothing
+else, and the instance start line binds an instance's `instance` to its `version` once, when it
+starts.
+
+`schema_versions` on the registry start line names the `schemaVersion` values the instance
+applies; it refuses a document at any other. During a rolling deployment, an operator reads it to
+see which instances will refuse a document at a newer `schemaVersion` before that document is
+written.
 
 ## What Phase 1 exports
 

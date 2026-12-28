@@ -93,6 +93,12 @@ public sealed record Step(string Name, string TraceId, DateTimeOffset At, int? S
     /// <summary>The type of the exception that stopped the request before any answer: missing coverage, never continuity (#348 Q20).</summary>
     public string? ConnectionError { get; init; }
 
+    /// <summary>
+    /// The code a refused call's body named (#1938, <see cref="TracedClient.SendAsync"/>): 1 to 64 characters from
+    /// <c>a</c> to <c>z</c> and <c>_</c>, and null for an answer under 400 or one that named none.
+    /// </summary>
+    public string? Refusal { get; init; }
+
     /// <summary>A readiness probe: never located, so it never stands for a business request (#348 Q19).</summary>
     public bool Readiness { get; init; }
 
@@ -175,7 +181,8 @@ public sealed record GatewayEvent(string Stream, string TaskId, DateTimeOffset T
         Field("ts") is { } ts && DateTimeOffset.TryParse(ts, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset at) ? at : null;
 }
 
-/// <summary>Where a step was found: on one task, nowhere, on several streams, or not looked for.</summary>
+/// <summary>Where a step was found: on one task, nowhere, on several streams, or not looked for. A file holds it by name (#1938).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlacementKind>))]
 public enum PlacementKind
 {
     OnTask,
@@ -270,7 +277,8 @@ public sealed class GatewayCapture(IReadOnlyList<GatewayEvent> events)
     public IReadOnlyList<GatewayEvent> Refreshed(string sessionRef) =>
         [.. Events.Where(line => line.IsRefreshed && line.Field("session_ref") == sessionRef)];
 
-    private IEnumerable<GatewayEvent> RequestLines(Step step) =>
+    /// <summary>The step's request lines on every task: those with its trace id and, when it names one, its route.</summary>
+    public IEnumerable<GatewayEvent> RequestLines(Step step) =>
         Events.Where(line => line.IsRequest && line.Field("trace_id") == step.TraceId && (step.Route is null || line.Field("route") == step.Route));
 }
 

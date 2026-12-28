@@ -1,6 +1,9 @@
 # ADR-0019: A gateway build accepts the registry `schemaVersion` it was built with, and refuses a value it cannot apply
 
-- **Status:** Accepted. **Amended 2026-12-17 by
+- **Status:** Accepted. The remaining build-version and rolling-deployment half of MR-1 noted in
+  Consequences is completed by
+  [ADR-0047](0047-stamp-a-deterministic-build-version-into-the-unit-of-adoption-and-guard-registry-schemaversion-across-rolling-deployments.md).
+  **Amended 2026-12-17 by
   [ADR-0047](0047-apps-are-assigned-to-cells-by-risk-class-placed-by-data-classification.md):**
   decision 1's sentence on rolling deployments is not sufficient alone where a document carries a
   property an older build refuses, so the build is deployed before any document states a data

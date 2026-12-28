@@ -3,8 +3,10 @@ using Duende.AccessTokenManagement.OpenIdConnect;
 using Duende.IdentityModel;
 using Duende.IdentityModel.Client;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Platform.Abstractions;
 
 namespace Platform.Identity;
@@ -52,19 +54,30 @@ namespace Platform.Identity;
 /// The provider's logout, by the shell's client with its ID token, follows in the endpoint. From entry to
 /// removal it takes at most <c>LogoutGateBudget + StoreDeadline + ProviderDeadline + StoreDeadline</c>,
 /// 40 s today.
+/// <para><b>An unreadable discovery document</b> (#1976). The revocations and the provider's logout both need
+/// the document, and an instance that holds none may not be able to read one. It is read once for both,
+/// inside the revocations' provider deadline, and the end answers whether it could be, so the endpoint waits
+/// for no second read outside the bound. The shell and its fragments share one issuer, hence one document.
+/// The session is removed either way.</para>
 /// </summary>
 internal sealed partial class SessionEnd(
     AppSessions sessions,
     IOpenIdConnectConfigurationService configurations,
     CredentialStyles styles,
+    IOptionsMonitor<OpenIdConnectOptions> schemes,
     AccessTokenSourceOptions options,
     TimeProvider clock,
     ILogger<SessionEnd> logger)
 {
     private const string GateTimeout = "gate_timeout";
 
-    public async Task EndAsync(HttpContext context, AppDefinition app, string key)
+    /// <summary>
+    /// Ends the session, and answers whether the provider's discovery document can be read, which the
+    /// provider's logout needs.
+    /// </summary>
+    public async Task<bool> EndAsync(HttpContext context, AppDefinition app, string key)
     {
+        bool? discovered = null;
         long entered = clock.GetTimestamp();
         List<AppSessions.Hold> holds = [];
         HashSet<string> skipped = new(StringComparer.Ordinal);
@@ -104,7 +117,7 @@ internal sealed partial class SessionEnd(
                 try
                 {
                     // 3 and 4. The revocations, then one line per set; the removal runs whatever they did.
-                    await RevokeEverySetAsync(app, key, record, skipped);
+                    discovered = await RevokeEverySetAsync(app, key, record, skipped);
                 }
                 finally
                 {
@@ -121,7 +134,23 @@ internal sealed partial class SessionEnd(
         }
 
         sessions.MarkEnded(context, key);
+
+        // A record already gone had no set to revoke, so nothing has read the document yet.
+        return discovered ?? await CanReadDiscoveryAsync(app);
     }
+
+    /// <summary>
+    /// Whether the provider's discovery document can be read within one provider deadline: for a logout that
+    /// has no session to end.
+    /// </summary>
+    public async Task<bool> CanReadDiscoveryAsync(AppDefinition app)
+    {
+        using CancellationTokenSource deadline = new(options.ProviderDeadline);
+        return await ReadDiscoveryAsync(app, deadline.Token);
+    }
+
+    private Task<bool> ReadDiscoveryAsync(AppDefinition app, CancellationToken deadline) =>
+        ProviderDiscovery.ReadAsync(schemes.Get(SchemeNames.Oidc(app.AppId)), deadline);
 
     /// <summary>What is left of the gate budget, measured from logout's entry on the monotonic clock.</summary>
     private TimeSpan Remaining(long entered) => options.LogoutGateBudget - clock.GetElapsedTime(entered);
@@ -146,16 +175,26 @@ internal sealed partial class SessionEnd(
     /// Every set's revocation, in parallel under one provider deadline, and then each set's line, the
     /// shell's first and the fragments' in ordinal order. A fragment the ticket records only a mark for
     /// holds no set and gets no line.
+    ///
+    /// The discovery document is read first, and the answer is whether it could be. When it could not, a set
+    /// that would have asked the provider is not sent, and its outcome is the one contracts/telemetry.md
+    /// already has for the way the read ended: <c>deadline_exceeded</c>, or <c>unreachable</c> for any other
+    /// (#1975's decision keeps to those). A set that would not have asked keeps its own outcome.
     /// </summary>
-    private async Task RevokeEverySetAsync(AppDefinition app, string key, SessionRecord record, IReadOnlySet<string> skipped)
+    private async Task<bool> RevokeEverySetAsync(AppDefinition app, string key, SessionRecord record, IReadOnlySet<string> skipped)
     {
         AuthenticationProperties properties = TicketSerializer.Default.Deserialize(record.Ticket.ToArray())?.Properties
             ?? throw new InvalidOperationException("A session record holds a serialized ticket.");
 
         using CancellationTokenSource deadline = new(options.ProviderDeadline);
+        bool discovered = await ReadDiscoveryAsync(app, deadline.Token);
+        string unread = deadline.IsCancellationRequested ? "deadline_exceeded" : "unreachable";
+        Task<string> Revoke(string scheme, string token) =>
+            discovered ? RevokeAsync(app, scheme, token, deadline.Token) : Task.FromResult(unread);
+
         Task<string> shell = skipped.Contains("") ? Task.FromResult(GateTimeout)
             : properties.GetTokenValue(TokenSet.RefreshTokenName) is { Length: > 0 } refreshToken
-                ? RevokeAsync(app, SchemeNames.Oidc(app.AppId), refreshToken, deadline.Token)
+                ? Revoke(SchemeNames.Oidc(app.AppId), refreshToken)
                 : Task.FromResult("no_refresh_token");
 
         List<(string FragmentId, Task<string> Outcome)> fragments = [];
@@ -172,7 +211,7 @@ internal sealed partial class SessionEnd(
                 : !string.Equals(fragment.OAuth.ClientId, clientId, StringComparison.Ordinal) ? Task.FromResult("client_changed")
                 : skipped.Contains(fragmentId) ? Task.FromResult(GateTimeout)
                 : FragmentSets.RecordedToken(properties, fragmentId, TokenSet.RefreshTokenName) is { } fragmentToken
-                    ? RevokeAsync(app, SchemeNames.Oidc(app.AppId, fragmentId), fragmentToken, deadline.Token)
+                    ? Revoke(SchemeNames.Oidc(app.AppId, fragmentId), fragmentToken)
                     : Task.FromResult("no_refresh_token")));
         }
 
@@ -181,6 +220,8 @@ internal sealed partial class SessionEnd(
         {
             FragmentRevocation(logger, app.AppId, fragmentId, SessionRef.Of(key), await outcome);
         }
+
+        return discovered;
     }
 
     /// <summary>

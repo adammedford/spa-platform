@@ -295,7 +295,9 @@ class Case:
             directory.mkdir()
         self.gitconfig.write_bytes(b"")
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             # A link to an exec of the resolved binary, written once for the run, rather than a
             # link to the binary, as land_tests.py does: a git built with RUNTIME_PREFIX finds its
