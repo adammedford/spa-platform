@@ -12,14 +12,58 @@ by a merge that cites the decision that moved it.
 **Cell** — the whole stack: ALB, service, bucket, registry, secrets prefix, session store and key
 ring. The deployment unit. Every module takes a cell name (`Platform:Cell`) from day one, and the
 name is part of every resource name. Every task of a cell shares one key ring, and no two cells
-share one. Phase 1 runs one cell. See ADR-0012 and ADR-0025.
+share one. A cell serves exactly one risk class. A cell owns its identity provider's clients and
+their credentials, its domain and certificate, its state and its image repositories; what two cells
+in one platform project still share is listed in ADR-0049. Phase 1 runs one cell. See ADR-0012 and
+ADR-0025.
 
 **Key ring** — the set of keys under which a cell's gateway protects what it hands to browsers and
 stores: session cookies, login state, antiforgery tokens and, from Phase 2, stored session tickets.
 Every task of a cell shares one ring and no two cells share one; a value protected under one ring is
-unreadable under another. In Phase 1 each task has a ring of its own, the "key durability" gap P2-2
-closes. See ADR-0025.
+unreadable under another, and under the same keys by a gateway of another cell name. In Phase 1
+each task has a ring of its own, the "key durability" gap P2-2 closes. See ADR-0025.
 _Avoid_: "keys" alone, which also means client secrets and KMS keys.
+
+**Risk class** — the category an app is placed in to decide which cell serves it. A cell serves
+exactly one risk class and an app is onboarded only into the cell of its own. The classes are this
+project's own scheme of two, in place of a corporate scheme it cannot know.
+_Avoid_: "tier", which is the hermetic tier; "tenant"; "security level"; "classification" for the
+class, which data classification alone decides.
+
+**Data classification** — how sensitive the data is that an app's sessions and tokens can reach.
+Stated for an app at onboarding; it decides the app's risk class.
+_Avoid_: "classification" alone where the risk class could be meant; the sensitivity of the app's
+static files, which is not what it measures.
+
+**Criticality** — how much harm follows when an app cannot be used. Stated for an app at onboarding
+and recorded; it is about the app's use, not its data, and it does not decide the app's risk class.
+_Avoid_: "priority", "severity", and "critical" for an app whose data is sensitive but whose outage
+is not.
+
+**Cell key** — a cell's own KMS key, under which its key ring's parameters are encrypted. The cell
+module declares it behind an input that is off by default, with AWS's default key policy, so the
+task role's own grant is the one statement that lets a caller use it. A cell's client secrets stay
+under `aws/ssm`. See ADR-0049.
+_Avoid_: "the KMS key", "the CMK".
+
+**Single-grant path** — a way from one cell to another's resource that only the calling role's own
+grant closes, because nothing on the resource's side refuses the caller. Plan policy holds each one,
+and each is recorded with its reason in ADR-0049.
+_Avoid_: "single layer", "weak path".
+
+**Operator** — the person, or the pipeline acting for one, who applies a cell's roots, pushes its
+images and runs its scripts and runbooks. An operator stands above the cells: one who can operate
+two cells can reach both, whatever separates the cells from each other.
+_Avoid_: "deployer" and "launcher" for the same thing, and "team member", which is the AWS
+experience's word for a login.
+
+**Compromise drill** — a deployed run that acts as a compromised gateway process in one cell against
+another: under the first cell's gateway role and from its network position, it tries what that
+gateway can do at home against the other cell's resources. It passes when every attempt is refused
+and the same attempt succeeds at home. It makes no claim about the operator or anything else two
+cells share.
+_Avoid_: "penetration test", which is P2-10's and has a wider subject; "isolation test" for the
+plan-policy check, which runs without credentials.
 
 **Instance** — one running copy of the gateway with its own live snapshot: in a cell, one ECS task
 of the service; in the hermetic tier, one harness host. `/readyz` names the instance that answered,
@@ -81,9 +125,9 @@ that meets the script's stated preconditions, that ends with exit 0 and the scri
 with nothing done by hand before or during it. _Avoid_: calling a run unattended because a
 read-back by hand showed the result right.
 
-**Platform tag** — `Platform = spa-platform`, matched exactly. Every taggable resource the three roots create carries it, and so does the imported certificate; teardown's proof looks for it. Bootstrap's resources carry `spa-platform-bootstrap` instead, so they never match it. _Avoid_: a key-only or prefix match, and "the tag" where `Cell` or `ManagedBy` could be meant.
+**Platform tag** — `Platform = spa-platform`, matched exactly, the same value in every cell. Every taggable resource a cell's roots create carries it, and so does the imported certificate; teardown's proof looks for it. Bootstrap's resources carry `spa-platform-bootstrap` instead, so they never match it. _Avoid_: a key-only or prefix match, and "the tag" where `Cell` or `ManagedBy` could be meant.
 
-**Teardown** — removing a cell from the platform project: its three roots, its imported certificate and what its deployments left behind, ending with proof that nothing carrying the platform tag remains. The bootstrap root's resources survive it and are removed by hand. _Avoid_: "emptying the account", "the account is empty".
+**Teardown** — removing a cell from the platform project: its three roots, its imported certificate and what its deployments left behind. It ends with proof that nothing carrying the platform tag remains in the platform project, so where more than one cell stands the proof follows the last one's removal. The bootstrap root's resources survive it and are removed by hand. _Avoid_: "emptying the account", "the account is empty", and "proved gone" for one cell while another stands.
 
 **App** — one SPA. An app exists only as a registry entry, a release prefix in S3 and an OAuth
 client. It has no runtime resource of its own. Not "tenant": tenancy here is the cell, and an app is
@@ -159,11 +203,12 @@ reported and the rest go live.
 
 **App definition** — a registry entry without `clientId`, `clientSecretRef` and `release`. Whatever
 registers the client reads it; `spactl app add` completes it from the infrastructure outputs. So each
-app is described once.
+app is described once. It states the app's data classification.
 
 **Platform configuration** — settings from the task environment (`Policy:*`, `Issuers:*`,
 `Registry:*`) that bound what any registry entry may say. A registry writer cannot widen them; an
-operator does, by widening the bounds.
+operator does, by widening the bounds. Where it lists the data classifications a cell accepts, an
+entry that states none of them is refused.
 
 **Release** — an S3 prefix, `apps/{appId}/releases/{release}/`, or a fragment's `apps/{appId}/fragments/{fragmentId}/releases/{release}/`, in which each key is written once. A
 release can gain a key, but outside teardown it never changes or loses one. The registry names the

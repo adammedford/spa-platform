@@ -906,6 +906,65 @@ class BothHalvesTests(CheckTestCase):
 LINT_SKIPPED = "check: the Dockerfiles' lint skipped: no Dockerfile, .hadolint.yaml or tools/dockerfile-lint.sh changed."
 
 
+def poc2_own_tf(*files: str) -> str:
+    """The failure that names each regular .tf file under infra/envs/poc2, typed here from #1784
+    rather than read from the script."""
+    return ("infra/envs/poc2 holds Terraform of its own, where only symbolic links to the first "
+            f"cell's .tf files belong: {', '.join(files)}.")
+
+
+class Poc2SymlinkTests(CheckTestCase):
+    """#1784's third box: the Terraform half fails on a regular .tf file under infra/envs/poc2 and
+    names it, passes on a tree of symbolic links, and passes with no infra/envs/poc2, so the second
+    cell's roots and bootstrap stay the first cell's code under a second set of inputs (#1250 Q9)."""
+
+    OWN = ("infra/envs/poc2/bootstrap/main.tf", "infra/envs/poc2/platform/main.tf")
+
+    def test_a_regular_tf_file_fails_the_hook_and_is_named(self):
+        case = Case(self, change=self.OWN)
+        result = case.run(hook=True)
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertLines([HOOK_BUILD_SKIPPED], result.stdout)
+        self.assertLines([f"pre-push: {poc2_own_tf(*self.OWN)}", HOOK_FIX], result.stderr)
+        # It needs no Terraform beyond the version the half asks first: nothing is validated.
+        self.assertEqual(PYTHON_CHECKS + [["terraform", "version"]], case.calls())
+
+    def test_a_regular_tf_file_fails_the_full_check(self):
+        case = Case(self, change=self.OWN[1])
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual(f"check: fail: {poc2_own_tf(self.OWN[1])}", result.last_line(result.stderr))
+
+    def test_a_tree_of_symbolic_links_passes(self):
+        # The second cell's own inputs are regular files; only its .tf files must be links.
+        case = Case(self)
+        for root, target in (("platform", "../../../roots/a/main.tf"),
+                             ("bootstrap", "../../../modules/m/main.tf")):
+            directory = case.work / "infra" / "envs" / "poc2" / root
+            directory.mkdir(parents=True)
+            (directory / "main.tf").symlink_to(target)
+        inputs = case.work / "infra" / "envs" / "poc2" / "platform" / "terraform.tfvars"
+        inputs.write_text('cell = "poc2"\n')
+        inputs.chmod(0o644)
+        case.git("add", "infra/envs/poc2", cwd=case.work)
+        case.git("commit", "-q", "-m", "Add poc2", cwd=case.work)
+        result = case.run(hook=True)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual(f"pre-push: {HOOK_RAN}, Terraform {FLOOR} pass.", result.last_line(result.stdout))
+        self.assertEqual("", result.stderr)
+        validated = [call[1] for call in case.calls() if call[-1] == "validate"]
+        self.assertEqual(["-chdir=infra/envs/poc2/bootstrap", "-chdir=infra/envs/poc2/platform",
+                          *(f"-chdir={root}" for root in ROOTS)], validated)
+
+    def test_no_poc2_passes(self):
+        # The first cell's directory holds regular .tf files and is not held to the rule.
+        case = Case(self, change="infra/envs/poc/platform/main.tf")
+        result = case.run(hook=True)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual(f"pre-push: {HOOK_RAN}, Terraform {FLOOR} pass.", result.last_line(result.stdout))
+        self.assertEqual("", result.stderr)
+
+
 class DockerfileLintTests(CheckTestCase):
     """#785's fourth box: under --full, a change to a Dockerfile, at the top level or at any depth,
     to .hadolint.yaml or to tools/dockerfile-lint.sh runs the script, after Terraform and before the

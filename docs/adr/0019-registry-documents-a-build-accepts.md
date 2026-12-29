@@ -3,6 +3,11 @@
 - **Status:** Accepted. The remaining build-version and rolling-deployment half of MR-1 noted in
   Consequences is completed by
   [ADR-0047](0047-stamp-a-deterministic-build-version-into-the-unit-of-adoption-and-guard-registry-schemaversion-across-rolling-deployments.md).
+  **Amended 2026-12-28 by
+  [ADR-0048](0048-apps-are-assigned-to-cells-by-risk-class-placed-by-data-classification.md):**
+  decision 1's sentence on rolling deployments is not sufficient alone where a document carries a
+  property an older build refuses, so the build is deployed before any document states a data
+  classification.
 - **Date:** 2026-10-16
 - **Deciders:** integrator (task I-7)
 - **Plan ref:** No decision row. Gap MR-1 in `docs/roadmap.md`; ADR-0015 decision 4, which deferred

@@ -54,6 +54,10 @@
 # the gateway in WebApplication.CreateBuilder (#58, #204). It needs Docker, so a full check without
 # it fails. It runs with the build half, and a change to .dockerignore is in that half.
 #
+# The Terraform half, in both modes, holds infra/envs/poc2, the second proof cell's directory, to
+# symbolic links: a regular .tf file there fails the check, which names it, so the second cell's
+# roots and bootstrap stay the first cell's code (#1784, #1250 Q9).
+#
 # Two things differ from the default mode, both because a verdict is read without the lines above
 # it:
 #   - It shows the build's and Terraform's own output, which the hook sends to /dev/null: a lane
@@ -810,6 +814,22 @@ if touches terraform; then
   floor="$(terraform_floor_read .terraform-version)" \
     || fail ".terraform-version does not name one exact version, such as 1.11.0, so nothing says which Terraform CI runs."
   terraform_choose "$floor"
+fi
+
+# The second proof cell's directory, infra/envs/poc2, holds the first cell's roots and bootstrap as
+# symbolic links to their .tf files, under a second set of inputs of its own, so the two cells are
+# one code (#1245 R1 Q1, #1250 Q9). A regular .tf file there is Terraform of the second cell's own:
+# the check names each one and fails. Its inputs, a regular .tfvars or entry file, are not held to
+# it, and with no infra/envs/poc2 there is nothing to check. `find` without -L reports a symbolic
+# link as type l, not f, and does not descend through a linked directory. It reads the tree, as the
+# validation below does, and needs no Terraform, so it runs whichever Terraform this machine has.
+if $terraform_half && [ -d infra/envs/poc2 ]; then
+  own_tf=""
+  for file in $(find infra/envs/poc2 -name '*.tf' -type f -not -path '*/.terraform/*' | sort); do
+    own_tf="${own_tf:+$own_tf, }$file"
+  done
+  [ -z "$own_tf" ] \
+    || fail "infra/envs/poc2 holds Terraform of its own, where only symbolic links to the first cell's .tf files belong: $own_tf."
 fi
 
 if ! $terraform_half; then
