@@ -24,10 +24,11 @@ public abstract record AccessTokenResult
     /// <summary>
     /// The provider could not be reached, or failed the refresh other than with <c>invalid_grant</c>; or
     /// no refresh was started because the host is stopping (change request P2-3's second amendment,
-    /// decision 3); or another writer replaced the session during the refresh and left it with no access
-    /// token. The session is kept. The proxy answers 503 <c>idp_unavailable</c>, which is not a rejection
-    /// and carries no rule id. ADR-0005 and evidence T-A9 and T-A15 named this outcome; change request 4.2
-    /// added it after the G1b freeze, as a new type that changes no existing signature.
+    /// decision 3); or another writer replaced the shell's token set during the refresh and left it with
+    /// no access token, or with one already due for refresh. The session is kept. The proxy answers 503
+    /// <c>idp_unavailable</c>, which is not a rejection and carries no rule id. ADR-0005 and evidence T-A9
+    /// and T-A15 named this outcome; change request 4.2 added it after the G1b freeze, as a new type that
+    /// changes no existing signature.
     /// </summary>
     public sealed record ProviderUnavailable : AccessTokenResult;
 
@@ -44,12 +45,13 @@ public abstract record AccessTokenResult
     /// <summary>
     /// The request carries <see cref="IFragmentFeature"/> and the session holds no usable token set
     /// for that fragment: none was acquired (the fragment was onboarded after this login, or its hop
-    /// never returned), its set ended on <c>invalid_grant</c>, or the set's recorded <c>clientId</c> is
-    /// no longer the fragment's. The session is kept, and the shell's set is never returned in its
-    /// place. The proxy answers 401 <c>fragment_login_required</c>, which is not a rejection and
-    /// carries no rule id, like the live-session 401. With no session at all the source returns
-    /// <see cref="Unauthenticated"/>. The fragments spec (#961) added it with G6's tag, as a new type
-    /// that changes no existing signature.
+    /// never returned), its set ended on <c>invalid_grant</c>, the set's recorded <c>clientId</c> is
+    /// no longer the fragment's, or another writer replaced the set during the refresh and left it with
+    /// no access token, or with one already due for refresh. The session is kept, and the shell's set is
+    /// never returned in its place. The proxy answers 401 <c>fragment_login_required</c>, which is not a
+    /// rejection and carries no rule id, like the live-session 401. With no session at all the source
+    /// returns <see cref="Unauthenticated"/>. The fragments spec (#961) added it with G6's tag, as a new
+    /// type that changes no existing signature.
     /// </summary>
     public sealed record FragmentLoginRequired : AccessTokenResult;
 }
