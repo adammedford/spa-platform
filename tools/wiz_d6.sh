@@ -132,11 +132,12 @@ done
 alive "$TEST_PID" || fail "the row 6 test (pid $TEST_PID) is no longer running; deploy.sh was not launched"
 record "the launch line came; deploy.sh launched at $(now)"
 
-# 2. deploy.sh: whole to the record and a copy of ours, redacted to the terminal.
+# 2. deploy.sh: whole to the record and a copy of ours, redacted to the terminal. The filters ignore
+# Ctrl-C, as the prelude's shown has them do, so deploy.sh and its Terraform can finish stopping (#1993).
 WORK="$(mktemp -d)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 echo "\$ tools/scripts/deploy.sh $*" >> "$RECORD"
-"$DEPLOY" "$@" 2>&1 | tee -a "$RECORD" "$WORK/deploy.out" | python3 -I "$REDACT" --stream
+"$DEPLOY" "$@" 2>&1 | (trap '' INT; tee -a "$RECORD" "$WORK/deploy.out" | python3 -I "$REDACT" --stream)
 DEPLOYED=${PIPESTATUS[0]}
 echo "exit=$DEPLOYED" >> "$RECORD"
 
