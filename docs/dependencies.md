@@ -93,7 +93,7 @@ Each is read with `dotnet --list-runtimes`, the image's from inside it:
 
 | Where | Read on 22 October 2026 | Command |
 | --- | --- | --- |
-| The gateway image | `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0.16, read on 10 December 2026 (#1641); the final stage's `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra` is pinned to manifest list `sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e`, the tag's digest that day by `docker buildx imagetools inspect`. Its `libc6` 2.39-0ubuntu8.12 carries CVE-2026-136270, which `.github/image-scan-accepted.json` accepts on #1640 until 2027-01-09 | `docker build -f src/Gateway/Dockerfile -t gateway . && docker run --rm --entrypoint dotnet gateway --list-runtimes`. `tools/image-check.sh` prints the same reading of the image it builds |
+| The gateway image | `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` 10.0.16, read on 30 December 2026 (#2072); the final stage's `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra` is pinned to manifest list `sha256:d423e62cc92855b5bfcd0ddde7d03d11731d5e689ec82f7e93a1756302a400a8`, the tag's digest that day by `docker buildx imagetools inspect`. Its `libc6` is 2.39-0ubuntu8.13, which fixes CVE-2026-136270 (#1640) | `docker build -f src/Gateway/Dockerfile -t gateway . && docker run --rm --entrypoint dotnet gateway --list-runtimes`. `tools/image-check.sh` prints the same reading of the image it builds |
 | CI's build job | SDK 10.0.402, runtime 10.0.13, as `actions/setup-dotnet` installs them from `global.json`; this reading is from setup-dotnet's install log (run 39713194106 on main), since the step that reads it lands with #273 | `dotnet --version && dotnet --list-runtimes`, the step after `setup-dotnet` in `.github/workflows/ci.yml` |
 | This workstation | SDK 10.0.401, runtime 10.0.12 | `dotnet --version && dotnet --list-runtimes` |
 
@@ -105,11 +105,9 @@ task and an x64 workstation (#781). The cost is a commit for every runtime patch
 digest with `docker buildx imagetools inspect mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra`
 and move the digest in the Dockerfile; the pins sweep lists both digests as its `base-images` family
 (`tools/pins_inventory.py`). `deploy.sh` still pushes, applies and asserts the built image's own digest.
-The mock API's Dockerfile is also pinned by digest (#782). The startup floor's Dockerfile still
-names floating tags, which the inventory reports as `unpinned-base-image` findings until its owner
-pins them; for that image, a build without `--pull` reuses the base Docker last pulled until
-`docker pull` refreshes it. `tools/image-check.sh`'s runtime line
-shows which runtime the gateway image got.
+The mock API's Dockerfile (#782) and the startup floor's (`tools/bench/floor/Dockerfile`) pin the
+same two digests, and `tools/bench/startup_tests.py` holds the floor's to the gateway's.
+`tools/image-check.sh`'s runtime line shows which runtime the gateway image got.
 
 **The workstation's test hosts still run 10.0.12.** Updating the SDK to 10.0.402 or later
 (`brew upgrade --cask dotnet-sdk`) brings runtime 10.0.13. `global.json` is not raised to force it:
