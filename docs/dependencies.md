@@ -3,6 +3,29 @@
 What a workstation, the AWS account and the build need, in the order the tasks need them.
 Checked on 11 October 2026. `tools/preflight.sh` reports which of these a machine is missing.
 
+## How a version moves
+
+[ADR-0050](adr/0050-watch-every-dependency-daily-and-move-it-to-a-deadline-set-by-what-a-stale-one-can-harm.md) is the policy, and this file is the register it is applied to. Decision 2 holds the dependency
+tiers and the deadline each sets, decision 3 the three dated exceptions (an acceptance, an extension
+and a version hold), and decision 5 what a move of an evidence-tied package must pass. `GLOSSARY.md`
+defines the terms. A move changes its row here in the same pull request.
+
+### Version holds
+
+Each was recorded on 30 December 2026 and is reviewed by the date given, at most 180 days later.
+
+| Version hold | Decision | Review by | Note |
+| --- | --- | --- | --- |
+| JsonSchema.Net 8.0.5 | D-1, below | 2027-06-28 | 9.x ships under a maintenance-fee licence. 8.x has had no release since 9.0.0 on 2026-02-01; 8.0.5, of 2025-12-28, is its last |
+| .NET 10 | #2079 Q5 | 2027-06-28 | Revisited when .NET 12 ships. That is after this date, so this review renews the version hold or ends it |
+| The Terraform floor | #2079 Q25; "The Terraform floor", below | 2027-06-28 | The oldest version supported, not the one an apply runs |
+
+### No NuGet lock files
+
+Versions are exact in `Directory.Packages.props`, `nuget.config` names one package source, and
+`tools/restore_floor_tests.py` checks that no restore graph resolves a package below its central
+version pin, so there is none (#2079 Q24). Adding a second package source reopens this.
+
 ## Needed on day one
 
 Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g0`.
@@ -33,6 +56,30 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | Node.js, to parse the workflow scripts and run the overnight script's test companion | The node GitHub's `ubuntu-latest` image ships; CI's step prints `node --version` beside its result | n/a for CI. Locally: `brew install node` | #135, #213 | `.github/workflow-parse.py` and its companion. Parses explicit CommonJS `.cjs` copies. Also runs `.claude/workflows/overnight_tests.mjs`, an ES module, with no `package.json`. Not pinned with `actions/setup-node`, and not run in the macOS bash 3.2 job (ADR-0026, ADR-0027) |
 | hadolint, the Dockerfile linter | 2.15.1 (31 July 2026), pinned as `hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d`, read on 11 November 2026 | n/a: `tools/dockerfile-lint.sh` runs the pinned image through Docker | #785 | `tools/check.sh --full` runs the script on a change to a Dockerfile, `.hadolint.yaml` or the script, and CI's Documents job on every push. GPL-3.0; only run, never shipped. Its companion reads the pin from the script and finds it here |
 | Trivy, the image scanner | 0.76.1 (21 October 2026), pinned as `aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, read on 11 November 2026 | n/a: `tools/image-scan.sh` runs the pinned image through Docker | #785 | #779's answer 1. CI's Build and test job runs the script; `tools/image_scan.py` applies answer 2's threshold and `.github/image-scan-accepted.json` holds the accepted findings. Apache-2.0; only run, never shipped. Its vulnerability database is downloaded at each CI run. Its companion reads the pin from the script and finds it here |
+
+### GitHub Actions
+
+Read on 30 December 2026. Each is named by its major version's tag, which its publisher moves.
+
+| Action | Version | Used by | Note |
+| --- | --- | --- | --- |
+| `actions/checkout` | v4 | Every workflow |  |
+| `actions/setup-dotnet` | v4 | `ci.yml`, `codeql-weekly.yml` | Installs the SDK `global.json` asks for |
+| `actions/cache` | v4 | `ci.yml` | The NuGet package cache |
+| `actions/upload-artifact` | v4 | `startup-bench.yml` |  |
+| `hashicorp/setup-terraform` | v3 | `ci.yml` | Installs the Terraform floor |
+| `github/codeql-action` | v4 | `ci.yml`, `codeql-weekly.yml` | Its `init` and `analyze` actions |
+
+### Images another workstream names
+
+The version of each is in the file named, and is not repeated here.
+
+| Image | Where its version is | Note |
+| --- | --- | --- |
+| moto, `motoserver/moto` | `tools/bench/startup.py`, `MOTO_IMAGE` | The startup benchmark's stand-in for AWS |
+| The sample and bastion image, `public.ecr.aws/nginx/nginx-unprivileged` | `tools/scripts/poc/platform-tfvars.sh`, `SAMPLE_TAG` | The platform root's first apply and the tunnel's hop. The script writes the digest the tag names that day |
+| The AWS CLI image, `public.ecr.aws/aws-cli/aws-cli` | `tools/scripts/poc/platform-tfvars.sh`, `CLI_TAG` | The compromise drill's task. The script writes the digest the tag names that day |
+| BuildKit's SBOM generator | Nowhere: `tools/scripts/cell-common.sh` passes `--sbom=true`, which takes BuildKit's own default | Writes the SBOM attestation (ADR-0036 decision 3) |
 
 **Playwright's browser installer.** The documented step is `pwsh bin/Debug/net10.0/playwright.ps1 install`, which needs PowerShell. That script only calls `Microsoft.Playwright.Program.Main`, and the suites make the same call, so PowerShell stays off this list: `tests/e2e/Stack/Chromium.cs` and `fixtures/Fixtures.Tests/HeadlessBrowser.cs` install Chromium, and `tests/e2e/Stack/FragmentsBrowsers.cs` installs the engines a deployed fragments drive names.
 
@@ -118,8 +165,8 @@ a floor above the installed SDK stops every build on a machine that has not upda
 | Item | Version | Note |
 | --- | --- | --- |
 | Terraform CLI | 1.15.8 | The plan needs 1.11 or later |
-| Provider `hashicorp/aws` | 6.68.0, published 7 October 2026 | Constrain to `~> 6.0`. MPL-2.0 |
-| Provider `hashicorp/random` | 3.9.1 | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. Checked 13 October 2026 by `terraform init`, which resolved `~> 3.7` to 3.9.1 |
+| Provider `hashicorp/aws` | In each `.terraform.lock.hcl` under `infra/` | Constrain to `~> 6.0`. MPL-2.0 |
+| Provider `hashicorp/random` | In the `.terraform.lock.hcl` of the two directories this row names | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. The constraint was checked on 13 October 2026 by `terraform init` |
 
 The AWS provider documents both Cognito features task 1.8 relies on: the `refresh_token_rotation` block on `aws_cognito_user_pool_client`, and the `aws_cognito_managed_login_branding` resource.
 

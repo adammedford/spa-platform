@@ -19,15 +19,20 @@ here: on #336 a new pin did. The line below names them for tools/check.sh, whose
 this companion when a change touches one (#354), as CI's Documents job runs it on every change. A
 file Repo starts copying joins the line; tools/check_tests.py fails while one is missing.
 
-The base-image family reads the gateway's Dockerfile, so Repo copies that too (#781).
+The base-image family reads the gateway's Dockerfile, so Repo copies that too (#781). The dependency
+policy is copied as well, and the live policy is held to the ADR and the register, which the cases
+read where they are (#2081). One case reads this whole checkout at HEAD, so an uncommitted change is
+not in it: what it holds is that nothing tracked here is an action, an image or a manifest that no
+family claims (#2082).
 
-Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile
+Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile tools/dependency_policy.json .terraform-version docs/dependencies.md docs/adr/0050-*.md
 
 Run: python3 -I tools/pins_inventory_tests.py
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import pathlib
@@ -43,6 +48,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 COMPANION = ROOT / "tools" / "pins_inventory.py"
 GHSA = "GHSA-jrjw-qgr2-wfcg"
 PROPS = "Directory.Packages.props"
+POLICY = "tools/dependency_policy.json"
+# The fixed day of every case that names none, and the version holds of every throwaway repository.
+# The live policy's dated entries are left out of them, since a renewal or an extension dated after a
+# fixed day would turn every case red.
+TODAY = "2026-12-30"
+HOLDS = [{"name": name, "covers": covers, "line": line, "decision": "D-1", "reviewed": TODAY, "review": "2027-06-28"}
+         for name, covers, line in (("The validator", ["JsonSchema.Net"], "8"), ("The floor", ["terraform-floor"], "1.11"))]
 GATEWAY_DOCKERFILE = "src/Gateway/Dockerfile"
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -63,9 +75,10 @@ class Repo:
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="pins-inventory-tests-"))
         case.addCleanup(shutil.rmtree, self.dir, True)
         git(self.dir, "init", "-q")
-        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE,
+        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE, POLICY, ".terraform-version",
                     *solution_projects()]:
             self.copy(rel)
+        self.policy(holds=HOLDS, extensions=[])
 
     def copy(self, rel):
         target = self.dir / rel
@@ -80,6 +93,19 @@ class Repo:
 
     def read(self, rel):
         return (self.dir / rel).read_text(encoding="utf-8")
+
+    def pin_at(self, pid, version):
+        """The pins file with one package at a version the case names."""
+        text, n = re.subn(rf'(<PackageVersion Include="{re.escape(pid)}" Version=")[^"]+"', rf'\g<1>{version}"', self.read(PROPS))
+        assert n == 1, pid
+        self.write(PROPS, text)
+
+    def policy(self, **changes):
+        """The policy with keys replaced; a function takes the live value and returns the new one."""
+        data = json.loads(self.read(POLICY))
+        for key, value in changes.items():
+            data[key] = value(data[key]) if callable(value) else value
+        self.write(POLICY, json.dumps(data))
 
     def remove(self, rel):
         (self.dir / rel).unlink()
@@ -107,16 +133,19 @@ class Case(unittest.TestCase):
         return r
 
     def inventory(self, repo: Repo, versions=None, **inputs):
+        code, out, err = self.attempt(repo, versions, **inputs)
+        self.assertEqual(0, code, err)
+        return json.loads(out)
+
+    def attempt(self, repo: Repo, versions=None, today=TODAY, **inputs):
         repo.commit()
-        argv = ["inventory", "--repo", str(repo.dir), "--versions", repo.input("versions", versions or {})]
+        argv = ["inventory", "--repo", str(repo.dir), "--today", today, "--versions", repo.input("versions", versions or {})]
         for name, data in inputs.items():
             if name == "terraform":
                 argv.append("--terraform")
                 continue
             argv += ["--" + name.replace("_", "-"), repo.input(name, data)]
-        code, out, err = run(*argv)
-        self.assertEqual(0, code, err)
-        return json.loads(out)
+        return run(*argv)
 
     @staticmethod
     def pin(data, pid):
@@ -161,7 +190,8 @@ class Parsing(Case):
         self.assertEqual(len(re.findall(r"<PackageVersion\s", r.read(PROPS))), len(data["pins"]))
         self.assertEqual([], [p["id"] for p in data["pins"] if not p["family"]])
         self.assertEqual(["aspnetcore", "duende", "yarp", "aws-sdk", "opentelemetry", "xunit", "playwright",
-                          "schema-validator", "fake-clock", "mvc-testing", "analyzers", "sdk", "base-images"],
+                          "schema-validator", "fake-clock", "mvc-testing", "analyzers", "sdk", "base-images",
+                          "actions", "check-images", "support-images", "terraform-cli"],
                          [f["id"] for f in data["families"]])
 
     def test_deleting_one_pin_drops_the_count_and_its_family(self):
@@ -472,6 +502,346 @@ class BaseImageDigests(Case):
                          out.split())
 
 
+def released(published, security=False):
+    return {"published": published, "security": security}
+
+
+class DeadlineRules(Case):
+    """Each row's tier, target and due date, on a fixed day from recorded releases (#2081; ADR-0050)."""
+
+    YARP, PLAYWRIGHT = "Yarp.ReverseProxy", "Microsoft.Playwright"
+    LISTS = {YARP: ["2.3.0", "2.4.0", "2.5.0", "3.0.0-preview.1"], PLAYWRIGHT: ["1.63.0", "1.64.0"]}
+
+    def rows(self, dates, today=TODAY, repo=None, lists=None):
+        r = repo or self.repo()
+        r.pin_at(self.YARP, "2.3.0")
+        r.pin_at(self.PLAYWRIGHT, "1.63.0")
+        return self.inventory(r, lists or self.LISTS, today=today, release_dates=dates)
+
+    def test_any_other_release_is_due_after_the_tiers_days_from_the_oldest_newer_one(self):
+        data = self.rows({self.YARP: {"2.4.0": released("2026-11-01"), "2.5.0": released("2026-12-01")},
+                          self.PLAYWRIGHT: {"1.64.0": released("2026-11-01")}})
+        yarp, playwright = self.pin(data, self.YARP), self.pin(data, self.PLAYWRIGHT)
+        self.assertEqual(("shipped", "2.5.0", {"version": "2.4.0", "published": "2026-11-01"}, False, "2027-01-30", False),
+                         (yarp["tier"], yarp["target"], yarp["oldestNewer"], yarp["security"], yarp["due"], yarp["overdue"]))
+        self.assertEqual(("support", False, "2027-04-30"), (playwright["tier"], playwright["security"], playwright["due"]))
+
+    def test_a_security_release_shortens_the_deadline_by_tier(self):
+        data = self.rows({self.YARP: {"2.4.0": released("2026-12-20", True), "2.5.0": released("2026-12-22")},
+                          self.PLAYWRIGHT: {"1.64.0": released("2026-12-20", True)}})
+        yarp, playwright = self.pin(data, self.YARP), self.pin(data, self.PLAYWRIGHT)
+        self.assertEqual((True, "2027-01-03", False), (yarp["security"], yarp["due"], yarp["overdue"]))
+        self.assertEqual((True, "2027-01-19"), (playwright["security"], playwright["due"]))
+
+    def test_a_later_security_release_counts_from_the_oldest_newer_release(self):
+        # #2079 Q17 read as written: the clock is the oldest newer release's, whichever is the security one.
+        yarp = self.pin(self.rows({self.YARP: {"2.4.0": released("2026-12-01"), "2.5.0": released("2026-12-29", True)}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}}), self.YARP)
+        self.assertEqual(("2.4.0", True, "2026-12-15", True), (yarp["oldestNewer"]["version"], yarp["security"], yarp["due"], yarp["overdue"]))
+
+    def test_a_row_is_overdue_from_the_day_after_its_due_date(self):
+        dates = {self.YARP: {"2.4.0": released("2026-11-01"), "2.5.0": released("2026-12-01")}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}}
+        self.assertEqual([False, True], [self.pin(self.rows(dates, day), self.YARP)["overdue"] for day in ("2027-01-30", "2027-01-31")])
+
+    def test_a_newer_release_with_no_date_is_a_finding_and_never_a_due_date(self):
+        data = self.rows({self.YARP: {"2.5.0": released("2026-12-01")}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}})
+        self.assertEqual("", self.pin(data, self.YARP)["due"])
+        self.assertEqual([{"kind": "no-release-date", "pin": self.YARP, "versions": ["2.4.0"]}],
+                         [f for f in data["findings"] if f["kind"] == "no-release-date"])
+
+    def test_a_malformed_release_date_is_refused(self):
+        for entry in ({"published": "1 December", "security": False}, {"published": "2026-12-01"}, "2026-12-01"):
+            with self.subTest(entry=entry):
+                r = self.repo()
+                r.pin_at(self.YARP, "2.3.0")
+                code, out, err = self.attempt(r, {self.YARP: ["2.3.0", "2.4.0"]}, release_dates={self.YARP: {"2.4.0": entry}})
+                self.assertEqual((2, ""), (code, out))
+                self.assertIn("Yarp.ReverseProxy 2.4.0", err)
+
+    def test_dotnet_packages_stay_on_the_sdks_major_version(self):
+        pid = "Microsoft.AspNetCore.Authentication.OpenIdConnect"
+        lists = {pid: ["10.0.12", "10.0.16", "11.0.1"]}
+        dates = {pid: {"10.0.16": released("2026-12-20", True)}}
+        behind, current = self.repo(), self.repo()
+        behind.pin_at(pid, "10.0.12")
+        current.pin_at(pid, "10.0.16")
+        row = self.pin(self.inventory(behind, lists, release_dates=dates), pid)
+        self.assertEqual(("10.0.16", "10.0.16", "behind-patch", "11.0.1", "2027-01-03"),
+                         (row["target"], row["newest"], row["status"], row["nextMajor"], row["due"]))
+        row = self.pin(self.inventory(current, lists, release_dates=dates), pid)
+        self.assertEqual(("", "current", "11.0.1", ""), (row["target"], row["status"], row["nextMajor"], row["due"]))
+
+    def test_a_version_hold_excuses_any_other_release_and_not_a_security_one(self):
+        pid = "JsonSchema.Net"
+        lists = {pid: ["8.0.5", "8.0.9", "9.0.0", "9.1.0"]}
+        dates = {"8.0.9": released("2026-03-01"), "9.0.0": released("2026-02-01"), "9.1.0": released("2026-12-20")}
+        r = self.repo()
+        r.pin_at(pid, "8.0.5")
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("8.0.9", "", False), (row["target"], row["due"], row["overdue"]))
+        dates["9.1.0"] = released("2026-12-20", True)
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("9.1.0", True, "2027-01-03"), (row["oldestNewer"]["version"], row["security"], row["due"]))
+        # Without the version hold the same releases have a deadline, long past.
+        r.policy(holds=[])
+        dates["9.1.0"] = released("2026-12-20")
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("9.1.0", "2026-05-02", True), (row["target"], row["due"], row["overdue"]))
+
+    def test_the_sdk_a_base_image_and_a_provider_carry_a_tier_and_a_due_date(self):
+        r = self.repo()
+        r.pin_at("Microsoft.AspNetCore.Authentication.OpenIdConnect", "10.0.12")
+        r.write("infra/envs/a/.terraform.lock.hcl", 'provider "registry.terraform.io/hashicorp/aws" {\n  version     = "6.68.0"\n}\n')
+        tag, now = "mcr.microsoft.com/dotnet/sdk:10.0-noble", "sha256:" + "1" * 64
+        releases = {"latest-sdk": "10.0.402", "latest-runtime": "10.0.13", "latest-release-date": "2026-12-20",
+                    "releases": [{"release-version": "10.0.13", "release-date": "2026-12-20", "security": True}]}
+        data = self.inventory(r, releases=releases, image_digests={tag: now}, provider_versions={"hashicorp/aws": ["6.68.0", "6.69.1"]}, terraform=True,
+                              release_dates={tag: {now: released("2026-12-21", True)}, "hashicorp/aws": {"6.69.1": released("2026-12-01")}})
+        self.assertEqual(("check", "10.0.13", "2027-01-03"), tuple(data["sdk"][k] for k in ("tier", "target", "due")))
+        moved = next(x for x in data["baseImages"] if x["dockerfile"] == GATEWAY_DOCKERFILE and x["stage"] == "build")
+        self.assertEqual(("shipped", now, "2027-01-04"), tuple(moved[k] for k in ("tier", "target", "due")))
+        self.assertEqual(("check", "6.69.1", "2027-03-01"), tuple(data["terraform"][0][k] for k in ("tier", "target", "due")))
+
+    def test_the_table_ends_each_row_with_its_tier_and_due_date(self):
+        r = self.repo()
+        data = self.rows({self.YARP: {"2.4.0": released("2026-12-01", True), "2.5.0": released("2026-12-02")}, self.PLAYWRIGHT: {"1.64.0": released("2026-11-01")}}, repo=r)
+        lines = run("render", "--input", r.input("inventory", data))[1].splitlines()
+        self.assertTrue(lines[0].endswith("| Why | Tier | Due |"))
+        self.assertEqual({lines[0].count(" | ")}, {l.count(" | ") for l in lines})
+        ends = {l.split(" | ")[0]: l.split(" | ")[-2:] for l in lines}
+        self.assertEqual(["shipped", "2026-12-15, security, overdue |"], ends["| Yarp.ReverseProxy"])
+        self.assertEqual(["support", "2027-04-30 |"], ends["| Microsoft.Playwright"])
+
+
+class Policy(Case):
+    """The policy file: what it reports by name, what it refuses, and that the live one says what the ADR does."""
+
+    @staticmethod
+    def extension(**changes):
+        return dict({"pin": "Yarp.ReverseProxy", "issue": 77, "reason": "waits for a fix", "start": "2026-12-20", "expires": "2027-01-19"}, **changes)
+
+    def test_a_version_hold_past_its_review_date_is_reported_by_name(self):
+        kinds = lambda day: [(f["name"], f["review"]) for f in self.inventory(self.repo(), today=day)["findings"] if f["kind"] == "hold-past-review"]
+        self.assertEqual([], kinds("2027-06-28"))
+        self.assertEqual([(h["name"], h["review"]) for h in HOLDS], kinds("2027-06-29"))
+
+    def test_an_extension_moves_the_due_date_until_it_expires_and_is_then_reported_by_name(self):
+        lists, dates = {"Yarp.ReverseProxy": ["2.3.0", "2.4.0"]}, {"Yarp.ReverseProxy": {"2.4.0": released("2026-12-01", True)}}
+        seen = {}
+        for day in ("2027-01-19", "2027-01-20"):
+            r = self.repo()
+            r.pin_at("Yarp.ReverseProxy", "2.3.0")
+            r.policy(extensions=[self.extension()])
+            data = self.inventory(r, lists, today=day, release_dates=dates)
+            row = self.pin(data, "Yarp.ReverseProxy")
+            seen[day] = (row["due"], row["overdue"], row["extension"], [(f["pin"], f["issue"]) for f in data["findings"] if f["kind"] == "extension-expired"])
+        self.assertEqual({"2027-01-19": ("2027-01-19", False, 77, []), "2027-01-20": ("2026-12-15", True, 0, [("Yarp.ReverseProxy", 77)])}, seen)
+
+    def test_a_malformed_entry_is_refused_by_name(self):
+        hold = {"name": "Planted", "covers": [], "line": "1", "decision": "D-9", "reviewed": "2026-12-30", "review": "2027-06-28"}
+        cases = {
+            "extension Yarp.ReverseProxy: expires 2027-01-20 is 31 days": {"extensions": [self.extension(expires="2027-01-20")]},
+            "extension Yarp.ReverseProxy: issue": {"extensions": [self.extension(issue=0)]},
+            "extension Yarp.ReverseProxy: reason": {"extensions": [self.extension(reason=" ")]},
+            "extension Yarp.ReverseProxy: start 2026-12-31 is ahead": {"extensions": [self.extension(start="2026-12-31")]},
+            "extension Yarp.ReverseProxy: expires 2026-12-19 is before": {"extensions": [self.extension(expires="2026-12-19")]},
+            "extension Yarp.ReverseProxy: expires '20270119'": {"extensions": [self.extension(expires="20270119")]},
+            "version hold Planted: review 2027-06-29 is 181 days": {"holds": [dict(hold, review="2027-06-29")]},
+            "version hold Planted: decision": {"holds": [dict(hold, decision="")]},
+            "version hold Planted has an unknown key: until": {"holds": [dict(hold, until="x")]},
+            "the deadlines of tier check: security": {"deadlines": lambda d: dict(d, check={"security": True, "other": 90})},
+            "'gate' is no tier": {"families": lambda f: dict(f, yarp="gate")},
+            "yrap is no family": {"families": lambda f: dict(f, yrap="shipped")},
+        }
+        for expected, change in cases.items():
+            with self.subTest(expected=expected):
+                r = self.repo()
+                r.policy(**change)
+                code, out, err = self.attempt(r)
+                self.assertEqual((2, ""), (code, out), err)
+                self.assertIn(expected, err)
+
+    def test_a_missing_policy_is_refused(self):
+        r = self.repo()
+        r.remove(POLICY)
+        code, out, err = self.attempt(r)
+        self.assertEqual((2, ""), (code, out))
+        self.assertIn(POLICY, err)
+
+    def test_a_family_with_no_tier_fails_and_the_inventory_is_still_printed(self):
+        for family in ("yarp", "terraform"):
+            with self.subTest(family=family):
+                r = self.repo()
+                r.policy(families=lambda f: {k: v for k, v in f.items() if k != family})
+                code, out, err = self.attempt(r)
+                self.assertEqual(1, code)
+                self.assertIn(f"fail: family {family} has no tier", err)
+                self.assertIn({"kind": "no-tier", "family": family}, json.loads(out)["findings"])
+
+    def test_a_package_in_no_family_fails(self):
+        r = self.repo()
+        r.write(PROPS, r.read(PROPS).replace('Include="Yarp.ReverseProxy"', 'Include="Planted.Package"'))
+        code, _, err = self.attempt(r)
+        self.assertEqual(1, code)
+        self.assertIn("package Planted.Package is in no family", err)
+
+    def test_the_live_policy_says_what_the_adr_the_register_and_the_sdk_pin_say(self):
+        policy = json.loads((ROOT / POLICY).read_text(encoding="utf-8"))
+        adr = next((ROOT / "docs" / "adr").glob("0050-*.md")).read_text(encoding="utf-8")
+        m = re.search(r"security release is taken within (\d+), (\d+) and (\d+) days, any other release within (\d+), (\d+) and (\d+)", adr)
+        days = [int(n) for n in m.groups()]
+        self.assertEqual({t: {"security": days[i], "other": days[i + 3]} for i, t in enumerate(("shipped", "check", "support"))}, policy["deadlines"])
+        register = (ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
+        for hold in policy["holds"]:
+            self.assertRegex(register, rf"(?m)^\| {re.escape(hold['name'])} \|[^|]*\| {hold['review']} \|")
+        major = json.loads((ROOT / "global.json").read_text(encoding="utf-8"))["sdk"]["version"].split(".")[0]
+        self.assertEqual(major, next(h["line"] for h in policy["holds"] if h["name"].startswith(".NET")))
+        # A Microsoft or System package pinned at the SDK's major is .NET's own, so the policy bounds it.
+        pins = re.findall(r'<PackageVersion Include="((?:Microsoft|System)\.[^"]+)" Version="(\d+)\.', (ROOT / PROPS).read_text(encoding="utf-8"))
+        ours = {pid for pid, version in pins if version == major}
+        self.assertIn("Microsoft.AspNetCore.Authentication.OpenIdConnect", ours)
+        self.assertEqual(set(), ours - set(policy["sdkMajor"]))
+
+
+class ActionsImagesAndTerraform(Case):
+    """The rows read from workflows, scripts and .terraform-version, and what no family claims (#2082)."""
+
+    WORKFLOW = ".github/workflows/x.yml"
+    SHA, DIGEST_ = "a" * 40, "sha256:" + "b" * 64
+
+    @staticmethod
+    def names(data, kind):
+        return {(r["name"], r["version"]) for r in data[kind]}
+
+    def fails(self, files, *expected):
+        """Planting files fails the command, naming each expected line and nothing else."""
+        r = self.repo()
+        for path, text in files.items():
+            r.write(path, text)
+        code, out, err = self.attempt(r)
+        self.assertEqual(1, code, err)
+        self.assertEqual(sorted(expected), sorted(l.split("fail: ", 1)[1] for l in err.splitlines()))
+        self.assertTrue(json.loads(out)["pins"])
+
+    def test_this_checkout_has_a_row_for_each_and_nothing_unclaimed(self):
+        r = self.repo()
+        code, out, err = run("inventory", "--repo", str(ROOT), "--commit", "HEAD", "--versions", r.input("versions", {}))
+        self.assertEqual(0, code, err)
+        data = json.loads(out)
+        used = set()
+        for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+            used |= set(re.findall(r"(?m)^\s*(?:- )?uses: ([\w.-]+/[\w.-]+)", path.read_text(encoding="utf-8")))
+        self.assertIn("actions/checkout", used)
+        self.assertEqual(used, {x["name"] for x in data["actions"]})
+        families = {x["name"]: x["family"] for x in data["images"]}
+        self.assertEqual(("check-images", "check-images", "support-images"),
+                         tuple(families.get(n) for n in ("aquasec/trivy", "hadolint/hadolint", "motoserver/moto")))
+        self.assertIn("terraform-floor", {x["name"] for x in data["terraformCli"]})
+        # Every exclusion leaves something out: one that matches nothing is a rule nobody needs.
+        paths = subprocess.run(["git", "-C", str(ROOT), "ls-files"], check=True, capture_output=True, text=True).stdout.splitlines()
+        rules = json.loads((ROOT / POLICY).read_text(encoding="utf-8"))["exclusions"]
+        self.assertEqual([], [x["paths"] for x in rules if not any(fnmatch.fnmatchcase(p, x["paths"]) for p in paths)])
+
+    def test_an_action_carries_its_commit_and_its_version_comment(self):
+        r = self.repo()
+        r.write(self.WORKFLOW, f"steps:\n  - uses: actions/checkout@{self.SHA} # v7.0.1\n  - uses: 'actions/cache@v4'\n"
+                               f"  # - uses: planted/comment@v1\n  - {{ uses: github/codeql-action/init@{self.SHA} }}\n  - uses: ./.github/actions/own\n")
+        data = self.inventory(r, release_dates={"actions/checkout": {"v7.0.1": released("2026-11-01"), "v7.0.2": released("2026-12-20", True)},
+                                                "actions/cache": {"v4.9.0": released("2026-11-01"), "v5.0.0": released("2026-12-01")}})
+        rows = {x["name"]: x for x in data["actions"]}
+        self.assertEqual({"actions/checkout", "actions/cache", "github/codeql-action"}, set(rows))
+        checkout = rows["actions/checkout"]
+        self.assertEqual((self.SHA, "v7.0.1", "v7.0.2", "check", "2027-01-03", "behind-patch"),
+                         tuple(checkout[k] for k in ("commit", "version", "newest", "tier", "due", "status")))
+        self.assertEqual([{"path": self.WORKFLOW, "line": 2}], checkout["where"])
+        # v4 already runs v4.9.0, so only v5 is newer than it.
+        self.assertEqual(("", "v5.0.0", "2027-03-01"), (rows["actions/cache"]["commit"], rows["actions/cache"]["oldestNewer"]["version"], rows["actions/cache"]["due"]))
+        found = [f for f in data["findings"] if f["kind"] in ("unpinned-action", "unversioned-action")]
+        self.assertEqual([("unpinned-action", "actions/cache"), ("unversioned-action", "github/codeql-action")], sorted((f["kind"], f["action"]) for f in found))
+
+    def test_each_way_a_script_names_an_image_is_read(self):
+        r = self.repo()
+        r.write("tools/a.sh", f'TRIVY="aquasec/trivy:0.76.1@{self.DIGEST_}"\n# hadolint/hadolint:v1.0.0 in a comment\n'
+                              'REPOSITORY="public.ecr.aws/nginx/nginx-unprivileged"\ndocker run --rm -p 8080:80 -u 1000:1000 -v cache:/c docker.io/motoserver/moto:5.2.4\n')
+        r.write("infra/x.tf", 'error_message = "public.ecr.aws/aws-cli/aws-cli@sha256:<digest> is the form"\nimage = "hadolint/hadolint:v2.15.1"\n'
+                              '    The sample image, public.ecr.aws/aws-cli/aws-cli, by digest.\n')
+        r.write("tools/own", "#!/bin/sh\ndocker pull aquasec/trivy:0.70.0\ndocker run --rm mcr.microsoft.com/dotnet/sdk true\n")
+        r.write("docs/notes.md", "docker run planted/image:1\n")
+        data = self.inventory(r)
+        self.assertEqual({("aquasec/trivy", "0.76.1"), ("public.ecr.aws/nginx/nginx-unprivileged", ""), ("motoserver/moto", "5.2.4"),
+                          ("hadolint/hadolint", "v2.15.1"), ("aquasec/trivy", "0.70.0"), ("mcr.microsoft.com/dotnet/sdk", "")}, self.names(data, "images"))
+        self.assertEqual(self.DIGEST_, next(x["digest"] for x in data["images"] if x["version"] == "0.76.1"))
+
+    def test_an_unclaimed_image_fails_with_its_file_and_line(self):
+        self.fails({"tools/a.sh": 'x=1\nP="planted/one:1.0"\ndocker run --rm python:3.12 true\n', "tools/b.py": 'IMAGE = "redis:7"\n',
+                    "infra/x.tf": f'\n\nimage = "ghcr.io/planted/two@{self.DIGEST_}"\n', ".github/workflows/x.yml": "services:\n  db:\n    image: postgres\n",
+                    "fixtures/P/Dockerfile": f"# one\nRUN a \\\n  b\nFROM node:22@{self.DIGEST_}\n"},
+                   "tools/a.sh:2: no family claims the image planted/one", "tools/a.sh:3: no family claims the image python",
+                   "tools/b.py:1: no family claims the image redis", "infra/x.tf:3: no family claims the image ghcr.io/planted/two",
+                   ".github/workflows/x.yml:3: no family claims the image postgres", "fixtures/P/Dockerfile:4: no family claims the image node")
+
+    def test_an_unclaimed_or_unreadable_action_fails_with_its_file_and_line(self):
+        self.fails({self.WORKFLOW: "a:\n  - uses: planted/action@v1\n  - uses: ${{ inputs.action }}\n  - uses: docker://planted/image:2\n"},
+                   f"{self.WORKFLOW}:2: no family claims the action planted/action",
+                   f"{self.WORKFLOW}:3: this uses: names no action that can be read: ${{{{",
+                   f"{self.WORKFLOW}:4: no family claims the image planted/image")
+
+    def test_an_unclaimed_package_manifest_fails_with_its_file_and_line(self):
+        planted = ("client/package.json", "tools/requirements.txt", "tools/Other.csproj", "src/global.json", "tools/x/action.yml", "Dockerfile.other")
+        self.fails({p: "{}\n" for p in planted}, *(f"{p}:1: no family claims the package manifest {posixpath.basename(p)}" for p in planted))
+
+    def test_only_the_stated_exclusions_leave_a_path_out(self):
+        files = {"spikes/x/package.json": "{}\n", "spikes/x/run.sh": 'I="planted/one:1"\n', "tools/a_tests.py": 'I = "planted/one:1"\n'}
+        r = self.repo()
+        for path, text in files.items():
+            r.write(path, text)
+        self.assertEqual([], self.inventory(r)["images"])
+        r.policy(exclusions=[])
+        code, _, err = self.attempt(r)
+        self.assertEqual((1, 3), (code, len(err.splitlines())), err)
+        r.policy(exclusions=[{"paths": "spikes/*", "reason": ""}])
+        code, _, err = self.attempt(r)
+        self.assertEqual(2, code)
+        self.assertIn("exclusion spikes/*: reason", err)
+
+    def test_the_floor_and_each_other_terraform_version_ci_installs_are_rows(self):
+        floor = (ROOT / ".terraform-version").read_text(encoding="utf-8").strip()
+        step = "terraform_version: ${{ steps.terraform-floor.outputs.version }}\n"
+        for given in ("  terraform_version: 1.17.3\n", "  t: [1.17.3]\n  terraform_version: ${{ matrix.t }}\n", "  T: '1.17.3'\n  terraform_version: ${{ env.T }}\n",
+                      "  dotnet-version: 9.0.1\n  version: 1.17.3\n  terraform_version: ${{ matrix.version || steps.terraform-floor.outputs.version }}\n"):
+            with self.subTest(given=given):
+                r = self.repo()
+                r.write(self.WORKFLOW, step + given)
+                data = self.inventory(r, release_dates={"hashicorp/terraform": {"1.17.3": released("2026-11-01"), "1.17.4": released("2026-12-20")}})
+                rows = {x["name"]: x for x in data["terraformCli"]}
+                self.assertEqual({("terraform-floor", floor), ("terraform", "1.17.3")}, self.names(data, "terraformCli"))
+                self.assertEqual(("1.17.4", "2027-03-20", "check"), tuple(rows["terraform"][k] for k in ("target", "due", "tier")))
+                # The floor is a version hold: only a security release gives it a due date.
+                self.assertEqual(("", ""), (rows["terraform-floor"]["target"], rows["terraform-floor"]["due"]))
+
+    def test_a_terraform_version_that_cannot_be_read_fails(self):
+        self.fails({self.WORKFLOW: "a:\n  terraform_version: ${{ matrix.gone }}\n  terraform_version: latest\n"
+                                   "  terraform_version: ${{ matrix.gone || steps.terraform-floor.outputs.version }}\n"},
+                   f"{self.WORKFLOW}:2: which Terraform this installs could not be read: ${{{{ matrix.gone }}}}",
+                   f"{self.WORKFLOW}:3: which Terraform this installs could not be read: latest",
+                   f"{self.WORKFLOW}:4: which Terraform this installs could not be read: ${{{{ matrix.gone || steps.terraform-floor.outputs.version }}}}")
+
+    def test_a_name_claimed_twice_is_refused(self):
+        r = self.repo()
+        r.policy(claims=lambda c: dict(c, **{"support-images": c["support-images"] + ["aquasec/trivy"]}))
+        code, _, err = self.attempt(r)
+        self.assertEqual(2, code)
+        self.assertIn("aquasec/trivy is claimed by check-images and support-images", err)
+
+    def test_the_table_has_a_row_for_each(self):
+        r = self.repo()
+        r.write(self.WORKFLOW, f"  - uses: actions/checkout@{self.SHA} # v7.0.1\n")
+        r.write("tools/a.sh", 'M="motoserver/moto:5.2.4"\n')
+        out = run("render", "--input", r.input("inventory", self.inventory(r)))[1]
+        self.assertIn(f"| actions/checkout | v7.0.1 | ? | not-checked | {self.WORKFLOW} | pinned to {self.SHA} | check | none |", out)
+        self.assertIn("| motoserver/moto | 5.2.4 | ? | not-checked | tools/a.sh | unpinned: the tag floats | support | none |", out)
+        self.assertRegex(out, r"(?m)^\| terraform-floor \| [\d.]+ \| \? \| not-checked \| \.terraform-version \|")
+
+
 class Rendering(Case):
     def canned(self):
         r = self.repo()
@@ -492,8 +862,8 @@ class Rendering(Case):
         _, path, data = self.canned()
         out = self.table(path)
         rows = [l for l in out.splitlines() if l.startswith("| ") and not l.startswith("| Pin ") and not l.startswith("| ---")]
-        # A row per pin, the SDK's, and one per base image (#781).
-        self.assertEqual(len(data["pins"]) + 1 + len(data["baseImages"]), len(rows))
+        # A row per pin, the SDK's, one per base image (#781), and the Terraform floor's (#2082).
+        self.assertEqual(len(data["pins"]) + 1 + len(data["baseImages"]) + len(data["terraformCli"]), len(rows))
         status = {l.split(" | ")[0][2:]: l.split(" | ")[3] for l in rows}
         # Yarp has an advisory and an evidence tie: the advisory outranks. JsonSchema.Net has a tie and
         # a hold: the tie outranks. AWSSDK.S3 is only behind.

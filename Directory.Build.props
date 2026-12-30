@@ -41,6 +41,7 @@
                              Accepted="YYYY-MM-DD" Expires="YYYY-MM-DD" />
        Issue is its tracking issue, one for each advisory, which closes when the item is removed.
        Expires is at most 30 days after Accepted; the item covers its advisory through that day.
+       An acceptance needs the absence of a usable fix (ADR-0050).
        A renewal is a new dated entry whose issue says why no fix is available yet. The item lives
        in this file, not in one project, because a suppression reaches only the projects that
        evaluate it, and NuGet says nothing about a URL that matches no advisory.
