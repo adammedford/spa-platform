@@ -28,6 +28,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCAN_POLICY = ROOT / "tools" / "image_scan.py"
 SCRIPT = ROOT / "tools" / "dependency_watch.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "dependency-watch.yml"
 spec = importlib.util.spec_from_file_location("dependency_watch", SCRIPT)
@@ -81,6 +82,51 @@ def policy(**changes) -> dict:
             "exclusions": [], **changes}
 
 
+def vulnerable(*packages, kind: str = "transitivePackages", **changes) -> dict:
+    """`dotnet list package --vulnerable --include-transitive --format json`, as SDK 10.0.401 prints it."""
+    project = {"path": "/home/runner/work/x/src/App/App.csproj"}
+    if packages:
+        project["frameworks"] = [{"framework": "net10.0", kind: [
+            {"id": name, "resolvedVersion": version, "vulnerabilities": [{"severity": severity, "advisoryurl": f"https://github.com/advisories/{found}"}]}
+            for name, version, severity, found in packages]}]
+    return {"version": 1, "parameters": "--vulnerable --include-transitive", "sources": ["https://api.nuget.org/v3/index.json"], "projects": [project], **changes}
+
+
+def advisory(name: str, found: str, severity: str, held: str, fixed: str | None) -> dict:
+    return {"ghsa_id": found, "severity": severity, "html_url": "", "vulnerabilities": [
+        {"package": {"name": name}, "vulnerable_version_range": held, "first_patched_version": fixed}]}
+
+
+def scan(*findings, accepted=(), today: str = "2026-12-30", packages: int = 10) -> str:
+    """What tools/image-scan.sh prints: the real policy's own lines, over a report in Trivy's shape
+    whose findings are (image, id, package, severity, fix)."""
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = pathlib.Path(scratch)
+        (folder / "accepted.json").write_text(json.dumps({"accepted": list(accepted)}))
+        reports = []
+        for image in watch.IMAGE_TIERS:
+            found = [{"VulnerabilityID": i, "PkgName": p, "InstalledVersion": "3.0.13", "Severity": s, "FixedVersion": f} for where, i, p, s, f in findings if where == image]
+            (folder / f"{image}.json").write_text(json.dumps({"SchemaVersion": 2, "Results": [
+                {"Class": "os-pkgs", "Packages": [{}] * packages, "Vulnerabilities": found}, {"Type": "dotnet-core", "Packages": [{}]}]}))
+            reports.append(f"{image}={folder / image}.json")
+        done = subprocess.run([sys.executable, "-I", str(SCAN_POLICY), "--accepted", str(folder / "accepted.json"), "--today", today, *reports],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+    return "image-scan: building src/Gateway/Dockerfile as spa-image-scan/gateway:1\n#5 a build line\n" + done.stdout
+
+
+ACCEPTED = {"id": "CVE-2026-0002", "package": "libc6", "issue": 1640, "accepted": "2026-12-15", "expires": "2027-01-10", "reason": "no fix"}
+
+
+def release(day: str, security: bool = False) -> dict:
+    return {"published": day, "security": security}
+
+
+DATES = {OIDC: {"10.0.13": release("2026-10-13", True), "10.0.16": release("2026-12-08", True)},
+         "Yarp.ReverseProxy": {}, "hashicorp/aws": {"6.75.0": release("2026-12-03")},
+         "hashicorp/terraform": {"v1.11.0": release("2025-02-27"), "v1.17.3": release("2026-12-02")},
+         "actions/checkout": {"v4.1.0": release("2026-01-01")}, "aquasec/trivy": {"v0.77.0": release("2026-12-01")}}
+
+
 class Case:
     def __init__(self, test: unittest.TestCase, files: dict | None = None):
         scratch = tempfile.TemporaryDirectory()
@@ -106,6 +152,7 @@ class Case:
             ".github/workflows/ci.yml": f"steps:\n  - uses: actions/checkout@{COMMIT} # v4.1.0\n",
             "infra/.terraform.lock.hcl": 'provider "registry.terraform.io/hashicorp/aws" {\n  version = "6.68.0"\n}\n',
             "tools/scan.sh": f'IMAGE="aquasec/trivy:0.76.0@{OLD}"\n',
+            ".github/image-scan-accepted.json": '{"accepted": []}\n', "Directory.Build.props": "<Project />\n",
             "tools/dependency_policy.json": json.dumps(policy()), **(files or {})}
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         self.commit(tree)
@@ -122,23 +169,19 @@ class Case:
         (self.dir / name).write_text(json.dumps(value))
 
     def given(self, **changes):
-        """The files gather leaves: every source read, and a change or two. None takes one away."""
-        def release(day, security=False):
-            return {"published": day, "security": security}
+        """The files the steps before report leave: every source read, and a change or two. None takes one away."""
         files = {
             "versions": {OIDC: ["10.0.12", "10.0.13", "10.0.16"], "Yarp.ReverseProxy": ["2.3.0"]},
             "provider-versions": {"hashicorp/aws": ["6.68.0", "6.75.0"]},
-            "release-dates": {OIDC: {"10.0.13": release("2026-10-13", True), "10.0.16": release("2026-12-08", True)},
-                              "Yarp.ReverseProxy": {}, "hashicorp/aws": {"6.75.0": release("2026-12-03")},
-                              "hashicorp/terraform": {"v1.11.0": release("2025-02-27"), "v1.17.3": release("2026-12-02")},
-                              "actions/checkout": {"v4.1.0": release("2026-01-01")}, "aquasec/trivy": {"v0.77.0": release("2026-12-01")}},
+            "release-dates": DATES,
             "digests": {f"{ASPNET}:10.0": {"digest": OLD, "published": "2026-11-20"}},
-            "advisories": [],
+            "advisories": [], "vulnerable": vulnerable(),
             "releases": {"latest-sdk": "10.0.401", "latest-runtime": "10.0.12", "latest-release-date": "2026-09-08",
                          "releases": [{"release-version": "10.0.12", "release-date": "2026-09-08", "security": True}]}}
-        files.update({k.replace("_", "-"): v for k, v in changes.items()})
+        files.update({{"image_scan": "image-scan.txt"}.get(k, k.replace("_", "-")): v for k, v in changes.items()})
+        files.setdefault("image-scan.txt", scan())
         for name, value in files.items():
-            path = self.inputs / f"{name}.json"
+            path = self.inputs / (name if name.endswith(".txt") else f"{name}.json")
             path.unlink(missing_ok=True)
             if value is not None:
                 path.write_text(value if isinstance(value, str) else json.dumps(value))
@@ -221,7 +264,7 @@ class IssueTests(unittest.TestCase):
         case = Case(self)
         case.given()
         case.report()
-        self.assertIn("**1 overdue, 0 not read, of 8.** This job is report-only", case.body())
+        self.assertIn("**1 overdue, 0 not read, of 8 dependencies; 0 past due, of 0 advisories and findings.** This job is report-only", case.body())
 
     def test_an_unrecognised_dependency_is_shown_and_passes(self):
         case = Case(self, {"tools/new.sh": f'X="ghcr.io/someone/new:1.0@{OLD}"\n'})
@@ -270,6 +313,125 @@ class IssueTests(unittest.TestCase):
         self.assertIn("over GitHub's 65536", case.last.stderr)
 
 
+class AdvisoryTests(unittest.TestCase):
+    def line(self, case: Case, start: str) -> str:
+        found = [text for text in case.body().splitlines() if text.startswith(f"| `{start}")]
+        self.assertEqual(1, len(found), f"{start}: {found}")
+        return found[0]
+
+    def test_each_kind_of_finding_has_a_tier_and_a_due_date(self):
+        case = Case(self)
+        fixed = {**DATES, "actions/checkout": {"v4.1.0": release("2026-01-01"), "v4.1.1": release("2026-12-20", True)}}
+        case.given(release_dates=fixed,
+                   vulnerable=vulnerable(("Some.Transitive", "1.0.0", "High", "GHSA-high-0000-0001"), ("Other.Transitive", "2.0.0", "Moderate", "GHSA-mode-0000-0002")),
+                   advisories=[advisory("actions/checkout", "GHSA-acti-0000-0003", "medium", "< 4.1.1", "4.1.1"),
+                               advisory("actions/checkout", "GHSA-past-0000-0004", "high", "< 4.0.0", "4.0.0"),
+                               advisory(OIDC, "GHSA-pins-0000-0005", "low", "< 10.0.13", "10.0.13"),
+                               advisory("github.com/aquasecurity/trivy", "GHSA-none-0000-0006", "critical", ">= 0.1.0", None)],
+                   image_scan=scan(("gateway", "CVE-2026-0001", "libssl3t64", "HIGH", "3.0.14"), ("mock-api", "CVE-2026-0001", "libssl3t64", "CRITICAL", "3.0.14")))
+        case.report()
+        via = f"{OIDC}, Yarp.ReverseProxy"
+        for start, rest in (
+            # Fourteen days from the read, for what nothing dates.
+            ("GHSA-high-0000-0001", f"` | `Some.Transitive, via {via}` | `1.0.0` | `none` | high | shipped | 2027-01-13 |"),
+            ("GHSA-mode-0000-0002", f"` | `Other.Transitive, via {via}` | `2.0.0` | `none` | moderate | shipped | 2027-01-13 |"),
+            ("CVE-2026-0001` | `libssl3t64, in the gateway image", "` | `3.0.13` | `3.0.14` | high | shipped | 2027-01-13 |"),
+            ("CVE-2026-0001` | `libssl3t64, in the mock-api image", "` | `3.0.13` | `3.0.14` | critical | support | 2027-01-29 |"),
+            ("GHSA-none-0000-0006", "` | `aquasec/trivy` | `0.76.0` | `none` | critical | check | 2027-01-13 |"),
+            # The release's own date, for what the inventory dates.
+            ("GHSA-acti-0000-0003", "` | `actions/checkout` | `v4.1.0` | `4.1.1` | moderate | check | 2027-01-03 |"),
+            ("GHSA-pins-0000-0005", f"` | `{OIDC}` | `10.0.12` | `10.0.13` | low | shipped | 2026-10-27, overdue |")):
+            self.assertEqual(f"| `{start}{rest}", self.line(case, start))
+        self.assertNotIn("GHSA-past", case.body())
+        self.assertIn("1 past due, of 7 advisories and findings.", case.body())
+
+    def test_an_advisory_keeps_the_day_it_was_first_seen_and_comments_when_it_comes_and_goes(self):
+        case = Case(self)
+        case.given()
+        case.report()
+        listed = vulnerable(("Some.Transitive", "1.0.0", "High", "GHSA-high-0000-0001"))
+        case.given(vulnerable=listed)
+        comment = case.report()[0][2]["body"].splitlines()[2:]
+        # The two pins that bring it change status as well.
+        self.assertEqual([False, False, True], [text.startswith("- `nuget: GHSA-high-0000-0001 in Some.Transitive") for text in comment], comment)
+        self.assertEqual(["PATCH"], [m for m, _, _ in case.report("2027-01-20T05:23:00Z")])
+        self.assertIn("| 2027-01-13, overdue |", self.line(case, "GHSA-high"))
+        # One night the listing is not read: the finding is neither gone nor new after it.
+        case.given(vulnerable=None)
+        self.assertNotIn("GHSA-high", "".join(b["body"] for _, p, b in case.report("2027-01-21T05:23:00Z") if "comments" in p))
+        case.given(vulnerable=listed)
+        self.assertNotIn("GHSA-high", "".join(b["body"] for _, p, b in case.report("2027-01-22T05:23:00Z") if "comments" in p))
+        self.assertIn("| 2027-01-13, overdue |", self.line(case, "GHSA-high"))
+        case.given()
+        self.assertIn("in Some.Transitive, via", [b["body"] for _, p, b in case.report("2027-01-23T05:23:00Z") if "comments" in p][0])
+
+    def test_an_acceptance_is_shown_from_each_of_its_places_and_marked_within_ten_days_of_its_expiry(self):
+        suppress = ('<Project><ItemGroup><NuGetAuditSuppress Include="https://github.com/advisories/GHSA-high-0000-0001" Issue="1679" '
+                    'Accepted="2026-12-20" Expires="2027-01-09" /></ItemGroup></Project>\n')
+        extension = {"pin": "aquasec/trivy", "issue": 77, "reason": "a test's", "start": "2026-12-20", "expires": "2027-01-15"}
+        case = Case(self, {".github/image-scan-accepted.json": json.dumps({"accepted": [ACCEPTED]}), "Directory.Build.props": suppress,
+                           "tools/dependency_policy.json": json.dumps(policy(extensions=[extension]))})
+        case.given(vulnerable=vulnerable(("Yarp.ReverseProxy", "2.3.0", "High", "GHSA-high-0000-0001"), kind="topLevelPackages"),
+                   image_scan=scan(("gateway", "CVE-2026-0002", "libc6", "HIGH", "2.39"), accepted=[ACCEPTED]))
+        number = "#"
+        for now, image, nuget in (("2026-12-29", "open", "open"), ("2026-12-30", "open", "expires within 10 days"),
+                                  ("2026-12-31", "expires within 10 days", "expires within 10 days"), ("2027-01-10", "expires within 10 days", "expired")):
+            with self.subTest(now):
+                case.report(now + "T05:23:00Z")
+                self.assertEqual(f"| `CVE-2026-0002 in libc6` | {number}1640 | 2027-01-10 | {image} |", self.line(case, "CVE-2026-0002 in"))
+                self.assertEqual(f"| `GHSA-high-0000-0001` | {number}1679 | 2027-01-09 | {nuget} |", self.line(case, f"GHSA-high-0000-0001` | {number}"))
+                self.assertIn(f"| {number}77 | 2027-01-15 |", self.line(case, "extension of aquasec/trivy"))
+        self.assertIn(f"accepted on {number}1640 until 2027-01-10 |", self.line(case, "CVE-2026-0002` | `libc6, in"))
+        self.assertIn(f"accepted on {number}1679 until 2027-01-09 |", self.line(case, "GHSA-high-0000-0001` | `Yarp"))
+
+    def test_an_acceptance_coming_near_its_expiry_comments_once(self):
+        case = Case(self, {".github/image-scan-accepted.json": json.dumps({"accepted": [ACCEPTED]})})
+        case.given()
+        case.report()
+        self.assertIn("status `open` to `expires within 10 days`", case.report(LATER)[0][2]["body"])
+        self.assertEqual(["PATCH"], [m for m, _, _ in case.report("2027-01-01T05:23:00Z")])
+
+    def test_acceptances_that_cannot_be_read_are_said_to_be_unread(self):
+        for path, text in ((".github/image-scan-accepted.json", "{"), (".github/image-scan-accepted.json", '{"accepted": [{}]}'), ("Directory.Build.props", '<Project><ItemGroup><NuGetAuditSuppress Include="x" /></ItemGroup></Project>')):
+            with self.subTest(path=path, text=text):
+                case = Case(self, {path: text})
+                case.given()
+                case.report()
+                self.assertIn("## Acceptances\n\nNot read.\n", case.body())
+
+    def test_a_restore_a_scan_or_an_advisory_read_that_fails_shows_as_not_read(self):
+        good = scan(("gateway", "CVE-2026-0001", "libssl3t64", "HIGH", "3.0.14"))
+        case = Case(self)
+        for name, change, source in (
+            ("no listing", {"vulnerable": None}, "vulnerable.json"),
+            ("half a listing", {"vulnerable": '{"version": 1, "proj'}, "vulnerable.json"),
+            ("a listing of no project", {"vulnerable": vulnerable(projects=[])}, "vulnerable.json"),
+            ("a listing of another project", {"vulnerable": vulnerable(projects=[{"path": "Other.csproj"}])}, "vulnerable.json"),
+            ("a listing with a problem", {"vulnerable": vulnerable(problems=[{"level": "error", "text": "no assets file"}])}, "vulnerable.json"),
+            ("a listing from no source", {"vulnerable": vulnerable(sources=[])}, "vulnerable.json"),
+            ("no advisories", {"advisories": None}, "advisories.json"),
+            ("no scan", {"image_scan": None}, "image-scan.txt"),
+            ("an image that did not build", {"image_scan": "image-scan: building x\nimage-scan: fail: the gateway image did not build from x.\n"}, "image-scan.txt"),
+            ("a scan that read nothing", {"image_scan": scan(packages=0)}, "image-scan.txt"),
+            ("a scan of one image", {"image_scan": "\n".join(x for x in good.splitlines() if "mock-api: read" not in x)}, "image-scan.txt"),
+            ("a finding line in another form", {"image_scan": good.replace("fixed in", "patched by")}, "image-scan.txt"),
+            ("a scan with no verdict", {"image_scan": re.sub(r"image-scan: fail: .*\n", "", good)}, "image-scan.txt")):
+            with self.subTest(name):
+                case.given(**change)
+                case.report()
+                self.assertIn(f"- {watch.SOURCES[source]}", case.body())
+                if source != "image-scan.txt":
+                    self.assertRegex(case.row("Yarp.ReverseProxy"), r"\| not read \| shipped \| not read \|$")
+        case.given(image_scan=good)
+        case.report()
+        self.assertNotIn("## Sources not read", case.body())
+
+    def test_the_lines_read_are_the_ones_the_scan_prints(self):
+        # The policy's lines above are its own; this holds the names it gives the two images.
+        named = re.search(r"for pair in (.*); do", (ROOT / "tools" / "image-scan.sh").read_text()).group(1)
+        self.assertEqual(list(watch.IMAGE_TIERS), [pair.split("=")[0] for pair in named.split()])
+
+
 class NotReadTests(unittest.TestCase):
     def test_a_source_not_read_shows_as_not_read_and_never_as_current(self):
         case = Case(self)
@@ -298,13 +460,13 @@ class NotReadTests(unittest.TestCase):
         case.given(advisories=None, releases=None)
         case.report()
         self.assertIn("## Sources not read", case.body())
-        for text in watch.SOURCES.values():
-            self.assertIn(f"- {text}", case.body())
+        for name in ("advisories.json", "releases.json"):
+            self.assertIn(f"- {watch.SOURCES[name]}", case.body())
 
     def test_with_no_input_at_all_every_row_is_not_read(self):
         case = Case(self)
         case.report()
-        self.assertIn("**0 overdue, 8 not read, of 8.**", case.body())
+        self.assertIn("**0 overdue, 8 not read, of 8 dependencies;", case.body())
 
 
 class UntrustedTests(unittest.TestCase):
@@ -315,7 +477,9 @@ class UntrustedTests(unittest.TestCase):
         case.given()
         case.report()
         releases = json.loads((case.inputs / "releases.json").read_text())
-        case.given(releases={**releases, "latest-runtime": self.PLANTED})
+        case.given(releases={**releases, "latest-runtime": self.PLANTED},
+                   vulnerable=vulnerable(("Some.Transitive", self.PLANTED, "High", self.PLANTED)),
+                   advisories=[advisory("actions/checkout", self.PLANTED, "high", "< 9", self.PLANTED)])
         writes = case.report()
         self.assertEqual(2, len(writes))
         for _, _, sent in writes:
@@ -328,7 +492,7 @@ class UntrustedTests(unittest.TestCase):
         self.assertIsNotNone(watch.read_state(case.body()))
 
     def test_the_state_survives_hyphens_and_a_changed_line_ending(self):
-        state = {"rows": {"a--b -->": ["1", "2", "3", "4"]}, "digests": {}}
+        state = {"rows": {"a--b -->": ["1", "2", "3", "4"]}, "digests": {}, "advisories": {}, "acceptances": {}, "seen": {}}
         text = watch.write_state(state)
         self.assertEqual(1, text.count("-->"))
         self.assertEqual(state, watch.read_state(f"x\r\n{text}\r\n"))
@@ -362,7 +526,10 @@ class GatherTests(unittest.TestCase):
         case = Case(self)
         case.keep("answers.json", answers)
         done = case.run("gather", "--out", str(case.inputs))
-        return case, done.stderr, {p.stem: json.loads(p.read_text()) for p in case.inputs.iterdir()}
+        got = {p.stem: json.loads(p.read_text()) for p in case.inputs.iterdir()}
+        (case.inputs / "vulnerable.json").write_text(json.dumps(vulnerable()))
+        (case.inputs / "image-scan.txt").write_text(scan())
+        return case, done.stderr, got
 
     def test_it_writes_what_the_inventory_reads(self):
         case, stderr, got = self.gather(self.answers())
@@ -458,6 +625,16 @@ class WorkflowTests(unittest.TestCase):
                 self.assertRegex(line, r"@[0-9a-f]{40} # v\d")
             if "${{" in line:
                 self.assertRegex(line, r"^\s+(GH_TOKEN: \$\{\{ github\.token|GH_REPO: \$\{\{ github\.repository|if: \$\{\{ !cancelled\(\)) \}\}$")
+
+    def test_a_restore_or_a_scan_that_fails_stops_nothing_and_leaves_no_half_listing(self):
+        steps = re.split(r"\n      - ", self.text)[1:]
+        dotnet = next(s for s in steps if "dotnet restore" in s)
+        self.assertIn("continue-on-error: true", dotnet)
+        self.assertLess(dotnet.index("> \"$RUNNER_TEMP/vulnerable.json\""), dotnet.index("mv "))
+        for step in steps[2:]:
+            self.assertIn("if: ${{ !cancelled() }}", step)
+        self.assertIn("tools/image-scan.sh", "".join(steps))
+        self.assertIn("dependency_watch.py report", steps[-1])
 
     def test_the_body_names_this_workflow(self):
         self.assertIn(f"`{WORKFLOW.relative_to(ROOT)}`", SCRIPT.read_text())

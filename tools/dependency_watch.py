@@ -34,6 +34,28 @@ from a comment in the body itself, as are the digests a tag has named since the 
 registry lists those. The comment is written before the body: a run that stops between the two says a
 change twice and never loses one.
 
+**Advisories, image findings and acceptances** (#2084; #2079 Q2, Q16, Q18, Q22) have their own tables,
+since the inventory has rows for versions alone. The workflow leaves two more files beside gather's:
+
+- vulnerable.json, the SDK's vulnerable listing of the restored solution, transitive packages included.
+  The inventory reads it too. A listing that leaves out a project of the solution, or reports a
+  problem with one, is not read
+  (https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-list-package).
+- image-scan.txt, what tools/image-scan.sh printed for the two images built from the checkout. Its
+  verdict line and its per-image counts say whether it judged both; a count its finding lines do not
+  add up to is not read. The scan names a finding at its own threshold, HIGH or CRITICAL with a fix.
+
+An action, an image, a provider or Terraform draws no Dependabot alert, so its version is held to the
+advisories' ranges here, by the inventory's own in_range. An advisory's tier is that of the row it is
+in, or of the strictest pin that brings a transitive package; the gateway's image is shipped and the
+mock API's is support. Every severity gets the tier's security deadline. Its date is the row's own due
+date when the inventory dated a security release, and otherwise counts from the day this job first saw
+it: neither the listing nor the scan says when a fix came out. That day is kept in the body.
+
+The acceptances are read at the commit from the three places that hold them: the image scan's
+.github/image-scan-accepted.json, Directory.Build.props's NuGetAuditSuppress items, and the policy's
+extensions. One within EXPIRY_DAYS of its expiry is marked.
+
 **Report-only.** It exits 0 whatever is overdue or unrecognised, and the body says so. It exits 1 when
 the inventory printed nothing to report or GitHub refused a read or a write: the body then keeps its old
 time of read, which tools/preflight.sh warns about. 2 is a bad argument.
@@ -58,6 +80,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
 INVENTORY = HERE / "pins_inventory.py"
@@ -70,6 +93,8 @@ BOT = "github-actions[bot]"  # the account behind a workflow's own token
 MEMBERS = ("OWNER", "MEMBER", "COLLABORATOR")
 BODY_LIMIT = 65536  # GitHub's, in characters
 COMMENT_ROWS = 100
+EXPIRY_DAYS = 10  # #2079 Q13: an acceptance this near its end is reported
+IMAGE_TIERS = {"gateway": "shipped", "mock-api": "support"}  # tools/image-scan.sh's names for what it builds
 NOT_READ = "not read"
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 READ_AT = re.compile(r"^Read at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)", re.M)
@@ -354,8 +379,9 @@ def read_state(body: str):
     found = STATE.search((body or "").replace("\r\n", "\n"))
     try:
         state = json.loads(found.group(1)) if found else None
-        if state and all(isinstance(v, list) and len(v) == 4 for v in state["rows"].values()) \
-                and all(pins.day(d) for seen in state["digests"].values() for d in seen.values()):
+        if state and all(isinstance(v, list) and all(isinstance(x, str) for x in v) and len(v) == size
+                         for table, size in (("rows", 4), ("advisories", 4), ("acceptances", 3)) for v in state[table].values()) \
+                and all(pins.day(d) for seen in [state["seen"], *state["digests"].values()] for d in seen.values()):
             return state
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -367,16 +393,16 @@ def write_state(state: dict) -> str:
     return "<!-- dependency-watch-state " + json.dumps(state, sort_keys=True, separators=(",", ":")).replace("--", "-\\u002d") + " -->"
 
 
-def table_rows(data: dict, unread) -> list:
+def table_rows(data: dict, unread: bool, unlisted: bool) -> list:
     """Each dependency as {name, version, newest, status, tier, due, overdue, note}, from the
-    inventory's output. `unread` is whether the advisories went unread: a row nothing newer was found
-    for is then not known to be current."""
+    inventory's output. `unread` is whether the advisories went unread, and `unlisted` whether the
+    solution's vulnerable listing did: a row nothing newer was found for is then not known to be current."""
     undated = {f["pin"] for f in data["findings"] if f["kind"] == "no-release-date"}
     out = []
 
     def add(name, key, version, newest, row):
         status = row["status"]
-        if status == "not-checked" or (status == "current" and unread):
+        if status == "not-checked" or (status == "current" and (unread or (unlisted and row in data["pins"]))):
             status = NOT_READ
         due = row["due"] or (NOT_READ if status == NOT_READ or not newest or key in undated else "none")
         note = [text for text, on in (("security", row["security"]), ("overdue", row["overdue"])) if on]
@@ -409,13 +435,117 @@ def keyed(rows: list) -> dict:
     return found
 
 
-def changes(before: dict, after: dict) -> list:
-    out = [f"- {code(k)} is new: in use {code(v[0])}, newest {code(v[1])}, {code(v[2])}, due {code(v[3])}." for k, v in after.items() if k not in before]
+FIELDS = {"rows": ("in use", "newest", "status", "due"), "advisories": ("in use", "fixed in", "severity", "due"),
+          "acceptances": ("issue", "status", "expiry")}
+
+
+def changes(before: dict, after: dict, fields: tuple) -> list:
+    out = [f"- {code(k)} is new: {', '.join(f'{field} {code(value)}' for field, value in zip(fields, v))}." for k, v in after.items() if k not in before]
     out += [f"- {code(k)} is gone." for k in before if k not in after]
     for k, now in after.items():
         if k in before and before[k] != now:
-            moved = [f"{field} {code(old)} to {code(new)}" for field, old, new in zip(("in use", "newest", "status", "due"), before[k], now) if old != new]
+            moved = [f"{field} {code(old)} to {code(new)}" for field, old, new in zip(fields, before[k], now) if old != new]
             out.append(f"- {code(k)}: {', '.join(moved)}.")
+    return out
+
+
+# ---------------------------------------------------------------- advisories, findings, acceptances (#2084)
+def listing(folder: pathlib.Path, projects: list):
+    """The SDK's vulnerable listing, or None when it is absent, names a problem or leaves out a project."""
+    found = load(folder, "vulnerable.json", dict)
+    try:
+        listed = {pins.project_name(p["path"].replace("\\", "/")) for p in found["projects"]}
+        clean = not found.get("problems") and not any(p.get("problems") for p in found["projects"])
+        return found if clean and found["sources"] and projects and {pins.project_name(p) for p in projects} <= listed else None
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+SCANNED = re.compile(r"^image-scan: (?P<image>[\w-]+): read \d+ OS packages and \d+ \.NET packages; (?P<count>\d+) findings at the threshold\.$")
+FINDING = re.compile(r"^image-scan: (?P<image>[\w-]+): (?P<id>\S+) in (?P<package>\S+)(?: (?P<version>\S+), (?P<severity>[A-Z]+), fixed in (?P<fixed>.+?))?,? "
+                     r"(?:is not accepted|is accepted on #\d+ until [\d-]+|was accepted on #\d+ until [\d-]+, which has passed)\.$")
+VERDICT = re.compile(r"^image-scan: (?:pass|fail): ")
+JUDGED = re.compile(r"^image-scan: (?:pass: |fail: \d+ against )")
+
+
+def image_findings(folder: pathlib.Path):
+    """The findings tools/image-scan.sh printed, or None when it did not judge every image."""
+    try:
+        lines = (folder / "image-scan.txt").read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    scanned = {m["image"]: int(m["count"]) for m in map(SCANNED.match, lines) if m}
+    found = [m.groupdict() for m in map(FINDING.match, lines) if m]
+    # The verdict is not the last line here: a failing one goes to standard error, which the pipe that
+    # keeps both streams can carry ahead of the policy's buffered standard output.
+    verdicts = [line for line in lines if VERDICT.match(line)]
+    if len(verdicts) != 1 or not JUDGED.match(verdicts[0]) or set(scanned) != set(IMAGE_TIERS):
+        return None
+    return found if all(count == sum(f["image"] == image for f in found) for image, count in scanned.items()) else None
+
+
+def advisory_rows(data: dict, advisories, findings, deadlines: dict) -> list:
+    """Each advisory and finding as {source, id, name, version, fixed, severity, tier, due}; due is ""
+    where the inventory dated no security release."""
+    def strictest(tiers):
+        return min((t for t in tiers if t), key=lambda t: deadlines[t]["security"], default=min(deadlines, key=lambda t: deadlines[t]["security"]))
+
+    def add(source, found, name, version, tier, due="", fixed=""):
+        severity = {"medium": "moderate"}.get(found["severity"].lower(), found["severity"].lower())
+        out.append({"source": source, "id": safe(found["id"]), "name": safe(name), "version": safe(version or "none"),
+                    "fixed": safe(fixed or found.get("fixed") or "none"), "severity": safe(severity or "none"), "tier": safe(tier), "due": due})
+
+    out: list = []
+
+    def dated(row):
+        return row["due"] if row["security"] else ""
+
+    patched = {(p, a["id"]): a["fixed"] for p, all_ in pins.github_advisories(advisories, data["pins"]).items() for a in all_}
+    for p in data["pins"]:
+        for a in p["advisories"]:
+            if not a["via"]:
+                add("nuget", a, p["id"], p["pinned"], p["tier"], dated(p), patched.get((p["id"], a["id"]), ""))
+    tiers = {p["id"]: p["tier"] for p in data["pins"]}
+    for t in data["transitives"]:
+        for a in t["advisories"]:
+            add("nuget", a, f"{t['id']}, via {', '.join(t['pins']) or 'no pin'}", t["version"], strictest(tiers[p] for p in t["pins"]))
+    held = [(r["name"], r["name"], r["version"], r) for r in data["actions"]]
+    held += [(r["name"], UPSTREAMS.get(r["name"], ("", "", "", ""))[3], r["version"], r) for r in data["images"]]
+    held += [(r["name"], UPSTREAMS["hashicorp/terraform"][3], r["version"], r) for r in data["terraformCli"]]
+    held += [(f"{t['provider']} ({t['lockFile']})", "github.com/" + t["provider"].replace("/", "/terraform-provider-", 1), t["pinned"], t) for t in data["terraform"]]
+    for name, package, version, row in held:
+        for a in advisories or []:
+            for v in a.get("vulnerabilities") or []:
+                if package and ((v.get("package") or {}).get("name") or "").lower() == package.lower() and pins.in_range(version, v.get("vulnerable_version_range") or ""):
+                    add("github", {"id": a.get("ghsa_id") or "", "severity": a.get("severity") or ""}, name, version, row["tier"], dated(row), v.get("first_patched_version") or "")
+    for f in findings or []:
+        add("scan", {**f, "severity": f["severity"] or "accepted"}, f"{f['package']}, in the {f['image']} image", f["version"], IMAGE_TIERS[f["image"]], "", f["fixed"])
+    unique = {(r["source"], r["id"], r["name"]): r for r in out}
+    return list(unique.values())
+
+
+def acceptances(repo: str, commit: str, today: datetime.date):
+    """Each open acceptance as {name, id, package, issue, expires, status}, package "" where it covers every one, or None when a file that holds them
+    could not be read."""
+    out: list = []
+
+    def add(name, found, package, issue, expires):
+        until = pins.day(expires)
+        left = (until - today).days if until else 0
+        status = NOT_READ if until is None else "expired" if left < 0 else f"expires within {EXPIRY_DAYS} days" if left <= EXPIRY_DAYS else "open"
+        out.append({"name": safe(name), "id": safe(found), "package": safe(package), "issue": int(issue), "expires": safe(expires or NOT_READ), "status": status})
+
+    try:
+        for e in json.loads(pins_file(repo, commit, ".github/image-scan-accepted.json"))["accepted"]:
+            add(f"{e['id']} in {e['package']}", e["id"], e["package"], e["issue"], e["expires"])
+        for item in ET.fromstring(pins_file(repo, commit, "Directory.Build.props")).iter():
+            if pins.local(str(item.tag)) == "NuGetAuditSuppress":
+                found = pins.advisory_id(item.get("Include", ""))
+                add(found, found, "", item.get("Issue", ""), item.get("Expires", ""))
+        for e in json.loads(pins_file(repo, commit, pins.POLICY))["extensions"]:
+            add(f"extension of {e['pin']}", "", "", e["issue"], e["expires"])
+    except (Stop, ET.ParseError, ValueError, KeyError, TypeError):
+        return None
     return out
 
 
@@ -435,21 +565,52 @@ def by_due(rows: list) -> list:
     return sorted(rows, key=lambda r: (pins.day(r["due"]) or datetime.date.max, r["name"].lower()))
 
 
-def compose(data: dict, rows: list, missing: list, state: dict, now: datetime.datetime) -> str:
+def past(advisory: dict, today: datetime.date) -> bool:
+    return today > pins.day(advisory["due"])
+
+
+def advisory_table(rows: list, accepted, today: datetime.date) -> list:
+    lines = ["", "## Advisories and image findings", "",
+             "Every severity has its tier's security deadline. A date counts from the security release where the table above has one, "
+             "and otherwise from the day this job first saw the advisory. The image scan names HIGH and CRITICAL findings that have a fix, in images "
+             "built from this commit; what runs in a cell is read at a sitting.", ""]
+    if not rows:
+        return [*lines, "None found in what was read."]
+    lines += ["| Advisory | In | In use | Fixed in | Severity | Tier | Due |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for r in by_due(rows):
+        notes = [r["due"]] + (["overdue"] if past(r, today) else [])
+        notes += [f"accepted on #{a['issue']} until {a['expires']}" for a in accepted or [] 
+                  if a["id"] == r["id"] and (not a["package"] or r["name"].startswith(a["package"] + ","))]
+        lines.append(f"| {code(r['id'])} | {code(r['name'])} | {code(r['version'])} | {code(r['fixed'])} | {r['severity']} | {r['tier']} | {', '.join(notes)} |")
+    return lines
+
+
+def acceptance_table(accepted) -> list:
+    if accepted is None:
+        return ["", "## Acceptances", "", "Not read."]
+    if not accepted:
+        return ["", "## Acceptances", "", "None is open."]
+    return ["", "## Acceptances", "", "| Accepted | Issue | Expiry | Status |", "| --- | --- | --- | --- |",
+            *(f"| {code(a['name'])} | #{a['issue']} | {a['expires']} | {a['status']} |" for a in sorted(accepted, key=lambda a: (a["expires"], a["name"])))]
+
+
+def compose(data: dict, rows: list, found: list, accepted, missing: list, state: dict, now: datetime.datetime) -> str:
     overdue, unread = sum(r["overdue"] for r in rows), sum(NOT_READ in (r["status"], r["due"]) for r in rows)
     lines = [f"Read at {now.strftime(TIME)}, at commit {data['commit']}.", "",
-             f"**{overdue} overdue, {unread} not read, of {len(rows)}.** This job is report-only: it passes whatever is overdue or not "
+             f"**{overdue} overdue, {unread} not read, of {len(rows)} dependencies; {sum(past(f, now.date()) for f in found)} past due, of {len(found)} "
+             "advisories and findings.** This job is report-only: it passes whatever is overdue or not "
              "recognised, until the catch-up batches of #2079 are done.", "",
              "A deadline counts from the oldest newer release not taken, so a row can be overdue on the day it first appears "
              "(ADR-0050). \"not read\" means a source did not answer, or none is read for that dependency. It never means current. "
              "GitHub's advisory database says which releases are security releases; it files nothing for the images of hadolint, "
              "the AWS CLI and the SBOM generator, nor for a base image's digest, so those are never marked.", "",
-             "| Dependency | In use | Newest | Status | Tier | Due |", "| --- | --- | --- | --- | --- | --- |", *map(line_cells, by_due(rows))]
+             "| Dependency | In use | Newest | Status | Tier | Due |", "| --- | --- | --- | --- | --- | --- |", *map(line_cells, by_due(rows)),
+             *advisory_table(found, accepted, now.date()), *acceptance_table(accepted)]
     if missing:
         lines += ["", "## Sources not read", "", *(f"- {m}" for m in missing)]
-    found = [f"- {code(SHOWN[f['kind']].format(**f))}" for f in data["findings"] if f["kind"] in SHOWN]
-    if found:
-        lines += ["", "## Not recognised, unpinned or past a date", "", *found]
+    shown = [f"- {code(SHOWN[f['kind']].format(**f))}" for f in data["findings"] if f["kind"] in SHOWN]
+    if shown:
+        lines += ["", "## Not recognised, unpinned or past a date", "", *shown]
     lines += ["", "_Rewritten daily by `.github/workflows/dependency-watch.yml`. An edit made here is lost._", "", write_state(state)]
     body = "\n".join(lines) + "\n"
     if len(body) > BODY_LIMIT:
@@ -459,7 +620,21 @@ def compose(data: dict, rows: list, missing: list, state: dict, now: datetime.da
 
 # Each input whose absence hides something the rows alone do not say.
 SOURCES = {"advisories.json": "GitHub's advisory database: no release is dated and no row is called current",
-           "releases.json": "Microsoft's .NET release index: .NET's own packages have no due date"}
+           "releases.json": "Microsoft's .NET release index: .NET's own packages have no due date",
+           "vulnerable.json": "the solution's vulnerable packages: no package is called current, and a transitive one is not listed",
+           "image-scan.txt": "the scan of the images built from main: no finding is listed"}
+
+
+def solution(repo: str, commit: str) -> list:
+    """The solution's projects at the commit."""
+    try:
+        tree = pins.Tree(repo, commit)
+        try:
+            return pins.solution_projects(tree)
+        finally:
+            tree.close()
+    except (pins.Bad, ET.ParseError):
+        return []
 
 
 def load(folder: pathlib.Path, name: str, kind: type):
@@ -483,6 +658,8 @@ def report(a) -> int:
     given = {name: load(folder, name, kind) for name, kind in (
         ("versions.json", dict), ("provider-versions.json", dict), ("release-dates.json", dict), ("digests.json", dict),
         ("advisories.json", list), ("releases.json", dict))}
+    projects = solution(a.repo, a.commit)
+    given["vulnerable.json"], given["image-scan.txt"] = listing(folder, projects), image_findings(folder)
     missing = [text for name, text in SOURCES.items() if given[name] is None]
 
     # A tag's earlier digests, kept from run to run: the clock is the oldest one not taken.
@@ -494,7 +671,8 @@ def report(a) -> int:
         extra = ["--today", now.date().isoformat()]
         for flag, name, value in (("versions", "versions.json", given["versions.json"] or {}),
                                   ("provider-versions", "provider-versions.json", given["provider-versions.json"] or {}),
-                                  ("advisories", "advisories.json", given["advisories.json"]), ("releases", "releases.json", given["releases.json"]),
+                                  ("advisories", "advisories.json", given["advisories.json"]),
+                                  ("vulnerable", "vulnerable.json", given["vulnerable.json"]), ("releases", "releases.json", given["releases.json"]),
                                   ("release-dates", "dates.json", {**dates, **{ref: {d: {"published": p, "security": False} for d, p in seen.items()}
                                                                               for ref, seen in history.items()}}),
                                   ("image-digests", "digests.json", {ref: r["digest"] for ref, r in (given["digests.json"] or {}).items()})):
@@ -511,9 +689,24 @@ def report(a) -> int:
             keep[ref] = history[ref]
         elif ref in history:
             keep[ref] = {b["digest"]: history[ref][b["digest"]]}
-    rows = table_rows(data, given["advisories.json"] is None)
-    state = {"rows": keyed(rows), "digests": keep}
-    body = compose(data, rows, missing, state, now)
+    rows = table_rows(data, given["advisories.json"] is None, given["vulnerable.json"] is None)
+    deadlines = json.loads(pins_file(a.repo, data["commit"], pins.POLICY))["deadlines"]
+    found = advisory_rows(data, given["advisories.json"], given["image-scan.txt"], deadlines)
+    # The day each was first seen, and what a source not read today said the last time: neither is lost
+    # to one bad night, nor said to be gone.
+    unread = {source for source, name in (("nuget", "advisories.json"), ("nuget", "vulnerable.json"), ("github", "advisories.json"), ("scan", "image-scan.txt"))
+              if given[name] is None}
+    old = before or {"seen": {}, "advisories": {}, "acceptances": {}}
+    kept = {table: {k: v for k, v in old[table].items() if k.split(": ")[0] in unread} for table in ("seen", "advisories")}
+    for r in found:
+        key = f"{r['source']}: {r['id']} in {r['name']}"
+        kept["seen"][key] = old["seen"].get(key, now.date().isoformat())
+        r["due"] = r["due"] or (pins.day(kept["seen"][key]) + datetime.timedelta(days=deadlines[r["tier"]]["security"])).isoformat()
+        kept["advisories"][key] = [r["version"], r["fixed"], r["severity"], r["due"]]
+    accepted = acceptances(a.repo, data["commit"], now.date())
+    state = {"rows": keyed(rows), "digests": keep, **kept, "acceptances": old["acceptances"] if accepted is None else {
+        a_["name"]: [str(a_["issue"]), a_["status"], a_["expires"]] for a_ in accepted}}
+    body = compose(data, rows, found, accepted, missing, state, now)
 
     if issue is None:
         made = json.loads(gh("--method", "POST", "repos/{owner}/{repo}/issues", "--input", "-", given={"title": TITLE, "body": body}))
@@ -523,7 +716,7 @@ def report(a) -> int:
     if before is None:
         moved = ["- The last read could not be compared with: the body no longer holds it."]
     else:
-        moved = changes(before["rows"], state["rows"])
+        moved = [line for table, fields in FIELDS.items() for line in changes(before[table], state[table], fields)]
     if moved:
         more = [f"- and {len(moved) - COMMENT_ROWS} more, in the table."] if len(moved) > COMMENT_ROWS else []
         text = "\n".join([f"Changed since the last read, at commit {data['commit']}:", "", *moved[:COMMENT_ROWS], *more])
