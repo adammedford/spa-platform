@@ -10,7 +10,8 @@ working directory. Both start by moving to that repository's top level, so the c
 reach from there -- .github/touches.sh, tools/smoke.sh, tools/image-check.sh, the Python checks --
 are the case's. The case links .github/touches.sh and tools/check.sh to the real ones, so the halves
 are decided by the real classifier and the hook reaches the real script; it puts doubles at
-tools/smoke.sh, tools/image-check.sh and tools/dockerfile-lint.sh.
+tools/smoke.sh, tools/image-check.sh and tools/dockerfile-lint.sh. A case that asks for real_tools
+gets copies of every tracked file under tools/ and .github/ instead of the links, and may change them.
 
 **The interpreter is named**, as in land_tests.py: /bin/bash, so a Mac with Homebrew's bash first
 on PATH still tests the 3.2 macOS ships, and SCRIPT_TESTS_REQUIRE_BASH (CI's macOS job sets it to
@@ -46,8 +47,10 @@ Run: python3 -I tools/check_tests.py
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import fnmatch
+import functools
 import importlib.util
 import os
 import pathlib
@@ -277,6 +280,15 @@ class Result:
         return lines[-1] if lines else ""
 
 
+@functools.lru_cache(maxsize=None)
+def real_tools_modes() -> dict[str, int]:
+    """Every tracked file under tools/ and .github/, and the mode a checkout under umask 022 gives it."""
+    listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "-z", "--", "tools", ".github"],
+                             capture_output=True, text=True, check=True).stdout
+    entries = [entry.split("\t", 1) for entry in listing.split("\0") if entry]
+    return {name: 0o755 if entry.startswith("100755") else 0o644 for entry, name in entries}
+
+
 # How long a run that is followed line by line may take before it is killed and its case fails. It
 # only ends a run that would never end, one waiting on a lock its case never releases, say, so it is
 # far past what a loaded machine needs.
@@ -337,7 +349,10 @@ class Case:
                  fails_on: dict[str, str] | None = None, missing: tuple[str, ...] = (),
                  email: str = "check-tests@users.noreply.github.com", origin: bool = True,
                  path_terraform: str = FLOOR, floor_terraform: str | None = None,
-                 floor_file: str | None = None, extra: dict[str, str] | None = None):
+                 floor_file: str | None = None, extra: dict[str, str] | None = None,
+                 real_tools: bool = False):
+        """With real_tools, the repository starts with the real text of every tracked file under tools/
+        and .github/, tools/check.sh included, each a copy a case may change (#2104)."""
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         self.dir = pathlib.Path(scratch.name).resolve()
@@ -393,6 +408,12 @@ class Case:
             # this companion: under an agent session's 077, write_text leaves 600, which the file
             # modes check refuses (#205), and every case would fail on that instead of its own point.
             path.chmod(0o644)
+        if real_tools:
+            for name, mode in real_tools_modes().items():
+                path = self.work / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / name).read_bytes())
+                path.chmod(mode)
         self.git("add", ".", cwd=self.work)
         self.git("commit", "-q", "-m", "Start", cwd=self.work)
         if origin:
@@ -401,21 +422,25 @@ class Case:
 
         # The check files the script reaches from the top level: the real classifier and the real
         # script, linked, and doubles for the smoke test, the image check and the Dockerfiles' lint.
-        # Left untracked, so no diff includes them.
-        (self.work / ".github").mkdir(exist_ok=True)
-        (self.work / ".github" / "touches.sh").symlink_to(TOUCHES)
-        (self.work / "tools").mkdir(exist_ok=True)
-        (self.work / "tools" / "check.sh").symlink_to(SCRIPT)
-        (self.work / "tools" / "terraform-floor.sh").symlink_to(FLOOR_HELPER)
-        self.write_executable(self.work / "tools" / "smoke.sh",
-                              self.double("smoke", fails_on.get("smoke", ""), "yes"))
-        self.write_executable(self.work / "tools" / "image-check.sh",
-                              self.double("image", fails_on.get("image", ""), "yes"))
-        self.write_executable(self.work / "tools" / "dockerfile-lint.sh",
-                              self.double("lint", fails_on.get("lint", ""), "yes"))
+        # Left untracked, so no diff includes them. With real_tools the copies stand where the links
+        # would, and each double is followed by the real script's text, which the double's exit keeps
+        # from running and the check's search for names still reads.
+        for folder in (".github", "tools"):
+            (self.work / folder).mkdir(exist_ok=True)
+        if not real_tools:
+            (self.work / ".github" / "touches.sh").symlink_to(TOUCHES)
+            (self.work / "tools" / "check.sh").symlink_to(SCRIPT)
+            (self.work / "tools" / "terraform-floor.sh").symlink_to(FLOOR_HELPER)
+        for script, name in (("smoke.sh", "smoke"), ("image-check.sh", "image"), ("dockerfile-lint.sh", "lint")):
+            path = self.work / "tools" / script
+            self.write_executable(path, self.double(name, fails_on.get(name, ""), "yes")
+                                  + (path.read_text(encoding="utf-8") if real_tools else ""))
 
         for name in (change,) if isinstance(change, str) else change or ():
             path = self.work / name
+            # A link leads to the checkout's own file, which a write through it would change.
+            test.assertFalse(path.is_symlink(), f"{name} is the checkout's own file here; change a copy, "
+                                                "with real_tools")
             path.parent.mkdir(parents=True, exist_ok=True)
             # A double the check runs, changed by the case, stays a program it can run: the case
             # touching tools/dockerfile-lint.sh is what earns the lint (#785).
@@ -2215,6 +2240,19 @@ class LibraryTests(CheckTestCase):
         self.assertEqual(0, result.status, result.stderr)
         self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case))
 
+    def test_a_workflow_the_search_reached_passes_nothing_on(self):
+        # #2104: the workflow names lib2.py and gizmo.py names the workflow, which makes gizmo.py no
+        # user of lib2.py. A workflow that itself changed is searched for as any other file is.
+        scripts = self.scripts(**{".github/workflows/ci.yml": "# runs tools/scripts/lib2.py\n",
+                                  ".github/gizmo.py": "# reads .github/workflows/ci.yml\n"})
+        for change, expected in (("tools/scripts/lib2.py", "tools/scripts/deep_tests.py"),
+                                 (".github/workflows/ci.yml", ".github/gizmo_tests.py")):
+            with self.subTest(change=change):
+                case = Case(self, extra=scripts, change=change)
+                result = self.full(case)
+                self.assertEqual(0, result.status, result.stderr)
+                self.assertEqual([companion(expected)], companions_run(case))
+
     def test_a_name_inside_a_longer_name_is_not_a_use(self):
         # other.py names mylib.sh, not lib.sh; check.sh is not image-check.sh.
         case = Case(self, extra=self.scripts(), change="tools/scripts/lib.sh")
@@ -2444,6 +2482,117 @@ class InputTests(CheckTestCase):
         self.assertIn("infra/envs/poc/.gitignore", reads)
         self.assertEqual([], sorted({path for path in reads
                                      if not any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)}))
+
+
+# What a change to tools/check.sh and this file runs, and why each is a real dependency (#2104).
+CHECK_EARNS = {
+    ".github/plan-secrecy-tests.py": "runs the guard on every shell script under tools/ and .github/",
+    ".github/shell_parse_tests.py": "parses every tracked shell script, and asserts tools/check.sh is among them",
+    "tools/issue_labels_tests.py": "declares *, so any change runs it",
+    "tools/nuget_audit_accepted_tests.py": "reads how tools/check.sh runs the shape check",
+}
+
+# The companions that name check.sh in a string and do not depend on what it holds, with the reason
+# each needs no declaration (#2104).
+CHECK_NAMED_ONLY = {
+    "tools/implement_ticket_tests.py": "writes a stub of its own at that path",
+    "tools/mode_split_tests.py": "a path in the table of modes it expects",
+    "tools/overnight_collect_tests.py": "a path on the Touches line of a ticket it makes up",
+    "tools/preflight_tests.py": "text it expects preflight.sh to print",
+    "tools/ticket_shape_tests.py": "a path on the Touches lines of tickets it makes up",
+}
+
+CHECK_NAME = re.compile(r"(?<![A-Za-z0-9_.-])check\.sh(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])")
+
+
+def names_the_check(text: str) -> bool:
+    """Whether a Python file names check.sh, whole, in a string that is not a docstring."""
+    tree = ast.parse(text)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr)}
+    return any(isinstance(node, ast.Constant) and isinstance(node.value, str)
+               and id(node) not in docstrings and CHECK_NAME.search(node.value) is not None
+               for node in ast.walk(tree))
+
+
+def undeclared(companions: dict[str, str]) -> list[str]:
+    """The companions, by path and text, that name check.sh in a string and do not declare it."""
+    return [path for path, text in companions.items() if names_the_check(text)
+            and not any(fnmatch.fnmatchcase("tools/check.sh", pattern) for pattern in declared_inputs(text))]
+
+
+class RealToolsTests(CheckTestCase):
+    """#2104: which companions a change earns on the real text of tools/ and .github/. A change to
+    tools/check.sh runs only those that declare it, and every other file keeps its rule."""
+
+    def earned(self, change: str | tuple[str, ...]) -> list[str]:
+        case = Case(self, real_tools=True, change=change)
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        return [call[-1] for call in companions_run(case)]
+
+    def test_a_case_changes_a_copy_of_the_check(self):
+        before = SCRIPT.read_bytes()
+        case = Case(self, real_tools=True, change="tools/check.sh")
+        copy = case.work / "tools" / "check.sh"
+        self.assertFalse(copy.is_symlink())
+        self.assertEqual(before + b"changed\n", copy.read_bytes())
+        self.assertEqual(before, SCRIPT.read_bytes())
+
+    def test_a_case_that_links_the_check_refuses_to_change_it(self):
+        before = SCRIPT.read_bytes()
+        with self.assertRaisesRegex(AssertionError, "tools/check.sh is the checkout's own file here"):
+            Case(self, change="tools/check.sh")
+        self.assertEqual(before, SCRIPT.read_bytes())
+
+    def test_a_change_to_the_check_runs_only_what_depends_on_it(self):
+        self.assertEqual(sorted(CHECK_EARNS), self.earned(("tools/check.sh", "tools/check_tests.py")))
+
+    def test_a_change_to_the_check_still_earns_its_own_companion(self):
+        case = Case(self, real_tools=True, change="tools/check.sh")
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertTrue(result.last_line(result.stdout).endswith(", but not tools/check_tests.py, which is CI's."),
+                        result.stdout)
+
+    def test_every_other_file_still_runs_what_names_it(self):
+        cell = {"tools/image_build_tests.py", "tools/scripts/cell_doubles_tests.py", "tools/scripts/deploy_tests.py",
+                "tools/scripts/logs_tests.py", "tools/scripts/poc/seed_tests.py", "tools/scripts/rollback_tests.py",
+                "tools/scripts/teardown_tests.py"}
+        for change, expected in (
+            # #237's seven, on the library and on the one it names.
+            ("tools/scripts/cell-common.sh", cell),
+            ("tools/scripts/cell_documents.py", cell),
+            # #354's: a declared input outside tools/ and .github/.
+            ("Directory.Packages.props", {PINS_COMPANION}),
+            (".github/workflows/ci.yml", {
+                ".github/plan-secrecy-tests.py", ".github/touches_tests.py", "tools/image_scan_tests.py",
+                "tools/nuget_audit_accepted_tests.py", "tools/package_advisories_switch_tests.py",
+                "tools/schema_version_monotonicity_tests.py"}),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(set(), expected - set(self.earned(change)))
+
+    def test_a_companion_that_names_the_check_declares_it_or_says_why_not(self):
+        companions = {path: (ROOT / path).read_text(encoding="utf-8") for path in real_tools_modes()
+                      if re.search(r"[_-]tests\.py$", path) and path != "tools/check_tests.py"}
+        self.assertEqual(sorted(CHECK_NAMED_ONLY), sorted(undeclared(companions)),
+                         "a companion that reads tools/check.sh declares it on its Checkout inputs line; one "
+                         "that only names it goes in CHECK_NAMED_ONLY with its reason, and leaves it when it stops")
+
+    def test_what_naming_the_check_means(self):
+        declared = '"""Reads.\n\nCheckout inputs: *.sh\n"""\n'
+        for text, expected in (
+            ('CHECK = ROOT / "tools" / "check.sh"\n', True),
+            ('print(f"{ROOT}/tools/check.sh, read")\n', True),
+            ('x = "as tools/check.sh."\n', True),
+            (declared + 'CHECK = "tools/check.sh"\n', False),
+            ('"""As tools/check.sh does."""\n# tools/check.sh\ndef f():\n    """tools/check.sh"""\n', False),
+            ('x = "tools/image-check.sh", "check.sh.bak"\n', False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(["a_tests.py"] if expected else [], undeclared({"a_tests.py": text}))
 
 
 # Workflow scripts and their test companions, for WorkflowCompanionTests: a script's companion is
