@@ -133,13 +133,24 @@ jobs:
           else
             resolved="$base"
             changed="$(git diff --name-only "$base"...HEAD)"
-            # Consume all paths so pipefail cannot turn an early match into a SIGPIPE failure.
-            if printf '%s\n' "$changed" | grep -E '^\.github/(workflows/ci\.yml|touches\.sh|image-scan-accepted\.json)$|^tools/(smoke|image-check|image-scan)\.sh$|^tools/image_scan\.py$' > /dev/null; then
+            # Whether a search finds anything in the changed files. Only its own 1, on a list it was
+            # given whole, is a no: any other failure stops the step, because read as a no it skips a
+            # job the change earned (#2069).
+            found() {
+              local what="$1"
+              shift
+              printf '%s\n' "$changed" | "$@" > /dev/null || {
+                [ "${PIPESTATUS[*]}" = "0 1" ] && return 1
+                echo "::error::could not search the changed files for $what, so which jobs run was not decided."
+                exit 1
+              }
+            }
+            if found "the files that decide which jobs run" grep -E '^\.github/(workflows/ci\.yml|touches\.sh|image-scan-accepted\.json)$|^tools/(smoke|image-check|image-scan)\.sh$|^tools/image_scan\.py$'; then
               echo "::notice::the workflow, the halves, the smoke test, the image check or the image scan changed, so every job runs."
             else
-              printf '%s\n' "$changed" | .github/touches.sh build || build=false
-              printf '%s\n' "$changed" | .github/touches.sh terraform || terraform=false
-              printf '%s\n' "$changed" | .github/touches.sh workflows || workflows=false
+              found "the build half" .github/touches.sh build || build=false
+              found "the terraform half" .github/touches.sh terraform || terraform=false
+              found "the workflows half" .github/touches.sh workflows || workflows=false
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"

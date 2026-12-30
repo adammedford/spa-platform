@@ -5,6 +5,7 @@ with it: which jobs a change runs, and which runs a newer one cancels (#1991).""
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -175,6 +176,14 @@ class WorkflowDecisionTests(unittest.TestCase):
         return outputs
 
     def outputs(self, paths, *, event="push", missing_base=False):
+        result, written = self.run_step(paths, event=event, missing_base=missing_base)
+        self.assertEqual(0, result.returncode, result.stderr)
+        return dict(line.split("=", 1) for line in written.splitlines())
+
+    def run_step(self, paths, *, event="push", missing_base=False, failing=None, status=2, drains=True):
+        """The step's run and what it wrote to GITHUB_OUTPUT. `failing` names the search that exits
+        `status`: a half, or "deciding" for the one over the deciding files. The real classifier runs,
+        and it is its grep that fails."""
         # Execute the workflow's real run block, rather than a second copy of its decision logic.
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         step = workflow.split("        id: touches\n", 1)[1].split("\n      - name:", 1)[0]
@@ -193,6 +202,20 @@ class WorkflowDecisionTests(unittest.TestCase):
             classifier.parent.mkdir()
             classifier.write_bytes((ROOT / ".github/touches.sh").read_bytes())
             classifier.chmod(0o755)
+            search_path = os.environ["PATH"]
+            if failing:
+                # The classifier says which half it is asked for, so the double can tell the searches apart.
+                real = classifier.rename(root / ".github/touches-real.sh")
+                classifier.write_text(f'#!/bin/bash\nHALF="$1" exec "{real}" "$@"\n')
+                classifier.chmod(0o755)
+                double = root / "bin/grep"
+                double.parent.mkdir()
+                double.write_text(
+                    f'#!/bin/bash\nif [ "${{HALF:-deciding}}" = "{failing}" ]; then\n'
+                    f'  {"cat > /dev/null" if drains else ":"}\n  exit {status}\nfi\n'
+                    f'exec "{shutil.which("grep")}" "$@"\n')
+                double.chmod(0o755)
+                search_path = f"{double.parent}{os.pathsep}{search_path}"
             git("init", "-q", "-b", "main")
             git("add", ".")
             git("commit", "-qm", "baseline")
@@ -209,11 +232,10 @@ class WorkflowDecisionTests(unittest.TestCase):
             output = root / "job-outputs"
             result = subprocess.run(
                 ["bash", "-c", script], cwd=root, text=True, capture_output=True, timeout=30,
-                env={**os.environ, "EVENT": event, "BASE_REF": "main",
+                env={**os.environ, "PATH": search_path, "EVENT": event, "BASE_REF": "main",
                      "BEFORE": "0" * 40 if missing_base else base, "GITHUB_OUTPUT": str(output)},
             )
-            self.assertEqual(0, result.returncode, result.stderr)
-            return dict(line.split("=", 1) for line in output.read_text().splitlines())
+            return result, output.read_text() if output.exists() else ""
 
     def test_a_documentation_pull_request_skips_both_expensive_jobs(self):
         self.assertEqual({"build": "false", "terraform": "false"},
@@ -270,6 +292,29 @@ class WorkflowDecisionTests(unittest.TestCase):
         self.assertEqual({"build": "true", "terraform": "false"},
                          self.decide(["Directory.Build.props", *trailing]))
 
+    # Each search, and the words the step's error names it by.
+    SEARCHES = {"deciding": "the files that decide which jobs run", "build": "the build half",
+                "terraform": "the terraform half", "workflows": "the workflows half"}
+
+    def assert_not_decided(self, failing, **kwargs):
+        result, written = self.run_step(failing=failing, **kwargs)
+        self.assertNotEqual(0, result.returncode, f"the step passed, and wrote {written!r}")
+        self.assertIn(f"::error::could not search the changed files for {self.SEARCHES[failing]},", result.stdout)
+        self.assertEqual("", written, "the step wrote an answer")
+
+    def test_a_search_that_does_not_complete_fails_the_step(self):
+        # Read as a no, it skipped a job the change had earned and the run stayed green (#2069).
+        for failing in self.SEARCHES:
+            with self.subTest(failing=failing):
+                self.assert_not_decided(failing, paths=["docs/note.md"])
+
+    def test_no_match_on_a_list_that_was_not_read_whole_fails_the_step(self):
+        # The list is larger than the pipe's buffer, so a search that stops reading it kills the printf.
+        paths = [f"docs/{i:05d}-{'a' * 100}.md" for i in range(3000)]
+        for failing in self.SEARCHES:
+            with self.subTest(failing=failing):
+                self.assert_not_decided(failing, paths=paths, status=1, drains=False)
+
     def test_the_base_it_resolved_is_an_output_for_the_steering_check(self):
         # The steering check's authority rule judges the commits from this base to HEAD (#102), so
         # the step names the base it diffed against, and nothing when it had none to diff against.
@@ -291,6 +336,7 @@ class WorkflowCompanionDecisionTests(unittest.TestCase):
 
     # The same run of the decision step's real block, without inheriting its cases.
     outputs = WorkflowDecisionTests.outputs
+    run_step = WorkflowDecisionTests.run_step
 
     def workflows(self, paths, **kwargs):
         return self.outputs(paths, **kwargs)["workflows"]
