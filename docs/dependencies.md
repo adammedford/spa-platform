@@ -35,9 +35,9 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | Git | 2.38+ (`merge-tree --write-tree` for `tools/prune_branches.py`; `--remerge-diff`, 2.36, for A-05 merge audits) | `xcode-select --install` | Everything |  |
 | Python 3.9 or later | 3.9.6, with macOS's developer tools | `xcode-select --install` | The checks in `.githooks/pre-push` and CI, their test companions, `tools/land.sh` and `tools/roadmap.py`, and the deployment scripts' JSON, in `tools/scripts/cell_documents.py` | Kept 3.9-compatible with `from __future__ import annotations`; no CI job runs 3.9 (D-3) |
 | GitHub CLI, signed in | 2.102.0 | `brew install gh`, then `gh auth login` | Every landing, and the tracker, which is GitHub Issues | `tools/land.sh` refuses to start without gh on PATH, and `tools/preflight.sh` counts gh as missing until it is signed in (#96) |
-| .NET SDK 10.0 | SDK 10.0.401, runtime 10.0.12 (8 September 2026) | `brew install --cask dotnet-sdk` | I-1, I-2, 5.4, G0 | `global.json` accepts any 10.0 SDK. Runtime 10.0.12 carries five advisories fixed in 10.0.13; see "The .NET runtimes" |
+| .NET SDK 10.0 | SDK 10.0.401, runtime 10.0.12 (8 September 2026) | `brew install --cask dotnet-sdk@10` | I-1, I-2, 5.4, G0 | `global.json` accepts any 10.0 SDK. Runtime 10.0.12 carries five advisories fixed in 10.0.13; see "The .NET runtimes" |
 | Access to nuget.org | n/a | n/a | Every build | See "Where agents can run" |
-| Terraform 1.11 or later | 1.15.8 | `brew install hashicorp/tap/terraform` | 1.0 | The state backend uses the S3 lock file, which the plan requires 1.11 for. This is the `terraform` an apply runs |
+| Terraform 1.11 or later | 1.17.3 | `brew install hashicorp/tap/terraform` | 1.0 | The state backend uses the S3 lock file, which the plan requires 1.11 for. This is the `terraform` an apply runs |
 | The Terraform floor, 1.11.0 | n/a | `tools/preflight.sh` prints the line, through `hc-install` (`brew install hashicorp/tap/hc-install`) | The local check, on a Terraform change | Below, under "The Terraform floor" |
 | AWS CLI v2 | 2.37.12 | `brew install awscli` | 1.0, 1.6a |  |
 | AWS account and credentials | n/a | `aws configure sso` or `aws configure` | 1.0 | Rights to create the plan's resources. The plan prices us-east-1. |
@@ -54,21 +54,8 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | GitHub repository with Actions | n/a | n/a | I-5 | The plan's default CI. It needs a read-only AWS role to run Terraform plans, which task 1.0 creates. |
 | A Cognito domain prefix | n/a | n/a | 1.1 | Must be unique in the region |
 | Node.js, to parse the workflow scripts and run the overnight script's test companion | The node GitHub's `ubuntu-latest` image ships; CI's step prints `node --version` beside its result | n/a for CI. Locally: `brew install node` | #135, #213 | `.github/workflow-parse.py` and its companion. Parses explicit CommonJS `.cjs` copies. Also runs `.claude/workflows/overnight_tests.mjs`, an ES module, with no `package.json`. Not pinned with `actions/setup-node`, and not run in the macOS bash 3.2 job (ADR-0026, ADR-0027) |
-| hadolint, the Dockerfile linter | 2.15.1 (31 July 2026), pinned as `hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d`, read on 11 November 2026 | n/a: `tools/dockerfile-lint.sh` runs the pinned image through Docker | #785 | `tools/check.sh --full` runs the script on a change to a Dockerfile, `.hadolint.yaml` or the script, and CI's Documents job on every push. GPL-3.0; only run, never shipped. Its companion reads the pin from the script and finds it here |
-| Trivy, the image scanner | 0.76.1 (21 October 2026), pinned as `aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, read on 11 November 2026 | n/a: `tools/image-scan.sh` runs the pinned image through Docker | #785 | #779's answer 1. CI's Build and test job runs the script; `tools/image_scan.py` applies answer 2's threshold and `.github/image-scan-accepted.json` holds the accepted findings. Apache-2.0; only run, never shipped. Its vulnerability database is downloaded at each CI run. Its companion reads the pin from the script and finds it here |
-
-### GitHub Actions
-
-Read on 30 December 2026. Each is named by its major version's tag, which its publisher moves.
-
-| Action | Version | Used by | Note |
-| --- | --- | --- | --- |
-| `actions/checkout` | v4 | Every workflow |  |
-| `actions/setup-dotnet` | v4 | `ci.yml`, `codeql-weekly.yml` | Installs the SDK `global.json` asks for |
-| `actions/cache` | v4 | `ci.yml` | The NuGet package cache |
-| `actions/upload-artifact` | v4 | `startup-bench.yml` |  |
-| `hashicorp/setup-terraform` | v3 | `ci.yml` | Installs the Terraform floor |
-| `github/codeql-action` | v4 | `ci.yml`, `codeql-weekly.yml` | Its `init` and `analyze` actions |
+| hadolint, the Dockerfile linter | 2.19.0 (29 December 2026), pinned as `hadolint/hadolint:v2.19.0@sha256:bc75d960fda2b159d4cb351f4c0858bc96b0084ec2620de1dd64a8311f2aa202`, read on 30 December 2026 | n/a: `tools/dockerfile-lint.sh` runs the pinned image through Docker | #785 | `tools/check.sh --full` runs the script on a change to a Dockerfile, `.hadolint.yaml` or the script, and CI's Documents job on every push. GPL-3.0; only run, never shipped. Its companion reads the pin from the script and finds it here |
+| Trivy, the image scanner | 0.77.0 (1 December 2026), pinned as `aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36`, read on 30 December 2026 | n/a: `tools/image-scan.sh` runs the pinned image through Docker | #785 | #779's answer 1. CI's Build and test job runs the script; `tools/image_scan.py` applies answer 2's threshold and `.github/image-scan-accepted.json` holds the accepted findings. Apache-2.0; only run, never shipped. Its vulnerability database is downloaded at each CI run. Its companion reads the pin from the script and finds it here |
 
 ### Images another workstream names
 
@@ -154,15 +141,52 @@ The mock API's Dockerfile (#782) and the startup floor's (`tools/bench/floor/Doc
 same two digests, and `tools/bench/startup_tests.py` holds the floor's to the gateway's.
 `tools/image-check.sh`'s runtime line shows which runtime the gateway image got.
 
-**The workstation's test hosts still run 10.0.12.** Updating the SDK to 10.0.402 or later
-(`brew upgrade --cask dotnet-sdk`) brings runtime 10.0.13. `global.json` is not raised to force it:
-a floor above the installed SDK stops every build on a machine that has not updated.
+**The workstation's test hosts still run 10.0.12.** `brew upgrade --cask dotnet-sdk@10` brings the
+newest 10.0 SDK and its runtime, SDK 10.0.405 with 10.0.16 on 30 December 2026. `tools/preflight.sh`
+compares the installed runtime with [Microsoft's release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
+and warns, without failing, when a security release is missing or the index does not answer (#2089).
+`global.json` is not raised to force it: a floor above the installed SDK stops every build on a machine
+that has not updated.
+
+**A Mac with the old cask switches once.** The `dotnet-sdk` cask follows the newest .NET, 11.0 since
+November 2026, which `global.json` refuses; `dotnet-sdk@10` stays on 10.0:
+
+```bash
+brew upgrade --cask dotnet-sdk      # first: moves the old cask to 11 and removes its 10.0 packages
+brew install --cask dotnet-sdk@10   # then: installs 10.0 beside it
+dotnet --version                    # in this repository: a 10.0 SDK
+```
+
+In that order, because upgrading the old cask removes every 10.0 package on the Mac, whichever cask
+installed it, by the patterns in its `uninstall`. .NET 11 stays installed beside 10.0:
+[`dotnet-sdk@10`](https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/d/dotnet-sdk%4010.rb)
+depends on the `dotnet-sdk` cask, which links the `dotnet` command, and `global.json` picks 10.0 here.
+
+## The GitHub Actions
+
+Every `uses:` under `.github/workflows/` names a full commit, with its release in a comment, because a
+tag can be moved to other code and a commit cannot
+([GitHub's guidance](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)).
+Read on 30 December 2026 from each action's own repository (#2094); each runs on Node 24 at its pinned commit.
+
+| Action | Release | Commit | Used by |
+| --- | --- | --- | --- |
+| `actions/checkout` | v7.0.1 (20 July 2026) | `3d3c42e5aac5ba805825da76410c181273ba90b1` | Every workflow |
+| `actions/setup-dotnet` | v6.1.0 (3 November 2026) | `0f4a354dd5547a28c70b7853dbd95d5b67886e73` | `ci.yml`, `codeql-weekly.yml` |
+| `actions/cache` | v6.1.0 (26 June 2026) | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `ci.yml`, for the NuGet packages |
+| `actions/upload-artifact` | v7.0.2 (7 October 2026) | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `startup-bench.yml` |
+| `hashicorp/setup-terraform` | v4.0.1 (12 May 2026) | `dfe3c3f87815947d99a8997f908cb6525fc44e9e` | `ci.yml` |
+| `github/codeql-action` | v4.39.7 (14 December 2026) | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | `ci.yml`, `codeql-weekly.yml` |
+
+To move one, read its release notes, then the commit its tag names with
+`gh api repos/<owner>/<action>/commits/<tag> --jq .sha`, which follows an annotated tag to its commit,
+and change every `uses:` of it and its row here together.
 
 ## Terraform
 
 | Item | Version | Note |
 | --- | --- | --- |
-| Terraform CLI | 1.15.8 | The plan needs 1.11 or later |
+| Terraform CLI | 1.11.0, the floor, and 1.17.3 (2 December 2026), the current release | The plan needs 1.11 or later. CI's Terraform job runs format, validate and `terraform test` on each, and the required `Terraform` check passes only when both do (#2091). `.terraform-version` names the floor and the job's matrix in `.github/workflows/ci.yml` the current release; `tools/check.sh` runs the floor. An apply runs the `terraform` on PATH, which `brew install hashicorp/tap/terraform` makes the current release |
 | Provider `hashicorp/aws` | In each `.terraform.lock.hcl` under `infra/` | Constrain to `~> 6.0`. MPL-2.0 |
 | Provider `hashicorp/random` | In the `.terraform.lock.hcl` of the two directories this row names | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. The constraint was checked on 13 October 2026 by `terraform init` |
 
@@ -176,7 +200,8 @@ lock ([1.11.0's changelog](https://github.com/hashicorp/terraform/blob/v1.11.0/C
 `.terraform-version`, names it, and three readers share one function for it,
 `tools/terraform-floor.sh` (#69):
 
-- **CI's Terraform job** installs exactly that version through `hashicorp/setup-terraform`.
+- **CI's Terraform job** installs exactly that version through `hashicorp/setup-terraform` on one of
+  its two legs; the other runs the current release, in the table above.
 - **`tools/check.sh`**, the local check, runs it on a Terraform change when this machine has it,
   and otherwise runs the `terraform` on PATH and names that version in a warning and its last line.
 - **`tools/preflight.sh`** says whether this machine has it, and prints the line that installs it.
@@ -254,6 +279,10 @@ the image's `/bin/bash` changes, and bash 5.2.21 on `ubuntu-latest` (Ubuntu 24.0
 Homebrew's bash first on PATH runs bash 5 too, but a newer one (5.3.20 on 18 October 2026), which no
 job runs.
 
+The macOS job runs once the Documents job ends, unless every path the change touches is on the
+`scripts` list in `.github/touches.sh`, the paths its suites do not read (#2105). A change to that
+file or to `ci.yml`, or a base CI cannot resolve, always runs it.
+
 `tools/check.sh`, the local check, has a companion of the same shape, `tools/check_tests.py` (#68),
 which also runs `.githooks/pre-push`; both run in the same two jobs. Its doubles stand in for
 python3, dotnet, terraform and the smoke test, and git is real. `tools/preflight.sh` has one,
@@ -287,6 +316,11 @@ terraform and date, so no case reaches AWS.
 jobs, against the shared doubles.
 `tools/scripts/poc/certs.sh` has `tools/scripts/poc/certs_tests.py` (#241), in both jobs: an aws double
 and the real openssl, so no case reaches AWS.
+`tools/scripts/logs.sh` and `tools/scripts/poc/platform-tfvars.sh` have `tools/scripts/logs_tests.py`
+and `tools/scripts/poc/platform_tfvars_tests.py`, in both jobs since #2106, against the shared
+doubles. `tools/scripts/drill.sh` has `tools/scripts/drill_tests.py`, in the Linux job alone.
+`tools/scripts/cell_doubles_tests.py`, which runs the shared doubles' users again, runs in no CI job:
+`tools/check.sh --full` runs it on a change that earns it.
 
 **The Python floor is not checked.** The checks and their companions stay 3.9-compatible because
 3.9.6 is the python3 that macOS's developer tools ship, but CI runs 3.12 on Linux and 3.14 on macOS,
@@ -329,7 +363,7 @@ None. D-2, the container engine, was the last and is decided above.
 Read on 11 October 2026.
 
 - [.NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
-- Homebrew catalogue: [dotnet-sdk](https://formulae.brew.sh/api/cask/dotnet-sdk.json), [awscli](https://formulae.brew.sh/api/formula/awscli.json), [session-manager-plugin](https://formulae.brew.sh/api/cask/session-manager-plugin.json), [docker-desktop](https://formulae.brew.sh/api/cask/docker-desktop.json), [colima](https://formulae.brew.sh/api/formula/colima.json)
+- Homebrew catalogue: [dotnet-sdk@10](https://formulae.brew.sh/api/cask/dotnet-sdk@10.json), [awscli](https://formulae.brew.sh/api/formula/awscli.json), [session-manager-plugin](https://formulae.brew.sh/api/cask/session-manager-plugin.json), [docker-desktop](https://formulae.brew.sh/api/cask/docker-desktop.json), [colima](https://formulae.brew.sh/api/formula/colima.json)
 - Homebrew catalogue: [gh](https://formulae.brew.sh/api/formula/gh.json), read on 19 October 2026 for the GitHub CLI row (#96)
 - [HashiCorp tap formula for Terraform](https://raw.githubusercontent.com/hashicorp/homebrew-tap/master/Formula/terraform.rb)
 - [Terraform registry: hashicorp/aws](https://registry.terraform.io/v1/providers/hashicorp/aws), and the provider's pages for [aws_cognito_user_pool_client](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/cognito_user_pool_client.html.markdown) and [aws_cognito_managed_login_branding](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/cognito_managed_login_branding.html.markdown)

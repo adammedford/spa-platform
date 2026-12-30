@@ -61,7 +61,7 @@ jobs:
     # than billed for six hours.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The runner the numbers come from
         # The benchmark's `.json` carries its own facts (commit, image ids, Docker, host); this puts
@@ -80,7 +80,7 @@ jobs:
         # header describes, so its exit code is the job's only once STARTUP_BENCH_ASSERTS is true.
         run: .github/startup-bench.sh "$RUNNER_TEMP/startup-bench"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # Every run's `.txt` and `.json`, kept as this run's artifact (#176 Q6): both files of the
         # re-run too, when there was one. `if: always()` so a breach, a no-verdict and a stopped run
         # keep their files, which are the whole point of an informational run. 90 days is the most a

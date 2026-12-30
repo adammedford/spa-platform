@@ -8,6 +8,11 @@ repository's own scripts, so the case breaks a real script rather than a toy one
 Each case builds a throwaway repository, tracks the files it names, and runs the real check from
 there with `python3 -I`, as CI's step runs it from the checkout's top level.
 
+One case runs the check on this repository, so a change to any script here can turn it red. The line
+below names them for tools/check.sh, whose full mode runs this companion when one changes (#2104).
+
+Checkout inputs: *.sh .githooks/*
+
 Run: python3 -I .github/shell_parse_tests.py
 """
 

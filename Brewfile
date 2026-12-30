@@ -8,7 +8,10 @@
 
 tap "hashicorp/tap"
 
-cask "dotnet-sdk"                # .NET SDK 10.0. Everything that builds.
+# .NET SDK 10.0. Everything that builds. The cask without @10 installs the newest .NET, which
+# global.json refuses. A Mac that has that one switches once, before `brew bundle`:
+# docs/dependencies.md, "The .NET runtimes".
+cask "dotnet-sdk@10"
 brew "hashicorp/tap/terraform"   # At least the floor in .terraform-version. Task 1.0 onwards.
 brew "hashicorp/tap/hc-install"  # Installs the floor itself, which preflight prints the line for.
 brew "awscli"                    # AWS CLI v2. Terraform credentials, certs.sh, tunnel.sh.

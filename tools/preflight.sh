@@ -4,7 +4,7 @@
 #   tools/preflight.sh
 #
 # Exit code 0 when everything the day-one tasks need is present, 1 otherwise.
-# "Later" items never fail the check. docs/dependencies.md explains each row.
+# "Later" items and warnings never fail the check. docs/dependencies.md explains each row.
 # Written for the bash 3.2 that ships with macOS. Owner: integrator.
 
 set -u
@@ -22,6 +22,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 row() { printf '  %-8s %-24s %s\n' "$1" "$2" "$3"; }
 ok() { row "ok" "$1" "$2"; }
 info() { row "info" "$1" "$2"; }
+warn() { row "warn" "$1" "$2"; }
 missing() { row "MISSING" "$1" "$2"; missing_now=$((missing_now + 1)); }
 later() { row "later" "$1" "$2"; missing_later=$((missing_later + 1)); }
 
@@ -124,17 +125,64 @@ else
   missing "GitHub CLI" "brew install gh, then gh auth login"
 fi
 
+# Whether the installed 10.0 runtime has every security release, by Microsoft's release index for the
+# channel (#2089): the tests here run on this runtime, not on the gateway image's. The index marks
+# each release `security` and names the runtime it carried, null when it carried an SDK alone:
+# https://github.com/dotnet/core/blob/main/release-notes/releases-index.json names each channel's.
+# Always a warning, never a missing item: a patch behind still builds, and an index that does not
+# answer says nothing about this machine.
+DOTNET_INDEX="https://builds.dotnet.microsoft.com/dotnet/release-metadata/${NEED_DOTNET_MAJOR}/releases.json"
+
+# Reads the index on standard input and prints the newest security release's runtime when it is newer
+# than the version given, or "current". Exits 1, printing nothing, for an index it cannot judge by.
+DOTNET_INDEX_READER='
+import json, re, sys
+def exact(text):
+    return tuple(map(int, text.split("."))) if re.fullmatch(r"\d+\.\d+\.\d+", text) else None
+try:
+    index = json.load(sys.stdin)
+    secure = [r["runtime"]["version"] for r in index["releases"] if r["security"] and r["runtime"]]
+    newest = max(filter(exact, secure), key=exact)
+    installed = exact(sys.argv[2])
+    if index["channel-version"] != sys.argv[1] or installed is None:
+        sys.exit(1)
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+print(newest if exact(newest) > installed else "current")
+'
+
+dotnet_runtime_row() {
+  local label=".NET runtime ${NEED_DOTNET_MAJOR}" runtime index newest
+  # The highest patch, which is the one the host picks.
+  runtime=$(dotnet --list-runtimes 2>/dev/null | awk '$1 == "Microsoft.NETCore.App" {print $2}' \
+    | grep "^${NEED_DOTNET_MAJOR}\." | sort -t. -k3,3n | tail -n 1)
+  if [ -z "$runtime" ]; then
+    warn "$label" "dotnet --list-runtimes names no ${NEED_DOTNET_MAJOR} runtime, so its patches were not checked"
+  elif ! have curl; then
+    warn "$label" "${runtime}, not compared: curl not found"
+  elif ! index=$(curl -fsS -m 15 "$DOTNET_INDEX" 2>/dev/null); then
+    warn "$label" "${runtime}, not compared: Microsoft's release index did not answer. ${DOTNET_INDEX}"
+  elif ! newest=$(printf '%s' "$index" | python3 -I -c "$DOTNET_INDEX_READER" "$NEED_DOTNET_MAJOR" "$runtime" 2>/dev/null); then
+    warn "$label" "${runtime}, not compared: Microsoft's release index was not in the form this reads. ${DOTNET_INDEX}"
+  elif [ "$newest" = current ]; then
+    ok "$label" "${runtime}, with every security release in Microsoft's index"
+  else
+    warn "$label" "${runtime} lacks the security release ${newest}. brew upgrade --cask dotnet-sdk@10, or, from the old dotnet-sdk cask, the one-time switch in docs/dependencies.md, \"The .NET runtimes\""
+  fi
+}
+
 # .NET SDK
 if have dotnet; then
   sdk=$(dotnet --list-sdks 2>/dev/null | awk '{print $1}' | grep "^${NEED_DOTNET_MAJOR}\." | sort -t. -k3,3n | tail -n 1)
   if [ -n "$sdk" ]; then
     ok ".NET SDK ${NEED_DOTNET_MAJOR}" "$sdk"
+    dotnet_runtime_row
   else
     found=$(dotnet --list-sdks 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
-    missing ".NET SDK ${NEED_DOTNET_MAJOR}" "found: ${found:-none}. brew install --cask dotnet-sdk"
+    missing ".NET SDK ${NEED_DOTNET_MAJOR}" "found: ${found:-none}. brew install --cask dotnet-sdk@10"
   fi
 else
-  missing ".NET SDK ${NEED_DOTNET_MAJOR}" "brew install --cask dotnet-sdk"
+  missing ".NET SDK ${NEED_DOTNET_MAJOR}" "brew install --cask dotnet-sdk@10"
 fi
 
 # nuget.org
