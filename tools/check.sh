@@ -654,6 +654,22 @@ else
   missing python3 "the mode split"
 fi
 
+# --- the failed searches ----------------------------------------------------------------------
+#
+# A search that failed and was read as one that found nothing let this check, and CI, pass over what
+# they had not judged, four times (#2043, #2053, #2054, #2069), and the first repair here missed one in
+# this script. .github/failed_search.py refuses two of the forms that took, in every tracked shell
+# script and every workflow's `run:` blocks, and says what it does not see (#2076). It reads the tree,
+# not the diff, so it is never skipped; its exit 2, a file it could not list or read, fails here as a
+# finding does.
+if command -v python3 > /dev/null; then
+  python3 -I .github/failed_search.py \
+    || fail "a shell script or a workflow reads a failed search as an empty one, or none was judged."
+  elapsed "the failed searches"
+else
+  missing python3 "the failed searches"
+fi
+
 # --- duplicated build artifacts ---------------------------------------------------------------
 #
 # iCloud Drive leaves files like "Platform.Abstractions 2.dll" and "project.assets 2.json" in bin/
@@ -735,7 +751,7 @@ elapsed "the file modes"
 # has none yet, and G1a's exit test, which nothing else proves. CI builds Release; this builds the
 # default Debug, as the hook always has, and smokes what it built. Last, the gateway's image, built
 # and started as the header says; it publishes in the image, so it does not use this build.
-ran="A-05, the steering documents, every ticket citation, the ticket numbers, the part-row merges, the full-landing merges, the roadmap, the analysis guard, the endpoint paths, the mode split, the artifacts, the file modes"
+ran="A-05, the steering documents, every ticket citation, the ticket numbers, the part-row merges, the full-landing merges, the roadmap, the analysis guard, the endpoint paths, the mode split, the failed searches, the artifacts, the file modes"
 
 if touches build; then
   command -v dotnet > /dev/null || fail "dotnet is not on PATH."

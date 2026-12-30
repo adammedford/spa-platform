@@ -347,6 +347,14 @@ jobs:
           python3 -I tools/mode_split_tests.py
           python3 -I tools/mode_split.py
 
+      - name: No shell script or workflow reads a failed search as an empty one
+        # A `for` list filled by a search, and a failed touches.sh taken as an answer, each let CI or the
+        # local check pass over what it had not judged (#2054, #2069, #2076). tools/check.sh runs the
+        # check before every push; here it runs on what reaches main, after its companion.
+        run: |
+          python3 -I .github/failed_search_tests.py
+          python3 -I .github/failed_search.py
+
       - name: The registry schema accepts every schemaVersion the base and the latest gate accepted
         # ADR-0047 decision 3 (#1769): two builds read one registry document during a rolling
         # deployment, so no change may drop a schemaVersion. The check reads the schema committed at
