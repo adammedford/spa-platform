@@ -889,7 +889,11 @@ elif [ -n "$terraform_bin" ]; then
 
   quietly "$terraform_bin" fmt -check -recursive infra || fail "terraform fmt -check -recursive infra failed."
 
-  for dir in $(find infra -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
+  # Listed first, and a failed listing fails the check: in a `for` list its status is lost, and a
+  # directory it did not list would pass without being validated (#2054).
+  terraform_dirs="$(find infra -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)" \
+    || fail "could not list the directories under infra/ that hold .tf files, so not every one was validated."
+  for dir in $terraform_dirs; do
     # init's progress lines stay hidden in both modes. Its errors go to standard error, which the
     # full check shows and the hook, as it always has, does not.
     cache_lock_take
@@ -908,7 +912,10 @@ elif [ -n "$terraform_bin" ]; then
 
   if $full; then
     tested=""
-    for found in $(find infra -type f -name '*.tftest.hcl' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
+    # Listed first, for the reason the validation above is (#2054).
+    terraform_test_dirs="$(find infra -type f -name '*.tftest.hcl' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)" \
+      || fail "could not list the directories under infra/ that hold *.tftest.hcl files, so not every one was tested."
+    for found in $terraform_test_dirs; do
       if [ "$(basename "$found")" = tests ]; then
         found="$(dirname "$found")"
       fi

@@ -1092,6 +1092,31 @@ class Poc2SymlinkTests(CheckTestCase):
         self.assertEqual("", result.stderr)
 
 
+class TerraformListingTests(CheckTestCase):
+    """#2054: the check lists the directories it validates and tests with `find`. One that failed
+    partway left directories out, and the check passed over what it had not run."""
+
+    def full(self, pattern: str, listed: str) -> tuple[Case, Result]:
+        """A full check whose find for the pattern lists one directory and then fails."""
+        case = Case(self, change="infra/roots/a/main.tf")
+        fail_tool(case, "find", f'[ "$1" = infra ] && [[ " $* " = *" {pattern} "* ]] && echo {listed}', 1)
+        return case, case.run("--full", "--port", PORT)
+
+    def test_a_listing_to_validate_that_fails_fails_the_check(self):
+        case, result = self.full("*.tf", ROOTS[0])
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not list the directories under infra/ that hold .tf files, so not "
+                         "every one was validated.", result.last_line(result.stderr))
+        self.assertEqual([], [call for call in case.calls() if call[-1] == "validate"])
+
+    def test_a_listing_to_test_that_fails_fails_the_check(self):
+        case, result = self.full("*.tftest.hcl", TEST_DIRS[0])
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not list the directories under infra/ that hold *.tftest.hcl files, "
+                         "so not every one was tested.", result.last_line(result.stderr))
+        self.assertEqual([], [call for call in case.calls() if call[-1] == "test"])
+
+
 class DockerfileLintTests(CheckTestCase):
     """#785's fourth box: under --full, a change to a Dockerfile, at the top level or at any depth,
     to .hadolint.yaml or to tools/dockerfile-lint.sh runs the script, after Terraform and before the
