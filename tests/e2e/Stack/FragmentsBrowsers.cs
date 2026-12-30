@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -85,6 +86,13 @@ public interface IEngine
 public interface IEngines : IAsyncDisposable
 {
     Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchAsync(IReadOnlyList<string> names, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="LaunchAsync"/> with Firefox's network log on, for O13's chain alone: the Fetch Metadata of each
+    /// <c>/bff/chain</c> step comes from it (<see cref="FirefoxNetworkLog"/>, #2071). It holds every credential the browser
+    /// sends, so no other row asks for it.
+    /// </summary>
+    Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchWithFirefoxLogAsync(IReadOnlyList<string> names, CancellationToken ct);
 }
 
 /// <summary>What the browser rows read from navigations, with no browser: runs, chain hops, Fetch Metadata.</summary>
@@ -137,7 +145,9 @@ public static class FragmentsNavigations
     /// <summary>
     /// The Fetch Metadata each <c>/bff/chain</c> step that starts a hop carried, in order (#961 O13), as the browser
     /// sent it: #1005 O13 says "from its request line", but the gateway's request line carries no
-    /// <c>Sec-Fetch-*</c> field (contracts/telemetry.md, "Log fields"), so the request the engine sent is the record.
+    /// <c>Sec-Fetch-*</c> field (contracts/telemetry.md, "Log fields"), so the request the engine sent is the record:
+    /// as Playwright reports it for Chromium and WebKit, and from Firefox's own network log for Firefox
+    /// (<see cref="HopRecorder"/>, #2071).
     /// </summary>
     public static IReadOnlyList<ChainStep> ChainSteps(Navigation navigation) =>
         [.. HopStarts(navigation).Select(i => navigation.Hops[i]).Select(hop => new ChainStep(hop.Site, hop.Mode, hop.Dest))];
@@ -157,8 +167,13 @@ public static class FragmentsNavigations
 /// security-related headers, including cookie-related ones" (#request-headers), and Chromium leaves <c>Sec-Fetch-*</c> out
 /// of it (#1011 row 9; PlaywrightEnginesTests). The complete set holds the session cookie, so the three values are taken
 /// from it and nothing else is kept, printed or recorded (N-16).</para>
+///
+/// <para>Firefox is the exception (#2071): Playwright 1.63.0 leaves <c>Sec-Fetch-*</c> out of the complete set too for a
+/// request a redirect made, which every <c>/bff/chain</c> step is. Given the launch's <paramref name="log"/>, those steps
+/// on the shell's host take their values from it alone, matched in order, and all stay empty unless it holds exactly one
+/// request for each such response.</para>
 /// </summary>
-public sealed class HopRecorder(string providerHost, TimeSpan? bound = null)
+public sealed class HopRecorder(string providerHost, TimeSpan? bound = null, FirefoxNetworkLog? log = null)
 {
     /// <summary>
     /// How long <see cref="HopsAsync"/> waits for every request's headers together. A request whose headers cannot be read
@@ -190,11 +205,23 @@ public sealed class HopRecorder(string providerHost, TimeSpan? bound = null)
         await Task.WhenAny(Task.WhenAll(reads), Task.Delay(bound ?? HeadersBound, ct));
         ct.ThrowIfCancellationRequested();
 
+        IReadOnlyList<ChainStep>? logged = log is null ? null : await log.ChainRequestsAsync(ct);
+        if (log is not null && logged?.Count != kept.Count(response => log.IsStep(new Uri(response.Url))))
+        {
+            logged = null;
+        }
+
+        int step = 0;
         List<Hop> hops = [];
         foreach ((IResponse response, Task<(string? Site, string? Mode, string? Dest)> read) in kept.Zip(reads))
         {
             Uri at = new(response.Url);
             (string? site, string? mode, string? dest) = read.IsCompletedSuccessfully ? await read : default;
+            if (log?.IsStep(at) == true)
+            {
+                (site, mode, dest) = logged?[step++] ?? new ChainStep(null, null, null);
+            }
+
             hops.Add(new Hop(response.Status, at.AbsolutePath, at.Host == providerHost, site, mode, dest));
         }
 
@@ -236,42 +263,67 @@ public sealed record EngineTarget(string Domain, int LocalPort, string ProviderH
 /// </summary>
 public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
 {
-    private readonly List<IBrowser> browsers = [];
+    private readonly List<(IBrowser Browser, FirefoxNetworkLog? Log)> browsers = [];
     private IPlaywright? playwright;
     private RoutingProxy? proxy;
 
-    public async Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchAsync(IReadOnlyList<string> names, CancellationToken ct)
+    /// <summary>Launches an engine by its name; a test gives a stand-in, and then nothing is installed and no Playwright driver starts.</summary>
+    internal Func<string, BrowserTypeLaunchOptions, Task<IBrowser>>? Launcher { get; init; }
+
+    /// <summary>This process's environment, which a logged Firefox keeps whole.</summary>
+    internal Func<IReadOnlyDictionary<string, string>> ProcessEnvironment { get; init; } = () =>
+        Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().ToDictionary(each => (string)each.Key, each => (string?)each.Value ?? "", StringComparer.Ordinal);
+
+    public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchAsync(IReadOnlyList<string> names, CancellationToken ct) => LaunchAsync(names, logged: false, ct);
+
+    public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchWithFirefoxLogAsync(IReadOnlyList<string> names, CancellationToken ct) => LaunchAsync(names, logged: true, ct);
+
+    private async Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchAsync(IReadOnlyList<string> names, bool logged, CancellationToken ct)
     {
-        int installed = Microsoft.Playwright.Program.Main(["install", .. names]);
-        if (installed != 0)
+        if (Launcher is null)
         {
-            return ([], [.. names.Select(name => $"{name}: Playwright's installer exited {installed}")]);
+            int installed = Microsoft.Playwright.Program.Main(["install", .. names]);
+            if (installed != 0)
+            {
+                return ([], [.. names.Select(name => $"{name}: Playwright's installer exited {installed}")]);
+            }
+
+            playwright ??= await Playwright.CreateAsync();
         }
 
-        playwright ??= await Playwright.CreateAsync();
         proxy ??= RoutingProxy.Start(target.Domain, target.LocalPort);
         List<IEngine> launched = [];
         List<string> refused = [];
         foreach (string name in names)
         {
             ct.ThrowIfCancellationRequested();
+            FirefoxNetworkLog? log = null;
+            bool kept = false;
             try
             {
-                IBrowser browser = await (name switch
+                IReadOnlyDictionary<string, string>? environment = null;
+                if (logged && name == "firefox")
                 {
-                    "chromium" => playwright.Chromium,
-                    "firefox" => playwright.Firefox,
-                    "webkit" => playwright.Webkit,
-                    _ => throw new ArgumentException($"{name} is no engine Playwright ships", nameof(names)),
-                }).LaunchAsync(new()
+                    IReadOnlyDictionary<string, string> process = ProcessEnvironment();
+                    log = FirefoxNetworkLog.Create(process, shell.Origin.Host);
+                    environment = log?.Environment(process);
+                    if (log is null)
+                    {
+                        Console.WriteLine($"firefox starts without its network log, so its chain is not proved: there is no private directory for it outside {FragmentsEvidence.Variable}");
+                    }
+                }
+
+                IBrowser browser = await StartAsync(name, new()
                 {
                     Headless = true,
                     Args = name == "chromium" && target.TrustedKeys.Count > 0 ? [ForeignSites.TrustSwitch([.. target.TrustedKeys])] : null,
                     Proxy = new() { Server = $"http://127.0.0.1:{proxy.Port}" },
                     FirefoxUserPrefs = name == "firefox" ? new Dictionary<string, object> { ["security.enterprise_roots.enabled"] = true } : null,
+                    Env = environment,
                 });
-                browsers.Add(browser);
-                launched.Add(new Engine(name, browser, target, shell));
+                browsers.Add((browser, log));
+                kept = true;
+                launched.Add(new Engine(name, browser, log, target, shell));
             }
             catch (PlaywrightException failed)
             {
@@ -279,10 +331,25 @@ public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp sh
                 refused.Add(reason);
                 Console.WriteLine($"not launched: {reason}");
             }
+            finally
+            {
+                if (!kept)
+                {
+                    log?.Delete();
+                }
+            }
         }
 
         return (launched, refused);
     }
+
+    private Task<IBrowser> StartAsync(string name, BrowserTypeLaunchOptions options) => Launcher is not null ? Launcher(name, options) : (name switch
+    {
+        "chromium" => playwright!.Chromium,
+        "firefox" => playwright!.Firefox,
+        "webkit" => playwright!.Webkit,
+        _ => throw new ArgumentException($"{name} is no engine Playwright ships", nameof(name)),
+    }).LaunchAsync(options);
 
     /// <summary>
     /// Why an engine did not launch, from Playwright's message (#1935): its first line and, where the browser wrote to
@@ -317,18 +384,44 @@ public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp sh
     [GeneratedRegex(@"^\[pid=[^\]]*\] <process did exit: exitCode=(?<code>[^,]*), signal=(?<signal>[^>]*)>$", RegexOptions.ExplicitCapture, RegexTimeout.Milliseconds)]
     private static partial Regex BrowserExit();
 
+    /// <summary>
+    /// Closes every browser, each Firefox's log deleted once it has: one that fails to close, or a log that is not
+    /// removed, keeps no other browser open and no other log on the disk, and the failures are thrown at the end.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
-        foreach (IBrowser browser in browsers)
+        List<Exception> failures = [];
+        foreach ((IBrowser browser, FirefoxNetworkLog? log) in browsers)
         {
-            await browser.DisposeAsync();
+            try
+            {
+                await browser.DisposeAsync();
+            }
+            catch (Exception failed)
+            {
+                failures.Add(failed);
+            }
+
+            try
+            {
+                log?.Delete();
+            }
+            catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
+            {
+                failures.Add(failed);
+            }
         }
 
+        browsers.Clear();
         playwright?.Dispose();
         proxy?.Dispose();
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 
-    private sealed class Engine(string name, IBrowser browser, EngineTarget target, HarnessApp shell) : IEngine
+    private sealed class Engine(string name, IBrowser browser, FirefoxNetworkLog? log, EngineTarget target, HarnessApp shell) : IEngine
     {
         public string Name => name;
 
@@ -338,15 +431,15 @@ public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp sh
         {
             ct.ThrowIfCancellationRequested();
             IBrowserContext context = await browser.NewContextAsync(new() { IgnoreHTTPSErrors = false });
-            return new EnginePage(context, await context.NewPageAsync(), target, shell);
+            return new EnginePage(context, await context.NewPageAsync(), log, target, shell);
         }
     }
 
-    private sealed class EnginePage(IBrowserContext context, IPage page, EngineTarget target, HarnessApp shell) : IEnginePage
+    private sealed class EnginePage(IBrowserContext context, IPage page, FirefoxNetworkLog? log, EngineTarget target, HarnessApp shell) : IEnginePage
     {
         public async Task<Navigation> NavigateAsync(Uri url, bool fill, string landed, CancellationToken ct)
         {
-            HopRecorder recorder = new(target.ProviderHost);
+            HopRecorder recorder = new(target.ProviderHost, log: log);
             void Seen(object? sender, IResponse response)
             {
                 if (response.Request.IsNavigationRequest && response.Frame == page.MainFrame)

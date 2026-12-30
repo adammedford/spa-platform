@@ -144,6 +144,9 @@ public sealed class HeaderLimitsTests
                 [.. launched.Where(names.Contains).Select(name => (IEngine)new Engine(name, cell))],
                 [.. names.Where(name => !launched.Contains(name)).Select(name => $"{name}: did not launch in the test")]));
 
+        public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchWithFirefoxLogAsync(IReadOnlyList<string> names, CancellationToken ct) =>
+            throw new NotSupportedException("O13's chain row alone turns Firefox's network log on (#2071).");
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
         private sealed class Engine(string name, FakeCell cell) : IEngine, IEnginePage
