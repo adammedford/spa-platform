@@ -1596,6 +1596,91 @@ try {
     if (!full.includes(OLD_RECORD('merge').html_url)) fail(`PR 207 with ${what}: no "Full review:" line naming the earlier record`)
   }
 
+  // 17aa. The local-check claim and the stated mutations nobody would have run (#2077). In both reviews of
+  //       #2055 the Spec agent ran tools/check.sh --full on the head. Both axes and the verdict answer
+  //       that claim from a saved log, and the script hands the Spec agent every stated mutation the
+  //       Mutate phase leaves out: past the cap, a second one of a test already listed, or naming none.
+  checks++
+  {
+    const brk = (test, mutation, extra = {}) => ({ ...stated(test, 1, 10), mutation, quote: `${mutation} failed 1 of 10`, environment: '', ...extra })
+    const HEAD9 = sha('9')
+    const many = [brk('A', 'drop a1'), brk('A', 'drop a2'), brk('B', 'drop b1'), brk('C', 'drop c1', { environment: 'ubuntu:26.04' }), brk('A', 'drop  a1'), brk('', 'drop z1')]
+    const LEFT = ['A: drop a2 [another mutation of A is listed before it]', 'C: drop c1 (run in ubuntu:26.04) [cut by the cap of 2]', '(no test named): drop z1 [it names no test]']
+    const lineOf = (text, start) => text.split('\n').find((l) => l.startsWith(start)) || ''
+    const same = (what, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) fail(`#2077: ${what}: ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`) }
+    env = run({ prs: [209], maxMutationsPerPr: 2 }, { 209: pr(209, ['x.cs'], { head: HEAD9, commits: [HEAD9], statedMutations: many }) },
+      { nominations: { 209: [{ test: 'Nom', project: 'tests/Platform.Registry.Tests', why: 'asserts a constant' }] } })
+    result = await execute(env)
+    let r = resultOf(209, result)
+    same('the Mutate phase ran', env.mutations.map((m) => m.test), ['A', 'B'])
+    same('statedToSpec', r.statedToSpec, LEFT)
+    same('statedOutsideRange with no delta', r.statedOutsideRange, [])
+    const spec = env.prompts['spec:209'] || ''
+    const standards = env.prompts['standards:209'] || ''
+    const verdict = env.prompts['verdict:209'] || ''
+    // What a prompt lists under the sentence that opens with start: its "- " lines up to the next other line.
+    const under = (text, start) => {
+      const ls = text.split('\n')
+      const at = ls.findIndex((l) => l.includes(start))
+      if (at < 0) return null
+      const rest = ls.slice(at + 1)
+      const end = rest.findIndex((l) => !l.startsWith('- '))
+      return rest.slice(0, end < 0 ? rest.length : end).map((l) => l.slice(2))
+    }
+    for (const [axis, p] of [['standards', standards], ['spec', spec]]) same(`the ${axis} prompt's Mutate-phase list`, under(p, 'so do not run them:'), ['A: drop a1', 'B: drop b1'])
+    same('the spec prompt\'s own list', (under(spec, 'The Mutate phase will not run these, so you do. Run each one alone, in a throwaway worktree') || []).map((l) => l.split('; project ')[0]), LEFT)
+    LEFT.forEach((_, i) => { if (!spec.includes(`worktree ${env.wt}/pr-209-spec-${i + 1}`)) fail(`#2077: the spec prompt gives mutation ${i + 1} no worktree of its own`) })
+    if (!/Put one entry in claims for each/.test(spec)) fail('#2077: the spec prompt does not ask for each result in claims')
+    same('the standards prompt\'s list of the Spec axis\'s', under(standards, 'the Spec axis does, so do not run them either:'), LEFT)
+    const toldVerdict = lineOf(verdict, 'Stated mutations the Mutate phase did not run')
+    const inComment = lineOf(commentOf(env, 209), 'Stated mutations the Mutate phase did not run')
+    for (const want of ['one that stayed green holds as a did-not-fail row does', 'one that could not run holds as a could-not-run stated row does', 'one spec.json does not answer counts as could-not-run']) if (!toldVerdict.includes(want)) fail(`#2077: the verdict prompt does not say ${JSON.stringify(want)} of the Spec axis's mutations`)
+    for (const l of LEFT) {
+      if (!toldVerdict.includes(l)) fail(`#2077: the verdict prompt does not name ${l} as the Spec axis's`)
+      if (!inComment.includes(l)) fail(`#2077: the comment does not name ${l} as the Spec axis's`)
+    }
+
+    // The claim that the local check passed, in each of the three prompts.
+    for (const [who, p] of [['standards', standards], ['spec', spec], ['verdict', verdict]]) {
+      const rule = lineOf(p, 'A claim that the local check passed')
+      for (const want of [
+        'never run tools/check.sh on the branch under review to answer it, a diff that edits tools/check.sh included',
+        'verified: true only from a saved log', `${env.repo}/.scratch/implement/log/<issue>/`, `${env.repo}/.scratch/overnight/log/`,
+        `first line is \`HEAD=${HEAD9}\``, 'last line starts `check: pass:`', `\`landing-subjects:\` line names this review's fork point ${FORK} as its base`,
+        'the one judged against the fork point decides', 'a log that names only origin/main as its base does not establish the claim',
+        'With no such log it is verified: false, and how names the CI jobs that passed on the head and those that were skipped (Documents success, Build and test skipped)',
+        'a companion that .github/workflows/ci.yml does not name, you may run that one companion in a throwaway worktree',
+        'A targeted run in a throwaway worktree that proves a finding stays allowed, tools/check.sh --full on a companion\'s double included',
+      ]) if (!rule.includes(want)) fail(`#2077: the ${who} prompt's rule for the local-check claim lacks ${JSON.stringify(want)}`)
+    }
+
+    // All of them fit: nothing is left, and the comment says nothing of it.
+    env = run({ prs: [209], maxMutationsPerPr: 2 }, { 209: pr(209, ['x.cs'], { head: HEAD9, commits: [HEAD9], statedMutations: [many[0], many[2]] }) })
+    r = resultOf(209, await execute(env))
+    same('statedToSpec with every stated mutation run', r.statedToSpec, [])
+    if (/The Mutate phase will not run these/.test(env.prompts['spec:209'] || '')) fail('#2077: the spec prompt lists mutations to run when the Mutate phase runs them all')
+    if (/Stated mutations/.test(commentOf(env, 209))) fail('#2077: the comment names stated mutations left out when none was')
+
+    // A delta review after a hold on Touched: the held break takes the test's place in the list, so the
+    // body's own break of it is the Spec agent's; both of Untouched's are outside the range.
+    const HELD_TOUCHED = { ...OLD_RECORD('hold'), body: `## Review\n\n| Test | What was broken | Failed of total | Result | Log file |\n| --- | --- | --- | --- | --- |\n| Touched | the held break | 0 of 10 | did-not-fail | l |\n\nReviewed ${H_OLD} against ${FORK}: hold` }
+    const served = DELTA('hold')
+    served[207].comments = [HELD_TOUCHED]
+    served[207].statedMutations = [brk('Touched', 'drop t1'), brk('Untouched', 'drop u1'), brk('Untouched', 'drop u2')]
+    env = run({ prs: [207], maxMutationsPerPr: 9 }, served, { range: RANGE })
+    r = resultOf(207, await execute(env))
+    const OUT = ['Untouched: drop u1 [outside the range]', 'Untouched: drop u2 [outside the range]']
+    same('a delta\'s statedToSpec', r.statedToSpec, ['Touched: drop t1 [another mutation of Touched is listed before it]'])
+    same('a delta\'s statedOutsideRange', r.statedOutsideRange, OUT)
+    const outVerdict = lineOf(env.prompts['verdict:207'] || '', 'Stated mutations left out as outside the range')
+    const outComment = lineOf(commentOf(env, 207), 'Stated mutations nobody ran, outside the range')
+    for (const l of OUT) {
+      if (!outVerdict.includes(l)) fail(`#2077: the delta's verdict prompt does not name ${l} as outside the range`)
+      if (!outComment.includes(l)) fail(`#2077: the delta's comment does not name ${l} as outside the range`)
+    }
+    same('the delta\'s spec prompt\'s outside list', under(env.prompts['spec:207'] || '', 'outside the range of this delta review and stay unrun:'), OUT)
+  }
+
   // 17a. A rebuilt head (#293). The latest record names a head that is no ancestor of this one, as on
   //      #287 where each rebuild of the run branch cost a full review. The range agent maps the old
   //      commits onto the new with git range-diff and reports, per new commit, the old one whose tree
