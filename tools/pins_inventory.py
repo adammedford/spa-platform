@@ -74,11 +74,11 @@ printed, so its reader can say so, and the exit is 1.
 - `images`: every image reference in a tracked script or Terraform file, one row per image and
   version. A script is a shell, Python, JavaScript or PowerShell file, a git hook, a YAML file, an
   .env file, or a file with no extension that starts with `#!`. A reference is read when it has a
-  digest or a public registry's host, when it is `<owner>/<name>:<tag>`, and when it is what an
-  `image` name is set to or what `docker run`, `pull` or `create` is given. A comment line is not
-  read, nor a reference whose digest is a `<placeholder>`. So an official image named with no tag in
-  a list of arguments is not seen, and neither is a name a script builds from parts. One with no
-  digest is a finding, `unpinned-image`;
+  digest, when it is a public registry's name in quotes or after an equals sign, when it is
+  `<owner>/<name>:<tag>`, and when it is what an `image` name is set to or what `docker run`, `pull`
+  or `create` is given. A comment line is not read, nor a reference whose digest is a
+  `<placeholder>`. So an official image named with no tag in a list of arguments is not seen, and
+  neither is a name a script builds from parts. One with no digest is a finding, `unpinned-image`;
 - `terraformCli`: .terraform-version, whose key is `terraform-floor`, and each other version a
   workflow gives setup-terraform, whose key is `terraform`. A `terraform_version:` that is neither
   the floor's step nor a version this can find in the file fails, `unread-terraform-version`.
@@ -794,7 +794,9 @@ def line_images(line: str):
     found = []
     for m in IMAGE.finditer(line):
         name, tag, digest = m.group("name"), m.group("tag") or "", (m.group("digest") or "")[1:]
-        if not m.group("placeholder") and (digest or ON_REGISTRY.match(name) or ("/" in name and tag)):
+        # A registry's name alone, with nothing setting it, is a description's prose.
+        value = line[:m.start()].endswith(("\"", "'", "="))
+        if not m.group("placeholder") and (digest or (value and ON_REGISTRY.match(name)) or ("/" in name and tag)):
             found.append((name, tag, digest))
     given = [(v, kind == "yaml") for m in SET_TO.finditer(line) for kind, v in m.groupdict().items() if v]
     for m in DOCKER.finditer(line):
@@ -805,7 +807,7 @@ def line_images(line: str):
     for value, bare in given:
         m = IMAGE.fullmatch(value)
         # 8080:80 and 1000:1000 are ports and ids; a bare word is an image only where nothing else fits.
-        if m and not value.replace(":", "").isdigit() and (m.group("tag") or m.group("digest") or bare):
+        if m and not value.replace(":", "").isdigit() and (m.group("tag") or m.group("digest") or bare or ON_REGISTRY.match(value)):
             found.append((m.group("name"), m.group("tag") or "", (m.group("digest") or "")[1:]))
     return sorted(set(found))
 

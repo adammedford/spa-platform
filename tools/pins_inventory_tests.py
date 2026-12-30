@@ -762,12 +762,13 @@ class ActionsImagesAndTerraform(Case):
         r = self.repo()
         r.write("tools/a.sh", f'TRIVY="aquasec/trivy:0.76.1@{self.DIGEST_}"\n# hadolint/hadolint:v1.0.0 in a comment\n'
                               'REPOSITORY="public.ecr.aws/nginx/nginx-unprivileged"\ndocker run --rm -p 8080:80 -u 1000:1000 -v cache:/c docker.io/motoserver/moto:5.2.4\n')
-        r.write("infra/x.tf", 'error_message = "such as public.ecr.aws/aws-cli/aws-cli@sha256:<digest>"\nimage = "hadolint/hadolint:v2.15.1"\n')
-        r.write("tools/own", "#!/bin/sh\ndocker pull aquasec/trivy:0.70.0\n")
+        r.write("infra/x.tf", 'error_message = "public.ecr.aws/aws-cli/aws-cli@sha256:<digest> is the form"\nimage = "hadolint/hadolint:v2.15.1"\n'
+                              '    The sample image, public.ecr.aws/aws-cli/aws-cli, by digest.\n')
+        r.write("tools/own", "#!/bin/sh\ndocker pull aquasec/trivy:0.70.0\ndocker run --rm mcr.microsoft.com/dotnet/sdk true\n")
         r.write("docs/notes.md", "docker run planted/image:1\n")
         data = self.inventory(r)
         self.assertEqual({("aquasec/trivy", "0.76.1"), ("public.ecr.aws/nginx/nginx-unprivileged", ""), ("motoserver/moto", "5.2.4"),
-                          ("hadolint/hadolint", "v2.15.1"), ("aquasec/trivy", "0.70.0")}, self.names(data, "images"))
+                          ("hadolint/hadolint", "v2.15.1"), ("aquasec/trivy", "0.70.0"), ("mcr.microsoft.com/dotnet/sdk", "")}, self.names(data, "images"))
         self.assertEqual(self.DIGEST_, next(x["digest"] for x in data["images"] if x["version"] == "0.76.1"))
 
     def test_an_unclaimed_image_fails_with_its_file_and_line(self):
