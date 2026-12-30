@@ -22,9 +22,9 @@
 
 set -euo pipefail
 
-# hadolint 2.15.1, released 2026-07-31, by the digest of its multi-architecture index, read on
-# 2026-11-11 with `docker buildx imagetools inspect hadolint/hadolint:v2.15.1`.
-HADOLINT_IMAGE="hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d"
+# hadolint 2.19.0, released 2026-12-29, by the digest of its multi-architecture index, read on
+# 2026-12-30 with `docker buildx imagetools inspect hadolint/hadolint:v2.19.0`.
+HADOLINT_IMAGE="hadolint/hadolint:v2.19.0@sha256:bc75d960fda2b159d4cb351f4c0858bc96b0084ec2620de1dd64a8311f2aa202"
 
 fail() {
   echo "dockerfile-lint: fail: $1" >&2

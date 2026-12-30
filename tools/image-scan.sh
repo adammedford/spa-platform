@@ -31,9 +31,9 @@
 
 set -euo pipefail
 
-# Trivy 0.76.1, released 2026-10-21, by the digest of its multi-architecture index, read on
-# 2026-11-11 with `docker buildx imagetools inspect aquasec/trivy:0.76.1`.
-TRIVY_IMAGE="aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c"
+# Trivy 0.77.0, released 2026-12-01, by the digest of its multi-architecture index, read on
+# 2026-12-30 with `docker buildx imagetools inspect aquasec/trivy:0.77.0`.
+TRIVY_IMAGE="aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 CACHE_VOLUME="spa-image-scan-trivy-cache"
 
 fail() {
