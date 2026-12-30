@@ -8,7 +8,8 @@ that needs the read pass again. The rules, the prelude's `shown`, the post mode 
 
 ## Sitting A: the read pass
 
-The cell stands; nothing is applied or destroyed.
+The cell stands; nothing is applied or destroyed. First read the running images' findings: `c.md` → S,
+whose redeploy or teardown is sitting C's.
 
 **A2, #125, the login.** Print the URL with the apps README's block
 (`infra/envs/poc/apps/README.md` → "Done when"), after the `describe-user-pool-client` read:
