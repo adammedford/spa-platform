@@ -471,8 +471,15 @@ fi
 # the classifier, tools/smoke.sh, tools/image-check.sh or the image scan's files. With no base to diff against, assume this
 # change touches both halves: a skipped check has to be earned by a diff that proves it
 # unnecessary. --both-halves asks for both outright; the header says when.
+# Only the classifier's own 1, on a list it was given whole, is a no. Any other failure is a search
+# that did not complete, and fails the check: read as a no, it skips what the change earned (#2043).
 touches() {
-  $both || [ -z "$base" ] || printf '%s\n' "$changed" | .github/touches.sh "$1"
+  $both && return 0
+  [ -n "$base" ] || return 0
+  printf '%s\n' "$changed" | .github/touches.sh "$1" || {
+    [ "${PIPESTATUS[*]}" = "0 1" ] && return 1
+    fail "could not search the changed files for the $1 half, so whether it runs was not judged."
+  }
 }
 
 step_at=$SECONDS
@@ -1014,9 +1021,10 @@ is_companion() {
 }
 
 # Whether $2 is a whole line of the list $1. The shell matches it itself, with no grep behind a pipe:
-# a grep, a printf or a fork that failed there read as "not listed", which runs a companion less and
-# still passes. Twice in CI a companion the change had earned did not run and the check passed; the
-# cause was not found, and this is a place it could have been (#2043).
+# a grep, a printf or a fork that failed there read as "not listed". In `earned` that runs a companion
+# less and still passes; in the other two callers it only widens or repeats the search. Twice in CI a
+# companion the change had earned did not run and the check passed; the cause was not found, and
+# `earned` is a place it could have been (#2043).
 lists() {
   case "
 $1

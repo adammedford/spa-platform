@@ -870,6 +870,27 @@ class FullModeTests(CheckTestCase):
                 self.assertEqual([], case.calls())
 
 
+class HalfSearchTests(CheckTestCase):
+    """#2043: a search for a half that does not complete fails the check, naming the half. Read as a
+    no, it skipped what the change had earned and the check passed."""
+
+    HALVES = (("build", "BannedSymbols", "src/App/App.cs"),
+              ("terraform", "terraform-floor", "infra/roots/a/main.tf"),
+              ("workflows", "workflows/", ".claude/workflows/alpha.js"))
+
+    def assertNotJudged(self, half: str, result: Result):
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual(f"check: fail: could not search the changed files for the {half} half, so "
+                         "whether it runs was not judged.", result.last_line(result.stderr))
+
+    def test_a_classifier_search_that_fails_fails_the_check(self):
+        for half, pattern, change in self.HALVES:
+            with self.subTest(half=half):
+                case = Case(self, extra=WORKFLOW_SCRIPTS, change=change)
+                fail_tool(case, "grep", f'[[ "$1" = -E && "$2" = *{pattern}* ]]', 2)
+                self.assertNotJudged(half, case.run("--full", "--port", PORT))
+
+
 class BothHalvesTests(CheckTestCase):
     """--both-halves: both halves run whatever the diff touches. On main the diff against
     origin/main is empty, and #68's second box asks for the full mode green there."""
@@ -2012,9 +2033,10 @@ class LibraryTests(CheckTestCase):
 
     def test_a_companion_is_earned_with_no_grep_to_fail(self):
         # #2043: the check matched its lists with `printf | grep -Fx`, so a grep that failed read as
-        # no match, the companion did not run, and the check passed.
+        # no match, the companion did not run, and the check passed. Every grep fails here but the
+        # classifier's (-E) and the declared inputs' (-h), whose failures fail the check.
         case = Case(self, extra=self.scripts(), change="tools/scripts/lib2.py")
-        fail_tool(case, "grep", '[ "$1" = -Fx ]', 2)
+        fail_tool(case, "grep", '[ "$1" != -E ] && [ "$1" != -h ]', 2)
         result = self.full(case)
         self.assertEqual(0, result.status, result.stderr)
         self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case),
