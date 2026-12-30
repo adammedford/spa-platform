@@ -8,10 +8,10 @@
 # verify-teardown.sh, verify-release-immutability.sh, drill.sh and logs.sh) and tools/scripts/poc/
 # (seed.sh, mock-api.sh, certs.sh and platform-tfvars.sh), of the sweeps, the landing and rebuild
 # readers and the benchmark and evidence tools (#2106), whether every tracked shell script parses,
-# the workflow scripts' test companions when a file under .claude/workflows/ changed, and -- first, so the two expensive jobs and that step
-# can read the answer -- which halves of the repository the change touches. Those two run when
-# their inputs changed: the solution builds and every test project runs
-# for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
+# the workflow scripts' test companions when a file under .claude/workflows/ changed, and -- first,
+# so the other jobs and that step can read the answer -- which halves of the repository the change
+# touches. The build and Terraform jobs run when their inputs changed: the solution builds and every
+# test project runs for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
 # infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
 # and helper. The hook shares these path patterns
 # through .github/touches.sh. CI's decision step also runs both jobs, and the workflow companions,
@@ -31,8 +31,8 @@
 # https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks
 # -- which is why the filter is an `if` on each job and not a `paths` on the workflow. Each `if`
 # says `!cancelled()` rather than the implied success(): if the documents job failed before it could
-# answer, both expensive jobs run, because a skipped check has to be earned by a diff that proves it
-# unnecessary.
+# answer, every job that reads it runs, because a skipped check has to be earned by a diff that
+# proves it unnecessary.
 #
 # Check A-05 is deliberately not here. It lives in tools/check.sh, which .githooks/pre-push runs,
 # where it catches a session that reached outside its brief at the moment it reached. A blocking CI check would need an
@@ -42,7 +42,11 @@
 # The fourth job runs the shell scripts' test companions, eleven of the cell scripts' among them, and the
 # parse check again on macOS, under the bash 3.2 the scripts target, and the main-checkout guard's
 # and the worktree sweep's companions on macOS, where the sessions here run the hook and the
-# landings, on every push and pull request; the steps that run them say why.
+# landings; the steps that run them say why. It starts once the documents job ends, and is skipped
+# when every changed path is on the list in .github/touches.sh of what its suites do not read; any
+# other change runs it, as do a changed deciding file and a base that cannot be resolved (#2105). It
+# is not a required check. A push to main that skips it does not retry an earlier push's: a job that
+# failed or got no runner is re-run itself.
 #
 # The fifth job, `CodeQL`, is the advanced-setup CodeQL scan of the solution's C# (ADR-0035
 # decision 11, #609). It runs under the Build job's `if`, so it skips with it, and builds the
@@ -93,6 +97,7 @@ jobs:
     outputs:
       build: ${{ steps.touches.outputs.build }}
       terraform: ${{ steps.touches.outputs.terraform }}
+      scripts: ${{ steps.touches.outputs.scripts }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +110,7 @@ jobs:
         id: touches
         # Against the base of the pull request, or the commit a push to main moved from, in the
         # three-dot form the hook uses, so the diff is what the change adds and not what main did
-        # meanwhile. The two jobs below read the answer, and so does this job's step that runs the
+        # meanwhile. The jobs below read the answer, and so does this job's step that runs the
         # workflow scripts' test companions (#276). Every job runs when there is no base to
         # diff against -- a push whose `before` GitHub does not have -- and when the files that make
         # this decision changed: this workflow, .github/touches.sh, or tools/smoke.sh,
@@ -128,12 +133,15 @@ jobs:
           build=true
           terraform=true
           workflows=true
+          scripts=true
           resolved=""
           if ! git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
             echo "::notice::no base to diff against ($base), so every job runs."
           else
             resolved="$base"
-            changed="$(git diff --name-only "$base"...HEAD)"
+            # --no-renames: git otherwise lists a moved file by its new path alone, so a move out of a
+            # half's folder is invisible to it (#2105).
+            changed="$(git diff --name-only --no-renames "$base"...HEAD)"
             # Whether a search finds anything in the changed files. Only its own 1, on a list it was
             # given whole, is a no: any other failure stops the step, because read as a no it skips a
             # job the change earned (#2069).
@@ -152,13 +160,15 @@ jobs:
               found "the build half" .github/touches.sh build || build=false
               found "the terraform half" .github/touches.sh terraform || terraform=false
               found "the workflows half" .github/touches.sh workflows || workflows=false
+              found "the scripts half" .github/touches.sh scripts || scripts=false
             fi
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "terraform=$terraform" >> "$GITHUB_OUTPUT"
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
+          echo "scripts=$scripts" >> "$GITHUB_OUTPUT"
           echo "base=$resolved" >> "$GITHUB_OUTPUT"
-          echo "build=$build terraform=$terraform workflows=$workflows"
+          echo "build=$build terraform=$terraform workflows=$workflows scripts=$scripts"
 
       - name: CI path decisions include build inputs and survive large diffs
         run: python3 -I .github/touches_tests.py
@@ -756,6 +766,10 @@ jobs:
     # 29 November 2027, with brownouts that fail it in the weeks before, and the job then fails
     # loudly: https://github.com/actions/runner-images/issues/15456
     runs-on: macos-15-intel
+    needs: documents
+    # Skipped only when every changed path is on the skip list in .github/touches.sh; the header says
+    # why this is an `if` and why it says `!cancelled()` (#2105).
+    if: ${{ !cancelled() && needs.documents.outputs.scripts != 'false' }}
     # The companion's gh is a double and nothing here reaches AWS, so no token beyond reading the
     # repository, and no OIDC token.
     permissions:

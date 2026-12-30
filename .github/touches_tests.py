@@ -2,6 +2,7 @@
 """Exercise the shared path classifier through its pipefail caller (PR #50), and what ci.yml decides
 with it: which jobs a change runs, and which runs a newer one cancels (#1991)."""
 
+import importlib.util
 import os
 import pathlib
 import re
@@ -169,29 +170,33 @@ class ClassifierTests(unittest.TestCase):
         trailing = [f"docs/{i:05d}-{'a' * 100}.md" for i in range(3000)]
         for half, first in (("build", "Directory.Build.props"),
                             ("terraform", "infra/main.tf"),
-                            ("workflows", ".claude/workflows/overnight.js")):
+                            ("workflows", ".claude/workflows/overnight.js"),
+                            ("scripts", "tools/land.sh")):
             with self.subTest(half=half):
                 self.assertEqual(0, self.classify(half, [first, *trailing]))
 
 
 class WorkflowDecisionTests(unittest.TestCase):
     def decide(self, paths, *, event="push", missing_base=False):
-        """Which expensive jobs run: the decision step's outputs, less the base it resolved and the
-        workflow companions' answer, which WorkflowCompanionDecisionTests reads."""
+        """Which expensive jobs run: the decision step's outputs, less the base it resolved, the
+        workflow companions' answer, which WorkflowCompanionDecisionTests reads, and the bash 3.2
+        job's, which ScriptsJobTests does."""
         outputs = self.outputs(paths, event=event, missing_base=missing_base)
         outputs.pop("base")
         outputs.pop("workflows")
+        outputs.pop("scripts")
         return outputs
 
-    def outputs(self, paths, *, event="push", missing_base=False):
-        result, written = self.run_step(paths, event=event, missing_base=missing_base)
+    def outputs(self, paths, *, event="push", missing_base=False, moved=None):
+        result, written = self.run_step(paths, event=event, missing_base=missing_base, moved=moved)
         self.assertEqual(0, result.returncode, result.stderr)
         return dict(line.split("=", 1) for line in written.splitlines())
 
-    def run_step(self, paths, *, event="push", missing_base=False, failing=None, status=2, drains=True):
+    def run_step(self, paths, *, event="push", missing_base=False, moved=None, failing=None, status=2,
+                 drains=True):
         """The step's run and what it wrote to GITHUB_OUTPUT. `failing` names the search that exits
         `status`: a half, or "deciding" for the one over the deciding files. The real classifier runs,
-        and it is its grep that fails."""
+        and it is its grep, or its awk, that fails. `moved` is a file's old path and its new one."""
         # Execute the workflow's real run block, rather than a second copy of its decision logic.
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         step = workflow.split("        id: touches\n", 1)[1].split("\n      - name:", 1)[0]
@@ -216,14 +221,20 @@ class WorkflowDecisionTests(unittest.TestCase):
                 real = classifier.rename(root / ".github/touches-real.sh")
                 classifier.write_text(f'#!/bin/bash\nHALF="$1" exec "{real}" "$@"\n')
                 classifier.chmod(0o755)
-                double = root / "bin/grep"
-                double.parent.mkdir()
-                double.write_text(
-                    f'#!/bin/bash\nif [ "${{HALF:-deciding}}" = "{failing}" ]; then\n'
-                    f'  {"cat > /dev/null" if drains else ":"}\n  exit {status}\nfi\n'
-                    f'exec "{shutil.which("grep")}" "$@"\n')
-                double.chmod(0o755)
-                search_path = f"{double.parent}{os.pathsep}{search_path}"
+                doubles = root / "bin"
+                doubles.mkdir()
+                for tool in ("grep", "awk"):
+                    double = doubles / tool
+                    double.write_text(
+                        f'#!/bin/bash\nif [ "${{HALF:-deciding}}" = "{failing}" ]; then\n'
+                        f'  {"cat > /dev/null" if drains else ":"}\n  exit {status}\nfi\n'
+                        f'exec "{shutil.which(tool)}" "$@"\n')
+                    double.chmod(0o755)
+                search_path = f"{doubles}{os.pathsep}{search_path}"
+            if moved:
+                # With content, or git has nothing to call the two paths one file by.
+                (root / moved[0]).parent.mkdir(parents=True, exist_ok=True)
+                (root / moved[0]).write_text("".join(f"line {i}\n" for i in range(50)))
             git("init", "-q", "-b", "main")
             git("add", ".")
             git("commit", "-qm", "baseline")
@@ -235,6 +246,9 @@ class WorkflowDecisionTests(unittest.TestCase):
                 # Keep the real classifier executable when it is itself the changed input.
                 with target.open("a") as output:
                     output.write("\n")
+            if moved:
+                (root / moved[1]).parent.mkdir(parents=True, exist_ok=True)
+                git("mv", *moved)
             git("add", ".")
             git("commit", "-qm", "changed input")
             output = root / "job-outputs"
@@ -306,7 +320,8 @@ class WorkflowDecisionTests(unittest.TestCase):
 
     # Each search, and the words the step's error names it by.
     SEARCHES = {"deciding": "the files that decide which jobs run", "build": "the build half",
-                "terraform": "the terraform half", "workflows": "the workflows half"}
+                "terraform": "the terraform half", "workflows": "the workflows half",
+                "scripts": "the scripts half"}
 
     def assert_not_decided(self, failing, **kwargs):
         result, written = self.run_step(failing=failing, **kwargs)
@@ -439,6 +454,99 @@ class CompanionStepTests(unittest.TestCase):
                 for job, (_, steps) in workflow_jobs().items():
                     self.assertEqual([], steps_running(steps, f"python3 -I {companion}"), job)
                 self.assertRegex(comments, rf"(?m)^- {re.escape(companion)}: \S")
+
+
+class ScriptsJobTests(unittest.TestCase):
+    """#2105: the bash 3.2 job is skipped when every changed path is on a list its suites do not read.
+    The lists are the ticket's, from a reading of the suites; anything on neither runs the job."""
+
+    outputs = WorkflowDecisionTests.outputs
+    run_step = WorkflowDecisionTests.run_step
+    classify = ClassifierTests.classify
+
+    # A path for each entry of the skip list, one of them deeper where the entry is a folder.
+    SKIPPED = (
+        "tests/Spactl.Tests/ATests.cs", "tests/e2e/Stack/A.cs", "fixtures/TestIdp/Program.cs",
+        "fixtures/Fixtures.Tests/ATests.cs", "docs/adr/0001-a.md", "docs/runbooks/deploy.md",
+        "docs/runbooks/poc/proof-cell.md", ".claude/skills/wiz/SKILL.md", "docs/agents/review.md",
+        ".claude/workflows/overnight_tests.mjs", ".claude/workflows/gate-evidence.js",
+        ".claude/workflows/implement-ticket.js", ".claude/workflows/morning.js",
+        ".claude/workflows/pins-sweep.js", ".claude/workflows/retro.js",
+        ".claude/workflows/review-queue.js", ".claude/workflows/truth-audit.js",
+        "GLOSSARY.md", "CODING_STANDARDS.md", "AGENTS.md", "CLAUDE.md")
+    # A path for each entry of the never list, and for a kind of file, one inside a skipped folder.
+    NEVER = (
+        "tools/land.sh", "tools/bench/README.md", ".github/steering.py", ".githooks/pre-push",
+        "contracts/README.md", "src/Gateway/Program.cs", "infra/envs/poc/cell.env",
+        "fixtures/apps/app1.json", "fixtures/spa/index.html", "fixtures/MockApi/Program.cs",
+        "docs/runbooks/a.sh", "tests/Spactl.Tests/Spactl.Tests.csproj",
+        "fixtures/TestIdp/TestIdp.csproj", ".gitignore", "tests/.gitignore", "tests/e2e/Dockerfile",
+        ".claude/settings.json", ".claude/workflows/overnight.js",
+        ".claude/workflows/fixtures/closing-references.json", "README.md", "OWNERSHIP.md",
+        "docs/roadmap.md", "docs/plan/04-tests.md", "docs/agents/tracker-policy.md",
+        "Directory.Build.props", "Directory.Packages.props", "SpaPlatform.slnx", "global.json",
+        "nuget.config", ".globalconfig", ".editorconfig", ".dockerignore", ".gitattributes",
+        ".terraform-version")
+    # Near names, each one thing away from an entry of the skip list.
+    NEIGHBOURS = (
+        "tests/e2e/README.md", "tests/A.cs.orig", "docs/A.cs", "fixtures/A.cs", "docs/note.md",
+        "docs/adr/a.json", "docs/runbooks/.gitkeep", ".claude/skills/wiz/a.py",
+        ".claude/workflows/fixtures/a_tests.mjs", ".claude/workflows/follow_up_body.mjs",
+        ".claude/workflows/new.js", "docs/GLOSSARY.md", "x/docs/adr/0001-a.md", "GLOSSARY_md")
+
+    def test_a_change_made_only_of_skipped_paths_skips_the_job(self):
+        for path in self.SKIPPED:
+            with self.subTest(path=path):
+                self.assertEqual(1, self.classify("scripts", [path]))
+        self.assertEqual("false", self.outputs(self.SKIPPED, event="pull_request")["scripts"])
+
+    def test_one_other_path_among_skipped_ones_runs_the_job(self):
+        for path in ("src/Gateway/Program.cs", "a-new-folder/note.md"):
+            with self.subTest(path=path):
+                self.assertEqual("true", self.outputs([*self.SKIPPED, path])["scripts"])
+        self.assertEqual(0, self.classify("scripts", ["a-new-folder/note.md"]))
+
+    def test_every_path_a_suite_reads_and_every_near_name_runs_the_job(self):
+        for path in (*self.NEVER, *self.NEIGHBOURS):
+            with self.subTest(path=path):
+                self.assertEqual(0, self.classify("scripts", [path]))
+
+    def test_every_tracked_shell_script_runs_the_job(self):
+        # The job parses each of them under bash 3.2, so the list is read from the check that does.
+        spec = importlib.util.spec_from_file_location("shell_parse", ROOT / ".github/shell-parse.py")
+        shell_parse = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shell_parse)
+        scripts = shell_parse.shell_scripts(str(ROOT))
+        self.assertIn(".githooks/pre-push", scripts)
+        for path in scripts:
+            with self.subTest(path=path):
+                self.assertEqual(0, self.classify("scripts", [path]))
+
+    def test_an_empty_list_runs_the_job(self):
+        # The callers' printf makes an empty list one blank line; a list of no bytes is the other form.
+        for given in ("", "\n"):
+            with self.subTest(given=given):
+                self.assertEqual(0, subprocess.run([str(ROOT / ".github/touches.sh"), "scripts"],
+                                                   input=given, text=True).returncode)
+
+    def test_a_file_moved_out_of_a_read_folder_runs_the_job(self):
+        # Without --no-renames git lists a moved file by its new path alone.
+        moved = ("tools/note.md", "docs/runbooks/note.md")
+        self.assertEqual("true", self.outputs([], moved=moved, event="pull_request")["scripts"])
+
+    def test_no_base_and_a_changed_decision_run_the_job(self):
+        self.assertEqual("true", self.outputs(["GLOSSARY.md"], missing_base=True)["scripts"])
+        for path in (".github/workflows/ci.yml", ".github/touches.sh"):
+            with self.subTest(path=path):
+                self.assertEqual("true", self.outputs([path])["scripts"])
+
+    def test_the_job_waits_for_the_answer_and_only_a_no_skips_it(self):
+        jobs = workflow_jobs()
+        keys = re.findall(r"^    ((?:needs|if): .*)$", jobs["scripts-bash-3-2"][0], re.M)
+        self.assertEqual(["needs: documents",
+                          "if: ${{ !cancelled() && needs.documents.outputs.scripts != 'false' }}"], keys)
+        # An output the job does not declare reads as empty, which would run the job on every change.
+        self.assertIn("\n      scripts: ${{ steps.touches.outputs.scripts }}\n", jobs["documents"][0])
 
 
 class ConcurrencyTests(unittest.TestCase):
