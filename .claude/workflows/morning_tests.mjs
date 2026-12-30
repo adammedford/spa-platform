@@ -887,13 +887,28 @@ const applyDiff = (before, diff) => {
   return [...out, ...src.slice(at)].join('\n') + '\n'
 }
 
-// #968: the record a body rewrite posts, read from an applier's prompt. The prompt asks for a comment
-// headed "## Body rewritten <date>" that names the questions applied and holds the changed paragraphs
-// as a unified diff, names the edit history as the verbatim previous body, and asks for no "## Body
-// before" comment. The diff program the prompt carries is run on a fixture rewrite: one line of one
-// paragraph reworded, two boxes of the acceptance list removed, a paragraph added at the end. Its diff
-// names those paragraphs whole, old and new, and no line of the three it leaves alone, and applying it
-// to the old body gives the new one.
+// #968, #2110: how an applier rewrites a body, read from its prompt. The prompt gives the note's two lines
+// and the two commands of tools/body_rewrite.py, and asks for no "## Body before" comment. Both commands
+// are run as the prompt words them, on a fixture rewrite and a double for gh: one line of one paragraph
+// reworded, two boxes of the acceptance list removed, a paragraph added at the end. The comment the
+// script posts names those paragraphs whole, old and new, and no line of the four it leaves alone, and
+// applying its diff to the old body gives the new one.
+const REWRITE_GH = `#!/usr/bin/env python3
+import json, pathlib, sys
+state = pathlib.Path(sys.argv[0]).parent / "state.json"
+s, a = json.loads(state.read_text()), sys.argv[1:]
+if a[:3] == ["issue", "view", "62"]:
+    print(json.dumps({"number": 62, "body": s["body"], "labels": [], "subIssuesSummary": {"total": 0}, "blockedBy": {"nodes": []}}))
+elif a[:3] == ["api", "--paginate", "--slurp"]:
+    print(json.dumps([[{"body": b, "html_url": "https://github.com/x/y/issues/62#issuecomment-%d" % k} for k, b in enumerate(s["comments"])]]))
+elif a == ["issue", "edit", "62", "--body-file", "-"]:
+    s["body"] = sys.stdin.read()
+elif a == ["issue", "comment", "62", "--body-file", "-"]:
+    s["comments"].append(sys.stdin.read())
+else:
+    sys.exit("gh double: unexpected call")
+state.write_text(json.dumps(s))
+`
 const rewriteRecordChecks = (ep) => {
   for (const [name, re] of [['rewrite', /^Rewrites \(.*$/m], ['ticket edit', /^Ticket edits: .*$/m]]) {
     const rule = (re.exec(ep) || [''])[0]
@@ -902,17 +917,21 @@ const rewriteRecordChecks = (ep) => {
   }
   if (ep.includes(`## Body before ${DATE}`) || /preserve the current body verbatim/.test(ep)) fail(`#968: an applier is still asked for a "## Body before ${DATE}" comment`)
   const record = (/^REWRITE RECORD: .*$/m.exec(ep) || [''])[0]
-  const shape = /Post a comment whose lines are, in order: "(## Body rewritten [^"]*)"; "(Applied: Q<n> of #\d+\.)" naming every question number applied[^;]*; "([^"]+)"; "~~~diff"; the diff's output, every line; "~~~"/.exec(record)
-  if (!shape) { fail(`#968: the rewrite record does not give the comment's lines in order: ${record.slice(0, 300)}`); return }
-  if (!record.includes('The comment carries no copy of the old body.')) fail(`#968: the rewrite record no longer says the comment carries no copy of the old body: ${record.slice(0, 300)}`)
-  const [, heading, appliedLine, history] = shape
+  const shape = /Write the note to <dir>\.note\.md, its lines in order: "(## Body rewritten [^"]*)"; "(Applied: Q<n> of #\d+\.)" naming every question number applied/.exec(record)
+  if (!shape) { fail(`#968: the rewrite record does not give the note's lines in order: ${record.slice(0, 300)}`); return }
+  if (!record.includes('no copy of the old body')) fail(`#968: the rewrite record no longer says the note carries no copy of the old body: ${record.slice(0, 300)}`)
+  const [, heading, appliedLine] = shape
   if (heading !== `## Body rewritten ${DATE}`) fail(`#968: the rewrite comment is headed ${JSON.stringify(heading)}, expected "## Body rewritten ${DATE}"`)
   if (appliedLine !== `Applied: Q<n> of #${ISSUE}.`) fail(`#968: the rewrite comment's question line is ${JSON.stringify(appliedLine)}`)
-  if (!/unified diff/.test(record)) fail('#968: the rewrite record does not ask for the changed paragraphs as a unified diff')
-  if (!/\bedit history\b/.test(history) || !/\bverbatim\b/.test(history)) fail(`#968: the rewrite comment does not name the edit history as the verbatim record: ${history}`)
-  const program = /^BEGIN body-diff\.py\n([\s\S]*?\n)END body-diff\.py$/m.exec(ep)
-  const run = /`python3 -I (\S+\/body-diff\.py) <the current body's file> <the new body's file>`/.exec(record)
-  if (!program || !run) { fail(`#968: the applier is not given the diff program${program ? '' : ' between its BEGIN and END lines'}${run ? '' : ', or the command that runs it'}`); return }
+  if (/difflib|body-diff\.py|SequenceMatcher/.test(ep)) fail('#2110: the applier still carries a diff program')
+  const steps = [...record.matchAll(/`cd \S+ && python3 -I (tools\/body_rewrite\.py [^`]+)`/g)].map((m) => m[1])
+  if (steps.length !== 2 || !steps[1].includes('--post')) { fail(`#2110: the rewrite record does not give the script's two commands: ${JSON.stringify(steps)}`); return }
+  // The order (#2110): a saved rewrite is finished before the skip rules, and the edges come before a rewrite.
+  const order = [['the saved rewrites', /^Before anything else, finish what an earlier pass saved[^\n]*`find \S+\/rewrites -mindepth 1 -maxdepth 1 -type d`[^\n]*\"62-\"[^\n]*step 4 below, before the skip rules/m], ['the skip rules', /^Skip what an earlier morning already did/m], ['the edges', /^Ticket edges: [^\n]*before any rewrite or ticket edit/m], ['the rewrites', /^Rewrites \(/m], ['the ticket edits', /^Ticket edits: /m]]
+  const at = order.map(([, re]) => ep.search(re))
+  order.forEach(([what], k) => { if (at[k] < 0 || (k && at[k] < at[k - 1])) fail(`#2110: the applier's prompt does not give ${what} in its place: ${at.join(', ')}`) })
+  if (!/^Before anything else[^\n]*Until that exits 0[^\n]*take no box already gone, and no body that already reads as rewritten, as done, in skipped or in verified\.$/m.test(ep)) fail('#2110: a box already gone can be taken as done while the saved comment is missing')
+  if (!/^Either script step[^\n]*Exit 3 is a failed gh: stop writing, and set unreachable true\. Any other exit is a stop: list [^\n]* in skipped with that line/m.test(ep)) fail('#2110: the script\'s exit statuses are not mapped to unreachable and skipped')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morning-968-'))
   try {
     const before = [
@@ -927,22 +946,30 @@ const rewriteRecordChecks = (ep) => {
       '## Acceptance criteria', '- [ ] first box stays', '',
       'A closing paragraph left alone.', '', 'A paragraph the rewrite adds.', '',
     ].join('\n')
-    fs.writeFileSync(path.join(dir, 'body-diff.py'), program[1])
-    fs.writeFileSync(path.join(dir, 'before.md'), before)
-    fs.writeFileSync(path.join(dir, 'after.md'), after)
-    const r = spawnSync('python3', ['-I', path.join(dir, 'body-diff.py'), path.join(dir, 'before.md'), path.join(dir, 'after.md')], { encoding: 'utf8' })
-    if (r.status !== 0) { fail(`#968: the diff program exits ${r.status}: ${r.stderr}`); return }
-    const diff = r.stdout
+    const out = path.join(dir, '62-Q2')
+    const state = path.join(dir, 'state.json')
+    fs.writeFileSync(path.join(dir, 'gh'), REWRITE_GH, { mode: 0o755 })
+    fs.writeFileSync(state, JSON.stringify({ body: before, comments: [] }))
+    fs.writeFileSync(`${out}.body.md`, after)
+    fs.writeFileSync(`${out}.note.md`, `${heading}\n${appliedLine.replace('Q<n>', 'Q2')}\n`)
+    for (const step of steps) {
+      const r = spawnSync('python3', ['-I', ...step.replaceAll('<dir>', out).replaceAll('<n>', '62').split(' ')], { cwd: top, encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } })
+      if (r.status !== 0) { fail(`#2110: ${step} exits ${r.status} on the fixture rewrite: ${r.stdout}${r.stderr}`); return }
+    }
+    const made = JSON.parse(fs.readFileSync(state, 'utf8'))
+    if (made.body !== after || made.comments.length !== 1) { fail(`#2110: the two commands left ${made.comments.length} comments and the body ${JSON.stringify(made.body)}`); return }
+    const comment = made.comments[0]
+    const diff = (/^~~~diff\n([\s\S]*?\n)~~~$/m.exec(comment) || [])[1] || ''
     const body = diff.split('\n').filter((l) => /^[ +-]/.test(l) && !/^(---|\+\+\+) (before|after)$/.test(l))
     const named = new Set(body.map((l) => l.slice(1)))
     const changed = ['The morning posts one comment per', 'rewrite, headed with its date.', 'rewrite, headed with the night it applies.', '## Acceptance criteria', '- [ ] first box stays', '- [ ] second box goes', '- [ ] third box goes', 'A paragraph the rewrite adds.']
-    const left = ['## What to build', 'Nothing in this paragraph moves.', 'Nor in this line of it.']
+    const left = ['## What to build', 'Nothing in this paragraph moves.', 'Nor in this line of it.', 'A closing paragraph left alone.']
     for (const l of changed) if (!named.has(l)) fail(`#968: the fixture rewrite's diff leaves out ${JSON.stringify(l)}, a line of a changed paragraph:\n${diff}`)
     for (const l of left) if (named.has(l)) fail(`#968: the fixture rewrite's diff names ${JSON.stringify(l)}, a line of a paragraph left alone:\n${diff}`)
     for (const [l, tag] of [['rewrite, headed with its date.', '-'], ['rewrite, headed with the night it applies.', '+'], ['- [ ] second box goes', '-'], ['A paragraph the rewrite adds.', '+']]) if (!body.includes(tag + l)) fail(`#968: the fixture rewrite's diff does not mark ${JSON.stringify(l)} with ${tag}:\n${diff}`)
     if (applyDiff(before, diff) !== after) fail(`#968: the fixture rewrite's diff, applied to the old body by its line numbers, does not give the new body:\n${diff}`)
-    const comment = [heading, appliedLine.replace('Q<n>', 'Q2'), history, '~~~diff', diff.replace(/\n$/, ''), '~~~'].join('\n')
     if (!comment.startsWith(`## Body rewritten ${DATE}\nApplied: Q2 of #${ISSUE}.\n`) || comment.includes('Nothing in this paragraph moves.')) fail(`#968: the fixture rewrite's comment is not the record asked for:\n${comment}`)
+    if (!/\bedit history\b/.test(comment) || !/\bverbatim\b/.test(comment)) fail(`#968: the rewrite comment does not name the edit history as the verbatim record:\n${comment}`)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -1542,7 +1569,7 @@ try {
       for (const h of ['What to build', 'Acceptance criteria']) if (!heads.includes(h)) fail(`#973: the applier's workstream tickets are not asked for a "## ${h}" section: ${ws.slice(0, 200)}`)
       for (const h of heads) if (!TICKET_SET.includes(h)) fail(`#973: the applier's workstream tickets are asked for "## ${h}", outside the ticket's set`)
     }
-    // Q91's shape: #62's boxes removed, the changed paragraphs posted as a diff first (#968).
+    // Q91's shape: #62's boxes removed, the changed paragraphs posted as a diff after the edit (#968, #2110).
     const e2 = units.flatMap((u) => u.edits || []).filter((e) => e.q === 2)
     if (e2.length !== 1 || e2[0].target !== 62 || e2[0].removeBoxes.join('|') !== `${BOX2}|${BOX3}`) fail(`#320 Q91 shape: the edit sent is ${JSON.stringify(e2)}`)
     if (!new RegExp(`^edited #62: removed 2 box\\(es\\); the diff is at \\S+ \\(Q2\\)$`, 'm').test(done)) fail(`#320 Q91 shape: the hand-over does not name #62's edit and its rewrite comment:\n${done}`)

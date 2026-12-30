@@ -400,6 +400,12 @@ jobs:
         # bodies #247 names, as filed.
         run: python3 -I tools/ticket_shape_tests.py
 
+      - name: A body rewrite posts its diff only while the diff still turns the live body into the new one
+        # tools/body_rewrite.py (#2110) edits a ticket's body and posts the dated comment that records the
+        # change. Its companion runs it against a double for gh that keeps one issue, and holds each stop,
+        # the order of the two writes and what the last line says after a failure between them.
+        run: python3 -I tools/body_rewrite_tests.py
+
       - name: The overnight answers reader lists the questions that wait on a landing, and whether a Confirm covers each
         # tools/land.sh prints, before it merges, each question on an open `Overnight <date>` issue
         # that names the pull request or a ticket it closes (#531), and this is the code that reads

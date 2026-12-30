@@ -1682,55 +1682,23 @@ summary says in one line what applying it changes. rewrites lists each ticket wh
 const afterApplyRules = (issue) => `This is the after pass (#635), run once the landing merged. First \`git -C ${REPO} fetch origin\`, so origin/main is fresh. A commit an earlier pass made may have landed already: look for one whose body cites #${issue} and the question on origin/main too, \`git -C ${REPO} log origin/main --format=%B\`, and when one does, that commit is the question's, made already. Before you skip anything as already done, check that its effect is still in place: the commit on origin/main or on the morning branch, the filed issue still there (\`cd ${REPO} && gh issue view <n> --json number,state\`), the comment still among its ticket's comments, the box still gone, the edge still among the blockers. An effect no longer in place is made again, never skipped.
 verified lists each question of the unit whose work is now in place, made by you or found still in place, as {q, effect, held, onMain}: effect is the commit's full sha, or the URL of the issue filed, the comment posted or the ticket edited; held is the number of the issue that now holds the question's remaining work, the workstream ticket or the follow-up filed for it, and 0 when none does (a commit answer's own ticket never holds it); onMain, for a commit, is whether \`git -C ${REPO} merge-base --is-ancestor <sha> origin/main\` exits 0, and false for anything else. A commit you made on the morning branch now is not on origin/main. A no-repo-change question of a ticket whose rewrite is in place is listed in verified too, made by you or found still in place (its "## Body rewritten" comment still among the ticket's comments), with effect that comment's URL and held the ticket (#1157). A question whose work is not in place is not listed.
 `
-// The record a body rewrite posts (#968). GitHub keeps every edit of an issue body in the issue's edit
-// history, so the verbatim old body exists without a copy: 142 "## Body before <date>" comments held
-// 461 KB, the median one 80% identical to the body that replaced it. The comment names the questions
-// applied and the changed paragraphs as a unified diff, whose context stops at a blank line, so a
-// paragraph left alone is never quoted. The program runs as the applier writes it from the prompt,
-// byte for byte, and morning_tests.mjs runs the copy the prompt carries on a fixture rewrite.
-// GitHub's edit history covers issue bodies and keeps the original and the latest 99 edits of each
-// (https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment,
-// "Edit limits"); a writer with write access can delete a revision's content.
-const EDIT_HISTORY = 'The previous body verbatim is this issue\'s edit history, which GitHub keeps for every edit of a body.'
-const BODY_DIFF = String.raw`import difflib, sys
-def lines(name):
-    text = open(name, encoding="utf-8").read()
-    return (text[:-1] if text.endswith("\n") else text).split("\n")
-old, new = lines(sys.argv[1]), lines(sys.argv[2])
-ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
-hunks = []
-for k, (tag, i1, i2, j1, j2) in enumerate(ops):
-    if tag == "equal":
-        continue
-    back = 0
-    if k > 0:
-        while back < i1 - ops[k - 1][1] and old[i1 - 1 - back].strip():
-            back += 1
-    ahead = 0
-    if k + 1 < len(ops):
-        while ahead < ops[k + 1][2] - i2 and old[i2 + ahead].strip():
-            ahead += 1
-    if hunks and i1 - back <= hunks[-1][1]:
-        hunks[-1][1], hunks[-1][3] = i2 + ahead, j2 + ahead
-    else:
-        hunks.append([i1 - back, i2 + ahead, j1 - back, j2 + ahead])
-print("--- before")
-print("+++ after")
-for a1, a2, b1, b2 in hunks:
-    print("@@ -%d,%d +%d,%d @@" % (a1 + 1 if a2 > a1 else a1, a2 - a1, b1 + 1 if b2 > b1 else b1, b2 - b1))
-    for tag, i1, i2, j1, j2 in ops:
-        if tag == "equal":
-            for i in range(max(i1, a1), min(i2, a2)):
-                print(" " + old[i])
-        elif a1 <= i1 and i2 <= a2:
-            for line in old[i1:i2]:
-                print("-" + line)
-            for line in new[j1:j2]:
-                print("+" + line)
+// How an applier changes a ticket's body (#968, #2110): tools/body_rewrite.py builds the comment that
+// holds the changed paragraphs as a diff, edits the body and posts the comment, and its header says when
+// it stops. The note's first two lines are what a later pass looks for. A second step that edited the
+// body and could not post the comment is finished by a relaunched pass, whose applier is new, so each
+// rewrite keeps a directory of its own that the next applier finds by its ticket. An applier finishes
+// its own unit's tickets alone: unitsFor chains the units that write one body, and another applier
+// running a second step beside its owner's could post the comment twice.
+const rewritesDir = (mdir) => `${mdir}/rewrites`
+const finishSaved = (unit, mdir) => {
+  const bodies = [...new Set([...unit.tickets.filter((t) => t.rewrite).map((t) => t.issue), ...unit.edits.map((e) => e.target)])]
+  if (!bodies.length) return ''
+  return `Before anything else, finish what an earlier pass saved (#2110): list \`find ${rewritesDir(mdir)} -mindepth 1 -maxdepth 1 -type d\` (no such directory, or none in it, is nothing to finish), and on each one whose name begins ${bodies.map((n) => `"${n}-"`).join(' or ')} run the REWRITE RECORD's step 4 below, before the skip rules and before any step 3. Until that exits 0, the saved comment is not known to be on the ticket: take no box already gone, and no body that already reads as rewritten, as done, in skipped or in verified.
+
 `
-const rewriteRecord = (date, issue, mdir) => `REWRITE RECORD: a ticket's body is changed in four steps (#968). 1. Save its current body, \`cd ${REPO} && gh issue view <n> --json body --jq .body > <a file under ${mdir}/>\`, and write the new body to another file under ${mdir}/. 2. Diff the two, \`python3 -I ${mdir}/body-diff.py <the current body's file> <the new body's file>\`: body-diff.py is the program between the lines "BEGIN body-diff.py" and "END body-diff.py" below, written to that path byte for byte when it is not there, and its output is the changed paragraphs as a unified diff, old lines and new. 3. Post a comment whose lines are, in order: "## Body rewritten ${date}"; "Applied: Q<n> of #${issue}." naming every question number applied, as "Applied: Q<n>, Q<m> of #${issue}."; "${EDIT_HISTORY}"; "~~~diff"; the diff's output, every line; "~~~" (\`cd ${REPO} && gh issue comment <n> --body-file <its file>\`). The comment carries no copy of the old body. 4. Edit the body, \`cd ${REPO} && gh issue edit <n> --body-file <the new body's file>\`.
-BEGIN body-diff.py
-${BODY_DIFF}END body-diff.py`
+}
+const rewriteRecord = (date, issue, mdir) => `REWRITE RECORD: a ticket's body is changed in four steps, by tools/body_rewrite.py (#2110). <dir> is ${rewritesDir(mdir)}/<n>-Q<n>, a directory of its own for each rewrite and each ticket edit, named by its ticket and every question applied, as ${rewritesDir(mdir)}/<n>-Q<n>-Q<m>. 1. Write the new body to <dir>.body.md. Where it is the current body changed, start from that body's exact bytes: \`mkdir -p ${rewritesDir(mdir)} && cd ${REPO} && gh issue view <n> --json body --template '{{.body}}' > <dir>.body.md\`, since --jq would add a newline. 2. Write the note to <dir>.note.md, its lines in order: "## Body rewritten ${date}"; "Applied: Q<n> of #${issue}." naming every question number applied, as "Applied: Q<n>, Q<m> of #${issue}.". The script adds the diff and the line on the edit history; the note carries neither, and no copy of the old body. 3. \`cd ${REPO} && python3 -I tools/body_rewrite.py <n> --body <dir>.body.md --note <dir>.note.md --out <dir>\`, which writes nothing to GitHub. 4. Only when step 3 exits 0: \`cd ${REPO} && python3 -I tools/body_rewrite.py --post <n> --out <dir>\`, which edits the body and then posts the comment; its last line gives the comment's URL.
+Either script step ends on a line starting "body-rewrite:". Exit 0: go on. Exit 3 is a failed gh: stop writing, and set unreachable true. Any other exit is a stop: list the rewrite's questions in skipped with that line as the reason, never in verified, and never reword a body or a note to get past it.`
 const applyPrompt = (date, issue, unit, phaseKey) => {
   const p = paths(date)
   const commits = unit.kind === 'commit'
@@ -1742,18 +1710,18 @@ PHASE FILE: ${p.mdir}/after/${unit.key}.json INPUTS: ${phaseKey}
 Write {"inputs": "${phaseKey}", "result": <your return value>} to the PHASE FILE as JSON before you return.
 UNIT: ${JSON.stringify(unit)}
 
-Skip what an earlier morning already did, and list it in skipped with why: a commit on ${p.morningBranch} whose body cites #${issue} and the question (\`git -C ${REPO} log origin/main..${p.morningBranch} --format=%B\`), an issue whose body cites them (\`cd ${REPO} && gh issue list --state all --search "#${issue} Q<n> in:body" --json number,url,title\`), a candidate, or a "## Body rewritten" comment naming the question (an earlier morning's "## Body before" one), already among the ticket's comments, a box already gone from its target's body, an edge already among its target's blockers.
+${finishSaved(unit, p.mdir)}Skip what an earlier morning already did, and list it in skipped with why: a commit on ${p.morningBranch} whose body cites #${issue} and the question (\`git -C ${REPO} log origin/main..${p.morningBranch} --format=%B\`), an issue whose body cites them (\`cd ${REPO} && gh issue list --state all --search "#${issue} Q<n> in:body" --json number,url,title\`), a candidate, or a "## Body rewritten" comment naming the question (an earlier morning's "## Body before" one), already among the ticket's comments, a box already gone from its target's body, an edge already among its target's blockers.
 ${commits ? `Integrator edits, one commit each, on ${p.morningBranch} in the morning worktree ${p.morningWt}, forked from origin/main: reuse it when it exists, else \`git -C ${REPO} fetch origin && git -C ${REPO} worktree add -b ${p.morningBranch} ${p.morningWt} origin/main\` (when the branch exists without the worktree, \`git -C ${REPO} worktree add ${p.morningWt} ${p.morningBranch}\`). Each commit's subject says what changed; its body cites the Overnight issue as #${issue}, the question as Q<n> and its answer line verbatim; its last paragraph carries the attribution line and, on a line of its own, "Authority: <the question's authority URL>", because every such edit is to a steering document (docs/agents/landing-work.md). Commit with \`git -C ${p.morningWt} commit -F <a message file under ${p.mdir}/>\`. When the branch has commits, push it with the hook running, as the house rules say: \`git -C ${p.morningWt} push -u origin ${p.morningBranch}\`. A hook failure leaves it local: pushed.ok false and reason the hook's last lines.
 ` : `You make no commit. pushed is {branch: "", tip: "", ok: true, reason: "no commits"}.
 `}Workstream tickets: file each as \`cd ${REPO} && gh issue create --title "<what to build>" --label needs-triage --parent ${PARENT_ISSUE} --body-file <a file under ${p.mdir}/>\` (#78 grill Q9: the night's Route phase writes the brief), its body opening with the owner line (**Owner:** and the OWNERSHIP.md role) and the plan row where there is one, citing #${issue} and Q<n>, then a \`## What to build\` section and an \`## Acceptance criteria\` section of \`- [ ]\` boxes, under no other \`##\` heading, since the ticket template's headings are the ones tools/ticket_shape.py notes nothing on (#973), and add the blocked-by edges the recommendation names with \`cd ${REPO} && gh issue edit <new> --add-blocked-by <n>\`.
 Decisions to record: draft each ADR candidate as a comment on its ticket, \`cd ${REPO} && gh issue comment <ticket> --body-file <a file under ${p.mdir}/>\`: the decision, the rejected alternatives, and any sentence that contradicts an existing ADR flagged as docs/agents/domain.md asks. Never an ADR file.
+Ticket edges: the unit's edges, each {q, target, addBlockedBy}, added before any rewrite or ticket edit, since tools/body_rewrite.py stops on a new body that states a wait with no edge (#2110). Read the target's blockers, \`cd ${REPO} && gh issue view <target> --json blockedBy\`, and add each one missing, \`cd ${REPO} && gh issue edit <target> --add-blocked-by <n>\`, one call per number. List each in edges {issue: the target, blockedBy: the numbers it now carries from addBlockedBy, questions: [its q]}.
 Rewrites (a ticket with "rewrite": true): rewrite its body as current decision, what to build and acceptance, naming every confirmed question number, by the REWRITE RECORD's four steps below. List each in rewrites {issue: the ticket, comment: the "## Body rewritten ${date}" comment's URL}. A spec's body is never rewritten (#78 grill Q13): list that one in skipped.
 FOLLOW-UP TICKETS: the unit's followUps, each with its q, title, blockedBy, file and body, written by the script (#320). For each, in order:
 1. Write its body to its file, exactly. A body whose Touches line names a path has no Owner line, and you add none: tools/ticket_shape.py derives its owner from those paths and the collect step routes it by them (#1070, #973); paths of more than one owner fail step 2's check (one-owner).
 2. Check its shape as the overnight run checks a new ticket, under the label and blockers it will be filed with: \`cd ${REPO} && python3 -I -c 'import json,sys; print(json.dumps({"number": 0, "body": open(sys.argv[1]).read(), "labels": [{"name": sys.argv[2]}], "subIssuesSummary": {"total": 0}, "blockedBy": {"nodes": [{"number": int(n), "state": "OPEN"} for n in sys.argv[3:]]}}))' <its file> needs-triage <each blockedBy number> | python3 -I tools/ticket_shape.py -\` (bare numbers; with none, nothing after the label).
 3. Only when that exits 0, its last line starting "ticket-shape: pass:", file it: \`cd ${REPO} && gh issue create --title "<its title>" --label needs-triage --body-file <its file>\`, adding --blocked-by <n> for each blockedBy number. It is neither a sub-issue nor a blocker of the ticket that raised it (docs/agents/tracker-policy.md): no --parent. On exit 1 file nothing and list it in skipped with each "ticket-shape: <rule>:" line; on any other exit file nothing and say in skipped that the check did not judge it, quoting its last line. Never reword a body to get past the check: a failure is reported, not repaired. List each one filed in issues with its number, url, title and questions [its q].
-Ticket edits: the unit's edits, each {q, target, removeBoxes} (#320). Read the target, \`cd ${REPO} && gh issue view <target> --json body,subIssuesSummary\`. A spec, an issue with sub-issues, is never edited (#78 grill Q13): list it in skipped. Each line of removeBoxes must be a whole line of the body, byte for byte; when one is not, edit nothing for that q and list it in skipped with the line not found. Otherwise, as a rewrite does, change it by the REWRITE RECORD's four steps below, its new body the current one with exactly those lines removed and no other byte changed, and its comment's question line naming Q<n> of #${issue}. List each in edits {issue: the target, comment: the "## Body rewritten ${date}" comment's URL, removed: the lines removed, questions: [its q]}. The unit's edits run in order, each reading the body the last one left.
-Ticket edges: the unit's edges, each {q, target, addBlockedBy}. Read the target's blockers, \`cd ${REPO} && gh issue view <target> --json blockedBy\`, and add each one missing, \`cd ${REPO} && gh issue edit <target> --add-blocked-by <n>\`, one call per number. List each in edges {issue: the target, blockedBy: the numbers it now carries from addBlockedBy, questions: [its q]}.
+Ticket edits: the unit's edits, each {q, target, removeBoxes} (#320). Read the target, \`cd ${REPO} && gh issue view <target> --json body,subIssuesSummary\`. A spec, an issue with sub-issues, is never edited (#78 grill Q13): list it in skipped. Each line of removeBoxes must be a whole line of the body, byte for byte; when one is not, edit nothing for that q and list it in skipped with the line not found. Otherwise, as a rewrite does, change it by the REWRITE RECORD's four steps below, its new body the current one with exactly those lines removed and no other byte changed, and its note's question line naming Q<n> of #${issue}. List each in edits {issue: the target, comment: the "## Body rewritten ${date}" comment's URL, removed: the lines removed, questions: [its q]}. The unit's edits run in order, each reading the body the last one left.
 ${afterApplyRules(issue)}A no-repo-change question needs nothing made, though it is still listed in verified once its ticket's rewrite is in place, as above. If GitHub cannot be reached, stop writing, set unreachable true and return what was made. refused is "" unless you refused the whole unit, with why.
 ${rewriteRecord(date, issue, p.mdir)}`
 }
