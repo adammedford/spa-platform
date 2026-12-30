@@ -41,6 +41,31 @@ never the checkout"). It reads:
   beside them, so reading them as ties would block the AWS SDK family, which #82 says has none; the
   Check agent reads every document and may confirm a tie the companion did not flag.
 
+**The dependency policy** (#2081; ADR-0050) is tools/dependency_policy.json, read at the same commit.
+It gives each family its dependency tier, each tier its deadlines, and holds the version holds and the
+extensions; its own `about` says what each key means. A malformed entry is refused, exit 2, naming
+it: a review date over 180 days after the last review, or an extension over 30 days long, among them.
+Each pin, SDK, base-image and Terraform row then carries:
+
+- `tier`, its family's; `target`, the newest version in line, which a move goes to, or "" when there
+  is none newer. In line is the version hold's line when one covers the row, and for a package the
+  policy lists under `sdkMajor` the major version global.json names: `newest` is bounded to it, and
+  `nextMajor` names a newer major's release for information only;
+- `oldestNewer`, the oldest newer release not taken, by publication date, as {version, published};
+  `security`, whether it or any release after it is a security release; and `due`, its publication
+  date plus the tier's days for a security release or for any other. The clock is the oldest
+  release's even when only a later one is the security release (#2079 Q17), so such a row can be
+  overdue on the day that release ships. Under a version hold only security releases count, those
+  outside the line too;
+- `overdue`, whether today is past `due`, and `extension`, the issue of an unexpired extension that
+  moved `due` to its expiry.
+
+`due` is "" when nothing newer counts and when a newer release has no date, and the second is a
+finding, `no-release-date`, never a row within its deadline. The findings also name each version hold
+past its review date, `hold-past-review`, and each expired extension, `extension-expired`. A family
+with no tier, `no-tier`, or a pin with no family, `no-family`, fails the command: the JSON is still
+printed, so its reader can say so, and the exit is 1.
+
 Every network input can be supplied from a file, so the tests need no network:
 
 - `--versions F`: {"<package id>": ["<version>", ...]}, nuget.org's version index. Without it each
@@ -60,7 +85,11 @@ Every network input can be supplied from a file, so the tests need no network:
   vulnerabilities name a package and a `vulnerable_version_range`, which is held to the pin here.
 - `--releases F`: Microsoft's release index for the SDK's channel,
   https://builds.dotnet.microsoft.com/dotnet/release-metadata/<channel>/releases.json. Without it the
-  SDK row is not checked.
+  SDK row is not checked. Its rows' dates and security flags are the index's own.
+- `--release-dates F`: {"<key>": {"<version>": {"published": "YYYY-MM-DD", "security": true|false}}},
+  when each release was published and whether it is a security release. A key is a package id, a
+  provider as `hashicorp/aws`, or a base image's `<image>:<tag>`, whose versions are digests. Without
+  it no row but the SDK's has a due date.
 - `--terraform` with `--provider-versions F`: {"hashicorp/aws": ["6.68.0", ...]}, the registry's
   version list; each `.terraform.lock.hcl` becomes a row per provider.
 - `--image-digests F`: {"<image>:<tag>": "sha256:<hex>"}, the digest each pinned tag names at its
@@ -82,12 +111,16 @@ and `behind-patch` (the same major and minor); otherwise `current`. A prerelease
 **render** prints the report table from inventory JSON: one row per pin in family order, then the
 SDK row, a row per base image and any Terraform rows. The same JSON renders to the same bytes.
 
-Exit codes: 0 done, 2 bad arguments or unreadable input, 3 nuget.org unreachable (a halt).
+`--today YYYY-MM-DD` is the day deadlines and dated entries are judged on, UTC's today by default.
+
+Exit codes: 0 done, 1 done but a dependency has no family or no tier, 2 bad arguments or unreadable
+input, 3 nuget.org unreachable (a halt).
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import posixpath
 import re
@@ -151,8 +184,17 @@ FAMILIES = [
 # registry read by its own argument, and the File agent files each moved tag (#1166).
 BASE_IMAGE_FAMILY = {"id": "base-images", "name": "Base images", "frameworkWide": False, "reportOnly": True, "members": {}}
 TERRAFORM_FAMILY = {"id": "terraform", "name": "Terraform providers", "frameworkWide": False, "reportOnly": False, "members": {}}
+ALL_FAMILIES = FAMILIES + [BASE_IMAGE_FAMILY, TERRAFORM_FAMILY]
 FRAMEWORK_PIN = "Microsoft.AspNetCore.Authentication.OpenIdConnect"
 DECISION = re.compile(r"\b(D-\d+)\b")
+POLICY = "tools/dependency_policy.json"
+REVIEW_DAYS, EXTENSION_DAYS = 180, 30  # ADR-0050 decision 3
+# The findings that fail the command: a dependency the policy says nothing about goes unwatched.
+FAIL_TEXT = {"no-family": "package {package} is in no family, so it has no tier",
+             "no-tier": "family {family} has no tier in " + POLICY}
+# From Python 3.11 date.fromisoformat reads other shapes too, so the shape is held here, as in
+# tools/nuget_audit_accepted.py.
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 class Halt(Exception):
@@ -228,6 +270,18 @@ def in_range(version: str, spec: str) -> bool:
         if not ok:
             return False
     return True
+
+
+def in_line(version: str, line: str) -> bool:
+    """Whether a stable version is on a version line: "8" holds 8.0.9, "1.11" holds 1.11.4."""
+    p, want = parse_version(version), [int(n) for n in line.split(".")]
+    return p is not None and list(p[:len(want)]) == want
+
+
+def newer_than(versions, pinned: str):
+    """The stable versions above the pinned one."""
+    floor = parse_version(pinned)
+    return [v for v in versions if floor and parse_version(v) and parse_version(v) > floor]
 
 
 # ---------------------------------------------------------------- reading at a commit
@@ -616,6 +670,21 @@ def inventory(a):
     vul = load_json(a.vulnerable) if a.vulnerable else {"projects": []}
     gh = load_json(a.advisories) if a.advisories else []
     releases = load_json(a.releases) if a.releases else None
+    today = day(a.today) if a.today else datetime.datetime.now(datetime.timezone.utc).date()
+    if today is None:
+        raise Bad(f"--today {a.today!r} is not a YYYY-MM-DD date")
+    dates = load_json(a.release_dates) if a.release_dates else None
+    if dates is not None and not (isinstance(dates, dict) and all(isinstance(v, dict) for v in dates.values())):
+        raise Bad(f"{a.release_dates} is not an object of objects")
+    policy = read_policy(tree, today)
+    deadlines = Deadlines(policy, today, dates, findings)
+    for f in ALL_FAMILIES:
+        if not deadlines.tier(f["id"]):
+            findings.append({"kind": "no-tier", "family": f["id"]})
+    sdk = sdk_row(tree, releases, next((p["pinned"] for p in pins if p["id"] == FRAMEWORK_PIN), ""))
+    sdk_major = sdk["floor"].split(".")[0]
+    if not sdk_major.isdigit():
+        raise Bad(f"global.json at {tree.commit} names no SDK version, so nothing bounds the .NET packages")
     on_pin, transitives = vulnerable(vul, pins, direct)
     for k, v in github_advisories(gh, pins).items():
         on_pin.setdefault(k, []).extend(v)
@@ -632,7 +701,14 @@ def inventory(a):
             findings.append({"kind": "unreferenced", "package": pin["id"]})
         listed = versions.get(pin["id"], None) if versions is not None else fetch_versions(pin["id"])
         pin["versions"] = len(listed or [])
-        pin["newest"] = newest_stable(listed or [])
+        # .NET's packages stay on the SDK's major version; the next major's release is information (#2079 Q5).
+        reach = listed or []
+        pin["nextMajor"] = ""
+        if pin["id"] in policy["sdkMajor"]:
+            reach = [v for v in reach if in_line(v, sdk_major)]
+            newest = newest_stable(listed or [])
+            pin["nextMajor"] = newest if newest and not in_line(newest, sdk_major) else ""
+        pin["newest"] = newest_stable(reach)
         bound = parse_version(pin["pinned"])
         pin["newestInBound"] = newest_stable(listed or [], bound[0]) if pin["hold"] and bound else ""
         pin["documents"] = mentions(tree, pin, aliases.get(pin["id"], []))
@@ -645,9 +721,12 @@ def inventory(a):
                 advs.append(adv)
         pin["advisories"] = advs
         pin["status"] = classify(pin)
+        newer = newer_than(reach, pin["pinned"])
+        hold = deadlines.hold(pin["id"])
+        deadlines.apply(pin, pin["family"], pin["id"], newer,
+                        newest_stable([v for v in newer if in_line(v, hold["line"])] if hold else newer))
     families = []
     tests = [p for p in direct if is_test(p)]
-    framework = next((p["pinned"] for p in pins if p["id"] == FRAMEWORK_PIN), "")
     table = FAMILIES + [BASE_IMAGE_FAMILY] + ([TERRAFORM_FAMILY] if a.terraform else [])
     for f in table:
         members = [p for p in pins if p["family"] == f["id"]]
@@ -663,8 +742,16 @@ def inventory(a):
     images, unpinned = base_images(tree)
     findings.extend(unpinned)
     read_digests(images, load_json(a.image_digests) if a.image_digests else {})
+    for r in images:
+        deadlines.apply(r, BASE_IMAGE_FAMILY["id"], f"{r['image']}:{r['tag']}", newer_digests(r, dates),
+                        r["current"] if r["status"] == "moved" else "")
+    listed = {r.get("release-version", ""): r for r in (releases or {}).get("releases", [])}
+    newer = newer_than(listed, sdk["frameworkRuntime"])
+    dated_releases = {v: {"published": r.get("release-date"), "security": bool(r.get("security"))}
+                      for v, r in listed.items() if r.get("release-date")}
+    deadlines.apply(sdk, "sdk", "sdk", newer, newest_stable(newer), dates={"sdk": dated_releases} if releases else {})
     out = {"commit": tree.commit, "pins": pins, "families": families, "transitives": transitives,
-           "findings": findings, "spikes": spikes(tree), "sdk": sdk_row(tree, releases, framework),
+           "findings": findings, "spikes": spikes(tree), "sdk": sdk,
            "baseImages": images}
     sdk_family = next(f for f in families if f["id"] == "sdk")
     sdk_family["status"] = out["sdk"]["status"]
@@ -674,12 +761,170 @@ def inventory(a):
     base["trialScope"] = sorted({r["dockerfile"] for r in images})
     base["status"] = base_status(images)
     if a.terraform:
-        out["terraform"] = lock_files(tree, load_json(a.provider_versions) if a.provider_versions else {})
+        provider_versions = load_json(a.provider_versions) if a.provider_versions else {}
+        out["terraform"] = lock_files(tree, provider_versions)
+        for r in out["terraform"]:
+            newer = newer_than(provider_versions.get(r["provider"], []), r["pinned"])
+            deadlines.apply(r, TERRAFORM_FAMILY["id"], r["provider"], newer, newest_stable(newer))
         tf = next(f for f in families if f["id"] == "terraform")
         tf["status"] = min([r["status"] for r in out["terraform"]] or ["not-checked"], key=PRECEDENCE.index)
         # Its trial scope is the directories holding a lock file: each is upgraded, validated and tested.
         tf["trialScope"] = sorted({posixpath.dirname(r["lockFile"]) for r in out["terraform"]})
     return out
+
+
+# ---------------------------------------------------------------- the dependency policy
+def day(value):
+    """A YYYY-MM-DD date, or None for anything else."""
+    if not isinstance(value, str) or not DATE.match(value):
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def is_text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def is_texts(value) -> bool:
+    return isinstance(value, list) and all(is_text(v) for v in value)
+
+
+def is_count(value) -> bool:
+    # bool is an int to Python; true is neither a number of days nor an issue.
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def dated(entry, label, start_key, end_key, limit, today):
+    """What is wrong with an entry's two dates: each is a date, the span is in range, the start is not ahead."""
+    start, end = day(entry.get(start_key)), day(entry.get(end_key))
+    broken = [f"{label}: {k} {entry.get(k)!r} is not a YYYY-MM-DD date" for k, v in ((start_key, start), (end_key, end)) if v is None]
+    if broken:
+        return broken
+    if end < start:
+        broken.append(f"{label}: {end_key} {end} is before {start_key} {start}")
+    if (end - start).days > limit:
+        broken.append(f"{label}: {end_key} {end} is {(end - start).days} days after {start_key} {start}, more than {limit}")
+    if start > today:
+        broken.append(f"{label}: {start_key} {start} is ahead of today, {today}")
+    return broken
+
+
+def shape(entry, label, keys):
+    """What is wrong with an entry's keys: {key: the test its value passes}, no other key and none missing."""
+    if not isinstance(entry, dict):
+        return [f"{label} is not an object"]
+    broken = [f"{label} has an unknown key: {k}" for k in sorted(set(entry) - set(keys))]
+    return broken + [f"{label}: {k} is missing or malformed" for k, ok in keys.items() if not ok(entry.get(k))]
+
+
+def read_policy(tree: Tree, today):
+    """The policy at the commit, or Bad naming every malformed entry: a policy half read excuses or
+    misses a deadline without a word (CODING_STANDARDS.md, "A check fails closed")."""
+    if not tree.has(POLICY):
+        raise Bad(f"no {POLICY} at {tree.commit}")
+    try:
+        policy = json.loads(tree.read(POLICY))
+    except ValueError as e:
+        raise Bad(f"{POLICY} does not parse: {e}")
+    broken = shape(policy, "the policy", {
+        "about": is_text, "deadlines": lambda v: isinstance(v, dict) and bool(v), "families": lambda v: isinstance(v, dict),
+        "sdkMajor": is_texts, "holds": lambda v: isinstance(v, list), "extensions": lambda v: isinstance(v, list)})
+    if broken:
+        raise Bad(f"{POLICY}: " + "; ".join(broken))
+    for tier, days in policy["deadlines"].items():
+        broken += shape(days, f"the deadlines of tier {tier}", {"security": is_count, "other": is_count})
+    known = [f["id"] for f in ALL_FAMILIES]
+    for family, tier in policy["families"].items():
+        if family not in known:
+            broken.append(f"{family} is no family of the inventory")
+        if not isinstance(tier, str) or tier not in policy["deadlines"]:
+            broken.append(f"family {family}: {tier!r} is no tier the deadlines name")
+    for n, hold in enumerate(policy["holds"], 1):
+        label = f"version hold {(isinstance(hold, dict) and hold.get('name')) or n}"
+        wrong = shape(hold, label, {"name": is_text, "covers": is_texts, "decision": is_text,
+                                    "line": lambda v: isinstance(v, str) and bool(re.match(r"^\d+(\.\d+)*$", v)),
+                                    "reviewed": is_text, "review": is_text})
+        broken += wrong or dated(hold, label, "reviewed", "review", REVIEW_DAYS, today)
+    for n, ext in enumerate(policy["extensions"], 1):
+        label = f"extension {(isinstance(ext, dict) and ext.get('pin')) or n}"
+        wrong = shape(ext, label, {"pin": is_text, "issue": is_count, "reason": is_text, "start": is_text, "expires": is_text})
+        broken += wrong or dated(ext, label, "start", "expires", EXTENSION_DAYS, today)
+    if broken:
+        raise Bad(f"{POLICY}: " + "; ".join(broken))
+    return policy
+
+
+class Deadlines:
+    """The policy on one day, applied to each row; `findings` gathers what it reports by name."""
+
+    def __init__(self, policy, today, dates, findings):
+        self.policy, self.today, self.dates, self.findings = policy, today, dates, findings
+        for hold in policy["holds"]:
+            if today > day(hold["review"]):
+                self.report({"kind": "hold-past-review", "name": hold["name"], "review": hold["review"]})
+        for ext in policy["extensions"]:
+            if today > day(ext["expires"]):
+                self.report({"kind": "extension-expired", "pin": ext["pin"], "issue": ext["issue"], "expires": ext["expires"]})
+
+    def report(self, finding):
+        if finding not in self.findings:
+            self.findings.append(finding)
+
+    def tier(self, family: str) -> str:
+        return self.policy["families"].get(family, "")
+
+    def hold(self, key: str):
+        return next((h for h in self.policy["holds"] if key in h["covers"]), None)
+
+    def release(self, source: str, version: str, dates):
+        """A release as (published, security), or None when the input does not date it."""
+        entry = (dates.get(source) or {}).get(version)
+        if entry is None:
+            return None
+        published = day(entry.get("published")) if isinstance(entry, dict) else None
+        if published is None or not isinstance(entry.get("security"), bool):
+            raise Bad(f"the release dates of {source} {version} are not {{published: YYYY-MM-DD, security: true or false}}: {entry!r}")
+        return published, entry["security"]
+
+    def apply(self, row, family, key, newer, target, source=None, dates=None):
+        """Give a row its tier, target and due date. newer is every release above the pinned one that
+        is in reach; source is its key in the release dates, the row's own by default."""
+        source, dates = source or key, self.dates if dates is None else dates
+        row.update(tier=self.tier(family), target=target, oldestNewer=None, security=False, due="", overdue=False, extension=0)
+        if dates is None or not row["tier"]:
+            return
+        read = {v: self.release(source, v, dates) for v in newer}
+        undated = [v for v, r in read.items() if r is None]
+        if undated:
+            self.report({"kind": "no-release-date", "pin": key, "versions": undated})
+            return
+        if self.hold(key):
+            read = {v: r for v, r in read.items() if r[1]}
+        if not read:
+            return
+        oldest = min(read, key=lambda v: (read[v][0], parse_version(v) or (), v))
+        published = read[oldest][0]
+        row["security"] = any(r[1] for r in read.values())
+        days = self.policy["deadlines"][row["tier"]]["security" if row["security"] else "other"]
+        due = published + datetime.timedelta(days=days)
+        for ext in self.policy["extensions"]:
+            if ext["pin"] == key and self.today <= day(ext["expires"]) and day(ext["expires"]) > due:
+                due, row["extension"] = day(ext["expires"]), ext["issue"]
+        row.update(oldestNewer={"version": oldest, "published": published.isoformat()}, due=due.isoformat(), overdue=self.today > due)
+
+
+def newer_digests(row, dates):
+    """The digests a moved tag has named since the pinned one: those the input dates after it, and
+    the one it names now, dated or not."""
+    if row["status"] != "moved":
+        return []
+    known = (dates or {}).get(f"{row['image']}:{row['tag']}") or {}
+    pinned = day((known.get(row["digest"]) or {}).get("published"))
+    later = {d for d, r in known.items() if d != row["digest"] and not (pinned and day(r.get("published")) and day(r["published"]) <= pinned)}
+    return sorted(later | {row["current"]})
 
 
 # ---------------------------------------------------------------- render
@@ -697,17 +942,32 @@ def why(pin) -> str:
         parts.append("evidence: " + ", ".join(f"{d['path']}:{d['line']}" for d in ev[:3]) + (f" and {len(ev) - 3} more" if len(ev) > 3 else ""))
     if pin.get("hold"):
         parts.append(f"held by {pin['hold']}" + (f"; newest in bound {pin['newestInBound']}" if pin.get("newestInBound") else ""))
+    if pin.get("nextMajor"):
+        parts.append(f"next major {pin['nextMajor']}, for information")
     return "; ".join(parts)
+
+
+def due(row) -> str:
+    """The row's last two cells: its tier, and its due date with what set it."""
+    text = row.get("due") or "none"
+    if row.get("security"):
+        text += ", security"
+    if row.get("extension"):
+        text += f", extended by #{row['extension']}"
+    if row.get("overdue"):
+        text += ", overdue"
+    return f"{cell(row.get('tier') or 'none')} | {cell(text)} |"
 
 
 def render(data, scope=None) -> str:
     order = [f["id"] for f in FAMILIES] + ["terraform"]
-    rows = ["| Pin | Pinned | Newest | Status | Referencing projects | Why |", "| --- | --- | --- | --- | --- | --- |"]
+    rows = ["| Pin | Pinned | Newest | Status | Referencing projects | Why | Tier | Due |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     pins = sorted(data.get("pins", []), key=lambda p: (order.index(p["family"]) if p.get("family") in order else len(order), p["id"].lower()))
     for p in pins:
         status = p["status"] if scope is None or p.get("family") in scope else "not-checked"
         refs = ", ".join(project_name(r) for r in p.get("referencedBy", []))
-        rows.append(f"| {cell(p['id'])} | {cell(p['pinned'])} | {cell(p.get('newest') or '?')} | {status} | {cell(refs)} | {cell(why(p))} |")
+        rows.append(f"| {cell(p['id'])} | {cell(p['pinned'])} | {cell(p.get('newest') or '?')} | {status} | {cell(refs)} | {cell(why(p))} | {due(p)}")
     s = data.get("sdk") or {}
     if s:
         status = s.get("status", "not-checked") if scope is None or "sdk" in scope else "not-checked"
@@ -715,7 +975,7 @@ def render(data, scope=None) -> str:
         note = f"framework pins track {s.get('frameworkRuntime')}"
         if s.get("securityRelease"):
             note = f"security release {s['securityRelease']}; " + note
-        rows.append(f"| SDK (global.json) | {cell(s.get('floor'))} ({cell(s.get('rollForward'))}) | {cell(newest)} | {status} | every project | {cell(note)} |")
+        rows.append(f"| SDK (global.json) | {cell(s.get('floor'))} ({cell(s.get('rollForward'))}) | {cell(newest)} | {status} | every project | {cell(note)} | {due(s)}")
     for b in data.get("baseImages", []) or []:
         ref = f"{b['image']}:{b['tag']}" if b.get("tag") else b["image"]
         where = f"{b['dockerfile']}, {b['stage']}" if b.get("stage") else b["dockerfile"]
@@ -730,10 +990,10 @@ def render(data, scope=None) -> str:
             note = "not read: no registry answer for this tag; the digest moves with a commit to the Dockerfile"
         current = b.get("current") if status in ("moved", "current") and b.get("current") else "?"
         rows.append(f"| {cell(ref)} ({cell(where)}) | {cell(b.get('digest') or 'unpinned')} | {cell(current)} | {status} | "
-                    f"{cell(posixpath.dirname(b['dockerfile']))} | {cell(note)} |")
+                    f"{cell(posixpath.dirname(b['dockerfile']))} | {cell(note)} | {due(b)}")
     for t in data.get("terraform", []) or []:
         status = t["status"] if scope is None or "terraform" in scope else "not-checked"
-        rows.append(f"| {cell(t['provider'])} ({cell(t['lockFile'])}) | {cell(t['pinned'])} | {cell(t.get('newest') or '?')} | {status} | {cell(posixpath.dirname(t['lockFile']))} | {cell('constraint ' + t.get('constraints', ''))} |")
+        rows.append(f"| {cell(t['provider'])} ({cell(t['lockFile'])}) | {cell(t['pinned'])} | {cell(t.get('newest') or '?')} | {status} | {cell(posixpath.dirname(t['lockFile']))} | {cell('constraint ' + t.get('constraints', ''))} | {due(t)}")
     return "\n".join(rows) + "\n"
 
 
@@ -744,7 +1004,7 @@ def main(argv) -> int:
     inv = sub.add_parser("inventory")
     inv.add_argument("--repo", required=True)
     inv.add_argument("--commit", default="HEAD")
-    for name in ("versions", "vulnerable", "advisories", "releases", "provider-versions", "image-digests"):
+    for name in ("versions", "vulnerable", "advisories", "releases", "provider-versions", "image-digests", "release-dates", "today"):
         inv.add_argument("--" + name)
     inv.add_argument("--terraform", action="store_true")
     tags = sub.add_parser("tags")
@@ -758,7 +1018,13 @@ def main(argv) -> int:
         if a.command == "families":
             print(json.dumps([{k: v for k, v in f.items()} for f in FAMILIES + [TERRAFORM_FAMILY]], indent=2))
         elif a.command == "inventory":
-            print(json.dumps(inventory(a), indent=2, sort_keys=True))
+            data = inventory(a)
+            print(json.dumps(data, indent=2, sort_keys=True))
+            failing = [f for f in data["findings"] if f["kind"] in FAIL_TEXT]
+            for f in failing:
+                print(f"pins-inventory: fail: {FAIL_TEXT[f['kind']].format(**f)}", file=sys.stderr)
+            if failing:
+                return 1
         elif a.command == "tags":
             for ref in pinned_tags(base_images(Tree(a.repo, a.commit))[0]):
                 print(ref)

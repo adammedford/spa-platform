@@ -19,9 +19,11 @@ here: on #336 a new pin did. The line below names them for tools/check.sh, whose
 this companion when a change touches one (#354), as CI's Documents job runs it on every change. A
 file Repo starts copying joins the line; tools/check_tests.py fails while one is missing.
 
-The base-image family reads the gateway's Dockerfile, so Repo copies that too (#781).
+The base-image family reads the gateway's Dockerfile, so Repo copies that too (#781). The dependency
+policy is copied as well, and the live policy is held to the ADR and the register, which the cases
+read where they are (#2081).
 
-Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile
+Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile tools/dependency_policy.json docs/dependencies.md docs/adr/0050-*.md
 
 Run: python3 -I tools/pins_inventory_tests.py
 """
@@ -43,6 +45,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 COMPANION = ROOT / "tools" / "pins_inventory.py"
 GHSA = "GHSA-jrjw-qgr2-wfcg"
 PROPS = "Directory.Packages.props"
+POLICY = "tools/dependency_policy.json"
+# The day the version holds were recorded: the fixed day of every case that names none.
+TODAY = "2026-12-30"
 GATEWAY_DOCKERFILE = "src/Gateway/Dockerfile"
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -63,7 +68,7 @@ class Repo:
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="pins-inventory-tests-"))
         case.addCleanup(shutil.rmtree, self.dir, True)
         git(self.dir, "init", "-q")
-        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE,
+        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE, POLICY,
                     *solution_projects()]:
             self.copy(rel)
 
@@ -80,6 +85,19 @@ class Repo:
 
     def read(self, rel):
         return (self.dir / rel).read_text(encoding="utf-8")
+
+    def pin_at(self, pid, version):
+        """The pins file with one package at a version the case names."""
+        text, n = re.subn(rf'(<PackageVersion Include="{re.escape(pid)}" Version=")[^"]+"', rf'\g<1>{version}"', self.read(PROPS))
+        assert n == 1, pid
+        self.write(PROPS, text)
+
+    def policy(self, **changes):
+        """The policy with keys replaced; a function takes the live value and returns the new one."""
+        data = json.loads(self.read(POLICY))
+        for key, value in changes.items():
+            data[key] = value(data[key]) if callable(value) else value
+        self.write(POLICY, json.dumps(data))
 
     def remove(self, rel):
         (self.dir / rel).unlink()
@@ -107,16 +125,19 @@ class Case(unittest.TestCase):
         return r
 
     def inventory(self, repo: Repo, versions=None, **inputs):
+        code, out, err = self.attempt(repo, versions, **inputs)
+        self.assertEqual(0, code, err)
+        return json.loads(out)
+
+    def attempt(self, repo: Repo, versions=None, today=TODAY, **inputs):
         repo.commit()
-        argv = ["inventory", "--repo", str(repo.dir), "--versions", repo.input("versions", versions or {})]
+        argv = ["inventory", "--repo", str(repo.dir), "--today", today, "--versions", repo.input("versions", versions or {})]
         for name, data in inputs.items():
             if name == "terraform":
                 argv.append("--terraform")
                 continue
             argv += ["--" + name.replace("_", "-"), repo.input(name, data)]
-        code, out, err = run(*argv)
-        self.assertEqual(0, code, err)
-        return json.loads(out)
+        return run(*argv)
 
     @staticmethod
     def pin(data, pid):
@@ -470,6 +491,206 @@ class BaseImageDigests(Case):
         # The unpinned FROM names a tag with no digest to compare, so it is not read.
         self.assertEqual(["mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra", "mcr.microsoft.com/dotnet/sdk:10.0-noble"],
                          out.split())
+
+
+def released(published, security=False):
+    return {"published": published, "security": security}
+
+
+class DeadlineRules(Case):
+    """Each row's tier, target and due date, on a fixed day from recorded releases (#2081; ADR-0050)."""
+
+    YARP, PLAYWRIGHT = "Yarp.ReverseProxy", "Microsoft.Playwright"
+    LISTS = {YARP: ["2.3.0", "2.4.0", "2.5.0", "3.0.0-preview.1"], PLAYWRIGHT: ["1.63.0", "1.64.0"]}
+
+    def rows(self, dates, today=TODAY, repo=None, lists=None):
+        r = repo or self.repo()
+        r.pin_at(self.YARP, "2.3.0")
+        r.pin_at(self.PLAYWRIGHT, "1.63.0")
+        return self.inventory(r, lists or self.LISTS, today=today, release_dates=dates)
+
+    def test_any_other_release_is_due_after_the_tiers_days_from_the_oldest_newer_one(self):
+        data = self.rows({self.YARP: {"2.4.0": released("2026-11-01"), "2.5.0": released("2026-12-01")},
+                          self.PLAYWRIGHT: {"1.64.0": released("2026-11-01")}})
+        yarp, playwright = self.pin(data, self.YARP), self.pin(data, self.PLAYWRIGHT)
+        self.assertEqual(("shipped", "2.5.0", {"version": "2.4.0", "published": "2026-11-01"}, False, "2027-01-30", False),
+                         (yarp["tier"], yarp["target"], yarp["oldestNewer"], yarp["security"], yarp["due"], yarp["overdue"]))
+        self.assertEqual(("support", False, "2027-04-30"), (playwright["tier"], playwright["security"], playwright["due"]))
+
+    def test_a_security_release_shortens_the_deadline_by_tier(self):
+        data = self.rows({self.YARP: {"2.4.0": released("2026-12-20", True), "2.5.0": released("2026-12-22")},
+                          self.PLAYWRIGHT: {"1.64.0": released("2026-12-20", True)}})
+        yarp, playwright = self.pin(data, self.YARP), self.pin(data, self.PLAYWRIGHT)
+        self.assertEqual((True, "2027-01-03", False), (yarp["security"], yarp["due"], yarp["overdue"]))
+        self.assertEqual((True, "2027-01-19"), (playwright["security"], playwright["due"]))
+
+    def test_a_later_security_release_counts_from_the_oldest_newer_release(self):
+        # #2079 Q17 read as written: the clock is the oldest newer release's, whichever is the security one.
+        yarp = self.pin(self.rows({self.YARP: {"2.4.0": released("2026-12-01"), "2.5.0": released("2026-12-29", True)}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}}), self.YARP)
+        self.assertEqual(("2.4.0", True, "2026-12-15", True), (yarp["oldestNewer"]["version"], yarp["security"], yarp["due"], yarp["overdue"]))
+
+    def test_a_row_is_overdue_from_the_day_after_its_due_date(self):
+        dates = {self.YARP: {"2.4.0": released("2026-11-01"), "2.5.0": released("2026-12-01")}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}}
+        self.assertEqual([False, True], [self.pin(self.rows(dates, day), self.YARP)["overdue"] for day in ("2027-01-30", "2027-01-31")])
+
+    def test_a_newer_release_with_no_date_is_a_finding_and_never_a_due_date(self):
+        data = self.rows({self.YARP: {"2.5.0": released("2026-12-01")}, self.PLAYWRIGHT: {"1.64.0": released("2026-12-01")}})
+        self.assertEqual("", self.pin(data, self.YARP)["due"])
+        self.assertEqual([{"kind": "no-release-date", "pin": self.YARP, "versions": ["2.4.0"]}],
+                         [f for f in data["findings"] if f["kind"] == "no-release-date"])
+
+    def test_a_malformed_release_date_is_refused(self):
+        for entry in ({"published": "1 December", "security": False}, {"published": "2026-12-01"}, "2026-12-01"):
+            with self.subTest(entry=entry):
+                r = self.repo()
+                r.pin_at(self.YARP, "2.3.0")
+                code, out, err = self.attempt(r, {self.YARP: ["2.3.0", "2.4.0"]}, release_dates={self.YARP: {"2.4.0": entry}})
+                self.assertEqual((2, ""), (code, out))
+                self.assertIn("Yarp.ReverseProxy 2.4.0", err)
+
+    def test_dotnet_packages_stay_on_the_sdks_major_version(self):
+        pid = "Microsoft.AspNetCore.Authentication.OpenIdConnect"
+        lists = {pid: ["10.0.12", "10.0.16", "11.0.1"]}
+        dates = {pid: {"10.0.16": released("2026-12-20", True)}}
+        behind, current = self.repo(), self.repo()
+        behind.pin_at(pid, "10.0.12")
+        current.pin_at(pid, "10.0.16")
+        row = self.pin(self.inventory(behind, lists, release_dates=dates), pid)
+        self.assertEqual(("10.0.16", "10.0.16", "behind-patch", "11.0.1", "2027-01-03"),
+                         (row["target"], row["newest"], row["status"], row["nextMajor"], row["due"]))
+        row = self.pin(self.inventory(current, lists, release_dates=dates), pid)
+        self.assertEqual(("", "current", "11.0.1", ""), (row["target"], row["status"], row["nextMajor"], row["due"]))
+
+    def test_a_version_hold_excuses_any_other_release_and_not_a_security_one(self):
+        pid = "JsonSchema.Net"
+        lists = {pid: ["8.0.5", "8.0.9", "9.0.0", "9.1.0"]}
+        dates = {"8.0.9": released("2026-03-01"), "9.0.0": released("2026-02-01"), "9.1.0": released("2026-12-20")}
+        r = self.repo()
+        r.pin_at(pid, "8.0.5")
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("8.0.9", "", False), (row["target"], row["due"], row["overdue"]))
+        dates["9.1.0"] = released("2026-12-20", True)
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("9.1.0", True, "2027-01-03"), (row["oldestNewer"]["version"], row["security"], row["due"]))
+        # Without the version hold the same releases have a deadline, long past.
+        r.policy(holds=[])
+        dates["9.1.0"] = released("2026-12-20")
+        row = self.pin(self.inventory(r, lists, release_dates={pid: dates}), pid)
+        self.assertEqual(("9.1.0", "2026-05-02", True), (row["target"], row["due"], row["overdue"]))
+
+    def test_the_sdk_a_base_image_and_a_provider_carry_a_tier_and_a_due_date(self):
+        r = self.repo()
+        r.pin_at("Microsoft.AspNetCore.Authentication.OpenIdConnect", "10.0.12")
+        r.write("infra/envs/a/.terraform.lock.hcl", 'provider "registry.terraform.io/hashicorp/aws" {\n  version     = "6.68.0"\n}\n')
+        tag, now = "mcr.microsoft.com/dotnet/sdk:10.0-noble", "sha256:" + "1" * 64
+        releases = {"latest-sdk": "10.0.402", "latest-runtime": "10.0.13", "latest-release-date": "2026-12-20",
+                    "releases": [{"release-version": "10.0.13", "release-date": "2026-12-20", "security": True}]}
+        data = self.inventory(r, releases=releases, image_digests={tag: now}, provider_versions={"hashicorp/aws": ["6.68.0", "6.69.1"]}, terraform=True,
+                              release_dates={tag: {now: released("2026-12-21", True)}, "hashicorp/aws": {"6.69.1": released("2026-12-01")}})
+        self.assertEqual(("check", "10.0.13", "2027-01-03"), tuple(data["sdk"][k] for k in ("tier", "target", "due")))
+        moved = next(x for x in data["baseImages"] if x["dockerfile"] == GATEWAY_DOCKERFILE and x["stage"] == "build")
+        self.assertEqual(("shipped", now, "2027-01-04"), tuple(moved[k] for k in ("tier", "target", "due")))
+        self.assertEqual(("check", "6.69.1", "2027-03-01"), tuple(data["terraform"][0][k] for k in ("tier", "target", "due")))
+
+    def test_the_table_ends_each_row_with_its_tier_and_due_date(self):
+        r = self.repo()
+        data = self.rows({self.YARP: {"2.4.0": released("2026-12-01", True), "2.5.0": released("2026-12-02")}, self.PLAYWRIGHT: {"1.64.0": released("2026-11-01")}}, repo=r)
+        lines = run("render", "--input", r.input("inventory", data))[1].splitlines()
+        self.assertTrue(lines[0].endswith("| Why | Tier | Due |"))
+        self.assertEqual({lines[0].count(" | ")}, {l.count(" | ") for l in lines})
+        ends = {l.split(" | ")[0]: l.split(" | ")[-2:] for l in lines}
+        self.assertEqual(["shipped", "2026-12-15, security, overdue |"], ends["| Yarp.ReverseProxy"])
+        self.assertEqual(["support", "2027-04-30 |"], ends["| Microsoft.Playwright"])
+
+
+class Policy(Case):
+    """The policy file: what it reports by name, what it refuses, and that the live one says what the ADR does."""
+
+    @staticmethod
+    def extension(**changes):
+        return dict({"pin": "Yarp.ReverseProxy", "issue": 77, "reason": "waits for a fix", "start": "2026-12-20", "expires": "2027-01-19"}, **changes)
+
+    def test_a_version_hold_past_its_review_date_is_reported_by_name(self):
+        kinds = lambda day: [(f["name"], f["review"]) for f in self.inventory(self.repo(), today=day)["findings"] if f["kind"] == "hold-past-review"]
+        self.assertEqual([], kinds("2027-06-28"))
+        self.assertEqual([("JsonSchema.Net 8.0.5", "2027-06-28"), (".NET 10", "2027-06-28"), ("The Terraform floor", "2027-06-28")], kinds("2027-06-29"))
+
+    def test_an_extension_moves_the_due_date_until_it_expires_and_is_then_reported_by_name(self):
+        lists, dates = {"Yarp.ReverseProxy": ["2.3.0", "2.4.0"]}, {"Yarp.ReverseProxy": {"2.4.0": released("2026-12-01", True)}}
+        seen = {}
+        for day in ("2027-01-19", "2027-01-20"):
+            r = self.repo()
+            r.pin_at("Yarp.ReverseProxy", "2.3.0")
+            r.policy(extensions=[self.extension()])
+            data = self.inventory(r, lists, today=day, release_dates=dates)
+            row = self.pin(data, "Yarp.ReverseProxy")
+            seen[day] = (row["due"], row["overdue"], row["extension"], [(f["pin"], f["issue"]) for f in data["findings"] if f["kind"] == "extension-expired"])
+        self.assertEqual({"2027-01-19": ("2027-01-19", False, 77, []), "2027-01-20": ("2026-12-15", True, 0, [("Yarp.ReverseProxy", 77)])}, seen)
+
+    def test_a_malformed_entry_is_refused_by_name(self):
+        hold = {"name": "Planted", "covers": [], "line": "1", "decision": "D-9", "reviewed": "2026-12-30", "review": "2027-06-28"}
+        cases = {
+            "extension Yarp.ReverseProxy: expires 2027-01-20 is 31 days": {"extensions": [self.extension(expires="2027-01-20")]},
+            "extension Yarp.ReverseProxy: issue": {"extensions": [self.extension(issue=0)]},
+            "extension Yarp.ReverseProxy: reason": {"extensions": [self.extension(reason=" ")]},
+            "extension Yarp.ReverseProxy: start 2026-12-31 is ahead": {"extensions": [self.extension(start="2026-12-31")]},
+            "extension Yarp.ReverseProxy: expires 2026-12-19 is before": {"extensions": [self.extension(expires="2026-12-19")]},
+            "extension Yarp.ReverseProxy: expires '20270119'": {"extensions": [self.extension(expires="20270119")]},
+            "version hold Planted: review 2027-06-29 is 181 days": {"holds": [dict(hold, review="2027-06-29")]},
+            "version hold Planted: decision": {"holds": [dict(hold, decision="")]},
+            "version hold Planted has an unknown key: until": {"holds": [dict(hold, until="x")]},
+            "the deadlines of tier check: security": {"deadlines": lambda d: dict(d, check={"security": True, "other": 90})},
+            "'gate' is no tier": {"families": lambda f: dict(f, yarp="gate")},
+            "yrap is no family": {"families": lambda f: dict(f, yrap="shipped")},
+        }
+        for expected, change in cases.items():
+            with self.subTest(expected=expected):
+                r = self.repo()
+                r.policy(**change)
+                code, out, err = self.attempt(r)
+                self.assertEqual((2, ""), (code, out), err)
+                self.assertIn(expected, err)
+
+    def test_a_missing_policy_is_refused(self):
+        r = self.repo()
+        r.remove(POLICY)
+        code, out, err = self.attempt(r)
+        self.assertEqual((2, ""), (code, out))
+        self.assertIn(POLICY, err)
+
+    def test_a_family_with_no_tier_fails_and_the_inventory_is_still_printed(self):
+        for family in ("yarp", "terraform"):
+            with self.subTest(family=family):
+                r = self.repo()
+                r.policy(families=lambda f: {k: v for k, v in f.items() if k != family})
+                code, out, err = self.attempt(r)
+                self.assertEqual(1, code)
+                self.assertIn(f"fail: family {family} has no tier", err)
+                self.assertIn({"kind": "no-tier", "family": family}, json.loads(out)["findings"])
+
+    def test_a_package_in_no_family_fails(self):
+        r = self.repo()
+        r.write(PROPS, r.read(PROPS).replace('Include="Yarp.ReverseProxy"', 'Include="Planted.Package"'))
+        code, _, err = self.attempt(r)
+        self.assertEqual(1, code)
+        self.assertIn("package Planted.Package is in no family", err)
+
+    def test_the_live_policy_says_what_the_adr_the_register_and_the_sdk_pin_say(self):
+        policy = json.loads((ROOT / POLICY).read_text(encoding="utf-8"))
+        adr = next((ROOT / "docs" / "adr").glob("0050-*.md")).read_text(encoding="utf-8")
+        m = re.search(r"security release is taken within (\d+), (\d+) and (\d+) days, any other release within (\d+), (\d+) and (\d+)", adr)
+        days = [int(n) for n in m.groups()]
+        self.assertEqual({t: {"security": days[i], "other": days[i + 3]} for i, t in enumerate(("shipped", "check", "support"))}, policy["deadlines"])
+        register = (ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
+        for hold in policy["holds"]:
+            self.assertRegex(register, rf"(?m)^\| {re.escape(hold['name'])} \|[^|]*\| {hold['review']} \|")
+        major = json.loads((ROOT / "global.json").read_text(encoding="utf-8"))["sdk"]["version"].split(".")[0]
+        self.assertEqual(major, next(h["line"] for h in policy["holds"] if h["name"].startswith(".NET")))
+        # A Microsoft or System package pinned at the SDK's major is .NET's own, so the policy bounds it.
+        pins = re.findall(r'<PackageVersion Include="((?:Microsoft|System)\.[^"]+)" Version="(\d+)\.', (ROOT / PROPS).read_text(encoding="utf-8"))
+        ours = {pid for pid, version in pins if version == major}
+        self.assertIn("Microsoft.AspNetCore.Authentication.OpenIdConnect", ours)
+        self.assertEqual(set(), ours - set(policy["sdkMajor"]))
 
 
 class Rendering(Case):

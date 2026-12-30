@@ -1,0 +1,60 @@
+{
+  "about": "The dependency policy as tools/pins_inventory.py reads it (#2081). Owner: integrator. ADR-0050 decides it and docs/dependencies.md is the register. deadlines: days to take a release, per dependency tier. families: each family's tier. sdkMajor: the packages released with .NET, held to the major version global.json names. holds: the version holds; covers names the rows a hold excuses from the deadline for any other release, never from the one for a security release, line is the version line kept, and review is at most 180 days after reviewed. The .NET hold covers no row, because sdkMajor already keeps those packages on the line and a 10.0 patch still has its deadline. extensions: each {pin, issue, reason, start, expires}, expires at most 30 days after start, approved by Adam; an extension of a security deadline is also an acceptance.",
+  "deadlines": {
+    "shipped": { "security": 14, "other": 90 },
+    "check": { "security": 14, "other": 90 },
+    "support": { "security": 30, "other": 180 }
+  },
+  "families": {
+    "aspnetcore": "shipped",
+    "duende": "shipped",
+    "yarp": "shipped",
+    "aws-sdk": "shipped",
+    "opentelemetry": "shipped",
+    "schema-validator": "shipped",
+    "base-images": "shipped",
+    "sdk": "check",
+    "terraform": "check",
+    "xunit": "support",
+    "playwright": "support",
+    "fake-clock": "support",
+    "mvc-testing": "support",
+    "analyzers": "support"
+  },
+  "sdkMajor": [
+    "Microsoft.AspNetCore.Authentication.JwtBearer",
+    "Microsoft.AspNetCore.Authentication.OpenIdConnect",
+    "Microsoft.AspNetCore.Mvc.Testing",
+    "Microsoft.Bcl.Cryptography",
+    "Microsoft.Extensions.TimeProvider.Testing",
+    "System.Security.Cryptography.Pkcs",
+    "System.Security.Cryptography.Xml"
+  ],
+  "holds": [
+    {
+      "name": "JsonSchema.Net 8.0.5",
+      "covers": ["JsonSchema.Net"],
+      "line": "8",
+      "decision": "D-1, docs/dependencies.md",
+      "reviewed": "2026-12-30",
+      "review": "2027-06-28"
+    },
+    {
+      "name": ".NET 10",
+      "covers": [],
+      "line": "10",
+      "decision": "#2079 Q5",
+      "reviewed": "2026-12-30",
+      "review": "2027-06-28"
+    },
+    {
+      "name": "The Terraform floor",
+      "covers": ["terraform-floor"],
+      "line": "1.11",
+      "decision": "#2079 Q25",
+      "reviewed": "2026-12-30",
+      "review": "2027-06-28"
+    }
+  ],
+  "extensions": []
+}
