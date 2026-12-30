@@ -30,35 +30,24 @@
     <PackageVersion Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>
 
+  <!-- #2098: the five AWS pins move together, because each sets a floor on AWSSDK.Core. All five were the
+       newest on nuget.org on 30 December 2026. S3 asks for Core 4.1.100.4 and the other SDK packages for
+       4.1.100.2, so a graph with S3, the gateway's and spactl's among them, resolves 4.1.100.4, and
+       Platform.Identity's and Platform.Hosting's own resolve 4.1.100.2. -->
   <ItemGroup Label="AWS">
-    <PackageVersion Include="AWSSDK.S3" Version="4.0.101.6" />
-    <PackageVersion Include="AWSSDK.SimpleSystemsManagement" Version="4.0.104.2" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.3" />
+    <PackageVersion Include="AWSSDK.SimpleSystemsManagement" Version="4.1.100.1" />
     <!-- #206: the project's profile signs in with login_session, which the .NET SDK resolves only when
-         this assembly is present. 4.0.101.13 is the release whose AWSSDK.Core floor is 4.0.102.9, the
-         Core this solution resolves (SimpleSystemsManagement's floor), from the same 8 October 2026
-         SDK drop, so it moves no other version. Confirmed on nuget.org on 21 October 2026. -->
-    <PackageVersion Include="AWSSDK.Signin" Version="4.0.101.13" />
-    <!-- P2-1 (#221): the Phase 2 session store. 4.0.108 is the version #216's trial restore built, not
-         the newest: 4.0.109.1 asks for a higher Core. Its AWSSDK.Core floor is [4.0.102.12, 5.0.0),
-         which lifts Core from 4.0.102.9 in the graphs that carry it, Platform.Identity and the gateway.
-         Confirmed on nuget.org on 19 October 2026. -->
-    <PackageVersion Include="AWSSDK.DynamoDBv2" Version="4.0.108" />
-    <!-- P2-2 (#222): the cell's shared data-protection key ring in Parameter Store. 4.0.3 is the newest.
-         It reaches AWSSDK.Core only through AWSSDK.SimpleSystemsManagement, whose 4.0.7.3 floor asks
-         for Core [4.0.3.17, 5.0.0). A graph that also references SimpleSystemsManagement directly
-         takes the 4.0.104.2 pin above and with it Core 4.0.102.9, which is why P2-2 Decision 3 gives
-         Platform.Hosting that reference. Confirmed on nuget.org on 21 October 2026. -->
-    <PackageVersion Include="Amazon.AspNetCore.DataProtection.SSM" Version="4.0.3" />
-    <!-- #1673: no project references them. Amazon.AspNetCore.DataProtection.SSM 4.0.3 floors
-         Microsoft.AspNetCore.DataProtection at 10.0.7, which asks for System.Security.Cryptography.Xml
-         10.0.7, and Xml asks for .Pkcs 10.0.7. Those carry ten GitHub advisories, nine of them high,
-         which CI fails; 10.0.13 fixes all ten. Transitive pinning lifts both in the five graphs that
-         resolve them. The gateway and the mock API prune both and run the shared framework's copy,
-         which the image's runtime patch covers. 10.0.16 matches the Microsoft.Bcl.Cryptography pin,
-         on which both depend. Both are pinned so that Pkcs's floor does not ride on Xml's
-         dependency. Confirmed on nuget.org on 13 December 2026. -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+         this assembly is present. -->
+    <PackageVersion Include="AWSSDK.Signin" Version="4.1.100.1" />
+    <!-- P2-1 (#221): the Phase 2 session store. -->
+    <PackageVersion Include="AWSSDK.DynamoDBv2" Version="4.1.100.1" />
+    <!-- P2-2 (#222): the cell's shared data-protection key ring in Parameter Store. It asks for
+         AWSSDK.SimpleSystemsManagement 4.1.2.3; Platform.Hosting's own reference to that package (P2-2
+         Decision 3) puts its graph on the pin above. It asks for Microsoft.AspNetCore.DataProtection
+         10.0.16, which brings System.Security.Cryptography.Xml and .Pkcs 10.0.16, past the advisories
+         #1673 pinned both for, so #2098 removed those two pins. -->
+    <PackageVersion Include="Amazon.AspNetCore.DataProtection.SSM" Version="4.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Telemetry">
