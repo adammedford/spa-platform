@@ -1716,8 +1716,9 @@ class ProviderCacheTests(CheckTestCase):
 
 class FloorFileTests(CheckTestCase):
     """#69's first box: one file names the floor, and CI's Terraform job installs the version it
-    names, on one leg; #2091's: a second leg runs the current release, and both decide the check. The job's step runs here as the workflow holds it, as .github/touches_tests.py runs the
-    decision step, rather than as a second copy of it."""
+    names, on one leg; #2091's: a second leg runs the current release, and both decide the check. The
+    job's step runs here as the workflow holds it, as .github/touches_tests.py runs the decision
+    step, rather than as a second copy of it."""
 
     STEP_ID = "terraform-floor"
 

@@ -11,8 +11,7 @@
 # can read the answer -- which halves of the repository the change touches. Those two run when
 # their inputs changed: the solution builds and every test project runs
 # for build inputs, and the Terraform roots validate, on the floor .terraform-version names and on
-# the current release, for
-# infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
+# the current release, for infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
 # and helper. The hook shares these path patterns
 # through .github/touches.sh. CI's decision step also runs both jobs, and the workflow companions,
 # for changes to its workflow, the classifier, tools/smoke.sh, tools/image-check.sh or the image
@@ -54,8 +53,8 @@
 # CodeQL` check, which stays pending on a pull request with no upload (ADR-0035 decision 11).
 #
 # The Terraform job runs once for each of two versions, side by side, and each run's check carries a
-# name of its own; the job after it, terraform-verdict, is the `Terraform` check main requires, and passes
-# only when both runs did (#2091).
+# name of its own; the job after it, terraform-verdict, is the `Terraform` check main
+# requires, and passes only when both runs did (#2091).
 #
 # Plan policy (P-01 to P-03 and P-07) is mock-provider assertions that the Terraform job's test step
 # runs (ADR-0016); CI holds no AWS credential, and plan generation stays disabled.

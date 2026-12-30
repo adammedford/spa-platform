@@ -3,11 +3,11 @@
 #
 #     . tools/terraform-floor.sh
 #
-# The floor is the oldest Terraform this repository supports, and one of the two CI runs. One file names
-# it, .terraform-version at the top level, and three things read that file through this one:
+# The floor is the oldest Terraform this repository supports, and one of the two CI runs. One file
+# names it, .terraform-version at the top level, and three things read that file through this one:
 # tools/check.sh, which runs the floor when this machine has it; tools/preflight.sh, which says
-# whether it does and how to install it; and CI's Terraform job, which installs exactly it on one leg. So
-# raising the floor is a one-line change, and none of the three can read the file differently
+# whether it does and how to install it; and CI's Terraform job, which installs exactly it on one
+# leg. So raising the floor is a one-line change, and none of the three can read the file differently
 # (#69). Every root's required_version says ">= " the same version, and those lines live with the
 # roots under infra/.
 #
