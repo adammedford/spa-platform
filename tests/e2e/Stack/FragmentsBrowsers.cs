@@ -259,7 +259,7 @@ public sealed record EngineTarget(string Domain, int LocalPort, string ProviderH
 /// the app hosts to the local port, every other host direct, since Firefox and WebKit take no host-resolver
 /// switch. Each trusts what the workstation trusts (Firefox through its enterprise-roots preference) and
 /// <see cref="EngineTarget.TrustedKeys"/>, and none ignores a certificate error. Installed and launched only
-/// by <see cref="LaunchAsync"/>, which a deployed row calls after its skip.
+/// by its two launch methods, which a deployed row calls after its skip and FetchMetadataTests when asked for by name (#2108).
 /// </summary>
 public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
 {
@@ -531,8 +531,8 @@ public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp sh
 /// <summary>
 /// An HTTP CONNECT proxy on loopback: a tunnel to a host under the cell's domain goes to the cell's tunnel
 /// port on loopback, and every other to the host itself. It sees only the CONNECT line; TLS runs end to
-/// end inside it, so it reads no request, cookie or token. A plain-HTTP request to loopback, which only
-/// O1's boundary probe sends, is forwarded to its port as it stands.
+/// end inside it, so it reads no request, cookie or token. A plain-HTTP request to loopback, which
+/// O1's boundary probe and FetchMetadataTests (#2108) send, is forwarded to its port as it stands.
 /// </summary>
 public sealed class RoutingProxy : IDisposable
 {
