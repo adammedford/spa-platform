@@ -1,5 +1,5 @@
 {
-  "about": "The dependency policy as tools/pins_inventory.py reads it (#2081). Owner: integrator. ADR-0050 decides it and docs/dependencies.md is the register. deadlines: days to take a release, per dependency tier. families: each family's tier. sdkMajor: the packages released with .NET, held to the major version global.json names. holds: the version holds; covers names the rows a hold excuses from the deadline for any other release, never from the one for a security release, line is the version line kept, and review is at most 180 days after reviewed. The .NET hold covers no row, because sdkMajor already keeps those packages on the line and a 10.0 patch still has its deadline. extensions: each {pin, issue, reason, start, expires}, expires at most 30 days after start, approved by Adam; an extension of a security deadline is also an acceptance.",
+  "about": "The dependency policy as tools/pins_inventory.py reads it (#2081). Owner: integrator. ADR-0050 decides it and docs/dependencies.md is the register. deadlines: days to take a release, per dependency tier. families: each family's tier. sdkMajor: the packages released with .NET, held to the major version global.json names. holds: the version holds; covers names the rows a hold excuses from the deadline for any other release, never from the one for a security release, line is the version line kept, and review is at most 180 days after reviewed. The .NET hold covers no row, because sdkMajor already keeps those packages on the line and a 10.0 patch still has its deadline. extensions: each {pin, issue, reason, start, expires}, expires at most 30 days after start, approved by Adam; an extension of a security deadline is also an acceptance. claims: the actions and images each family holds, by name without a version; one that no family claims fails the inventory (#2082). exclusions: the tracked paths where an image or a package manifest is not a dependency, by a shell pattern whose * crosses folders, each with its reason.",
   "deadlines": {
     "shipped": { "security": 14, "other": 90 },
     "check": { "security": 14, "other": 90 },
@@ -15,6 +15,10 @@
     "base-images": "shipped",
     "sdk": "check",
     "terraform": "check",
+    "terraform-cli": "check",
+    "actions": "check",
+    "check-images": "check",
+    "support-images": "support",
     "xunit": "support",
     "playwright": "support",
     "fake-clock": "support",
@@ -56,5 +60,32 @@
       "review": "2027-06-28"
     }
   ],
-  "extensions": []
+  "extensions": [],
+  "claims": {
+    "base-images": ["mcr.microsoft.com/dotnet/aspnet", "mcr.microsoft.com/dotnet/sdk"],
+    "actions": [
+      "actions/cache",
+      "actions/checkout",
+      "actions/setup-dotnet",
+      "actions/upload-artifact",
+      "github/codeql-action",
+      "hashicorp/setup-terraform"
+    ],
+    "check-images": ["aquasec/trivy", "hadolint/hadolint"],
+    "support-images": [
+      "docker/buildkit-syft-scanner",
+      "motoserver/moto",
+      "public.ecr.aws/aws-cli/aws-cli",
+      "public.ecr.aws/nginx/nginx-unprivileged"
+    ]
+  },
+  "exclusions": [
+    { "paths": "spikes/*", "reason": "The spikes are outside every tier: their versions are a frozen evidence record (#2079)." },
+    { "paths": "*_tests.py", "reason": "A test companion plants image names and manifests to prove a rule; it runs none of them." },
+    { "paths": "*-tests.py", "reason": "A test companion, by the older file name." },
+    { "paths": "*_tests.mjs", "reason": "A workflow script's test companion: its image names are planted." },
+    { "paths": "*_doubles.py", "reason": "The doubles the script companions share: their image names are planted." },
+    { "paths": "*.tftest.hcl", "reason": "Terraform tests run on mock providers, so an image named in one is never pulled." },
+    { "paths": "Brewfile", "reason": "Workstation tools: tools/preflight.sh checks them, and watching a workstation from CI is out of scope (#2079)." }
+  ]
 }

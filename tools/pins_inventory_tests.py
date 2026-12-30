@@ -21,15 +21,18 @@ file Repo starts copying joins the line; tools/check_tests.py fails while one is
 
 The base-image family reads the gateway's Dockerfile, so Repo copies that too (#781). The dependency
 policy is copied as well, and the live policy is held to the ADR and the register, which the cases
-read where they are (#2081).
+read where they are (#2081). One case reads this whole checkout at HEAD, so an uncommitted change is
+not in it: what it holds is that nothing tracked here is an action, an image or a manifest that no
+family claims (#2082).
 
-Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile tools/dependency_policy.json docs/dependencies.md docs/adr/0050-*.md
+Checkout inputs: Directory.Packages.props global.json SpaPlatform.slnx Directory.Build.props *.csproj src/Gateway/Dockerfile tools/dependency_policy.json .terraform-version docs/dependencies.md docs/adr/0050-*.md
 
 Run: python3 -I tools/pins_inventory_tests.py
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import pathlib
@@ -68,7 +71,7 @@ class Repo:
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix="pins-inventory-tests-"))
         case.addCleanup(shutil.rmtree, self.dir, True)
         git(self.dir, "init", "-q")
-        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE, POLICY,
+        for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE, POLICY, ".terraform-version",
                     *solution_projects()]:
             self.copy(rel)
 
@@ -182,7 +185,8 @@ class Parsing(Case):
         self.assertEqual(len(re.findall(r"<PackageVersion\s", r.read(PROPS))), len(data["pins"]))
         self.assertEqual([], [p["id"] for p in data["pins"] if not p["family"]])
         self.assertEqual(["aspnetcore", "duende", "yarp", "aws-sdk", "opentelemetry", "xunit", "playwright",
-                          "schema-validator", "fake-clock", "mvc-testing", "analyzers", "sdk", "base-images"],
+                          "schema-validator", "fake-clock", "mvc-testing", "analyzers", "sdk", "base-images",
+                          "actions", "check-images", "support-images", "terraform-cli"],
                          [f["id"] for f in data["families"]])
 
     def test_deleting_one_pin_drops_the_count_and_its_family(self):
@@ -693,6 +697,145 @@ class Policy(Case):
         self.assertEqual(set(), ours - set(policy["sdkMajor"]))
 
 
+class ActionsImagesAndTerraform(Case):
+    """The rows read from workflows, scripts and .terraform-version, and what no family claims (#2082)."""
+
+    WORKFLOW = ".github/workflows/x.yml"
+    SHA, DIGEST_ = "a" * 40, "sha256:" + "b" * 64
+
+    @staticmethod
+    def names(data, kind):
+        return {(r["name"], r["version"]) for r in data[kind]}
+
+    def fails(self, files, *expected):
+        """Planting files fails the command, naming each expected line and nothing else."""
+        r = self.repo()
+        for path, text in files.items():
+            r.write(path, text)
+        code, out, err = self.attempt(r)
+        self.assertEqual(1, code, err)
+        self.assertEqual(sorted(expected), sorted(l.split("fail: ", 1)[1] for l in err.splitlines()))
+        self.assertTrue(json.loads(out)["pins"])
+
+    def test_this_checkout_has_a_row_for_each_and_nothing_unclaimed(self):
+        r = self.repo()
+        code, out, err = run("inventory", "--repo", str(ROOT), "--commit", "HEAD", "--today", TODAY, "--versions", r.input("versions", {}))
+        self.assertEqual(0, code, err)
+        data = json.loads(out)
+        used = set()
+        for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+            used |= set(re.findall(r"(?m)^\s*(?:- )?uses: ([\w.-]+/[\w.-]+)", path.read_text(encoding="utf-8")))
+        self.assertIn("actions/checkout", used)
+        self.assertEqual(used, {x["name"] for x in data["actions"]})
+        families = {x["name"]: x["family"] for x in data["images"]}
+        self.assertEqual(("check-images", "check-images", "support-images"),
+                         tuple(families.get(n) for n in ("aquasec/trivy", "hadolint/hadolint", "motoserver/moto")))
+        self.assertIn("terraform-floor", {x["name"] for x in data["terraformCli"]})
+        # Every exclusion leaves something out: one that matches nothing is a rule nobody needs.
+        paths = subprocess.run(["git", "-C", str(ROOT), "ls-files"], check=True, capture_output=True, text=True).stdout.splitlines()
+        rules = json.loads((ROOT / POLICY).read_text(encoding="utf-8"))["exclusions"]
+        self.assertEqual([], [x["paths"] for x in rules if not any(fnmatch.fnmatchcase(p, x["paths"]) for p in paths)])
+
+    def test_an_action_carries_its_commit_and_its_version_comment(self):
+        r = self.repo()
+        r.write(self.WORKFLOW, f"steps:\n  - uses: actions/checkout@{self.SHA} # v7.0.1\n  - uses: 'actions/cache@v4'\n"
+                               f"  # - uses: planted/comment@v1\n  - {{ uses: github/codeql-action/init@{self.SHA} }}\n  - uses: ./.github/actions/own\n")
+        data = self.inventory(r, release_dates={"actions/checkout": {"v7.0.1": released("2026-11-01"), "v7.0.2": released("2026-12-20", True)},
+                                                "actions/cache": {"v4.9.0": released("2026-11-01"), "v5.0.0": released("2026-12-01")}})
+        rows = {x["name"]: x for x in data["actions"]}
+        self.assertEqual({"actions/checkout", "actions/cache", "github/codeql-action"}, set(rows))
+        checkout = rows["actions/checkout"]
+        self.assertEqual((self.SHA, "v7.0.1", "v7.0.2", "check", "2027-01-03", "behind-patch"),
+                         tuple(checkout[k] for k in ("commit", "version", "newest", "tier", "due", "status")))
+        self.assertEqual([{"path": self.WORKFLOW, "line": 2}], checkout["where"])
+        # v4 already runs v4.9.0, so only v5 is newer than it.
+        self.assertEqual(("", "v5.0.0", "2027-03-01"), (rows["actions/cache"]["commit"], rows["actions/cache"]["oldestNewer"]["version"], rows["actions/cache"]["due"]))
+        found = [f for f in data["findings"] if f["kind"] in ("unpinned-action", "unversioned-action")]
+        self.assertEqual([("unpinned-action", "actions/cache"), ("unversioned-action", "github/codeql-action")], sorted((f["kind"], f["action"]) for f in found))
+
+    def test_each_way_a_script_names_an_image_is_read(self):
+        r = self.repo()
+        r.write("tools/a.sh", f'TRIVY="aquasec/trivy:0.76.1@{self.DIGEST_}"\n# hadolint/hadolint:v1.0.0 in a comment\n'
+                              'REPOSITORY="public.ecr.aws/nginx/nginx-unprivileged"\ndocker run --rm -p 8080:80 -u 1000:1000 -v cache:/c docker.io/motoserver/moto:5.2.4\n')
+        r.write("infra/x.tf", 'error_message = "such as public.ecr.aws/aws-cli/aws-cli@sha256:<digest>"\nimage = "hadolint/hadolint:v2.15.1"\n')
+        r.write("tools/own", "#!/bin/sh\ndocker pull aquasec/trivy:0.70.0\n")
+        r.write("docs/notes.md", "docker run planted/image:1\n")
+        data = self.inventory(r)
+        self.assertEqual({("aquasec/trivy", "0.76.1"), ("public.ecr.aws/nginx/nginx-unprivileged", ""), ("motoserver/moto", "5.2.4"),
+                          ("hadolint/hadolint", "v2.15.1"), ("aquasec/trivy", "0.70.0")}, self.names(data, "images"))
+        self.assertEqual(self.DIGEST_, next(x["digest"] for x in data["images"] if x["version"] == "0.76.1"))
+
+    def test_an_unclaimed_image_fails_with_its_file_and_line(self):
+        self.fails({"tools/a.sh": 'x=1\nP="planted/one:1.0"\ndocker run --rm python:3.12 true\n', "tools/b.py": 'IMAGE = "redis:7"\n',
+                    "infra/x.tf": f'\n\nimage = "ghcr.io/planted/two@{self.DIGEST_}"\n', ".github/workflows/x.yml": "services:\n  db:\n    image: postgres\n",
+                    "fixtures/P/Dockerfile": f"# one\nRUN a \\\n  b\nFROM node:22@{self.DIGEST_}\n"},
+                   "tools/a.sh:2: no family claims the image planted/one", "tools/a.sh:3: no family claims the image python",
+                   "tools/b.py:1: no family claims the image redis", "infra/x.tf:3: no family claims the image ghcr.io/planted/two",
+                   ".github/workflows/x.yml:3: no family claims the image postgres", "fixtures/P/Dockerfile:4: no family claims the image node")
+
+    def test_an_unclaimed_or_unreadable_action_fails_with_its_file_and_line(self):
+        self.fails({self.WORKFLOW: "a:\n  - uses: planted/action@v1\n  - uses: ${{ inputs.action }}\n  - uses: docker://planted/image:2\n"},
+                   f"{self.WORKFLOW}:2: no family claims the action planted/action",
+                   f"{self.WORKFLOW}:3: this uses: names no action that can be read: ${{{{",
+                   f"{self.WORKFLOW}:4: no family claims the image planted/image")
+
+    def test_an_unclaimed_package_manifest_fails_with_its_file_and_line(self):
+        planted = ("client/package.json", "tools/requirements.txt", "tools/Other.csproj", "src/global.json", "tools/x/action.yml", "Dockerfile.other")
+        self.fails({p: "{}\n" for p in planted}, *(f"{p}:1: no family claims the package manifest {posixpath.basename(p)}" for p in planted))
+
+    def test_only_the_stated_exclusions_leave_a_path_out(self):
+        files = {"spikes/x/package.json": "{}\n", "spikes/x/run.sh": 'I="planted/one:1"\n', "tools/a_tests.py": 'I = "planted/one:1"\n'}
+        r = self.repo()
+        for path, text in files.items():
+            r.write(path, text)
+        self.assertEqual([], self.inventory(r)["images"])
+        r.policy(exclusions=[])
+        code, _, err = self.attempt(r)
+        self.assertEqual((1, 3), (code, len(err.splitlines())), err)
+        r.policy(exclusions=[{"paths": "spikes/*", "reason": ""}])
+        code, _, err = self.attempt(r)
+        self.assertEqual(2, code)
+        self.assertIn("exclusion spikes/*: reason", err)
+
+    def test_the_floor_and_each_other_terraform_version_ci_installs_are_rows(self):
+        floor = (ROOT / ".terraform-version").read_text(encoding="utf-8").strip()
+        step = "terraform_version: ${{ steps.terraform-floor.outputs.version }}\n"
+        for given in ("  terraform_version: 1.17.3\n", "  t: [1.17.3]\n  terraform_version: ${{ matrix.t }}\n", "  T: '1.17.3'\n  terraform_version: ${{ env.T }}\n",
+                      "  version: 1.17.3\n  terraform_version: ${{ matrix.version || steps.terraform-floor.outputs.version }}\n"):
+            with self.subTest(given=given):
+                r = self.repo()
+                r.write(self.WORKFLOW, step + given)
+                data = self.inventory(r, release_dates={"hashicorp/terraform": {"1.17.3": released("2026-11-01"), "1.17.4": released("2026-12-20")}})
+                rows = {x["name"]: x for x in data["terraformCli"]}
+                self.assertEqual({("terraform-floor", floor), ("terraform", "1.17.3")}, self.names(data, "terraformCli"))
+                self.assertEqual(("1.17.4", "2027-03-20", "check"), tuple(rows["terraform"][k] for k in ("target", "due", "tier")))
+                # The floor is a version hold: only a security release gives it a due date.
+                self.assertEqual(("", ""), (rows["terraform-floor"]["target"], rows["terraform-floor"]["due"]))
+
+    def test_a_terraform_version_that_cannot_be_read_fails(self):
+        self.fails({self.WORKFLOW: "a:\n  terraform_version: ${{ matrix.gone }}\n  terraform_version: latest\n"
+                                   "  terraform_version: ${{ matrix.gone || steps.terraform-floor.outputs.version }}\n"},
+                   f"{self.WORKFLOW}:2: which Terraform this installs could not be read: ${{{{ matrix.gone }}}}",
+                   f"{self.WORKFLOW}:3: which Terraform this installs could not be read: latest",
+                   f"{self.WORKFLOW}:4: which Terraform this installs could not be read: ${{{{ matrix.gone || steps.terraform-floor.outputs.version }}}}")
+
+    def test_a_name_claimed_twice_is_refused(self):
+        r = self.repo()
+        r.policy(claims=lambda c: dict(c, **{"support-images": c["support-images"] + ["aquasec/trivy"]}))
+        code, _, err = self.attempt(r)
+        self.assertEqual(2, code)
+        self.assertIn("aquasec/trivy is claimed by check-images and support-images", err)
+
+    def test_the_table_has_a_row_for_each(self):
+        r = self.repo()
+        r.write(self.WORKFLOW, f"  - uses: actions/checkout@{self.SHA} # v7.0.1\n")
+        r.write("tools/a.sh", 'M="motoserver/moto:5.2.4"\n')
+        out = run("render", "--input", r.input("inventory", self.inventory(r)))[1]
+        self.assertIn(f"| actions/checkout | v7.0.1 | ? | not-checked | {self.WORKFLOW} | pinned to {self.SHA} | check | none |", out)
+        self.assertIn("| motoserver/moto | 5.2.4 | ? | not-checked | tools/a.sh | unpinned: the tag floats | support | none |", out)
+        self.assertRegex(out, r"(?m)^\| terraform-floor \| [\d.]+ \| \? \| not-checked \| \.terraform-version \|")
+
+
 class Rendering(Case):
     def canned(self):
         r = self.repo()
@@ -713,8 +856,8 @@ class Rendering(Case):
         _, path, data = self.canned()
         out = self.table(path)
         rows = [l for l in out.splitlines() if l.startswith("| ") and not l.startswith("| Pin ") and not l.startswith("| ---")]
-        # A row per pin, the SDK's, and one per base image (#781).
-        self.assertEqual(len(data["pins"]) + 1 + len(data["baseImages"]), len(rows))
+        # A row per pin, the SDK's, one per base image (#781), and the Terraform floor's (#2082).
+        self.assertEqual(len(data["pins"]) + 1 + len(data["baseImages"]) + len(data["terraformCli"]), len(rows))
         status = {l.split(" | ")[0][2:]: l.split(" | ")[3] for l in rows}
         # Yarp has an advisory and an evidence tie: the advisory outranks. JsonSchema.Net has a tie and
         # a hold: the tie outranks. AWSSDK.S3 is only behind.
