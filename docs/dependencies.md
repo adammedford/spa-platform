@@ -166,7 +166,7 @@ a floor above the installed SDK stops every build on a machine that has not upda
 | --- | --- | --- |
 | Terraform CLI | 1.15.8 | The plan needs 1.11 or later |
 | Provider `hashicorp/aws` | In each `.terraform.lock.hcl` under `infra/` | Constrain to `~> 6.0`. MPL-2.0 |
-| Provider `hashicorp/random` | In the `.terraform.lock.hcl` of the two directories this row names | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. Checked 13 October 2026 by `terraform init`, which resolved `~> 3.7` to 3.9.1 |
+| Provider `hashicorp/random` | In the `.terraform.lock.hcl` of the two directories this row names | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. The constraint was checked on 13 October 2026 by `terraform init` |
 
 The AWS provider documents both Cognito features task 1.8 relies on: the `refresh_token_rotation` block on `aws_cognito_user_pool_client`, and the `aws_cognito_managed_login_branding` resource.
 
