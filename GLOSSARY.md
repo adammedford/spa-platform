@@ -653,6 +653,14 @@ the pre-push hook, a person before a push and every overnight lane run as writte
 the test companion of each script with one in `tools/` or `.github/` that the change touches; it
 ends on a one-line verdict. _Avoid_: gate, and "the hook" for the checks themselves.
 
+**Version pin** — the recorded version or digest of one dependency: a package, an image, an action, a provider or a tool. `docs/dependencies.md` is the register of them. _Avoid_: bare "pin", which is what host resolution does to a request.
+
+**Dependency tier** — what a stale dependency can harm, which sets its deadlines. **Shipped** is in the gateway image or `spactl`; **check** decides whether a change passes or is deployed; **support** is everything else but the spikes. The deadlines: ADR-0050. _Avoid_: gate tier; bare "tier", which may be a test tier or an analysis tier.
+
+**Acceptance** — a dated permission to carry one known advisory or image finding that has no usable fix, naming its tracking issue and expiring within 30 days. _Avoid_: suppression, waiver; "acceptance" for a gate's exit test.
+
+**Version hold** — a recorded decision to stay on an older line of a dependency, with a date by which it is reviewed. It never excuses a security deadline. _Avoid_: bare "hold", which is a review record's verdict; freeze.
+
 **Terraform floor** — the oldest Terraform the repository supports, named in `.terraform-version`.
 CI installs exactly it, every root's `required_version` asks for at least it, and the local check
 runs it when the machine has it, naming the version it ran either way. How it is raised:
