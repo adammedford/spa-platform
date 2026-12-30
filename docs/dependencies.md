@@ -244,6 +244,11 @@ terraform and date, so no case reaches AWS.
 jobs, against the shared doubles.
 `tools/scripts/poc/certs.sh` has `tools/scripts/poc/certs_tests.py` (#241), in both jobs: an aws double
 and the real openssl, so no case reaches AWS.
+`tools/scripts/logs.sh` and `tools/scripts/poc/platform-tfvars.sh` have `tools/scripts/logs_tests.py`
+and `tools/scripts/poc/platform_tfvars_tests.py`, in both jobs since #2106, against the shared
+doubles. `tools/scripts/drill.sh` has `tools/scripts/drill_tests.py`, in the Linux job alone.
+`tools/scripts/cell_doubles_tests.py`, which runs the shared doubles' users again, runs in no CI job:
+`tools/check.sh --full` runs it on a change that earns it.
 
 **The Python floor is not checked.** The checks and their companions stay 3.9-compatible because
 3.9.6 is the python3 that macOS's developer tools ship, but CI runs 3.12 on Linux and 3.14 on macOS,

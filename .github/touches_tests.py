@@ -82,6 +82,14 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(1, self.classify("build", ["tools/build_version_stamp_tests.py.orig"]))
         self.assertEqual(1, self.classify("build", ["docs/tools/build_version_stamp_tests.py"]))
 
+    def test_the_restore_floor_companion_triggers_the_build(self):
+        # The companion restores the solution, which only the build job can do, so a change to it alone
+        # must still run that job (#2106); a near name must not.
+        self.assertEqual(0, self.classify("build", ["tools/restore_floor_tests.py"]))
+        self.assertEqual(1, self.classify("terraform", ["tools/restore_floor_tests.py"]))
+        self.assertEqual(1, self.classify("build", ["tools/restore_floor_tests.py.orig"]))
+        self.assertEqual(1, self.classify("build", ["docs/tools/restore_floor_tests.py"]))
+
     def test_what_the_gateway_image_is_built_from_triggers_the_build(self):
         # The build half builds the gateway's image too, and .dockerignore decides its context (#210).
         self.assertEqual(0, self.classify("build", [".dockerignore"]))
@@ -283,6 +291,10 @@ class WorkflowDecisionTests(unittest.TestCase):
                 self.assertEqual({"build": "false", "terraform": "false"},
                                  self.decide([path], event="pull_request"))
 
+    def test_a_change_to_the_restore_floor_companion_alone_runs_the_build_job(self):
+        self.assertEqual({"build": "true", "terraform": "false"},
+                         self.decide(["tools/restore_floor_tests.py"], event="pull_request"))
+
     def test_an_unresolvable_base_runs_both_jobs(self):
         self.assertEqual({"build": "true", "terraform": "true"},
                          self.decide(["docs/note.md"], missing_base=True))
@@ -356,6 +368,77 @@ class WorkflowCompanionDecisionTests(unittest.TestCase):
         for path in (".github/workflows/ci.yml", ".github/touches.sh"):
             with self.subTest(path=path):
                 self.assertEqual("true", self.workflows([path]))
+
+
+def workflow_jobs():
+    """Each job of ci.yml by its id: its text above its steps, and its steps' texts in order."""
+    body = (ROOT / ".github/workflows/ci.yml").read_text().split("\njobs:\n", 1)[1]
+    parts = re.split(r"^  ([a-z0-9-]+):\n", body, flags=re.M)
+    jobs = {}
+    for name, text in zip(parts[1::2], parts[2::2]):
+        head, steps = text.split("    steps:\n", 1)
+        jobs[name] = (head, re.split(r"^      - ", steps, flags=re.M)[1:])
+    return jobs
+
+
+def steps_running(steps, command):
+    """The places in `steps` of those that run `command` on a line of its own, comments left out."""
+    line = re.compile(rf"^ +(?:run: )?{re.escape(command)}$", re.M)
+    return [place for place, step in enumerate(steps) if line.search(step)]
+
+
+class CompanionStepTests(unittest.TestCase):
+    """#2106: the test companions no workflow ran, each with a step in the job that can run it. The
+    lists are the ticket's: which job runs one is a decision, not something the tree could say."""
+
+    DOCUMENTS = (
+        ".github/outside_issues_tests.py", "tools/landing_subjects_tests.py", "tools/remap_rebuild_tests.py",
+        "tools/scratch_sweep_tests.py", "tools/sweep_worktrees_tests.py", "tools/smoke_tests.py",
+        "tools/bench/e2e_evidence_tests.py", "tools/bench/startup_tests.py", "tools/bench/fargate_tests.py",
+        "tools/scripts/drill_tests.py", "tools/scripts/logs_tests.py",
+        "tools/scripts/poc/platform_tfvars_tests.py")
+    # Whether the companion reads SCRIPT_TESTS_REQUIRE_BASH: tools/sweep_worktrees.py is Python.
+    BASH_3_2 = {"tools/sweep_worktrees_tests.py": False, "tools/scripts/logs_tests.py": True,
+                "tools/scripts/poc/platform_tfvars_tests.py": True}
+    LEFT_OUT = ("tools/scripts/cell_doubles_tests.py", "tools/image_check_tests.py")
+
+    def the_step(self, job, companion):
+        """The companion's one step in the job, as its place and text, which nothing may skip."""
+        steps = workflow_jobs()[job][1]
+        found = steps_running(steps, f"python3 -I {companion}")
+        self.assertEqual(1, len(found), f"{job} does not run {companion} once")
+        self.assertNotRegex(steps[found[0]], r"(?m)^        (if|continue-on-error):")
+        return found[0], steps[found[0]]
+
+    def test_the_documents_job_runs_each(self):
+        for companion in self.DOCUMENTS:
+            with self.subTest(companion=companion):
+                self.the_step("documents", companion)
+
+    def test_the_bash_3_2_job_runs_three_and_holds_the_shell_where_the_companion_can(self):
+        for companion, guarded in self.BASH_3_2.items():
+            with self.subTest(companion=companion):
+                step = self.the_step("scripts-bash-3-2", companion)[1]
+                self.assertEqual(guarded, '\n          SCRIPT_TESTS_REQUIRE_BASH: "3.2"\n' in step)
+
+    def test_the_restore_runs_once_nothing_after_it_reads_the_builds_output(self):
+        # Its restore rewrites what the --no-build steps read: the tests, and the smoke test's publish.
+        place = self.the_step("build-and-test", "tools/restore_floor_tests.py")[0]
+        steps = workflow_jobs()["build-and-test"][1]
+        unbuilt = [i for i, step in enumerate(steps)
+                   if re.search(r"^ +run: (dotnet test .*--no-build|tools/smoke\.sh )", step, re.M)]
+        self.assertEqual(2, len(unbuilt), "build-and-test has no one test step and one smoke step")
+        self.assertGreater(place, max(unbuilt))
+
+    def test_the_two_left_out_run_nowhere_and_ci_says_why(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        comments = "\n".join(re.findall(r"^ *# (.*)$", workflow, re.M))
+        for companion in self.LEFT_OUT:
+            with self.subTest(companion=companion):
+                self.assertTrue((ROOT / companion).is_file())
+                for job, (_, steps) in workflow_jobs().items():
+                    self.assertEqual([], steps_running(steps, f"python3 -I {companion}"), job)
+                self.assertRegex(comments, rf"(?m)^- {re.escape(companion)}: \S")
 
 
 class ConcurrencyTests(unittest.TestCase):

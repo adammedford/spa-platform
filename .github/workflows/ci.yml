@@ -5,9 +5,10 @@
 # the review record reader it runs, of the local check, tools/check.sh, of tools/preflight.sh, of
 # the branch cleanup land.sh runs and of the main-checkout guard, the test companions of the cell
 # scripts under tools/scripts/ (tunnel.sh and verify-tunnel.sh, deploy.sh, rollback.sh, teardown.sh,
-# verify-teardown.sh and verify-release-immutability.sh) and tools/scripts/poc/ (seed.sh, mock-api.sh
-# and certs.sh), whether every tracked shell script parses, the workflow scripts' test companions
-# when a file under .claude/workflows/ changed, and -- first, so the two expensive jobs and that step
+# verify-teardown.sh, verify-release-immutability.sh, drill.sh and logs.sh) and tools/scripts/poc/
+# (seed.sh, mock-api.sh, certs.sh and platform-tfvars.sh), of the sweeps, the landing and rebuild
+# readers and the benchmark and evidence tools (#2106), whether every tracked shell script parses,
+# the workflow scripts' test companions when a file under .claude/workflows/ changed, and -- first, so the two expensive jobs and that step
 # can read the answer -- which halves of the repository the change touches. Those two run when
 # their inputs changed: the solution builds and every test project runs
 # for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
@@ -38,10 +39,10 @@
 # override for the integrator's own cross-owner work, and an override nobody can verify -- one
 # author, one reviewer -- is a permissions model for a team of one.
 #
-# The fourth job runs the shell scripts' test companions, seven of the cell scripts' among them, and the
+# The fourth job runs the shell scripts' test companions, eleven of the cell scripts' among them, and the
 # parse check again on macOS, under the bash 3.2 the scripts target, and the main-checkout guard's
-# companion on macOS, where the sessions here run the hook, on every push and pull request; the
-# steps that run them say why.
+# and the worktree sweep's companions on macOS, where the sessions here run the hook and the
+# landings, on every push and pull request; the steps that run them say why.
 #
 # The fifth job, `CodeQL`, is the advanced-setup CodeQL scan of the solution's C# (ADR-0035
 # decision 11, #609). It runs under the Build job's `if`, so it skips with it, and builds the
@@ -627,11 +628,11 @@ jobs:
         run: python3 -I tools/image_build_tests.py
 
       - name: tunnel.sh and verify-tunnel.sh reach the ALB through the gateway task, and refuse TLS the workstation does not trust
-        # The cell scripts under tools/scripts/ and tools/scripts/poc/ are workstream 1's, and nine of
+        # The cell scripts under tools/scripts/ and tools/scripts/poc/ are workstream 1's, and twelve of
         # their companions run here because neither half in .github/touches.sh covers that directory,
         # so this job is the one that sees a change to them (change requests 1.6b, 1.7 and issue-122,
-        # decided on #226, and issue-241, taken up on #313). logs_tests.py and cell_doubles_tests.py run under
-        # tools/check.sh --full and in no job here. This companion runs
+        # decided on #226, issue-241, taken up on #313, and #2106). cell_doubles_tests.py runs in no
+        # job; the step for .github/outside_issues_tests.py says why. This companion runs
         # the real scripts with doubles for aws, session-manager-plugin and curl, and the real curl
         # against two loopback listeners, one with nothing on it and one whose certificate no trust
         # store holds, so no case reaches AWS. Under bash 5 here; the job below runs it under 3.2.
@@ -682,6 +683,62 @@ jobs:
         # Change request issue-241, taken up on #313. An aws double and the real openssl, so no case
         # reaches AWS. Under bash 5 here; the job below runs it under 3.2.
         run: python3 -I tools/scripts/poc/certs_tests.py
+
+      - name: drill.sh and its task judge each row of the compromise drill, and print no value
+        # #2106, as the two steps below: tools/check.sh --full alone ran these. Doubles of its own, so no
+        # case reaches AWS.
+        run: python3 -I tools/scripts/drill_tests.py
+
+      - name: logs.sh tails the group the outputs document names, every line through the redaction
+        # The shared doubles as above. Under bash 5 here; the job below runs it under 3.2.
+        run: python3 -I tools/scripts/logs_tests.py
+
+      - name: platform-tfvars.sh rewrites only the keys it names, and leaves the file alone on a failed lookup
+        # The shared doubles as above. Under bash 5 here; the job below runs it under 3.2.
+        run: python3 -I tools/scripts/poc/platform_tfvars_tests.py
+
+      - name: An issue opened from outside the repository is labelled needs-triage, and no other is
+        # #2106: this and the steps below ran only under tools/check.sh --full, on a change that earned
+        # them, so a push made without a full check could break one unseen. Two companions are still left
+        # to the full check, each for its reason:
+        # - tools/scripts/cell_doubles_tests.py: it runs again every companion that loads the shared
+        #   doubles, each of which has a step of its own above (#243).
+        # - tools/image_check_tests.py: it builds several real images. The Build job runs the script it
+        #   tests, tools/image-check.sh, on the tree as it is.
+        run: python3 -I .github/outside_issues_tests.py
+
+      - name: A full-landing merge names no ticket or row that is still unfinished
+        # A gh double, so no case reaches GitHub.
+        run: python3 -I tools/landing_subjects_tests.py
+
+      - name: A rebuilt run branch carries the run's record and worktrees over to its new commits
+        # Real git in a throwaway repository and a gh double.
+        run: python3 -I tools/remap_rebuild_tests.py
+
+      - name: The scratch sweep deletes only what can be made again, and lists before it acts
+        # Throwaway repositories and a gh double.
+        run: python3 -I tools/scratch_sweep_tests.py
+
+      - name: The worktree sweep removes only a worktree whose work is on main and that nothing uses
+        # tools/land.sh runs the sweep past a merge (#1503). Real git and the real lsof, with a gh double.
+        # The job below runs it on macOS, where the landings are.
+        run: python3 -I tools/sweep_worktrees_tests.py
+
+      - name: tools/smoke.sh judges a refused start, and prints no configured value
+        # Doubles for dotnet and curl, so it needs no build; the Build job runs the script itself.
+        run: python3 -I tools/smoke_tests.py
+
+      - name: The e2e evidence drafts carry each test's own verdict
+        # Hand-written junit reports; no case reaches AWS or GitHub.
+        run: python3 -I tools/bench/e2e_evidence_tests.py
+
+      - name: The startup benchmark's judgement of a run
+        # The benchmark itself runs nightly, in startup-bench.yml. No case here starts a container.
+        run: python3 -I tools/bench/startup_tests.py
+
+      - name: The startup benchmark's Fargate half times each restart, and prints no account id
+        # Doubles of its own for aws and session-manager-plugin, so no case reaches AWS.
+        run: python3 -I tools/bench/fargate_tests.py
 
   scripts-bash-3-2:
     name: Scripts under bash 3.2
@@ -803,6 +860,18 @@ jobs:
           SCRIPT_TESTS_REQUIRE_BASH: "3.2"
         run: python3 -I tools/scripts/poc/certs_tests.py
 
+      - name: logs.sh, under the bash 3.2 macOS ships
+        # A sitting reads the cell's logs from this Mac, under 3.2 (#2106).
+        env:
+          SCRIPT_TESTS_REQUIRE_BASH: "3.2"
+        run: python3 -I tools/scripts/logs_tests.py
+
+      - name: platform-tfvars.sh, under the bash 3.2 macOS ships
+        # The platform root's variables are rewritten from this Mac, under 3.2 (#2106).
+        env:
+          SCRIPT_TESTS_REQUIRE_BASH: "3.2"
+        run: python3 -I tools/scripts/poc/platform_tfvars_tests.py
+
       - name: Every tracked shell script parses under bash 3.2
         # The parse check reads with /bin/bash, which here is 3.2, so syntax only bash 5 accepts fails
         # here even though the documents job, under bash 5, passed it.
@@ -814,6 +883,11 @@ jobs:
         # temporary directory sits behind a symbolic link on macOS (/var is /private/var), and the
         # guard has to compare the paths git resolves, not the ones a command names.
         run: python3 -I tools/main_checkout_guard_tests.py
+
+      - name: The worktree sweep, on macOS
+        # The landings here run it on a Mac, with macOS's own lsof (#2106). The script is Python, so there is
+        # no shell to hold it to.
+        run: python3 -I tools/sweep_worktrees_tests.py
 
   build-and-test:
     name: Build and test
@@ -899,6 +973,13 @@ jobs:
         #
         # The script holds the probes, so a local run and this one are the same test.
         run: tools/smoke.sh Release 5080
+
+      - name: Every central pin is the floor of its package in every restore graph
+        # #1645's companion, run by #2106. It restores the solution, so it comes after the steps that read
+        # the build's output with --no-build: the tests, and the smoke test's publish. It needs the SDK,
+        # which the Documents job has not. It too is a build input in .github/touches.sh, so a change to it
+        # alone still runs this job.
+        run: python3 -I tools/restore_floor_tests.py
 
       - name: The gateway image builds from a workstation's tree and starts as its runtime user
         # The first deployment found what this runner's clean checkout cannot show: a host obj/ in
