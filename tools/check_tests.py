@@ -1716,7 +1716,7 @@ class ProviderCacheTests(CheckTestCase):
 
 class FloorFileTests(CheckTestCase):
     """#69's first box: one file names the floor, and CI's Terraform job installs the version it
-    names. The job's step runs here as the workflow holds it, as .github/touches_tests.py runs the
+    names, on one leg; #2091's: a second leg runs the current release, and both decide the check. The job's step runs here as the workflow holds it, as .github/touches_tests.py runs the
     decision step, rather than as a second copy of it."""
 
     STEP_ID = "terraform-floor"
@@ -1764,13 +1764,66 @@ class FloorFileTests(CheckTestCase):
                 self.assertIn("::error::.terraform-version does not name one exact version", completed.stdout)
                 self.assertEqual("", output)
 
-    def test_setup_terraform_installs_what_the_step_read(self):
+    def test_setup_terraform_installs_the_legs_version_or_what_the_step_read(self):
         workflow = WORKFLOW.read_text()
         versions = [line.strip() for line in workflow.splitlines() if line.strip().startswith("terraform_version:")]
-        self.assertEqual([f"terraform_version: ${{{{ steps.{self.STEP_ID}.outputs.version }}}}"], versions)
+        self.assertEqual([f"terraform_version: ${{{{ matrix.version || steps.{self.STEP_ID}.outputs.version }}}}"],
+                         versions)
         # The step runs first, in the same job as the install.
-        job = workflow.split("\n  terraform:\n", 1)[1]
+        job = self.job("terraform")
         self.assertLess(job.index(f"id: {self.STEP_ID}"), job.index("uses: hashicorp/setup-terraform@"))
+
+    def job(self, key: str) -> str:
+        """One job of ci.yml as text, from the line under its key to the next job's."""
+        parts = WORKFLOW.read_text().split(f"\n  {key}:\n")
+        self.assertEqual(2, len(parts), f"ci.yml has no single job {key}")
+        return re.split(r"\n  [a-z][a-z0-9-]*:\n", parts[1], maxsplit=1)[0]
+
+    def legs(self) -> list[tuple[str, str]]:
+        """The Terraform job's legs, each its name and the version it pins, empty for the floor's."""
+        block = self.job("terraform").split("        include:\n", 1)[1].split("    steps:\n", 1)[0]
+        return re.findall(r"^ {10}- leg: (.+)\n(?: {12}version: (.+)\n)?", block, re.MULTILINE)
+
+    def test_one_leg_runs_the_floor_and_one_an_exact_later_release(self):
+        # #2091. A leg with no version of its own runs what .terraform-version names.
+        self.assertEqual(["", "exact"], ["exact" if re.fullmatch(r"\d+\.\d+\.\d+", version) else version
+                                         for _, version in self.legs()])
+        current = self.legs()[1][1]
+        self.assertGreater(tuple(map(int, current.split("."))), tuple(map(int, FLOOR.split("."))))
+        # Format, validate and test run on every leg: no step of the job has a condition of its own.
+        job = self.job("terraform")
+        for command in ("terraform fmt -check", '" validate', '" test'):
+            self.assertIn(command, job)
+        self.assertNotRegex(job, r"\n {6,8}(- )?(if|continue-on-error):")
+        self.assertNotIn("continue-on-error", job)
+        self.assertIn("fail-fast: false", job)
+
+    def test_the_register_names_the_floor_and_the_current_release(self):
+        register = (ROOT / "docs" / "dependencies.md").read_text().splitlines()
+        rows = [line for line in register if line.startswith("| Terraform CLI |")]
+        self.assertEqual(1, len(rows))
+        for version in (FLOOR, self.legs()[1][1]):
+            self.assertIn(version, rows[0])
+
+    def test_the_required_check_passes_only_when_every_leg_did(self):
+        # Main's protection requires `Terraform` by name, and a leg's check carries the leg's name.
+        workflow = WORKFLOW.read_text()
+        self.assertEqual(1, workflow.count("\n    name: Terraform\n"))
+        job = self.job("terraform-verdict")
+        self.assertIn("    name: Terraform\n", job)
+        self.assertIn("    needs: [documents, terraform]\n", job)
+        # always(), because a job skipped by a cancellation would report the required check as passed.
+        self.assertIn("    if: ${{ always() && needs.documents.outputs.terraform != 'false' }}\n", job)
+        self.assertIn("          LEGS: ${{ needs.terraform.result }}\n", job)
+        script = textwrap.dedent(job.split("        run: |\n", 1)[1])
+        for result, passes in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False),
+                               ("", False)):
+            with self.subTest(result=result):
+                completed = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=30,
+                                           env={"PATH": "/usr/bin:/bin", "LEGS": result})
+                self.assertEqual(passes, completed.returncode == 0, completed.stdout + completed.stderr)
+                if not passes:
+                    self.assertIn("::error::", completed.stdout)
 
 
 # Scripts and their test companions, for CompanionTests: one of each shape the repository has. A

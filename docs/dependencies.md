@@ -14,7 +14,7 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | GitHub CLI, signed in | 2.102.0 | `brew install gh`, then `gh auth login` | Every landing, and the tracker, which is GitHub Issues | `tools/land.sh` refuses to start without gh on PATH, and `tools/preflight.sh` counts gh as missing until it is signed in (#96) |
 | .NET SDK 10.0 | SDK 10.0.401, runtime 10.0.12 (8 September 2026) | `brew install --cask dotnet-sdk` | I-1, I-2, 5.4, G0 | `global.json` accepts any 10.0 SDK. Runtime 10.0.12 carries five advisories fixed in 10.0.13; see "The .NET runtimes" |
 | Access to nuget.org | n/a | n/a | Every build | See "Where agents can run" |
-| Terraform 1.11 or later | 1.15.8 | `brew install hashicorp/tap/terraform` | 1.0 | The state backend uses the S3 lock file, which the plan requires 1.11 for. This is the `terraform` an apply runs |
+| Terraform 1.11 or later | 1.17.3 | `brew install hashicorp/tap/terraform` | 1.0 | The state backend uses the S3 lock file, which the plan requires 1.11 for. This is the `terraform` an apply runs |
 | The Terraform floor, 1.11.0 | n/a | `tools/preflight.sh` prints the line, through `hc-install` (`brew install hashicorp/tap/hc-install`) | The local check, on a Terraform change | Below, under "The Terraform floor" |
 | AWS CLI v2 | 2.37.12 | `brew install awscli` | 1.0, 1.6a |  |
 | AWS account and credentials | n/a | `aws configure sso` or `aws configure` | 1.0 | Rights to create the plan's resources. The plan prices us-east-1. |
@@ -137,7 +137,7 @@ and change every `uses:` of it and its row here together.
 
 | Item | Version | Note |
 | --- | --- | --- |
-| Terraform CLI | 1.15.8 | The plan needs 1.11 or later |
+| Terraform CLI | 1.11.0, the floor, and 1.17.3 (2 December 2026), the current release | The plan needs 1.11 or later. CI's Terraform job runs format, validate and `terraform test` on each, and the required `Terraform` check passes only when both do (#2091). `.terraform-version` names the floor and the job's matrix in `.github/workflows/ci.yml` the current release; `tools/check.sh` runs the floor. An apply runs the `terraform` on PATH, which `brew install hashicorp/tap/terraform` makes the current release |
 | Provider `hashicorp/aws` | 6.68.0, published 7 October 2026 | Constrain to `~> 6.0`. MPL-2.0 |
 | Provider `hashicorp/random` | 3.9.1 | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. Checked 13 October 2026 by `terraform init`, which resolved `~> 3.7` to 3.9.1 |
 
@@ -151,7 +151,8 @@ lock ([1.11.0's changelog](https://github.com/hashicorp/terraform/blob/v1.11.0/C
 `.terraform-version`, names it, and three readers share one function for it,
 `tools/terraform-floor.sh` (#69):
 
-- **CI's Terraform job** installs exactly that version through `hashicorp/setup-terraform`.
+- **CI's Terraform job** installs exactly that version through `hashicorp/setup-terraform` on one of
+  its two legs; the other runs the current release, in the table above.
 - **`tools/check.sh`**, the local check, runs it on a Terraform change when this machine has it,
   and otherwise runs the `terraform` on PATH and names that version in a warning and its last line.
 - **`tools/preflight.sh`** says whether this machine has it, and prints the line that installs it.

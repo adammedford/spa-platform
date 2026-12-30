@@ -1,6 +1,6 @@
 # CI. Owner: integrator, written at task I-5.
 #
-# Five jobs. The documents job runs on every pull request and costs a few minutes: the documents a
+# Six jobs. The documents job runs on every pull request and costs a few minutes: the documents a
 # session steers by, the roadmap, the checks' own tests, the test companions of tools/land.sh, of
 # the review record reader it runs, of the local check, tools/check.sh, of tools/preflight.sh, of
 # the branch cleanup land.sh runs and of the main-checkout guard, the test companions of the cell
@@ -10,7 +10,8 @@
 # when a file under .claude/workflows/ changed, and -- first, so the two expensive jobs and that step
 # can read the answer -- which halves of the repository the change touches. Those two run when
 # their inputs changed: the solution builds and every test project runs
-# for build inputs, and the Terraform roots validate, at the floor .terraform-version names, for
+# for build inputs, and the Terraform roots validate, on the floor .terraform-version names and on
+# the current release, for
 # infra/, contracts/, whose files the Terraform suites read with file(), and the floor's own file
 # and helper. The hook shares these path patterns
 # through .github/touches.sh. CI's decision step also runs both jobs, and the workflow companions,
@@ -51,6 +52,10 @@
 # schedule-only file of its own, because a schedule here would run every job. Main's protection
 # names this job, `CodeQL`, when it requires the scan, never the generated `Code scanning results /
 # CodeQL` check, which stays pending on a pull request with no upload (ADR-0035 decision 11).
+#
+# The Terraform job runs once for each of two versions, side by side, and each run's check carries a
+# name of its own; the job after it, terraform-verdict, is the `Terraform` check main requires, and passes
+# only when both runs did (#2091).
 #
 # Plan policy (P-01 to P-03 and P-07) is mock-provider assertions that the Terraform job's test step
 # runs (ADR-0016); CI holds no AWS credential, and plan generation stays disabled.
@@ -909,17 +914,29 @@ jobs:
         run: tools/image-scan.sh
 
   terraform:
-    name: Terraform
+    name: Terraform on ${{ matrix.leg }}
     runs-on: ubuntu-latest
     needs: documents
     # Only when infra/, contracts/ or the floor changed; the header says why this is an `if` and why it says `!cancelled()`.
     if: ${{ !cancelled() && needs.documents.outputs.terraform != 'false' }}
+    strategy:
+      # Both runs finish, so a change that breaks one version says whether it breaks the other.
+      fail-fast: false
+      matrix:
+        # The floor, and the release an adopter installing today gets, which an apply here runs too
+        # (#2091). The current release is pinned exactly, so a new one arrives by a commit;
+        # docs/dependencies.md, "Terraform", names it too, and tools/check_tests.py holds the two to
+        # each other.
+        include:
+          - leg: the floor
+          - leg: the current release
+            version: 1.17.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The floor .terraform-version names
         id: terraform-floor
-        # The floor is the oldest Terraform the repository supports, and this job runs exactly it.
+        # The floor is the oldest Terraform the repository supports, and one leg runs exactly it.
         # One file names it and tools/check.sh reads the same file through the same function, so a
         # result on a machine that has the floor holds here, and raising the floor is a one-line
         # change (#69). The reader refuses anything but one exact version: setup-terraform takes a
@@ -941,7 +958,8 @@ jobs:
           # lock table (the cell's session table holds sessions, not locks), first shipped in 1.10.0
           # and became generally available in 1.11.0, which is the floor:
           # https://github.com/hashicorp/terraform/blob/v1.11.0/CHANGELOG.md
-          terraform_version: ${{ steps.terraform-floor.outputs.version }}
+          # A leg that names no version of its own is the floor's.
+          terraform_version: ${{ matrix.version || steps.terraform-floor.outputs.version }}
           terraform_wrapper: false
 
       - name: Format
@@ -989,6 +1007,29 @@ jobs:
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" test
           done <<< "$dirs"
+
+  terraform-verdict:
+    # Main's protection requires this name. A leg's check cannot carry it: each has a name of its own.
+    name: Terraform
+    runs-on: ubuntu-latest
+    needs: [documents, terraform]
+    # Skipped with the legs when no Terraform input changed, which counts as passed (the header).
+    # always() and not !cancelled(): a cancellation would skip this job, and a skipped required check
+    # reads as passed when a leg never finished.
+    if: ${{ always() && needs.documents.outputs.terraform != 'false' }}
+    steps:
+      - name: Both Terraform versions passed
+        # The legs are one job to `needs`, whose result is success, failure, cancelled or skipped
+        # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context).
+        env:
+          LEGS: ${{ needs.terraform.result }}
+        run: |
+          set -euo pipefail
+          if [ "$LEGS" != success ]; then
+            echo "::error::the Terraform legs ended ${LEGS:-with no result}; both must succeed."
+            exit 1
+          fi
+          echo "format, validate and test passed on both Terraform versions"
 
   codeql:
     name: CodeQL
