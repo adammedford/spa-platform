@@ -132,9 +132,10 @@ space, tab, CR, LF, VT and FF, a digit is `[0-9]`, and every other byte is neith
 LF alone. A long s, a dotted capital I and a digit outside ASCII are no keyword letter and no
 digit, and a CR or VT between the keyword and `#` is whitespace, as rows 69 to 73 of the table pin.
 
-The table's rows run through the stdin form in tools/closing_references_tests.py, and through
-land.sh, so through the lookup form, in tools/land_tests.py. A change to the rule changes this
-reader and the table in one commit, or a companion fails.
+Every row of the table runs through the stdin form in tools/closing_references_tests.py. Four run
+through land.sh, so through the lookup form, in tools/land_tests.py: row 55, and the three rows
+marked `locales` under C.UTF-8 (#1744). A change to the rule changes this reader and the table in
+one commit, or a companion fails.
 Python 3.9 compatible, run under `python3 -I` (D-3 in docs/dependencies.md).
 """
 
