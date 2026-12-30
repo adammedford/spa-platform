@@ -471,8 +471,15 @@ fi
 # the classifier, tools/smoke.sh, tools/image-check.sh or the image scan's files. With no base to diff against, assume this
 # change touches both halves: a skipped check has to be earned by a diff that proves it
 # unnecessary. --both-halves asks for both outright; the header says when.
+# Only the classifier's own 1, on a list it was given whole, is a no. Any other failure is a search
+# that did not complete, and fails the check: read as a no, it skips what the change earned (#2043).
 touches() {
-  $both || [ -z "$base" ] || printf '%s\n' "$changed" | .github/touches.sh "$1"
+  $both && return 0
+  [ -n "$base" ] || return 0
+  printf '%s\n' "$changed" | .github/touches.sh "$1" || {
+    [ "${PIPESTATUS[*]}" = "0 1" ] && return 1
+    fail "could not search the changed files for the $1 half, so whether it runs was not judged."
+  }
 }
 
 step_at=$SECONDS
@@ -823,9 +830,13 @@ fi
 # it, and with no infra/envs/poc2 there is nothing to check. `find` without -L reports a symbolic
 # link as type l, not f, and does not descend through a linked directory. It reads the tree, as the
 # validation below does, and needs no Terraform, so it runs whichever Terraform this machine has.
+# A listing that fails, on a directory it cannot read for one, fails the check: in a `for` list its
+# status is lost, and what it did not list would pass (#2053).
 if $terraform_half && [ -d infra/envs/poc2 ]; then
   own_tf=""
-  for file in $(find infra/envs/poc2 -name '*.tf' -type f -not -path '*/.terraform/*' | sort); do
+  poc2_tf="$(find infra/envs/poc2 -name '*.tf' -type f -not -path '*/.terraform/*' | sort)" \
+    || fail "could not list the .tf files under infra/envs/poc2, so whether they are links was not judged."
+  for file in $poc2_tf; do
     own_tf="${own_tf:+$own_tf, }$file"
   done
   [ -z "$own_tf" ] \
@@ -1009,12 +1020,29 @@ is_companion() {
   return 1
 }
 
+# Whether $2 is a whole line of the list $1. The shell matches it itself, with no grep behind a pipe:
+# a grep, a printf or a fork that failed there read as "not listed". In `earned` that runs a companion
+# less and still passes; in the other two callers it only widens or repeats the search. Twice in CI a
+# companion the change had earned did not run and the check passed; the cause was not found, and
+# `earned` is a place it could have been (#2043).
+lists() {
+  case "
+$1
+" in
+    *"
+$2
+"*) return 0 ;;
+  esac
+  return 1
+}
+
 # Whether $1 is a library: neither a companion nor a file with a tracked companion of its own.
 is_library() {
-  local candidate
+  local candidate candidates
   is_companion "$1" && return 1
-  for candidate in $(printf '%s\n' "$1" | companion_names); do
-    printf '%s\n' "$tracked" | grep -Fx -- "$candidate" > /dev/null && return 1
+  candidates="$(printf '%s\n' "$1" | companion_names)" || fail "could not work out the companions $1 could have."
+  for candidate in $candidates; do
+    lists "$tracked" "$candidate" && return 1
   done
   return 0
 }
@@ -1046,7 +1074,7 @@ reach_from_changes() {
     for path in $frontier; do
       users="$(users_of "$path")" || fail "could not search tools/ and .github/ for the files that name $path."
       for user in $users; do
-        printf '%s\n' "$reach" | grep -Fx -- "$user" > /dev/null && continue
+        lists "$reach" "$user" && continue
         reach="$reach
 $user"
         if is_library "$user"; then
@@ -1096,23 +1124,26 @@ declares_a_changed_input() {
 }
 
 # Whether the companion $1 runs: the diff names it, or a file of the checkout it declares, or
-# --both-halves asks for every one. grep -Fx rather than -q: -q would close the pipe at a match and
-# fail printf under pipefail.
+# --both-halves asks for every one.
 earned() {
   $both && return 0
-  printf '%s\n' "$named" | grep -Fx -- "$1" > /dev/null && return 0
+  lists "$named" "$1" && return 0
   declares_a_changed_input "$1"
 }
 
 # What the verdict adds when it ran no check of the check itself.
 unrun=""
 if $full; then
-  tracked="$(git ls-files -- tools .github)"
+  # Listed once, and a failed listing fails the check: in a `for` list its status is lost, and an
+  # empty list passes with no companion judged.
+  tracked="$(git ls-files -- tools .github)" \
+    || fail "the test companions were not judged: git ls-files failed."
   reach_from_changes
-  named="$(printf '%s\n' "$reach" | companion_names)"
+  named="$(printf '%s\n' "$reach" | companion_names)" \
+    || fail "could not work out the companions the change could earn."
   companions=""
   others=""
-  for found in $(git ls-files -- tools .github); do
+  for found in $tracked; do
     case "$found" in
       *_tests.py | *-tests.py) ;;
       *) continue ;;

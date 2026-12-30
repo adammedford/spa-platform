@@ -870,6 +870,27 @@ class FullModeTests(CheckTestCase):
                 self.assertEqual([], case.calls())
 
 
+class HalfSearchTests(CheckTestCase):
+    """#2043: a search for a half that does not complete fails the check, naming the half. Read as a
+    no, it skipped what the change had earned and the check passed."""
+
+    HALVES = (("build", "BannedSymbols", "src/App/App.cs"),
+              ("terraform", "terraform-floor", "infra/roots/a/main.tf"),
+              ("workflows", "workflows/", ".claude/workflows/alpha.js"))
+
+    def assertNotJudged(self, half: str, result: Result):
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual(f"check: fail: could not search the changed files for the {half} half, so "
+                         "whether it runs was not judged.", result.last_line(result.stderr))
+
+    def test_a_classifier_search_that_fails_fails_the_check(self):
+        for half, pattern, change in self.HALVES:
+            with self.subTest(half=half):
+                case = Case(self, extra=WORKFLOW_SCRIPTS, change=change)
+                fail_tool(case, "grep", f'[[ "$1" = -E && "$2" = *{pattern}* ]]', 2)
+                self.assertNotJudged(half, case.run("--full", "--port", PORT))
+
+
 class BothHalvesTests(CheckTestCase):
     """--both-halves: both halves run whatever the diff touches. On main the diff against
     origin/main is empty, and #68's second box asks for the full mode green there."""
@@ -913,6 +934,19 @@ def poc2_own_tf(*files: str) -> str:
             f"cell's .tf files belong: {', '.join(files)}.")
 
 
+def fail_tool(case: Case, tool: str, condition: str, status: int):
+    """Swap one of the case's tools, after the case has set itself up with it, for one that exits
+    with the status when the bash condition holds and runs the real tool otherwise."""
+    real = os.path.realpath(shutil.which(tool))
+    (case.bin / tool).unlink()
+    case.write_executable(case.bin / tool, "#!/bin/bash\n"
+                          f"if {condition}; then\n"
+                          f'  echo "{tool} double: failed" >&2\n'
+                          f"  exit {status}\n"
+                          "fi\n"
+                          f'exec {shlex.quote(real)} "$@"\n')
+
+
 class Poc2SymlinkTests(CheckTestCase):
     """#1784's third box: the Terraform half fails on a regular .tf file under infra/envs/poc2 and
     names it, passes on a tree of symbolic links, and passes with no infra/envs/poc2, so the second
@@ -934,6 +968,15 @@ class Poc2SymlinkTests(CheckTestCase):
         result = case.run("--full", "--port", PORT)
         self.assertEqual(1, result.status, result.stdout)
         self.assertEqual(f"check: fail: {poc2_own_tf(self.OWN[1])}", result.last_line(result.stderr))
+
+    def test_a_listing_that_fails_fails_the_check(self):
+        # #2053: the find failed, listed nothing, and the check passed over a regular .tf file.
+        case = Case(self, change=self.OWN[1])
+        fail_tool(case, "find", '[ "$1" = infra/envs/poc2 ]', 1)
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not list the .tf files under infra/envs/poc2, so whether "
+                         "they are links was not judged.", result.last_line(result.stderr))
 
     def test_a_tree_of_symbolic_links_passes(self):
         # The second cell's own inputs are regular files; only its .tf files must be links.
@@ -1983,7 +2026,39 @@ class LibraryTests(CheckTestCase):
         case = Case(self, extra=self.scripts(), change="tools/scripts/lib2.py")
         result = self.full(case)
         self.assertEqual(0, result.status, result.stderr)
-        self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case))
+        # The check's output, since this case once found no companion run in CI and its log could not
+        # say why (#2043).
+        self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case),
+                         f"the check's output:\n{result.stdout}\n{result.stderr}")
+
+    def test_a_companion_is_earned_with_no_grep_to_fail(self):
+        # #2043: the check matched its lists with `printf | grep -Fx`, so a grep that failed read as
+        # no match, the companion did not run, and the check passed. Every grep fails here but the
+        # classifier's (-E) and the declared inputs' (-h), whose failures fail the check.
+        case = Case(self, extra=self.scripts(), change="tools/scripts/lib2.py")
+        fail_tool(case, "grep", '[ "$1" != -E ] && [ "$1" != -h ]', 2)
+        result = self.full(case)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case),
+                         f"the check's output:\n{result.stdout}\n{result.stderr}")
+
+    def test_a_search_for_users_that_fails_fails_the_check(self):
+        case = Case(self, extra=self.scripts(), change="tools/scripts/lib2.py")
+        fail_tool(case, "git", '[ "$1" = grep ]', 2)
+        result = self.full(case)
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not search tools/ and .github/ for the files that name "
+                         "tools/scripts/lib2.py.", result.last_line(result.stderr))
+        self.assertEqual([], companions_run(case))
+
+    def test_a_listing_of_the_companions_that_fails_fails_the_check(self):
+        case = Case(self, extra=self.scripts(), change="tools/scripts/lib2.py")
+        fail_tool(case, "git", '[ "$*" = "ls-files -- tools .github" ]', 128)
+        result = self.full(case)
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: the test companions were not judged: git ls-files failed.",
+                         result.last_line(result.stderr))
+        self.assertEqual([], companions_run(case))
 
     def test_a_library_a_companion_names_runs_that_companion(self):
         case = Case(self, extra=self.scripts(), change="tools/scripts/doubles.py")
