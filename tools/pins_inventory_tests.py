@@ -806,7 +806,7 @@ class ActionsImagesAndTerraform(Case):
         floor = (ROOT / ".terraform-version").read_text(encoding="utf-8").strip()
         step = "terraform_version: ${{ steps.terraform-floor.outputs.version }}\n"
         for given in ("  terraform_version: 1.17.3\n", "  t: [1.17.3]\n  terraform_version: ${{ matrix.t }}\n", "  T: '1.17.3'\n  terraform_version: ${{ env.T }}\n",
-                      "  version: 1.17.3\n  terraform_version: ${{ matrix.version || steps.terraform-floor.outputs.version }}\n"):
+                      "  dotnet-version: 9.0.1\n  version: 1.17.3\n  terraform_version: ${{ matrix.version || steps.terraform-floor.outputs.version }}\n"):
             with self.subTest(given=given):
                 r = self.repo()
                 r.write(self.WORKFLOW, step + given)

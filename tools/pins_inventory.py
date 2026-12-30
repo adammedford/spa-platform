@@ -705,7 +705,7 @@ def base_images(tree: Tree, excluded=lambda path: False):
 
 
 # ---------------------------------------------------------------- actions, images, manifests, Terraform (#2082)
-USES = re.compile(r"(?:^|[\s{,-])[\"']?uses[\"']?:\s*(?P<ref>\"[^\"]*\"|'[^']*'|[^\s#,}]*)[^#]*(?:#\s*(?P<note>.*))?$")
+USES = re.compile(r"(?:^|[\s{,])[\"']?uses[\"']?:\s*(?P<ref>\"[^\"]*\"|'[^']*'|[^\s#,}]*)[^#]*(?:#\s*(?P<note>.*))?$")
 ACTION = re.compile(r"^(?P<repo>[\w.-]+/[\w.-]+)(?:/[^@\s]+)?@(?P<ref>[^\s@]+)$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 VERSION_WORD = re.compile(r"\bv?\d+(?:\.\d+)*\b")
@@ -866,7 +866,7 @@ def terraform_versions(tree: Tree):
                 name, before = re.match(r"^(?:matrix|env)\.([\w-]+)$", side.strip()), len(versions)
                 # The value is given elsewhere in the file: `<name>: 1.17.3`, or a matrix's list.
                 for at, other in enumerate(lines, 1) if name else []:
-                    given = None if is_comment(other) else re.search(rf"(?:^|[\s{{,-])[\"']?{re.escape(name.group(1))}[\"']?:\s*(\[[^\]]*\]|[^#,}}]*)", other)
+                    given = None if is_comment(other) else re.search(rf"(?:^|[\s{{,])[\"']?{re.escape(name.group(1))}[\"']?:\s*(\[[^\]]*\]|[^#,}}]*)", other)
                     versions += [(at, v) for v in exact.findall(given.group(1))] if given else []
                 unread = unread or len(versions) == before
             if unread:
