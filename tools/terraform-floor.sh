@@ -29,7 +29,7 @@
 # terraform_floor_read FILE: the version FILE names, on standard output. Fails, printing nothing,
 # unless the whole file is one exact MAJOR.MINOR.PATCH version. setup-terraform would read a range
 # such as "<1.12.0", or "latest", as an instruction to install the newest release that matches
-# (https://github.com/hashicorp/setup-terraform/blob/v3/action.yml), and CI would quietly stop
+# (https://github.com/hashicorp/setup-terraform/blob/v4.0.1/action.yml), and CI would quietly stop
 # running the floor.
 terraform_floor_read() {
   local text pattern='^[0-9]+\.[0-9]+\.[0-9]+$'

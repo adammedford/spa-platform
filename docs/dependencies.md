@@ -113,6 +113,26 @@ same two digests, and `tools/bench/startup_tests.py` holds the floor's to the ga
 (`brew upgrade --cask dotnet-sdk`) brings runtime 10.0.13. `global.json` is not raised to force it:
 a floor above the installed SDK stops every build on a machine that has not updated.
 
+## The GitHub Actions
+
+Every `uses:` under `.github/workflows/` names a full commit, with its release in a comment, because a
+tag can be moved to other code and a commit cannot
+([GitHub's guidance](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)).
+Read on 30 December 2026 from each action's own repository (#2094); each runs on Node 24 at its pinned commit.
+
+| Action | Release | Commit | Used by |
+| --- | --- | --- | --- |
+| `actions/checkout` | v7.0.1 (20 July 2026) | `3d3c42e5aac5ba805825da76410c181273ba90b1` | Every workflow |
+| `actions/setup-dotnet` | v6.1.0 (3 November 2026) | `0f4a354dd5547a28c70b7853dbd95d5b67886e73` | `ci.yml`, `codeql-weekly.yml` |
+| `actions/cache` | v6.1.0 (26 June 2026) | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | `ci.yml`, for the NuGet packages |
+| `actions/upload-artifact` | v7.0.2 (7 October 2026) | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | `startup-bench.yml` |
+| `hashicorp/setup-terraform` | v4.0.1 (12 May 2026) | `dfe3c3f87815947d99a8997f908cb6525fc44e9e` | `ci.yml` |
+| `github/codeql-action` | v4.39.7 (14 December 2026) | `536ab0cf61cdc964bbc218ac93b5274e7c297b2c` | `ci.yml`, `codeql-weekly.yml` |
+
+To move one, read its release notes, then the commit its tag names with
+`gh api repos/<owner>/<action>/commits/<tag> --jq .sha`, which follows an annotated tag to its commit,
+and change every `uses:` of it and its row here together.
+
 ## Terraform
 
 | Item | Version | Note |
