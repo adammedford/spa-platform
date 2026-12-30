@@ -177,6 +177,22 @@ tunnel and left `deploy.md` starting the tunnel afterwards; the first sitting th
 runbook as written failed at that wait. Whether a runbook's words still match the script's header
 is a reading of two files, which no check decides.
 
+## A fix for a row that was not proved is shown off the cell
+
+A deployed row that failed or ended `not proved` can run again only on a cell someone has paid for
+and is watching. So its fix shows two runs off the cell before it lands: the miss without the fix,
+and the value with it, in every engine, topology or provider the row named as missing. What only the
+cell can show, the merge body names with the reason. What could have been shown and was not goes on
+a ticket that blocks the sitting's ticket, filed before the change lands. A session that may not
+file one, such as an overnight lane, names it in the merge body, and the session that lands the
+change files it and adds the edge first.
+
+#1933 changed how O13's Fetch Metadata is read and proved it in Chromium. Its Answer said that no
+run showed Firefox or WebKit, and its review said that only the next sitting could settle them. That
+sitting ran the row for over five minutes and it was not proved again, on Firefox's values alone. A
+redirect between two loopback names shows that miss in seconds. Whether a run off the cell shows the
+miss the row met is a reading of two records, which no check decides.
+
 ## A reviewer verifies before reporting
 
 The two worst defects found in task 5.3 were found by running the thing: a listener logging query
