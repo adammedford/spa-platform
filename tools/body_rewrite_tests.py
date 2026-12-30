@@ -405,6 +405,12 @@ class TheSecondStep(Case):
         self.assertEqual(self.state["comments"][2:], [self.comment])
         self.assertEqual(self.calls()[1:], ["view", "comments", "edit", "view", "comment", "comments"])
 
+    def test_a_text_outside_ascii_is_posted_as_it_was_saved(self):
+        after = AFTER + "\nThe caf\u00e9 \u2192 \u201cdone\u201d \U0001f389\n"
+        self.assertVerdict(self.prepare(after), 0)
+        self.assertVerdict(self.post(), 0, "posted: ")
+        self.assertEqual((self.state["body"], self.state["comments"][2:]), (after, [self.saved("comment")]))
+
     def test_the_live_body_changed_since_stops_before_a_write(self):
         self.set(body=BEFORE + "\nAnother session's paragraph.\n")
         self.assertVerdict(self.post(), 1, "stop: ", "changed since the first step", "Written: nothing")
