@@ -49,8 +49,12 @@ COMPANION = ROOT / "tools" / "pins_inventory.py"
 GHSA = "GHSA-jrjw-qgr2-wfcg"
 PROPS = "Directory.Packages.props"
 POLICY = "tools/dependency_policy.json"
-# The day the version holds were recorded: the fixed day of every case that names none.
+# The fixed day of every case that names none, and the version holds of every throwaway repository.
+# The live policy's dated entries are left out of them, since a renewal or an extension dated after a
+# fixed day would turn every case red.
 TODAY = "2026-12-30"
+HOLDS = [{"name": name, "covers": covers, "line": line, "decision": "D-1", "reviewed": TODAY, "review": "2027-06-28"}
+         for name, covers, line in (("The validator", ["JsonSchema.Net"], "8"), ("The floor", ["terraform-floor"], "1.11"))]
 GATEWAY_DOCKERFILE = "src/Gateway/Dockerfile"
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -74,6 +78,7 @@ class Repo:
         for rel in [PROPS, "global.json", "SpaPlatform.slnx", "Directory.Build.props", GATEWAY_DOCKERFILE, POLICY, ".terraform-version",
                     *solution_projects()]:
             self.copy(rel)
+        self.policy(holds=HOLDS, extensions=[])
 
     def copy(self, rel):
         target = self.dir / rel
@@ -617,7 +622,7 @@ class Policy(Case):
     def test_a_version_hold_past_its_review_date_is_reported_by_name(self):
         kinds = lambda day: [(f["name"], f["review"]) for f in self.inventory(self.repo(), today=day)["findings"] if f["kind"] == "hold-past-review"]
         self.assertEqual([], kinds("2027-06-28"))
-        self.assertEqual([("JsonSchema.Net 8.0.5", "2027-06-28"), (".NET 10", "2027-06-28"), ("The Terraform floor", "2027-06-28")], kinds("2027-06-29"))
+        self.assertEqual([(h["name"], h["review"]) for h in HOLDS], kinds("2027-06-29"))
 
     def test_an_extension_moves_the_due_date_until_it_expires_and_is_then_reported_by_name(self):
         lists, dates = {"Yarp.ReverseProxy": ["2.3.0", "2.4.0"]}, {"Yarp.ReverseProxy": {"2.4.0": released("2026-12-01", True)}}
@@ -719,7 +724,7 @@ class ActionsImagesAndTerraform(Case):
 
     def test_this_checkout_has_a_row_for_each_and_nothing_unclaimed(self):
         r = self.repo()
-        code, out, err = run("inventory", "--repo", str(ROOT), "--commit", "HEAD", "--today", TODAY, "--versions", r.input("versions", {}))
+        code, out, err = run("inventory", "--repo", str(ROOT), "--commit", "HEAD", "--versions", r.input("versions", {}))
         self.assertEqual(0, code, err)
         data = json.loads(out)
         used = set()
