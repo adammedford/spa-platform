@@ -57,7 +57,7 @@ there.
 
 Run: python3 -I tools/preflight_tests.py
 
-Checkout inputs: Brewfile
+Checkout inputs: Brewfile tools/dependency_watch.py tools/pins_inventory.py
 """
 
 from __future__ import annotations

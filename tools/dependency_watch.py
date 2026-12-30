@@ -91,6 +91,9 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+# Importing the inventory writes no __pycache__ beside it: tools/overnight_preflight.sh runs `age` in the
+# main checkout, and writes nothing there.
+sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 INVENTORY = HERE / "pins_inventory.py"
 spec = importlib.util.spec_from_file_location("pins_inventory", INVENTORY)

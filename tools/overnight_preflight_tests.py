@@ -55,7 +55,7 @@ keys are the ones it reads.
 shape, so a landing that rewords the real index turns no case here red; one case reads the real
 index over the real contracts and source, so a real index the line cannot read does.
 
-Checkout inputs: contracts/README.md
+Checkout inputs: contracts/README.md tools/dependency_watch.py tools/pins_inventory.py
 
 The cases run at the same time on the threads of tools/companion_runner.py; each keeps to its own
 throwaway directory and passes its own environment to what it runs.
