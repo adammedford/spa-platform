@@ -12,7 +12,7 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | Git | 2.38+ (`merge-tree --write-tree` for `tools/prune_branches.py`; `--remerge-diff`, 2.36, for A-05 merge audits) | `xcode-select --install` | Everything |  |
 | Python 3.9 or later | 3.9.6, with macOS's developer tools | `xcode-select --install` | The checks in `.githooks/pre-push` and CI, their test companions, `tools/land.sh` and `tools/roadmap.py`, and the deployment scripts' JSON, in `tools/scripts/cell_documents.py` | Kept 3.9-compatible with `from __future__ import annotations`; no CI job runs 3.9 (D-3) |
 | GitHub CLI, signed in | 2.102.0 | `brew install gh`, then `gh auth login` | Every landing, and the tracker, which is GitHub Issues | `tools/land.sh` refuses to start without gh on PATH, and `tools/preflight.sh` counts gh as missing until it is signed in (#96) |
-| .NET SDK 10.0 | SDK 10.0.401, runtime 10.0.12 (8 September 2026) | `brew install --cask dotnet-sdk` | I-1, I-2, 5.4, G0 | `global.json` accepts any 10.0 SDK. Runtime 10.0.12 carries five advisories fixed in 10.0.13; see "The .NET runtimes" |
+| .NET SDK 10.0 | SDK 10.0.401, runtime 10.0.12 (8 September 2026) | `brew install --cask dotnet-sdk@10` | I-1, I-2, 5.4, G0 | `global.json` accepts any 10.0 SDK. Runtime 10.0.12 carries five advisories fixed in 10.0.13; see "The .NET runtimes" |
 | Access to nuget.org | n/a | n/a | Every build | See "Where agents can run" |
 | Terraform 1.11 or later | 1.17.3 | `brew install hashicorp/tap/terraform` | 1.0 | The state backend uses the S3 lock file, which the plan requires 1.11 for. This is the `terraform` an apply runs |
 | The Terraform floor, 1.11.0 | n/a | `tools/preflight.sh` prints the line, through `hc-install` (`brew install hashicorp/tap/hc-install`) | The local check, on a Terraform change | Below, under "The Terraform floor" |
@@ -109,9 +109,26 @@ The mock API's Dockerfile (#782) and the startup floor's (`tools/bench/floor/Doc
 same two digests, and `tools/bench/startup_tests.py` holds the floor's to the gateway's.
 `tools/image-check.sh`'s runtime line shows which runtime the gateway image got.
 
-**The workstation's test hosts still run 10.0.12.** Updating the SDK to 10.0.402 or later
-(`brew upgrade --cask dotnet-sdk`) brings runtime 10.0.13. `global.json` is not raised to force it:
-a floor above the installed SDK stops every build on a machine that has not updated.
+**The workstation's test hosts still run 10.0.12.** `brew upgrade --cask dotnet-sdk@10` brings the
+newest 10.0 SDK and its runtime, SDK 10.0.405 with 10.0.16 on 30 December 2026. `tools/preflight.sh`
+compares the installed runtime with [Microsoft's release index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
+and warns, without failing, when a security release is missing or the index does not answer (#2089).
+`global.json` is not raised to force it: a floor above the installed SDK stops every build on a machine
+that has not updated.
+
+**A Mac with the old cask switches once.** The `dotnet-sdk` cask follows the newest .NET, 11.0 since
+November 2026, which `global.json` refuses; `dotnet-sdk@10` stays on 10.0:
+
+```bash
+brew upgrade --cask dotnet-sdk      # first: moves the old cask to 11 and removes its 10.0 packages
+brew install --cask dotnet-sdk@10   # then: installs 10.0 beside it
+dotnet --version                    # in this repository: a 10.0 SDK
+```
+
+In that order, because upgrading the old cask removes every 10.0 package on the Mac, whichever cask
+installed it, by the patterns in its `uninstall`. .NET 11 stays installed beside 10.0:
+[`dotnet-sdk@10`](https://github.com/Homebrew/homebrew-cask/blob/HEAD/Casks/d/dotnet-sdk%4010.rb)
+depends on the `dotnet-sdk` cask, which links the `dotnet` command, and `global.json` picks 10.0 here.
 
 ## The GitHub Actions
 
@@ -305,7 +322,7 @@ None. D-2, the container engine, was the last and is decided above.
 Read on 11 October 2026.
 
 - [.NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
-- Homebrew catalogue: [dotnet-sdk](https://formulae.brew.sh/api/cask/dotnet-sdk.json), [awscli](https://formulae.brew.sh/api/formula/awscli.json), [session-manager-plugin](https://formulae.brew.sh/api/cask/session-manager-plugin.json), [docker-desktop](https://formulae.brew.sh/api/cask/docker-desktop.json), [colima](https://formulae.brew.sh/api/formula/colima.json)
+- Homebrew catalogue: [dotnet-sdk@10](https://formulae.brew.sh/api/cask/dotnet-sdk@10.json), [awscli](https://formulae.brew.sh/api/formula/awscli.json), [session-manager-plugin](https://formulae.brew.sh/api/cask/session-manager-plugin.json), [docker-desktop](https://formulae.brew.sh/api/cask/docker-desktop.json), [colima](https://formulae.brew.sh/api/formula/colima.json)
 - Homebrew catalogue: [gh](https://formulae.brew.sh/api/formula/gh.json), read on 19 October 2026 for the GitHub CLI row (#96)
 - [HashiCorp tap formula for Terraform](https://raw.githubusercontent.com/hashicorp/homebrew-tap/master/Formula/terraform.rb)
 - [Terraform registry: hashicorp/aws](https://registry.terraform.io/v1/providers/hashicorp/aws), and the provider's pages for [aws_cognito_user_pool_client](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/cognito_user_pool_client.html.markdown) and [aws_cognito_managed_login_branding](https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/main/website/docs/r/cognito_managed_login_branding.html.markdown)
