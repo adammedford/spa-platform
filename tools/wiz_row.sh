@@ -5,7 +5,8 @@
 #
 #   tools/wiz_row.sh <step> <Class.method>           run the row, a method under Gateway.E2ETests.Deployed.
 #   tools/wiz_row.sh --print <step> <Class.method>   print its settings and command; start and write nothing
-#   tools/wiz_row.sh --check                         launch each pinned engine and resolve the AWS profile
+#   tools/wiz_row.sh --check                         launch each pinned engine, compare the headers the rows
+#                                                    record with the ones sent, and resolve the AWS profile
 #
 # Built in #1939. Sitting E's first run of row 1 was spent on two faults of the workstation
 # (https://github.com/adammedford/spa-platform/issues/1011#issuecomment-8006111810). Firefox did not
@@ -37,10 +38,18 @@
 # the operator waits for, which `dotnet test` withholds (#1216).
 #
 # --check launches and closes Chromium, Firefox and WebKit, headless, under step 3's settings, with
-# the Playwright driver the built e2e project carries, trying each even after one fails. It installs
-# nothing. It then requires that the credential_process answers, and that the CLI resolves the
-# profile through it; neither answer is printed or written anywhere. A pass shows the configuration,
-# not that a login will renew. It writes nothing to the record: run it under the prelude's `shown`.
+# the Playwright driver the built e2e project carries, trying each even after one fails. When all three
+# launched it runs the built project's three-engine test (#2108, #2109), which sends a chain of loopback
+# redirects through each engine and compares the Fetch Metadata the rows record with what the listener
+# received. Sitting E of 2026-12-29 paid for a cell to find a value missing there. The test gets step 3's
+# settings and no SPA_E2E_* or SPA_G9_* variable, and is judged by its report, as a row is. It runs
+# Playwright's installer first, as every browser row does: that downloads a pinned part that is missing,
+# full Chromium or FFmpeg among them, and may remove old browsers from Playwright's cache. The test's
+# report and output stay in the private directory; a failure prints its message redacted.
+# --check then requires that the credential_process answers, and that the CLI resolves the profile
+# through it; neither answer is printed or written anywhere. A pass shows the configuration and the
+# recording, not that a login will renew or that a row will pass against the cell. It writes nothing to
+# the record: run it under the prelude's `shown`.
 #
 # Exit status. The test platform's own are 0 to 13 (https://aka.ms/testingplatform/exitcodes), so
 # this script's start at 64:
@@ -50,7 +59,8 @@
 #   64        refused; no row and no engine was started
 #   65        the row exited 0, and its report is missing or shows anything but one passed test
 #   66        the row exited 0, and its output did not reach the record and the output file whole
-#   67        --check: an engine did not launch, the profile did not resolve, or no project is built
+#   67        --check: an engine did not launch, the three-engine test did not pass, the profile did not
+#             resolve, or no project is built
 #   129, 130, 143   stopped by HUP, INT or TERM; the row was stopped first
 #
 # Run its companion: python3 -I tools/wiz_row_tests.py. Written for the bash 3.2 that ships with macOS.
@@ -60,6 +70,7 @@ set -u
 REFUSED=64 UNPROVED=65 UNRECORDED=66 CHECK_FAILED=67
 PROJECT="tests/e2e"
 BUILT="$PROJECT/bin/Debug"   # what `dotnet build tests/e2e` and `dotnet test` write
+HEADERS_TEST="Gateway.E2ETests.Deployed.FetchMetadataTests.Each_engine_records_the_fetch_metadata_the_listener_received"
 PRIVATE="" JOB="" DRAIN="" MODE="" RECORDING=""
 
 # Every verdict is the last line printed, and in the record once a run has begun writing there.
@@ -163,6 +174,38 @@ with_private() { exec env CFFIXED_USER_HOME="$PRIVATE/home" AWS_CONFIG_FILE="$PR
 
 redacted() { python3 -I tools/wiz_redact.py --stream; }
 
+# A run whose one test was skipped exits 0, and so may one that wrote no report. xunit.v3 writes a
+# passed test as a testcase with no outcome inside; anything there but its output is not a pass.
+JUDGE='
+import pathlib, sys, xml.etree.ElementTree as xml
+reports = sorted(pathlib.Path(sys.argv[1]).glob("*.junit.xml"))
+if len(reports) != 1:
+    print(f"{len(reports)} reports were written, not one")
+    sys.exit(1)
+try:
+    cases = list(xml.parse(reports[0]).getroot().iter("testcase"))
+except (OSError, xml.ParseError):
+    print("its report could not be read")
+    sys.exit(1)
+passed = [case for case in cases if all(child.tag in ("system-out", "system-err", "properties") for child in case)]
+print(f"its report shows tests: {len(cases)}, executed and passed: {len(passed)}")
+sys.exit(0 if len(cases) == len(passed) == 1 else 1)'
+judge() { python3 -I -c "$JUDGE" "$1"; }   # <a results directory>: whether its report shows one passed test
+
+# What the tests in a report said of not passing. Exits 1 when it holds no such message.
+MESSAGE='
+import pathlib, sys, xml.etree.ElementTree as xml
+said = []
+for report in sorted(pathlib.Path(sys.argv[1]).glob("*.junit.xml")):
+    try:
+        outcomes = [child for case in xml.parse(report).getroot().iter("testcase") for child in case]
+    except (OSError, xml.ParseError):
+        continue
+    said += [child.get("message") or child.text for child in outcomes if child.tag in ("failure", "error", "skipped")]
+said = [text for text in said if text]
+print("\n".join(said), end="\n" if said else "")
+sys.exit(0 if said else 1)'
+
 # ---- --check
 
 if [ "$MODE" = "check" ]; then
@@ -206,6 +249,34 @@ if [ "$MODE" = "check" ]; then
     done
   fi
 
+  if [ -n "$failed" ]; then
+    say "check: recorded headers: not compared, since the three engines did not all launch"
+  elif ! type -P dotnet > /dev/null; then
+    say "check: recorded headers: not compared: no dotnet command is on PATH"
+    failed="recorded headers"
+  else
+    set -m
+    (
+      # A switch left from a row would point the test, or what it starts, at a cell.
+      for name in $(compgen -e | grep -E '^SPA_(E2E|G9)_'); do unset "$name"; done
+      with_private dotnet test --no-build --project "$PROJECT" --explicit only --filter-method "$HEADERS_TEST" \
+        --report-xunit-junit --results-directory "$PRIVATE/results"
+    ) < /dev/null > "$PRIVATE/headers.out" 2>&1 &
+    JOB=$!
+    set +m
+    wait "$JOB"
+    status=$?
+    JOB=""
+    judged="$(judge "$PRIVATE/results")"
+    if [ $? -eq 0 ] && [ "$status" -eq 0 ]; then
+      say "check: recorded headers: what each engine's rows record is what a listener received"
+    else
+      say "check: recorded headers: the three-engine test exited $status, and ${judged:-its report could not be judged}"
+      { python3 -I -c "$MESSAGE" "$PRIVATE/results" || tail -n 20 "$PRIVATE/headers.out"; } | redacted
+      failed="recorded headers"
+    fi
+  fi
+
   # The answer goes down a pipe to a reader that prints nothing. The CLI's listing names the
   # provider each key came from, beside the key's last four characters, so it is not shown either.
   sh -c "$(sed -n 's/^credential_process = //p' "$PRIVATE/aws-config")" 2> /dev/null < /dev/null | python3 -I -c '
@@ -235,7 +306,7 @@ except (ValueError, KeyError, TypeError):
     say "fail: check: $failed"
     exit "$CHECK_FAILED"
   fi
-  say "pass: check: the three engines launch and the profile resolves; this does not show that a login will renew"
+  say "pass: check: the three engines launch, their recorded headers are the ones sent, and the profile resolves; this does not show that a login will renew"
   exit 0
 fi
 
@@ -311,23 +382,7 @@ if [ "$DRAINED" -ne 0 ]; then
   say "fail: $STEP: the row exited 0, and its output did not reach the record and $OUTPUT whole"
   exit "$UNRECORDED"
 fi
-# A run whose one test was skipped exits 0, and so may one that wrote no report. xunit.v3 writes a
-# passed test as a testcase with no outcome inside; anything there but its output is not a pass.
-judge='
-import pathlib, sys, xml.etree.ElementTree as xml
-reports = sorted(pathlib.Path(sys.argv[1]).glob("*.junit.xml"))
-if len(reports) != 1:
-    print(f"{len(reports)} reports were written, not one")
-    sys.exit(1)
-try:
-    cases = list(xml.parse(reports[0]).getroot().iter("testcase"))
-except (OSError, xml.ParseError):
-    print("its report could not be read")
-    sys.exit(1)
-passed = [case for case in cases if all(child.tag in ("system-out", "system-err", "properties") for child in case)]
-print(f"its report shows tests: {len(cases)}, executed and passed: {len(passed)}")
-sys.exit(0 if len(cases) == len(passed) == 1 else 1)'
-if ! judged="$(python3 -I -c "$judge" "$RESULTS")"; then
+if ! judged="$(judge "$RESULTS")"; then
   say "fail: $STEP: the row exited 0, but ${judged:-its report could not be judged}"
   exit "$UNPROVED"
 fi
