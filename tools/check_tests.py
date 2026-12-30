@@ -46,6 +46,7 @@ Run: python3 -I tools/check_tests.py
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import importlib.util
 import os
@@ -61,6 +62,7 @@ import textwrap
 import threading
 import time
 import unittest
+from collections.abc import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("companion_runner", ROOT / "tools" / "companion_runner.py")
@@ -275,6 +277,58 @@ class Result:
         return lines[-1] if lines else ""
 
 
+# How long a run that is followed line by line may take before it is killed and its case fails. It
+# only ends a run that would never end, one waiting on a lock its case never releases, say, so it is
+# far past what a loaded machine needs.
+FOLLOWED_LIMIT = 120
+
+
+def kill_group(run: subprocess.Popen):
+    """Kills whatever is left of a run started in a process group of its own."""
+    # macOS answers EPERM, not ESRCH, for a group whose only processes have ended and are not reaped.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(run.pid, signal.SIGKILL)
+
+
+def followed(command: list[str], on_line: Callable[[str], None], **settings) -> subprocess.CompletedProcess:
+    """Runs the command, handing on_line each line of standard output as it comes. The command is not
+    read on until on_line returns. It leads a process group of its own, which is killed at the limit
+    or when on_line raises, so nothing it started outlives the case."""
+    run = subprocess.Popen(command, start_new_session=True, **settings)
+    late = threading.Event()
+
+    def stop():
+        late.set()
+        kill_group(run)
+
+    # Standard error is read on a thread of its own, or a run that fills its pipe would stop there.
+    errors: list[bytes] = []
+    reader = threading.Thread(target=lambda: errors.append(run.stderr.read())) if run.stderr else None
+    limit = threading.Timer(FOLLOWED_LIMIT, stop)
+    lines: list[bytes] = []
+    if reader:
+        reader.start()
+    limit.start()
+    try:
+        for line in run.stdout:
+            lines.append(line)
+            on_line(line.decode("utf-8", "surrogateescape").rstrip("\n"))
+        run.wait()
+    finally:
+        limit.cancel()
+        if run.returncode is None:
+            kill_group(run)
+            run.wait()
+        if reader:
+            reader.join()
+            run.stderr.close()
+        run.stdout.close()
+    output, error = b"".join(lines), b"".join(errors)
+    if late.is_set():
+        raise subprocess.TimeoutExpired(command, FOLLOWED_LIMIT, output, error)
+    return subprocess.CompletedProcess(command, run.returncode, output, error)
+
+
 class Case:
     """One throwaway directory: a bare origin, a clone of it on a branch named `task`, and a bin
     directory holding the doubles and a way to each real tool, which is the case's whole PATH."""
@@ -390,18 +444,23 @@ class Case:
 
     def run(self, *args: str, hook: bool = False, through_shebang: bool = False,
             cwd: pathlib.Path | None = None, umask: int = 0o022, merged: bool = False,
-            env: dict[str, str] | None = None) -> Result:
+            env: dict[str, str] | None = None,
+            on_line: Callable[[str], None] | None = None) -> Result:
         # The file-mode mask is the child's own, set between fork and exec, so the cases running
         # at the same time on other threads keep theirs; os.umask would change the whole process's.
         # 022 by default, what a checkout and CI have, whatever mask runs this companion.
         # merged sends standard error to standard output, as a lane's `> log 2>&1` does, so a case
         # reads the two streams in the order a log holds them. env adds to the case's own variables.
+        # on_line is handed each line of standard output as the script writes it, for a case that acts
+        # on what the script has reached.
         target = HOOK if hook else SCRIPT
         command = [str(target), *args] if through_shebang else [BASH, str(target), *args]
-        completed = subprocess.run(command, cwd=cwd or self.work, env={**self.env(), **(env or {})},
-                                   umask=umask, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT if merged else subprocess.PIPE, timeout=60)
-        return Result(completed)
+        settings = {"cwd": cwd or self.work, "env": {**self.env(), **(env or {})}, "umask": umask,
+                    "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
+                    "stderr": subprocess.STDOUT if merged else subprocess.PIPE}
+        if on_line is not None:
+            return Result(followed(command, on_line, **settings))
+        return Result(subprocess.run(command, timeout=60, **settings))
 
     def calls(self) -> list[list[str]]:
         names = sorted(self.log.glob("call-*"), key=lambda path: int(path.name.split("-")[1]))
@@ -1421,6 +1480,46 @@ class ProviderCacheTests(CheckTestCase):
             record=shlex.quote(str(record)), floor=shlex.quote(FLOOR), lock=CACHE_LOCK, pause=pause))
         return case
 
+    # No case here starts a clock before the check, whose time to the lock is the machine's to decide:
+    # on 2026-12-30 three did, and under load the lock had changed before the check first read it
+    # (#2075). A case that changes the lock under a waiting check acts on the check's own signals: the
+    # line it prints when it first waits, and the second it sleeps after each read of the lock.
+    WAITING = "check: waiting for Terraform's provider cache lock "
+
+    def at_the_first_wait(self, act: Callable[[], None]) -> Callable[[str], None]:
+        """What Case.run's on_line calls: `act`, once, at the first line that says the check waits."""
+        waiting: list[str] = []
+
+        def on_line(line: str):
+            if line.startswith(self.WAITING) and not waiting:
+                waiting.append(line)
+                act()
+        return on_line
+
+    @staticmethod
+    def record_waits(case: Case) -> pathlib.Path:
+        """Swap the case's sleep for one that records its argument first, and return the record."""
+        waits = case.dir / "waits"
+        waits.write_text("")
+        real = os.readlink(case.bin / "sleep")
+        (case.bin / "sleep").unlink()
+        case.write_executable(case.bin / "sleep", "#!/bin/sh\n"
+                              f"echo \"$1\" >> {shlex.quote(str(waits))}\n"
+                              f'exec {shlex.quote(real)} "$@"\n')
+        return waits
+
+    def let_it_read(self, waits: pathlib.Path):
+        """Return once the check has read the lock as it now stands: at its second sleep from here,
+        since the first may follow a read made before. Only the check's own wait sleeps for 1."""
+        def slept() -> int:
+            return waits.read_text().splitlines().count("1")
+
+        until = slept() + 2
+        deadline = time.monotonic() + 30
+        while slept() < until:
+            self.assertLess(time.monotonic(), deadline, "the check stopped waiting on the lock")
+            time.sleep(0.05)
+
     @staticmethod
     def events(record: pathlib.Path) -> list[list[str]]:
         return [line.split(" ") for line in record.read_text().splitlines()] if record.exists() else []
@@ -1573,16 +1672,20 @@ class ProviderCacheTests(CheckTestCase):
         lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
         lock.mkdir(parents=True)
         (lock / "pid").write_text("")
-        # This process writes its pid 3 seconds in and holds the lock past the grace, then empties the
-        # file, as the next holder's would look in the instant before its write, and releases it 2
-        # seconds later: a wait counts the grace afresh each time the file stops naming a pid.
-        timers = [threading.Timer(3, lambda: (lock / "pid").write_text(f"{os.getpid()}\n")),
-                  threading.Timer(CACHE_GRACE + 3, lambda: (lock / "pid").write_text("")),
-                  threading.Timer(CACHE_GRACE + 5, lambda: shutil.rmtree(lock))]
-        for timer in timers:
-            timer.start()
-            self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT)
+        waits = self.record_waits(case)
+
+        # Once the check waits, this process writes its pid and holds the lock past the grace, then
+        # empties the file, as the next holder's would look in the instant before its write, and
+        # releases it once the check has read that: a wait counts the grace afresh each time the file
+        # stops naming a pid.
+        def hold():
+            (lock / "pid").write_text(f"{os.getpid()}\n")
+            time.sleep(CACHE_GRACE + 2)
+            (lock / "pid").write_text("")
+            self.let_it_read(waits)
+            shutil.rmtree(lock)
+
+        result = case.run("--full", "--port", PORT, on_line=self.at_the_first_wait(hold))
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         self.assertIn(f"check: waiting for Terraform's provider cache lock {lock}, held by pid not yet written.",
                       result.stdout.splitlines())
@@ -1630,11 +1733,9 @@ class ProviderCacheTests(CheckTestCase):
         lock.mkdir(parents=True)
         (lock / "pid").write_text(f"{gone.pid}\n")
         # A check that reads the translation waits on the lock instead; this ends that wait, so the
-        # case fails on its assertions rather than on the run's timeout.
-        timer = threading.Timer(5, lambda: shutil.rmtree(lock, ignore_errors=True))
-        timer.start()
-        self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT,
+        # case fails on its assertions rather than on the run's limit.
+        release = self.at_the_first_wait(lambda: shutil.rmtree(lock, ignore_errors=True))
+        result = case.run("--full", "--port", PORT, on_line=release,
                           env={"BASH_ENV": str(translated), "LC_ALL": "", "LANG": "de_DE.UTF-8"})
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         self.assertIn(f"check: took over Terraform's provider cache lock {lock} from pid {gone.pid}, "
@@ -1647,12 +1748,15 @@ class ProviderCacheTests(CheckTestCase):
         self.cached(case, record)
         lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
         lock.mkdir(parents=True)
-        # This process runs, and holds the lock until the timer releases it.
+        # This process runs, and holds the lock until the check has said it waits and read it again.
         (lock / "pid").write_text(f"{os.getpid()}\n")
-        timer = threading.Timer(3, lambda: shutil.rmtree(lock))
-        timer.start()
-        self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT)
+        waits = self.record_waits(case)
+
+        def release():
+            self.let_it_read(waits)
+            shutil.rmtree(lock)
+
+        result = case.run("--full", "--port", PORT, on_line=self.at_the_first_wait(release))
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         lines = result.stdout.splitlines()
         waiting = f"check: waiting for Terraform's provider cache lock {lock}, held by pid {os.getpid()}."
@@ -1696,21 +1800,28 @@ class ProviderCacheTests(CheckTestCase):
             with self.subTest(signal=signum.name):
                 case = Case(self, change="infra/roots/a/main.tf")
                 record = case.dir / "record"
-                self.cached(case, record, pause="30")
+                self.cached(case, record, pause=str(FOLLOWED_LIMIT * 2))
                 lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
-                run = subprocess.Popen([BASH, str(SCRIPT), "--full", "--port", PORT], cwd=case.work,
-                                       env=case.env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, start_new_session=True)
-                self.addCleanup(lambda run=run: run.poll() is None and os.killpg(run.pid, signal.SIGKILL))
-                deadline = time.monotonic() + 20
+                output = case.dir / "output"
+                with output.open("wb") as log:
+                    run = subprocess.Popen([BASH, str(SCRIPT), "--full", "--port", PORT], cwd=case.work,
+                                           env=case.env(), stdin=subprocess.DEVNULL, stdout=log,
+                                           stderr=subprocess.STDOUT, start_new_session=True)
+                self.addCleanup(kill_group, run)
+                # As long as the run lasts, for the reason FOLLOWED_LIMIT gives.
+                deadline = time.monotonic() + FOLLOWED_LIMIT
                 while not any(event[0] == "start" for event in self.events(record)):
+                    self.assertIsNone(run.poll(), "the run ended before the first init started")
                     self.assertLess(time.monotonic(), deadline, "the first init never started")
                     time.sleep(0.05)
                 self.assertTrue(lock.is_dir(), "the lock is held while init runs")
                 os.killpg(run.pid, signum)
-                _, stderr = run.communicate(timeout=20)
+                # The run alone is waited for, and its output goes to a file: a pipe would stay open as
+                # long as the init's own sleep, which under load can lose the signal between its fork
+                # and its exec and then outlives the run (#2075).
+                run.wait(timeout=FOLLOWED_LIMIT)
                 # The run ends through its EXIT trap, which bash runs for a fatal signal too.
-                self.assertNotEqual(0, run.returncode, stderr)
+                self.assertNotEqual(0, run.returncode, output.read_text())
                 self.assertFalse(lock.exists())
 
 
