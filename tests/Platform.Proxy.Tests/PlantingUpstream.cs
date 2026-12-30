@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 
 namespace Platform.Proxy.Tests;
 
@@ -16,6 +17,7 @@ public sealed class PlantingUpstream : IAsyncDisposable
     public const string Body = "planted-body";
 
     private readonly WebApplication app;
+    private int requestCount;
 
     private PlantingUpstream(WebApplication app, Uri baseAddress)
     {
@@ -28,6 +30,16 @@ public sealed class PlantingUpstream : IAsyncDisposable
     /// <summary>The status the next answer carries.</summary>
     public int Status { get; set; } = StatusCodes.Status200OK;
 
+    /// <summary>
+    /// Headers the next answer carries beside the planted ones, each name spelled as the test spells
+    /// it and each value on a line of its own.
+    /// </summary>
+    public IDictionary<string, StringValues> ExtraHeaders { get; } =
+        new Dictionary<string, StringValues>(StringComparer.Ordinal);
+
+    /// <summary>How many requests arrived, so a followed redirect shows as a second one.</summary>
+    public int RequestCount => Volatile.Read(ref requestCount);
+
     public static async Task<PlantingUpstream> StartAsync(CancellationToken ct)
     {
         WebApplication web = Loopback.Builder().Build();
@@ -35,7 +47,8 @@ public sealed class PlantingUpstream : IAsyncDisposable
 
         web.Run(async context =>
         {
-            context.Response.StatusCode = upstream!.Status;
+            Interlocked.Increment(ref upstream!.requestCount);
+            context.Response.StatusCode = upstream.Status;
             context.Response.Headers.Append("Set-Cookie", PlantedCookie);
             context.Response.Headers.Append("Set-Cookie", "second=also-planted; Path=/");
             context.Response.Headers["Access-Control-Allow-Origin"] = PlantedOrigin;
@@ -43,6 +56,11 @@ public sealed class PlantingUpstream : IAsyncDisposable
             context.Response.Headers["Access-Control-Expose-Headers"] = "X-Upstream-Marker";
             context.Response.Headers.ContentSecurityPolicy = PlantedPolicy;
             context.Response.Headers["X-Upstream-Marker"] = "control";
+            foreach ((string name, StringValues values) in upstream.ExtraHeaders)
+            {
+                context.Response.Headers[name] = values;
+            }
+
             await context.Response.WriteAsync(Body, context.RequestAborted);
         });
 

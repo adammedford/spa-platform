@@ -1,4 +1,5 @@
 using Platform.Abstractions;
+using Yarp.ReverseProxy.Forwarder;
 
 namespace Platform.Proxy.Tests;
 
@@ -23,6 +24,12 @@ public sealed record ProxyHostOptions
     /// test can read the gateway's policy on a proxied response (N-12).
     /// </summary>
     public bool SecurityHeaders { get; init; }
+
+    /// <summary>
+    /// What stands in for YARP's forwarder, for a failure the real one does not produce. Null, the
+    /// default, forwards over a socket.
+    /// </summary>
+    public IHttpForwarder? Forwarder { get; init; }
 
     /// <summary>
     /// What host resolution's stand-in pins as <see cref="IFragmentFeature"/>, given the app it pinned

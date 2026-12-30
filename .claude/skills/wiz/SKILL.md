@@ -333,10 +333,11 @@ never means absent. In dry run list the checks and leave E unverified.
    (`shown terraform -chdir=infra/envs/poc/platform state list` after guarded init, or confirmed
    missing state at the pinned backend key). Partial teardown is a stop.
 5. Stage 0's `Container engine` row is ok.
-6. Use the built e2e project's Playwright CLI (`playwright.ps1 install --list` via pwsh, or its
-   bundled node and cli.js with `install --list`). For that project's pinned versions and
-   PLAYWRIGHT_BROWSERS_PATH, verify executable files for Chromium including its headless shell,
-   Firefox and WebKit. List each missing engine. Do not install during the check.
+6. After `dotnet build tests/e2e` at the sitting's commit, `tools/wiz_row.sh --check` exits 0. It
+   launches and closes Chromium's headless shell, Firefox and WebKit, at the versions that build
+   pins and with the settings a row gets, and checks that the rows' AWS profile resolves through
+   `credential_process`. It installs nothing and needs no cell. List each engine or profile it
+   names as failed. A pass shows the configuration, not that a login will renew.
 7. In `infra/envs/poc/platform`, read `variables.tf` and the entire `module "cell"` block of
    `main.tf`. Require an active `variable "fragments_per_shell"` declaration and the assignment
    `fragments_per_shell = var.fragments_per_shell` inside that block (#1648). Neither a comment

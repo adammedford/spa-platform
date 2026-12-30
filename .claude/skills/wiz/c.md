@@ -32,7 +32,7 @@ second time, since a second one refuses the local port the first holds:
 
 ```bash
 shown tools/scripts/deploy.sh                    # in the background; no tunnel while it runs
-tools/scripts/tunnel.sh                          # in the background, after deploy.sh's pass line
+tools/scripts/tunnel.sh --keepalive 300          # in the background, after deploy.sh's pass line
 shown tools/scripts/verify-tunnel.sh /healthz
 ```
 
@@ -425,8 +425,8 @@ read the file in the ssh login the route names, and then removes it.
 6. `shown tools/scripts/poc/mock-api.sh`, as C1 runs it: it builds and pushes the mock API and
    writes its digest to `mock-api.auto.tfvars` in the platform root, which step 7's apply loads.
 7. `deploy.sh` as C1 runs it, from the sample image, with no tunnel while it runs; after its pass
-   line, `tunnel.sh` in the background, then `verify-tunnel.sh /healthz`. Post both on #242: this
-   is the second deployment #63's Q79 asks for, and the suite is not run again.
+   line, `tunnel.sh --keepalive 300` in the background, then `verify-tunnel.sh /healthz`. Post both
+   on #242: this is the second deployment #63's Q79 asks for, and the suite is not run again.
 
 **C4, the gate tags.** For each gate, list the range's merges and their `Reviewed:` lines as
 `docs/agents/landing-work.md` → Gates shows, name any merge no record clears, and draft the tag

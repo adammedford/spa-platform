@@ -5,6 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Platform.Registry/Platform.Registry.csproj" />
     <ProjectReference Include="../../src/Platform.Abstractions/Platform.Abstractions.csproj" />
+    <!-- The formatter the gateway's stdout is written with, so a test reads a line as an operator does,
+         after the redaction (#2029). A-03 binds src projects only. -->
+    <ProjectReference Include="../../src/Platform.Telemetry/Platform.Telemetry.csproj" />
     <ProjectReference Include="../../src/Platform.Testing/Platform.Testing.csproj" />
   </ItemGroup>
 
@@ -13,6 +16,7 @@
        the thing it guards"). Read from contracts/ and fixtures/, never edited. -->
   <ItemGroup>
     <None Include="../../contracts/registry.example.json" Link="examples/registry.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../contracts/registry-corpus/*.example.json" Link="examples/registry-corpus/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/app-definition.example.json" Link="examples/app-definition.example.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/infra-outputs.example.json" Link="examples/infra-outputs.example.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../contracts/platform-config.example.json" Link="examples/platform-config.example.json" CopyToOutputDirectory="PreserveNewest" />

@@ -1,9 +1,10 @@
 # /wiz: sitting E, the G9 fragments run (#1011)
 
 Read SKILL.md, c.md and d.md first. Rules 1 to 8, the prelude on every call, the remote route
-and the post mode hold throughout. Start from an absent root. Run E0, E10, E1 to E9, E11, E12,
-then ET. Never resume. After interruption identify live commands, wait for a safe stop and offer
-ET only, using the original pin. A new attempt starts at E0 with a fresh bundle.
+and the post mode hold throughout. Start from an absent root. Run E0, E10, E1 to E5, then
+E6 with E7 and E8 inside its hour, then E9, E11, E12 and ET. Never resume. After interruption
+identify live commands, wait for a safe stop and offer ET only, using the original pin. A new
+attempt starts at E0 with a fresh bundle.
 
 ## Record and stops
 
@@ -113,16 +114,33 @@ suite. Stop on any drift.
 
 ## Row command
 
-Each invocation has a new ignored evidence subdirectory named by step (E9a and E9b separately).
-Set step and method to the literal entries below in the same call. Create the directory
-with `mkdir -m 700 "$E/$step"` after checking ignore status. Stop if it already exists. Show the complete invocation.
-Require exactly one executed test, no skips and its evidence. Preserve the exit before any pipe.
+Give each run a step name of its own (E9a and E9b separately, a rerun as `E6-rerun`). Set step
+and method to literal entries in the same call. `tools/wiz_row.sh` runs one row under `dotnet
+test`. Run it first with `--print`, which starts nothing and writes nothing, and show the settings
+and the whole command it prints. On approval of that command run the second line, bare and not
+under `shown`: the script writes the command, the output and the exit to the record itself.
+
+```bash
+tools/wiz_row.sh --print "$step" "FragmentsTests.$method"
+tools/wiz_row.sh "$step" "FragmentsTests.$method"
+```
+
+It refuses a step whose evidence directory exists or is not ignored. It exits 0 only when the row
+exited 0 and its report shows exactly one test executed and passed, with none skipped, and
+otherwise exits non-zero with the row's own status where there is one. Its files are `$E/$step/`,
+`$E/$step.start`, `$E/$step-test.out` and `$E/results-$step/`. Check that the row's evidence is in
+`$E/$step/`: the script does not judge it.
+
+E0's rollback row and E10 write a line the operator waits for, which `dotnet test` withholds
+(#1216), so they use the console runner's command in their own steps and not this script. Each
+takes these exports in its own call, with a step name of its own. Before either, check
+`git check-ignore "$E/$step/x"`, then create the directory with `mkdir -m 700 "$E/$step"`, and
+stop if it already exists. Require exactly one executed test, no skips and its evidence.
 
 ```bash
 export SPA_E2E_STACK=deployed SPA_G9_SHELL=shell
 export SPA_E2E_EVIDENCE="$PWD/$E/$step" SPA_E2E_PLATFORM_CONFIG="$PWD/$E/platform-config.json"
 export SPA_E2E_OUTPUTS="$PWD/infra/envs/poc/outputs.json"
-shown dotnet test --project tests/e2e -- --filter-method "Gateway.E2ETests.Deployed.FragmentsTests.$method"
 ```
 
 ## E10, row 10
@@ -161,7 +179,8 @@ No bare rollback is safe after the write.
 Show the entry writes at each N and restoration. Show the diff appending `fragments_per_shell = 6`
 to the platform terraform.tfvars (stop if already present). Raise with a saved platform
 plan and confirm. This plan reads the apps state after E0's client creation (#1663).
-Verify the mock API receives those fragment ids privately, including after reversal, before E7.
+Verify privately that the mock API receives the shell's client id and those of its fragments,
+including after reversal, before E2 (#1932).
 Rebuild C2's config and verify Policy.FragmentsPerShell is 6 in the file spactl uses via --config.
 Run `shown tools/scripts/poc/seed.sh --shell fixtures/fragments/shell.json` and wait on both tasks.
 Run the method once. Require Chromium, Firefox and WebKit counts for N=0 through 6, each hop
@@ -191,12 +210,16 @@ a listed infrastructure lever, announce none. Record each result below alongside
   Publish the shell release, change the entry and restore release and CSP. Check restoration.
   Record strict hash, wrong hash, CRLF with LF hash and sha384 source in each engine.
 - **E6, row 6** — `G9_O8_the_fallback_is_page_less_inside_the_managed_login_hour_and_prompts_after_it`.
-  Start in the background. Keep the Chromium session alive. During its managed-login hour run
-  E7, E8, E9 and E11 in order. E10 already ran. Join E6 before E12. Post E6 once with both
-  timestamps, elapsed time, prompt-free first half and prompted second half. Report any overrun.
+  Start in the background. Keep the Chromium session alive. The row picks the live
+  entry's last fragment at its start and uses it again after the hour, so nothing changes the
+  shell's fragment list while it runs. During its managed-login hour run E7, then E8. E10 already
+  ran. Join E6 before E9, whatever its verdict. Post E6 once with both timestamps, elapsed time,
+  prompt-free first half and prompted second half. Report any overrun.
 - **E7, row 7** — `G9_O9_header_limits_are_recorded_against_the_merged_csp_at_the_cap`.
-  Require five live fragments and the mock API ids from E1. Record merged CSP size, ALB,
-  Kestrel and each browser limit. A /pad client_not_admitted is missing evidence.
+  Require five live fragments and the mock API ids from E1. Record merged CSP size, the ALB
+  limit and each browser limit. Record no Kestrel limit: the cell cannot measure one. In its
+  place record the local test the row names and the header size that test sends, which must be
+  at least the ALB's figure. A /pad client_not_admitted is missing evidence.
 - **E8, row 8** — `G9_O12_the_entry_module_imports_and_its_relative_chunk_resolves`.
   Record entry.js load and relative assets chunk resolution in Chromium.
 - **E9, row 9** — first `G9_O13_the_chain_completes_and_each_step_s_fetch_metadata_is_recorded`,
@@ -204,9 +227,10 @@ a listed infrastructure lever, announce none. Record each result below alongside
   The [E9 decision](https://github.com/adammedford/spa-platform/issues/1632#issuecomment-7721849305)
   permits two guide writes around these calls. The class itself pulls no new lever.
 
-  1. After E8 verify the live shell matches E1's five-fragment entry, including order,
-     releases and CSP. Save its revision and entry privately. Check the saved definition's
-     hash, then run `jq '.fragments |= .[:2]' "$E/shell-5.json" > "$E/shell-2.json"`.
+  1. After E8, and once E6's process has ended, verify the live shell matches E1's
+     five-fragment entry, including order, releases and CSP. Save its revision and entry
+     privately. Check the saved definition's hash, then run
+     `jq '.fragments |= .[:2]' "$E/shell-5.json" > "$E/shell-2.json"`.
      Verify exactly the first two ids remain and no other field changed. Leave the cap alone.
   2. Show the seed's normal app and release steps and the shell change. On separate rule 2
      confirm run `shown tools/scripts/poc/seed.sh --shell "$E/shell-2.json"`. Read back the
@@ -215,7 +239,7 @@ a listed infrastructure lever, announce none. Record each result below alongside
   3. Only after convergence run E9a and E9b separately in the order above. Verify N=2 before
      each. Record each hop's Sec-Fetch-Site, Mode and Dest and completion per engine. Record
      replay, foreign continuation and expiry after five minutes landing at / with unchanged
-     record. Watch E6's clock throughout.
+     record.
   4. On every exit after the setup attempt, including a failed test, inspect live state.
      If the two-fragment write landed, show the restoration and obtain a fresh rule 2 confirm
      for `shown tools/scripts/poc/seed.sh --shell "$E/shell-5.json"`. Compare the restored

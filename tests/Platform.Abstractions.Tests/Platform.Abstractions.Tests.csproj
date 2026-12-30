@@ -9,4 +9,14 @@
     <ProjectReference Include="../../src/Platform.Testing/Platform.Testing.csproj" />
   </ItemGroup>
 
+  <!-- This project is its own test host, so it is the entry assembly, and Directory.Build.props stamps
+       every assembly of a build alike. A stamp of its own, set after that target's, lets
+       GatewayBuildTests tell GatewayBuild.Current reading Platform.Abstractions from it reading the
+       entry assembly (#1769). -->
+  <Target Name="_SpaStampTestHostApart" AfterTargets="_SpaStampBuildVersion">
+    <PropertyGroup>
+      <InformationalVersion>test-host</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
 </Project>

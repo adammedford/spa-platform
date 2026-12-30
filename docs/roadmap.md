@@ -39,7 +39,7 @@ merge subject names.
 | S8 Continuous: it survives its own deployment | G6, tagged `g6-continuity` | 5 of 5 | nothing |
 | S8a Composed: one host, many clients | G9, not tagged | 13 of 13 | nothing |
 | S9 Portable: a second provider behind the same seam | G7, not tagged | 0 of 1 | `P2-6` |
-| S10 Mature: bounded, assured and supported | G8, not tagged | 0 of 4 | `P2-7`, `P2-8`, `P2-9`, `P2-10` |
+| S10 Mature: bounded, assured and supported | G8, not tagged | 7 of 20 | `P2-7`, `P2-8`, `P2-9`, `P2-10`, `issue-1770`, `issue-1771`, `issue-1776`, `issue-1807`, `issue-1808`, `issue-1810`, `issue-1813`, `issue-1814`, `issue-1811` |
 | SX Throughout | none | ongoing | — |
 <!-- END GENERATED stages -->
 
@@ -328,7 +328,9 @@ Proved per control, with evidence recorded, plus findings from the review and th
 or accepted in writing. "Accepted in writing" is doing real work in that sentence: a mature release
 is not one with no open risks but one whose open risks are named, owned and dated.
 
-**Plan rows.** `P2-7`, `P2-8`, `P2-9`, `P2-10`
+**Plan rows.** `P2-7`, `P2-8`, `P2-9`, `P2-10`, `issue-1767`, `issue-1769`, `issue-1770`,
+`issue-1771`, `issue-1772`, `issue-1773`, `issue-1774`, `issue-1775`, `issue-1776`, `issue-1803`,
+`issue-1807`, `issue-1808`, `issue-1810`, `issue-1813`, `issue-1814`, `issue-1811`
 
 **What it buys the gateway.** Adoption by a team that did not build it. The gaps below are the part
 of that this stage does not yet cover.
@@ -406,10 +408,11 @@ differently next release.
 **MR-6. The log and metric schema is not yet a contract.** `contracts/telemetry.md` exists and the
 redaction rule is strong — N-16 searches every line for canaries. What a supporter needs is the
 other half: a request line whose fields do not move, every refusal carrying its rule id, a naming
-rule for meters and activity sources, and a correlation id that appears both in the problem-details
-body the user sees and in the log line. Row `6.4` lands the line and the redaction; nothing yet
-makes the line's shape something a supporter may depend on, and the first attempt at the row raised
-that from inside as a change request.
+rule for meters and activity sources, and a correlation id that every response carries in its
+`X-Trace-Id` header and its log line carries as `trace_id`, while the problem-details body the user
+sees keeps its two members. Row `6.4` lands the line and the redaction; nothing yet makes the line's
+shape something a supporter may depend on, and the first attempt at the row raised that from inside
+as a change request.
 
 **MR-7. Package advisories warn, and nothing moves the pins.** Warnings are errors here, with
 advisories as the stated exception. For a proof of concept that is the right trade; for a mature

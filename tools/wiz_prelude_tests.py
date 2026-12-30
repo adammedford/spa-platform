@@ -84,6 +84,12 @@ its flags before any `--`, runs after D0's reads and before its post, and reads 
 summary, since an all-skipped run exits 0; and that D0's retry is one `reload`, with the sitting
 browser's own verbs and `signed-in` token, and every failed D0 a rule 7 stop that offers D10.
 
+**Ctrl-C under the wrappers (#2022).** Ctrl-C goes to the whole foreground group, and with the filters
+of `shown` and `captured` gone, Terraform's next write would kill it before it saved its state (#1993).
+`FiltersOutliveCtrlC` runs each wrapper over a stand-in that interrupts its own process group and goes on
+writing, in a session of the case's own, so the signal never reaches this test runner. It is a stand-in,
+not Terraform at a terminal.
+
 **The bastion in sitting D and from nothing (#1395).** `deploy.sh` and `tunnel.sh` refuse a platform
 root without `bastion = true` (#1168), and Stage 0 took the bastion's keys for G6 inputs while N
 step 3 wrote neither. `SkillAdmitsTheBastionToSittingD` runs Stage 0's own check against the tree's
@@ -98,6 +104,15 @@ offered. `SkillOffersEachWalkOnItsOwnTicket` runs Stage 0's loop and its "Offeri
 written, against a double of `gh` over fixture tickets whose box lines are the tracker's: walk 3 is
 offered on #1359's box alone, to both notes and to #1359, and the other walks on #244's.
 
+**Sitting E's order and the tunnels' keepalive (#1940).** The guide put row 9, which cuts the shell's
+entry to two fragments, inside row 6's managed-login hour, and row 6 uses the entry's last fragment again
+after the hour: the row failed on a state the guide had made. `SkillKeepsRow6sHourFreeOfFragmentWrites`
+reads which steps e.md puts inside the hour and holds that none of them writes the shell's fragment list,
+that E9's first step waits for row 6 to end, and that the opening runs E6, E9 and E11 in that order.
+Session Manager ends a session idle for 20 minutes, so `SkillHoldsItsTunnelsOpenWhileIdle` holds every
+command of sittings C, D and E that starts a tunnel to `--keepalive` under 1200 seconds. Both hold the
+wording, not a run: no sitting has run this order yet.
+
 Checkout inputs: .claude/skills/wiz/*.md .gitignore infra/envs/poc/platform/terraform.tfvars.example tools/scripts/poc/platform-tfvars.sh infra/modules/idp-cognito/main.tf tests/e2e/Program.cs tests/e2e/Deployed/LoginKindsTests.cs tests/e2e/Stack/StackSwitch.cs tests/e2e/Stack/RollingDeployLoop.cs tests/e2e/Stack/ContinuityObserver.cs tests/e2e/Stack/DeployedStack.cs tools/wiz_d6.sh tools/wiz_row_post.py tools/wiz_redact.py tests/e2e/SittingBrowser/Observations.cs tests/e2e/SittingBrowser/ObservationLine.cs tests/e2e/SittingBrowser/SittingBrowser.cs tests/e2e/SittingBrowser/SittingCommand.cs
 """
 from __future__ import annotations
@@ -109,6 +124,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import ssl
 import stat
 import subprocess
@@ -299,13 +315,89 @@ class StageZeroPins(Sitting):
                 self.assertFalse((self.repo / PIN).exists())
 
 
+class FiltersOutliveCtrlC(Sitting):
+    """After Ctrl-C, the filters of `shown` and `captured` read until the command ends (#2022)."""
+
+    ACCOUNT = "123456789012"  # made up
+    # A command that takes Ctrl-C as Terraform does: it goes on, writes what it did, and exits 7. bash
+    # dies of SIGPIPE on a write nobody reads, as Terraform does. It interrupts only once the record
+    # shows both filters reading, and exits only once its stderr line is there, since captured does not
+    # wait for that filter; each wait is bounded. The pause is for an unprotected filter to die in: the
+    # signal is already pending on it when kill returns, so it dies when it is next scheduled, and 0.3 s
+    # is what the Ctrl-C cases in tools/scripts use. A filter that ignores the signal needs no pause,
+    # so its length cannot turn a sound wrapper red. The trap marks that the signal came: without one,
+    # the cases would pass with the filters unprotected.
+    STAND_IN = r"""#!/bin/bash
+recorded() { for _ in $(seq 100); do grep -qF -- "$1" "$RECORD" && return; sleep 0.05; done; }
+trap 'echo INT >> "$INTERRUPTED"' INT
+echo "stdout before"; echo "stderr before" >&2
+recorded "stdout before"; recorded "stderr before"
+kill -INT 0
+sleep 0.3
+echo "stderr after: lock released in ACCOUNT" >&2
+recorded "stderr after"
+echo "stdout after: state saved in ACCOUNT"
+exit 7
+""".replace("ACCOUNT", ACCOUNT)
+
+    def interrupt(self, call: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """The call, made over the stand-in in a session of its own; how it ended, and the record's lines."""
+        day = utc_day(-1)
+        self.pin(day + "\n")
+        record = self.repo / ".scratch" / "sitting" / "log" / f"{day}.log"
+        stand_in = self.dir / "stand-in.sh"
+        stand_in.write_text(self.STAND_IN)
+        interrupted = self.dir / "interrupted"
+        script = f"{SOURCE} && {call.format(command=f'/bin/bash {stand_in}')}"
+        run = subprocess.Popen(["/bin/bash", "-c", script], cwd=self.repo,
+                               env={**self.env, "RECORD": str(record), "INTERRUPTED": str(interrupted)},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               start_new_session=True,
+                               # A runner started in the background ignores SIGINT, and its children with
+                               # it, which would leave nothing here to interrupt.
+                               preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        try:
+            stdout, stderr = run.communicate(timeout=60)
+        finally:
+            try:
+                os.killpg(run.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):  # nothing is left; macOS says EPERM of a zombie
+                pass
+            run.wait()
+        self.assertTrue(interrupted.exists(), "the stand-in was never interrupted, so this case proves nothing")
+        return subprocess.CompletedProcess(script, run.returncode, stdout, stderr), record.read_text().splitlines()
+
+    def test_shown_passes_what_the_command_writes_after_ctrl_c(self) -> None:
+        done, record = self.interrupt("shown {command}")
+        self.assertIn(f"stderr after: lock released in {self.ACCOUNT}", record)
+        self.assertIn(f"stdout after: state saved in {self.ACCOUNT}", record)
+        self.assertEqual(record[-1], "exit=7")
+        printed = done.stdout.splitlines()
+        self.assertIn("stderr after: lock released in <account>", printed)
+        self.assertIn("stdout after: state saved in <account>", printed)
+        self.assertNotIn(self.ACCOUNT, done.stdout + done.stderr)
+
+    def test_captured_passes_what_the_command_writes_after_ctrl_c(self) -> None:
+        """Nothing is asserted of X or of the calling shell's status: that shell ends on the signal.
+
+        On macOS's bash 3.2 this can fail only for the stdout filter. The stderr filter is a process
+        substitution, which 3.2 starts with SIGINT ignored: its trap needs bash 5.2 to fail, and the
+        reset before the trap needs 5.3."""
+        done, record = self.interrupt("X=$(captured {command})")
+        self.assertIn(f"stderr after: lock released in {self.ACCOUNT}", record)
+        self.assertIn(f"stdout after: state saved in {self.ACCOUNT}", record)
+        self.assertEqual(record[-1], "exit=7")
+        self.assertIn("stderr after: lock released in <account>", done.stderr.splitlines())
+        self.assertNotIn(self.ACCOUNT, done.stderr)
+
+
 class SkillHoldsNoCopy(unittest.TestCase):
     """The skill describes the prelude and sources it; it never repeats its commands (#1010)."""
 
     # The commands a hand copy of the old block carried, written out here rather than read from the
     # prelude, so a copy is caught even when the prelude changes.
     SIGNATURES = ("date -u", ".docker/bin", "umask 077;", "aws-project.env && set +a", ". infra/envs/poc/cell.env && set +a", "shown() {", "captured() {",
-                  "spactl() {", "sitting_browser() {", "wiz_password() {", "guarded_init() {", "wiz_redact.py --stream; echo", "git check-ignore -q \"$E/x\"")
+                  "spactl() {", "sitting_browser() {", "wiz_password() {", "guarded_init() {", "wiz_redact.py --stream; echo", "wiz_redact.py --stream); echo", "git check-ignore -q \"$E/x\"")
 
     def skill_lines(self) -> list[tuple[str, int, str]]:
         return [(path.name, n, line) for path in SKILL_FILES
@@ -969,6 +1061,104 @@ class SkillRunsSittingDsLeversAndDrafts(unittest.TestCase):
         self.assertIn(f'{variable.group(1)}="$PWD/infra/envs/poc/outputs.json"', way_out)
         self.assertIn("after row 3 passes from that worktree", way_out)
         self.assertIn("names the branch and the commit the driver came from", way_out)
+
+
+class SkillKeepsRow6sHourFreeOfFragmentWrites(unittest.TestCase):
+    """Row 6 uses the live entry's last fragment before and after its hour, so no write falls inside it (#1940)."""
+
+    # How e.md words a write of the shell's fragment list: its own seed of an entry file, and, for E5,
+    # whose driver writes the entry, the entry's change.
+    WRITE = re.compile(r"seed\.sh --shell|change the entry")
+
+    def setUp(self) -> None:
+        self.text = (SKILL / "e.md").read_text()
+
+    def step(self, name: str) -> str:
+        """A step's own text: its bullet under "E2 to E11", or its section."""
+        found = re.findall(rf"^- \*\*{name}, .*?(?=^- \*\*E|^## )|^## {name}, .*?(?=^## )", self.text, re.S | re.M)
+        self.assertEqual(len(found), 1, f"e.md should give {name} one step")
+        return " ".join(found[0].split())
+
+    def opening(self) -> str:
+        found = re.search(r"Run E0, .*?\.(?=\s)", self.text, re.S)
+        self.assertIsNotNone(found, "e.md's opening gives no order")
+        return " ".join(found.group(0).split())
+
+    def no_write_in(self, named: re.Match[str] | None) -> None:
+        self.assertIsNotNone(named, "no text names the steps inside E6's hour")
+        steps = re.findall(r"\bE\d+\b", named.group(1))
+        self.assertTrue(steps, f"no step is named inside E6's hour: {named.group(0)}")
+        for name in steps:
+            self.assertNotRegex(self.step(name), self.WRITE, f"{name} runs inside E6's hour")
+
+    def test_the_wording_of_a_write_finds_each_step_that_writes_the_list(self) -> None:
+        # The two cases below pass on a pattern that finds nothing, so this one holds it to the known writers.
+        for name in ("E1", "E5", "E9", "E10"):
+            self.assertRegex(self.step(name), self.WRITE)
+
+    def test_the_e6_item_puts_no_step_that_writes_the_list_inside_its_hour(self) -> None:
+        self.no_write_in(re.search(r"During its managed-login hour run ([^.]*)\.", self.step("E6")))
+
+    def test_the_opening_puts_no_step_that_writes_the_list_inside_row_6s_hour(self) -> None:
+        self.no_write_in(re.search(r"E6 with ([^,]*) inside its hour", self.opening()))
+
+    def test_e9s_first_step_waits_for_row_6_to_end(self) -> None:
+        first = re.search(r" 1\. (.*?) 2\. ", self.step("E9"))
+        self.assertIsNotNone(first, "the E9 item has no first step")
+        self.assertRegex(first.group(1), r"^After E8, and once E6's process has ended, ")
+        self.assertIn("Join E6 before E9, whatever its verdict.", self.step("E6"))
+
+    def test_the_opening_runs_e9_after_e6_and_e11_after_e9(self) -> None:
+        order = re.findall(r"\bE\d+\b", re.sub(r"\bE(\d+) to E(\d+)\b", lambda span: " ".join(
+            f"E{n}" for n in range(int(span.group(1)), int(span.group(2)) + 1)), self.opening()))
+        self.assertEqual([name for name in order if name in ("E6", "E9", "E11")], ["E6", "E9", "E11"], order)
+
+
+class SkillHoldsItsTunnelsOpenWhileIdle(unittest.TestCase):
+    """Session Manager ends a session idle for 20 minutes; `--keepalive` under that holds it open (#1940)."""
+
+    # Session Manager's default; tools/scripts/tunnel.sh's header explains it and how an account changes it.
+    # https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html
+    IDLE_TIMEOUT_SECONDS = 1200
+
+    def held_open(self, command: str) -> None:
+        seconds = re.findall(r" --keepalive ([1-9]\d*)(?![^\s;])", command)
+        self.assertEqual(len(seconds), 1, f"no --keepalive with a number of seconds: {command}")
+        self.assertLess(int(seconds[0]), self.IDLE_TIMEOUT_SECONDS, command)
+
+    @staticmethod
+    def starts(text: str) -> list[str]:
+        """Each command that runs tunnel.sh by its path, to the end of its line, its comment or its backticks."""
+        return [found.strip() for found in re.findall(r"tools/scripts/tunnel\.sh[^`#\n]*", text)]
+
+    def between(self, file: str, start: str, end: str) -> str:
+        found = re.search(re.escape(start) + r".*?(?=" + re.escape(end) + ")", (SKILL / file).read_text(), re.S)
+        self.assertIsNotNone(found, f"{file} has no text from {start!r} to {end!r}")
+        return found.group(0)
+
+    def test_every_command_that_starts_the_tunnel_script_holds_it_open(self) -> None:
+        for file in ("c.md", "d.md", "e.md"):
+            for command in self.starts((SKILL / file).read_text()):
+                with self.subTest(file=file, command=command):
+                    self.held_open(command)
+
+    def test_c1_and_d2s_restart_each_give_the_command(self) -> None:
+        # The sweep above passes on a file with no command, so the two places that start one are named here.
+        c1 = self.between("c.md", "shown tools/scripts/deploy.sh  ", "shown tools/scripts/verify-tunnel.sh")
+        d2 = self.between("d.md", "The restart #348 Q20 set", "Then convergence:")
+        for place in (c1, d2):
+            self.assertEqual(len(self.starts(place)), 1, place)
+
+    def test_ns_step_7_holds_the_tunnel_open(self) -> None:
+        step = self.between("c.md", "7. `deploy.sh` as C1 runs it", "**C4, the gate tags.**")
+        found = re.findall(r"`(tunnel\.sh[^`]*)`", step)
+        self.assertEqual(len(found), 1, step)
+        self.held_open(found[0])
+
+    def test_d6s_lever_holds_the_tunnel_it_restarts_open(self) -> None:
+        lines = [line for line in (SKILL / "d.md").read_text().splitlines() if "tools/wiz_d6.sh --" in line]
+        self.assertEqual(len(lines), 1, f"D6 should run the lever on one line: {lines}")
+        self.held_open(lines[0])
 
 
 class SkillProvesD0sLoginKinds(unittest.TestCase):

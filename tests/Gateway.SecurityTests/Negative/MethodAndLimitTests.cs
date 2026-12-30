@@ -162,6 +162,9 @@ public sealed class MethodAndLimitTests(MethodAndLimitTests.Cell cell) : IClassF
         // Allow header says so rather than naming every method some other path takes.
         Assert.Equal("GET, HEAD", Assert.Single(response.Values("Allow")));
 
+        // Kestrel writes its own Server header unless told not to, on a refusal as on any answer (#1634).
+        Assert.Empty(response.Values("Server"));
+
         // This refusal is the request gate's, which writes the feature, so the id reaches the request line.
         Assert.Equal(RuleIds.GateMethod, await Observed.RuleOfOneRequestAsync(Harness, before, Suite.Ct));
     }
@@ -176,6 +179,7 @@ public sealed class MethodAndLimitTests(MethodAndLimitTests.Cell cell) : IClassF
         RawResponse response = await Send("GET", "/index.html");
 
         Assert.Equal(200, response.StatusCode);
+        Assert.Empty(response.Values("Server"));
         Assert.Null(await Observed.RuleOfOneRequestAsync(Harness, before, Suite.Ct));
     }
 
@@ -204,6 +208,9 @@ public sealed class MethodAndLimitTests(MethodAndLimitTests.Cell cell) : IClassF
 
         Assert.Equal(431, response.StatusCode);
         Assert.Empty(response.Body);
+
+        // No middleware ran, so only Kestrel's own option can have kept its Server header off (#1634).
+        Assert.Empty(response.Values("Server"));
 
         // And no stage logged any of it, because Kestrel answered before any stage ran. Searched for
         // over the log rather than over the status line, which could not have carried a request

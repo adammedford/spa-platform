@@ -51,7 +51,7 @@ own task tables, and never typed by hand.
 <!-- BEGIN GENERATED summary -->
 **Closed gates:** G1a (`skeleton-v1`), G0 (`g0-mechanism`), G1b (`contracts-v1`), G2 (`g2-local-slice`), G3 (`g3-deployed-slice`), G4 (`g4-negative-green`), G5 (`g5-phase-1-accepted`), G6 (`g6-continuity`).
 **Where the gateway is:** S8a Composed: one host, many clients, which closes at gate G9.
-**Plan rows landed:** 69 of 75, with 1 part-landed.
+**Plan rows landed:** 76 of 91, with 1 part-landed.
 <!-- END GENERATED summary -->
 
 `docs/roadmap.md` has the same figures per stage, and what each stage still owes. For the detail
@@ -128,7 +128,7 @@ path that has no value or two; its docstring gives the table's format.
 | The root build files: `SpaPlatform.slnx`, `Directory.*.props`, `global.json`, `nuget.config`, `BannedSymbols.*`, `.globalconfig`, `.editorconfig`, `Brewfile`, `.dockerignore`, `.hadolint.yaml`, `.terraform-version` | Development |
 | `docs/adr/`, `docs/roadmap.md`, `docs/gaps.md`, `docs/dependencies.md`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `README.md`, `LICENSE` | Development |
 | The files of `contracts/` its list names as the project's own: `README.md`, `pipeline.md`, `request-gate.md`, `resource-tags.md`, `gates.md`, `test-ids.md`, `changes/` | Development |
-| `infra/envs/poc`, `infra/bootstrap`, `infra/modules/idp-cognito`, `tools/scripts/poc/`, `docs/runbooks/poc/`, `tools/aws-project*.env` | Proof cell |
+| `infra/envs/poc`, `infra/envs/poc2`, `infra/bootstrap`, `infra/modules/idp-cognito`, `tools/scripts/poc/`, `docs/runbooks/poc/`, `tools/aws-project*.env` | Proof cell |
 | `tools/spactl`, and the files of `contracts/` its list names as the unit's | Unit of adoption |
 | `infra/modules/cell`, `tools/scripts/`, `docs/runbooks/`, `client/` | Reference |
 | Every other file directly in `tools/`, `.claude/`, `.githooks/`, `.github/`, `.scratch/`, `docs/agents/`, `docs/plan/`, `docs/research/`, `AGENTS.md`, `CLAUDE.md`, `OWNERSHIP.md`, `.gitignore`, `.gitattributes` | Process |

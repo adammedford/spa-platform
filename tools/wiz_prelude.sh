@@ -73,8 +73,12 @@ E="${R%.log}"
 git check-ignore -q "$E/x" && mkdir -p "$E"
 unset wiz_date wiz_pin
 
-shown() { echo "\$ $*" >> "$R"; "$@" 2>&1 | tee -a "$R" | python3 -I tools/wiz_redact.py --stream; echo "exit=${PIPESTATUS[0]}" | tee -a "$R"; }
-captured() { echo "\$ $*" >> "$R"; "$@" 2> >(tee -a "$R" | python3 -I tools/wiz_redact.py --stream >&2) | tee -a "$R"; local rc=${PIPESTATUS[0]}; echo "exit=$rc" | tee -a "$R" >&2; return "$rc"; }
+# The filters ignore Ctrl-C, which goes to the whole foreground group, and end when the command
+# closes the pipe: with them gone, Terraform's next write would kill it before it saved its state
+# (#1993; https://pkg.go.dev/os/signal#hdr-SIGPIPE). captured's process substitution resets the trap
+# first, which bash 5.3 needs: session_errors in tools/scripts/tunnel.sh says why.
+shown() { echo "\$ $*" >> "$R"; "$@" 2>&1 | (trap '' INT; tee -a "$R" | python3 -I tools/wiz_redact.py --stream); echo "exit=${PIPESTATUS[0]}" | tee -a "$R"; }
+captured() { echo "\$ $*" >> "$R"; "$@" 2> >(trap - INT; trap '' INT; tee -a "$R" | python3 -I tools/wiz_redact.py --stream >&2) | (trap '' INT; tee -a "$R"); local rc=${PIPESTATUS[0]}; echo "exit=$rc" | tee -a "$R" >&2; return "$rc"; }
 spactl() { dotnet run --project tools/spactl -- "$@"; }   # a function, so SPACTL stays unset (Q80)
 sitting_browser() { dotnet run --project tests/e2e -- sitting-browser --bundle "$E" "$@"; }   # #1023 Q5 and Q6; its socket is in the bundle
 

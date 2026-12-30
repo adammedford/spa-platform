@@ -50,6 +50,13 @@ the skip leaves. The forecast run itself, `node .claude/workflows/overnight_test
 <path>`, is proved by that companion's default run (#740), so no case here runs it; the fixture's
 keys are the ones it reads.
 
+**The frozen line runs the real index reader (#2014).** Each case commits this checkout's
+.github/steering.py on origin/main beside a contracts index of the case's own, in the real one's
+shape, so a landing that rewords the real index turns no case here red; one case reads the real
+index over the real contracts and source, so a real index the line cannot read does.
+
+Checkout inputs: contracts/README.md
+
 The cases run at the same time on the threads of tools/companion_runner.py; each keeps to its own
 throwaway directory and passes its own environment to what it runs.
 
@@ -88,6 +95,45 @@ DECISION_FILES = ("tools/decision_citation.py", "docs/agents/tracker-policy.md")
 spec = importlib.util.spec_from_file_location("decision_citation", ROOT / "tools" / "decision_citation.py")
 decision_citation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(decision_citation)
+# The real reader of the contracts index the frozen line imports (#2014).
+STEERING = ".github/steering.py"
+INDEX = "contracts/README.md"
+# The index every case's origin/main holds: a row for each kind of freeze cell the real one has, and
+# the table of what G1b froze.
+INDEX_TEXT = """# Contracts
+
+## What is here
+
+| Contract | File | Freezes at | Consumed by |
+| --- | --- | --- | --- |
+| Registry document | [`registry.schema.json`](registry.schema.json), [`registry.example.json`](registry.example.json) | G1a, except the `oauth` section at G1b | Workstream 2 |
+| App definition | [`app-definition.schema.json`](app-definition.schema.json) | With the registry document | Workstream 1 |
+| Pipeline and entry points | [`pipeline.md`](pipeline.md), `src/Gateway/Program.cs` | G1a; stage order changed at G1b | Everyone |
+| Browser contract | [`http-contract.md`](http-contract.md) | G1a | Workstream 3 |
+| Runtime contract | [`runtime-contract.md`](runtime-contract.md) | On landing, after G6's tag | Whoever runs the image |
+| Records and interfaces | `src/Platform.Abstractions` (task I-3) | G1a, except the identity interfaces at G1b | Workstream 2 |
+| Test id register | [`test-ids.md`](test-ids.md) | Never; a row is added by a decided change request (#322) | Everyone |
+| Gate register | [`gates.md`](gates.md) | Never; a gate's row is added by a decided change request (#364) | Everyone |
+| Test doubles | `src/Platform.Testing` (task I-3) | A double with the interface it stands in for | Everyone |
+
+The integrator writes every file in this table.
+
+## What G1b froze
+
+| Part G1b froze | Where |
+| --- | --- |
+| The `oauth` section of a registry entry | `registry.schema.json#/$defs/oauth`, `app-definition.schema.json#/properties/oauth` |
+| The `/bff` endpoints | `http-contract.md` |
+| Scheme names, `ISessionStore` | `src/Platform.Abstractions` (task I-3) |
+
+## Using the schemas
+"""
+# The files that index names, each a stub: the line reads paths and never what a contract says.
+INDEX_FILES = ("contracts/registry.schema.json", "contracts/registry.example.json",
+               "contracts/app-definition.schema.json", "contracts/pipeline.md", "contracts/http-contract.md",
+               "contracts/runtime-contract.md", "contracts/test-ids.md", "contracts/gates.md",
+               "contracts/changes/6.4-example.md", "src/Gateway/Program.cs", "src/Gateway/Other.cs",
+               "src/Platform.Abstractions/Sessions/ISessionStore.cs", "src/Platform.Testing/FakeStore.cs")
 LOGIN = decision_citation.named_account(ROOT / decision_citation.GUIDE)
 # Two files every case's origin/main holds under docs/adr/, so the adr exemption has an existing ADR
 # file and README to find, and docs/adr/0099-new.md is a path origin/main lacks.
@@ -110,9 +156,9 @@ TOOLS = ("git", "ps", "tar", "mktemp", "mkdir", "rm")
 
 # The lines, by name, in the order the ticket gives them.
 LINES = ["fetch", "tracked", "workflow", "run", "shell", "forecast", "demoted", "claims", "shape",
-         "adr", "decision", "moves", "unblocks"]
+         "adr", "decision", "frozen", "moves", "unblocks"]
 # The lines that fail with the forecast, since each reads collect's answer.
-WITH_FORECAST = ("forecast", "claims", "shape", "adr", "decision", "moves", "unblocks")
+WITH_FORECAST = ("forecast", "claims", "shape", "adr", "decision", "frozen", "moves", "unblocks")
 
 LIST_TRIAGE = ["issue", "list", "--state", "open", "--label", "needs-triage", "--limit", "500",
                "--json", "number"]
@@ -332,7 +378,9 @@ class Case:
             directory.mkdir()
         self.gitconfig.write_bytes(b"")
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             runner.link_tool(self.bin / tool, os.path.realpath(found))
         runner.link_tool(self.bin / "python3", PYTHON)
@@ -360,9 +408,10 @@ class Case:
         (self.pusher / ".github").mkdir()
         (self.pusher / "docs" / "agents").mkdir(parents=True)
         (self.pusher / "docs" / "adr").mkdir()
-        for path in SHAPE_FILES + DECISION_FILES:
+        for path in (*SHAPE_FILES, *DECISION_FILES, STEERING):
             (self.pusher / path).write_bytes((ROOT / path).read_bytes())
-        for path, text in ADR_FILES.items():
+        for path, text in {**ADR_FILES, INDEX: INDEX_TEXT, **dict.fromkeys(INDEX_FILES, "stub\n")}.items():
+            (self.pusher / path).parent.mkdir(parents=True, exist_ok=True)
             (self.pusher / path).write_text(text)
         self.push_collect("Lay out the repository", tickets=tickets, summary=summary,
                           status=collect_status)
@@ -497,7 +546,7 @@ class CleanStartTests(PreflightTestCase):
         result = case.run()
         self.assertOrder(result)
         self.assertOnlyFails(result)
-        self.assertEqual(15, len(result.lines), result.stdout)
+        self.assertEqual(len(LINES) + 2, len(result.lines), result.stdout)
         repo = str(case.checkout)
         wt = str(case.home / ".worktrees" / f"overnight-{DATE}")
         self.assertEqual({"repo": repo, "date": DATE, "wt": wt, "maxParallel": 4, "skip": []},
@@ -1011,7 +1060,7 @@ class ShapeTests(PreflightTestCase):
         case.issue(358, "needs-triage", "**Touches:** none\n")
         result = case.run()
         # The adr and decision lines read the same issues, so #11 is unread on each (#663).
-        self.assertOnlyFails(result, "shape", "adr", "decision", "moves")
+        self.assertOnlyFails(result, "shape", "adr", "decision", "frozen", "moves")
         self.assertEqual("4 ready-for-agent and needs-triage tickets; gh could not read #11, so those "
                          "are unjudged; of the rest, these fail and are skip candidates: 6.9 (#358: "
                          "owner-line)", result.row("shape")[1])
@@ -1038,8 +1087,8 @@ class ShapeTests(PreflightTestCase):
         case.git("push", "-q", "origin", "main", cwd=case.pusher)
         case.git("pull", "-q", "--ff-only", cwd=case.checkout)
         result = case.run()
-        # The adr and decision lines import the same check, so they cannot judge either (#663).
-        self.assertOnlyFails(result, "shape", "adr", "decision", "moves")
+        # The adr, decision and frozen lines import the same check, so they cannot judge either (#663).
+        self.assertOnlyFails(result, "shape", "adr", "decision", "frozen", "moves")
         self.assertEqual("origin/main has no tools/ticket_shape.py, so no ticket was judged",
                          result.row("shape")[1])
 
@@ -1193,13 +1242,14 @@ class DecisionTests(PreflightTestCase):
         for said in ("the screen reads the latest decision's form and author only",
                      "the accepted draft's identity and freshness (an `accept as drafted` whose draft was "
                      "edited after the decision passes here)",
-                     "the frozen-contract restrictions and the edit authority are the lane's to validate",
+                     "and the edit authority are the lane's to validate",
+                     "a frozen contract's restrictions are the frozen line's to name",
                      "a pass does not authorise implementation"):
             self.assertIn(said, evidence)
         header = header_text()
         self.assertIn("reads the decision's form and author only", header)
-        self.assertIn("the draft's identity and freshness, the frozen-contract restrictions and the edit "
-                      "authority to the lane", header)
+        self.assertIn("the draft's identity and freshness and the edit authority to the lane, and a frozen "
+                      "contract's restrictions to the frozen line", header)
 
     def test_no_change_request_passes_naming_none_and_reads_no_comments(self):
         case = Case(self)
@@ -1236,9 +1286,245 @@ class DecisionTests(PreflightTestCase):
         case.git("push", "-q", "origin", "main", cwd=case.pusher)
         case.git("pull", "-q", "--ff-only", cwd=case.checkout)
         result = case.run()
-        self.assertOnlyFails(result, "adr", "decision")
-        self.assertIn("origin/main's tools/decision_citation.py or tools/ticket_shape.py could not be "
-                      "loaded", result.row("decision")[1])
+        self.assertOnlyFails(result, "adr", "decision", "frozen")
+        for name in ("adr", "decision", "frozen"):
+            self.assertIn("origin/main's tools/decision_citation.py or tools/ticket_shape.py could not be "
+                          "loaded", result.row(name)[1])
+
+
+HTTP_FROZEN = "contracts/http-contract.md is frozen at G1a (what G1b froze there: The `/bff` endpoints)"
+NONE_FROZEN = ("pass", "4 ready-for-agent and needs-triage tickets read; none names a frozen contract on its "
+                       "Touches line")
+
+
+def said(what: str) -> str:
+    """The frozen line's evidence naming issue-12 alone, for `what`."""
+    return ("these name a frozen contract, which a lane drafts and never commits (ADR-0021 decision 4), and "
+            f"are skip candidates: issue-12 (#12: {what})")
+
+
+class FrozenTests(PreflightTestCase):
+    """#2014: the frozen line names each ticket whose Touches line names an artifact the contracts
+    index on origin/main freezes, so no lane is spent on a ticket it must stop on."""
+
+    def judged(self, paths: str) -> tuple[Case, Result]:
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching(paths))
+        result = case.run()
+        self.assertOrder(result)
+        self.assertOnlyFails(result)
+        return case, result
+
+    def assertNamed(self, result: Result, what: str):
+        verdict, evidence = result.row("frozen")
+        self.assertEqual("pass", verdict)
+        self.assertTrue(evidence.endswith(said(what)), evidence)
+        self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_file_frozen_at_g1a_is_a_candidate_in_both_skips_with_its_path_and_gate(self):
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching("`tools/land.sh`, `contracts/pipeline.md`"))
+        fixture = case.dir / "fixture.json"
+        result = case.run("--fixture", str(fixture), DATE)
+        self.assertOnlyFails(result)
+        self.assertNamed(result, "contracts/pipeline.md is frozen at G1a")
+        self.assertEqual(["issue-12"], json.loads(fixture.read_text())["args"]["skip"])
+
+    def test_a_file_the_g1b_table_names_carries_the_part_it_froze(self):
+        self.assertNamed(self.judged("`contracts/http-contract.md`")[1], HTTP_FROZEN)
+
+    def test_a_row_deferring_to_another_is_frozen_at_that_rows_gate(self):
+        self.assertNamed(self.judged("`contracts/app-definition.schema.json`")[1],
+                         "contracts/app-definition.schema.json is frozen at G1a (what G1b froze there: The "
+                         "`oauth` section of a registry entry)")
+
+    def test_a_row_frozen_on_landing_after_a_gate_is_frozen(self):
+        self.assertNamed(self.judged("`contracts/runtime-contract.md`")[1],
+                         "contracts/runtime-contract.md is frozen at G6")
+
+    def test_a_file_under_a_frozen_directory_is_a_candidate_whether_or_not_it_exists(self):
+        for path in ("src/Platform.Abstractions/Sessions/ISessionStore.cs", "src/Platform.Abstractions/New.cs"):
+            with self.subTest(path=path):
+                self.assertNamed(self.judged(f"`{path}`")[1],
+                                 f"{path} is under src/Platform.Abstractions, frozen at G1a (what G1b froze "
+                                 "there: Scheme names, `ISessionStore`)")
+
+    def test_a_directory_or_glob_holding_a_frozen_file_is_a_candidate(self):
+        abstractions = ("holds src/Platform.Abstractions, frozen at G1a (what G1b froze there: Scheme names, "
+                        "`ISessionStore`)")
+        for path, what in (("src/Gateway/", "src/Gateway/ holds src/Gateway/Program.cs, frozen at G1a"),
+                           ("src/Gateway", "src/Gateway holds src/Gateway/Program.cs, frozen at G1a"),
+                           ("contracts/pipe*.md", "contracts/pipe*.md holds contracts/pipeline.md, frozen at G1a"),
+                           # A glob that names a file inside the frozen directory and not the directory.
+                           ("src/*/ISession*.cs", f"src/*/ISession*.cs {abstractions}")):
+            with self.subTest(path=path):
+                self.assertNamed(self.judged(f"`{path}`")[1], what)
+
+    def test_a_path_the_index_does_not_freeze_is_no_candidate(self):
+        # The registers and the doubles name no gate, changes/ has no row, and the last is a sibling
+        # that shares a frozen directory's name and is not under it.
+        for path in ("contracts/test-ids.md", "contracts/gates.md", "contracts/changes/6.4-example.md",
+                     "contracts/README.md", "src/Platform.Testing/FakeStore.cs",
+                     "src/Platform.Abstractions.Extra/New.cs"):
+            with self.subTest(path=path):
+                _, result = self.judged(f"`{path}`")
+                self.assertEqual(NONE_FROZEN, result.row("frozen"))
+                self.assertEqual([], result.arguments()["skip"])
+
+    def test_an_accepted_adr_no_request_is_a_candidate_too_with_its_decisions_url(self):
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching("`contracts/http-contract.md`"), also=("change-request",))
+        decided = comment(ACCEPT_NO, id=77)
+        case.comments(12, [decided])
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertNamed(result, f"{HTTP_FROZEN}; its decision passes at {decided['html_url']}, so it is ready "
+                                 "for a foreground landing")
+
+    def test_a_request_the_decision_line_flags_is_named_there_alone_and_skipped_once(self):
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching("`contracts/http-contract.md`"), also=("change-request",))
+        case.comments(12, [])
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertIn("skip candidates: issue-12 (#12: ", result.row("decision")[1])
+        # #12 does name one, so the line says which tickets its "none" leaves out.
+        self.assertEqual((NONE_FROZEN[0], NONE_FROZEN[1] + "; the change requests the decision line flags are "
+                          "not judged here"), result.row("frozen"))
+        self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_request_whose_decision_cannot_be_read_is_still_a_candidate(self):
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching("`contracts/http-contract.md`"), also=("change-request",))
+        result = case.run()
+        self.assertOnlyFails(result, "decision")
+        self.assertNamed(result, f"{HTTP_FROZEN}; its decision could not be read")
+
+    def test_an_issue_gh_cannot_read_fails_the_line_and_the_rest_are_still_judged(self):
+        case = Case(self)
+        case.issue(12, "ready-for-agent", touching("`contracts/pipeline.md`"))
+        (case.canned / "issue-10.json").unlink()
+        result = case.run()
+        verdict, evidence = result.row("frozen")
+        self.assertEqual("fail", verdict)
+        self.assertIn("gh could not read #10, so its Touches line is unjudged; of the rest, "
+                      + said("contracts/pipeline.md is frozen at G1a"), evidence)
+        self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_a_file_only_the_g1b_table_names_is_frozen_at_g1b_and_a_part_is_said_once(self):
+        case = Case(self)
+        bff = "| The `/bff` endpoints | `http-contract.md` |\n"
+        self.assertEqual(1, INDEX_TEXT.count(bff))
+        land_on_origin(case, {"contracts/session.md": "stub\n", INDEX: INDEX_TEXT.replace(
+            bff, bff + "| The session record | `session.md#/a`, `session.md#/b` |\n")})
+        case.issue(12, "ready-for-agent", touching("`contracts/session.md`"))
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertNamed(result, "contracts/session.md is frozen at G1b (what G1b froze there: The session record)")
+
+    def test_a_file_beside_the_index_named_by_a_code_span_and_no_link_is_frozen(self):
+        case = Case(self)
+        link = "[`registry.example.json`](registry.example.json)"
+        self.assertEqual(1, INDEX_TEXT.count(link))
+        land_on_origin(case, {INDEX: INDEX_TEXT.replace(link, "`registry.example.json`")})
+        case.issue(12, "ready-for-agent", touching("`contracts/registry.example.json`"))
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertNamed(result, "contracts/registry.example.json is frozen at G1a")
+
+    def test_a_reader_that_loads_and_lacks_what_the_line_uses_fails_the_shared_pass(self):
+        case = Case(self)
+        land_on_origin(case, {STEERING: "# Nothing here.\n"})
+        case.issue(12, "ready-for-agent", touching("`contracts/pipeline.md`"))
+        result = case.run()
+        self.assertOnlyFails(result, "adr", "decision", "frozen")
+        self.assertIn("the screen stopped before it judged every ticket", result.row("frozen")[1])
+        self.assertEqual([], result.arguments()["skip"])
+
+    def index_without(self, old: str, new: str) -> tuple[str, str]:
+        """The frozen row once origin's index reads `new` where it read `old`."""
+        self.assertEqual(1, INDEX_TEXT.count(old), old)
+        case = Case(self)
+        land_on_origin(case, {INDEX: INDEX_TEXT.replace(old, new)})
+        case.issue(12, "ready-for-agent", touching("`src/Gateway/Program.cs`"))
+        result = case.run()
+        self.assertOnlyFails(result, "frozen")
+        # The rows it could read are still judged.
+        self.assertEqual(["issue-12"], result.arguments()["skip"])
+        return result.row("frozen")
+
+    def test_an_unreadable_row_of_either_table_fails_the_line_naming_it(self):
+        browser = next(line for line in INDEX_TEXT.splitlines() if line.startswith("| Browser contract"))
+        bff = next(line for line in INDEX_TEXT.splitlines() if line.startswith("| The `/bff`"))
+        at = {row: INDEX_TEXT.splitlines().index(row) + 1 for row in (browser, bff)}
+        for name, old, new, cause in (
+                ("a cell short", browser, browser.replace(" | Workstream 3 |", " |"),
+                 f"{INDEX}:{at[browser]} has 3 cells in a 4-column table"),
+                ("no closing pipe", browser, browser[:-2], f"{INDEX}:{at[browser]} is not read as a table row"),
+                ("a gap above it", browser, "\n" + browser, f"{INDEX}:{at[browser] + 1} is not read as a table row"),
+                ("no file", browser, browser.replace("[`http-contract.md`](http-contract.md)", "the contract"),
+                 f"{INDEX}:{at[browser]} names no file"),
+                ("a file origin lacks", browser, browser.replace("(http-contract.md)", "(gone.md)"),
+                 f"{INDEX}:{at[browser]} names gone.md, which origin/main does not hold"),
+                ("deferring to no row", "With the registry document", "With the registre document",
+                 f"{INDEX}:{at[browser] - 2} has the freeze cell 'With the registre document', which names no gate "
+                 "and no row of the table"),
+                ("a part a cell short", bff, "| The `/bff` endpoints |",
+                 f"{INDEX}:{at[bff]} has 1 cells in a 2-column table"),
+                ("a part with no closing pipe", bff, bff[:-2], f"{INDEX}:{at[bff]} is not read as a table row"),
+                ("a part in no file", bff, bff.replace("`http-contract.md`", "the contract"),
+                 f"{INDEX}:{at[bff]} names no file"),
+                ("a part in a file origin lacks", bff, bff.replace("`http-contract.md`", "`gone.md`"),
+                 f"{INDEX}:{at[bff]} names gone.md, which origin/main does not hold")):
+            with self.subTest(name):
+                verdict, evidence = self.index_without(old, new)
+                self.assertEqual("fail", verdict)
+                self.assertIn(f"; {cause}", evidence)
+
+    def test_an_index_missing_either_table_fails_the_line(self):
+        for old, table in (("| Freezes at |", "What is here"), ("| Part G1b froze |", "What G1b froze")):
+            with self.subTest(table):
+                case = Case(self)
+                land_on_origin(case, {INDEX: INDEX_TEXT.replace(old, "| Renamed |")})
+                result = case.run()
+                self.assertOnlyFails(result, "frozen")
+                self.assertIn(f'{INDEX} has no "{table}" table that can be read', result.row("frozen")[1])
+
+    def test_origin_without_the_index_or_its_reader_fails_this_line_alone(self):
+        for path, cause in ((INDEX, "origin/main has no contracts/README.md, so what is frozen is unread"),
+                            (STEERING, "origin/main's .github/steering.py could not be loaded, so what is "
+                                       "frozen is unread")):
+            with self.subTest(path):
+                case = Case(self)
+                case.git("rm", "-q", path, cwd=case.pusher)
+                case.git("commit", "-q", "-m", "Drop it", cwd=case.pusher)
+                case.git("push", "-q", "origin", "main", cwd=case.pusher)
+                case.git("pull", "-q", "--ff-only", cwd=case.checkout)
+                result = case.run()
+                self.assertOnlyFails(result, "frozen")
+                self.assertIn(cause, result.row("frozen")[1])
+
+    def test_the_real_index_is_read_whole_over_the_real_tree(self):
+        # Every real path under contracts/ and src/, each a stub, so a target the real index names is found.
+        real = {path.relative_to(ROOT).as_posix(): "stub\n" for top in ("contracts", "src")
+                for path in (ROOT / top).rglob("*")
+                if path.is_file() and not {"bin", "obj"} & set(path.relative_to(ROOT).parts)}
+        case = Case(self)
+        land_on_origin(case, {**real, INDEX: (ROOT / INDEX).read_text()})
+        case.issue(12, "ready-for-agent", touching("`contracts/http-contract.md`"))
+        case.issue(10, "ready-for-agent", touching("`contracts/test-ids.md`, `contracts/gates.md`, "
+                                                   "`contracts/changes/`, `src/Platform.Testing/`"))
+        result = case.run()
+        self.assertOnlyFails(result)
+        self.assertIn("issue-12 (#12: contracts/http-contract.md is frozen at G1a (what G1b froze there: The "
+                      "`/bff` endpoints and the session record behind `__Host-spa-session`)",
+                      result.row("frozen")[1])
+        self.assertEqual(["issue-12"], result.arguments()["skip"])
+
+    def test_the_header_names_the_line_among_those_that_add_candidates_or_fail_unjudged(self):
+        header = header_text()
+        self.assertIn("the skip candidates of the demoted, shape, adr, decision, frozen and moves lines", header)
+        self.assertIn("Each of adr, decision, frozen, moves and unblocks passes when it judged everything", header)
 
 
 def moving(touches: str, moves: str, owner: str = "integrator") -> str:
@@ -1408,6 +1694,8 @@ class MovesTests(PreflightTestCase):
                          "line was read", result.row("moves")[1])
         self.assertNotIn("none moves", result.row("moves")[1])
         self.assertNotIn("issue-12", result.arguments()["skip"])
+        self.assertEqual(("fail", "origin/main's tools/decision_citation.py or tools/ticket_shape.py could not "
+                                  "be loaded, so no ticket was judged"), result.row("frozen"))
 
     def test_a_cited_line_holding_a_form_feed_is_named_by_its_file_and_line(self):
         case = Case(self)
@@ -1427,7 +1715,7 @@ class MovesTests(PreflightTestCase):
         (case.canned / "issue-11.json").unlink()
         case.issue(12, "ready-for-agent", moving("`tools/cell/`", "`tools/cell/old.sh` -> `tools/cell/poc/old.sh`"))
         result = case.run()
-        self.assertOnlyFails(result, "shape", "adr", "decision", "moves")
+        self.assertOnlyFails(result, "shape", "adr", "decision", "frozen", "moves")
         self.assertEqual(("fail", "4 ready-for-agent and needs-triage tickets; gh could not read #11, so its "
                                   "Moves line is unjudged; of the rest, these move a path cited outside their "
                                   "Touches and are skip candidates: issue-12 (#12: tools/cell/old.sh is cited "
@@ -1558,6 +1846,7 @@ class NewLinesSkipAndFailureTests(PreflightTestCase):
         self.assertEqual("the forecast failed, so no ticket's Touches line was read", result.row("adr")[1])
         self.assertEqual("the forecast failed, so no change request's decision was read",
                          result.row("decision")[1])
+        self.assertEqual("the forecast failed, so no ticket's Touches line was read", result.row("frozen")[1])
         self.assertEqual("the forecast failed, so no blocker was counted", result.row("unblocks")[1])
 
 
@@ -1663,7 +1952,7 @@ class FixtureTests(PreflightTestCase):
         }, json.loads(fixture.read_text()))
         self.assertNotIn("standingAnswer", fixture.read_text())
         # The stdout contract holds: the verdict, then the arguments, last.
-        self.assertEqual(15, len(result.lines), result.stdout)
+        self.assertEqual(len(LINES) + 2, len(result.lines), result.stdout)
         self.assertIn(f"overnight_preflight: wrote the forecast fixture {fixture}", result.stderr)
 
     def test_the_shape_and_claims_lines_candidates_are_in_the_written_skip(self):

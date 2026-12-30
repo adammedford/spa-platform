@@ -16,7 +16,7 @@ internal static class Health
     /// (https://learn.microsoft.com/dotnet/api/microsoft.aspnetcore.http.pathstring.equals), and a
     /// health path answered on <c>/HEALTHZ</c> is a path an SPA could otherwise have served.
     /// </summary>
-    public static Task? TryAnswerAsync(HttpContext context, IRegistry registry, GatewayInstance instance)
+    public static Task? TryAnswerAsync(HttpContext context, IRegistry registry, GatewayInstance instance, GatewayBuild build)
     {
         string? path = context.Request.Path.Value;
 
@@ -30,15 +30,16 @@ internal static class Health
 
         if (string.Equals(path, "/readyz", StringComparison.Ordinal))
         {
-            return ReadyAsync(context, registry.Current, instance);
+            return ReadyAsync(context, registry.Current, instance, build);
         }
 
         return null;
     }
 
     /// <summary>
-    /// 200 with <c>{"revision": N, "instance": "&lt;id&gt;"}</c> once a snapshot is live, 503 with no
-    /// body before (contracts/pipeline.md, Health endpoints; change request P2-5). Read on every
+    /// 200 with <c>{"revision": N, "instance": "&lt;id&gt;", "version": "&lt;build version&gt;"}</c> once a
+    /// snapshot is live, 503 with no body before (contracts/runtime-contract.md, "The health paths";
+    /// change request P2-5; the version is ADR-0047's). Read on every
     /// request, so the revision reported is the live one, which is what <c>spactl wait</c> waits for. A
     /// document's revision is at least 1 (registry.schema.json), so revision 0 is the empty snapshot the
     /// live registry holds before its first load (<c>LiveRegistry.NoSnapshot</c>, task 2.2).
@@ -47,7 +48,7 @@ internal static class Health
     /// path: the 503 stays bodiless (P2-5, decision 3), and an id still being read holds up only an
     /// answer that is ready, for at most <see cref="GatewayInstance.MetadataTimeout"/>, once.
     /// </summary>
-    private static async Task ReadyAsync(HttpContext context, RegistrySnapshot snapshot, GatewayInstance instance)
+    private static async Task ReadyAsync(HttpContext context, RegistrySnapshot snapshot, GatewayInstance instance, GatewayBuild build)
     {
         if (snapshot.Revision < 1)
         {
@@ -67,6 +68,7 @@ internal static class Health
             json.WriteStartObject();
             json.WriteNumber("revision", snapshot.Revision);
             json.WriteString("instance", id);
+            json.WriteString("version", build.Version);
             json.WriteEndObject();
         }
 

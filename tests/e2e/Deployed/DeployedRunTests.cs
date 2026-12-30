@@ -46,7 +46,7 @@ public sealed class DeployedRunTests
 
         await new CookiePlantingTests().N26_login_csrf_a_siblings_login_state_cookies_are_never_set_so_the_planted_callback_is_rejected();
 
-        Run run = Assert.Single(cells.Runs);
+        StandInCell run = Assert.Single(cells.Runs);
         // Every app request went to the tunnel's port: the callback the victim's browser was refused at
         // and the attacker's own, which signed in.
         Assert.Equal(2, run.Tunnel.Exchanges.Count(exchange => exchange.Url.Host == "app1." + run.Stack.ParentDomain && exchange.Url.AbsolutePath == "/signin-oidc"));
@@ -69,7 +69,7 @@ public sealed class DeployedRunTests
             [DeployedStack.PlatformConfigVariable] = "/sitting/platform.json",
         });
         await using IBrowserStack stack = await cells.StartAsync();
-        Run run = Assert.Single(cells.Runs);
+        StandInCell run = Assert.Single(cells.Runs);
 
         await stack.SwitchReleaseAsync(stack.App("app1"), "r2", TestContext.Current.CancellationToken);
 
@@ -85,7 +85,7 @@ public sealed class DeployedRunTests
         // Mutation: dropping the "--" from DeployedStack.Spactl's dotnet run fails the argv assertion.
         await using Cells cells = new(environment: new(StringComparer.Ordinal));
         await using IBrowserStack stack = await cells.StartAsync();
-        Run run = Assert.Single(cells.Runs);
+        StandInCell run = Assert.Single(cells.Runs);
 
         await stack.PublishReleaseAsync("app1", "r2", new Dictionary<string, byte[]> { ["index.html"] = "<!doctype html>"u8.ToArray() });
 
@@ -120,7 +120,7 @@ public sealed class DeployedRunTests
 
         await new HostTests().N08_an_unknown_host_and_an_app_host_on_the_wrong_port_are_404();
 
-        Run run = Assert.Single(cells.Runs);
+        StandInCell run = Assert.Single(cells.Runs);
         Assert.Empty(run.Harness.Idp.Authorizations);
     }
 
@@ -221,7 +221,11 @@ public sealed class DeployedRunTests
         Assert.Equal(["N-38", "N-46"], DeployedSubsetTests.DeployedClassRowTests(FragmentsRegister).Keys.Order(StringComparer.Ordinal));
         AssertEveryDRowHasATest(ExportPageWithNoDRow, FragmentsRegister, tests.Keys);
         DeployedSubsetTests.AssertEveryDRowHasATest(ExportPageWithNoDRow, FragmentsRegister, []);
-        Assert.All(names, name => Assert.Contains("fragments driver", StandInExclusions(FragmentsRegister)[name], StringComparison.Ordinal));
+
+        // Mutation: one shared text for every fragments Fact in StandInExclusions.
+        Dictionary<string, string> exclusions = StandInExclusions(FragmentsRegister);
+        Assert.Contains("DynamoDB", exclusions[names[0]], StringComparison.Ordinal);
+        Assert.Contains(nameof(FragmentsRehearsalTests.O3s_drive_gives_its_sessions_reference_and_its_refresh_and_logout_are_found_in_the_gateways_lines), exclusions[names[1]], StringComparison.Ordinal);
         Assert.Empty(StandInRowTests(ExportPageWithNoDRow, FragmentsRegister));
     }
 
@@ -472,7 +476,7 @@ public sealed class DeployedRunTests
         foreach (MethodInfo method in DeployedSubsetTests.DeployedClassRowTests(register).Values)
         {
             exclusions.Add($"{method.DeclaringType!.Name}.{method.Name}", method.DeclaringType == typeof(FragmentsTests)
-                ? "requires the fragments driver on the deployed cell: Cognito, real browsers and the cell's tasks and bucket; the stand-in has one host and no fragments (#1005)"
+                ? FragmentsStandIn.WhyNot(method.Name)
                 : "requires the real two-task continuity driver and task-correlated evidence; the stand-in has one host (#657)");
         }
 
@@ -505,7 +509,7 @@ public sealed class DeployedRunTests
     /// <summary>A program name no machine has: a call that bypasses the recorded runner fails to start it.</summary>
     private const string SpactlStandIn = "spa-e2e-no-such-spactl";
 
-    private static readonly string ExampleOutputs = Path.Combine(FixtureFiles.RepositoryRoot, "contracts", "infra-outputs.example.json");
+    private static string ExampleOutputs => StandInCell.ExampleOutputs;
 
     /// <summary>
     /// The deployed stacks a row started, each over a hermetic cell of its own. With
@@ -515,13 +519,13 @@ public sealed class DeployedRunTests
     /// </summary>
     private sealed class Cells(Func<JsonElement, bool>? shipped = null, Dictionary<string, string>? environment = null) : IAsyncDisposable
     {
-        private readonly List<Run> runs = [];
+        private readonly List<StandInCell> runs = [];
 
-        public IReadOnlyList<Run> Runs => runs;
+        public IReadOnlyList<StandInCell> Runs => runs;
 
         public async Task<IBrowserStack> StartAsync()
         {
-            Run run = await Run.StartAsync(shipped ?? (_ => true), environment);
+            StandInCell run = await StandInCell.StartAsync(shipped: shipped, environment: environment);
             runs.Add(run);
             return run.Stack;
         }
@@ -529,89 +533,10 @@ public sealed class DeployedRunTests
         /// <summary>The cells behind the stacks; each row disposes its own stack.</summary>
         public async ValueTask DisposeAsync()
         {
-            foreach (Run run in runs)
+            foreach (StandInCell run in runs)
             {
-                await run.Tunnel.DisposeAsync();
-                await run.Harness.DisposeAsync();
+                await run.DisposeAsync();
             }
-        }
-    }
-
-    /// <summary>A deployed stack over the hermetic cell: the harness, its stand-in tunnel, the recorded runner, and the stack.</summary>
-    private sealed record Run(GatewayHarness Harness, TlsLoadBalancer Tunnel, RecordedRunner Runner, IReadOnlyList<LogQuery> LogReads, DeployedStack Stack)
-    {
-        public static async Task<Run> StartAsync(Func<JsonElement, bool> shipped, Dictionary<string, string>? environment)
-        {
-            CancellationToken ct = TestContext.Current.CancellationToken;
-            GatewayHarness harness = await GatewayHarness.StartAsync(null, ct);
-            TlsLoadBalancer? tunnel = null;
-            try
-            {
-                tunnel = await TlsLoadBalancer.StartAsync(harness.GatewayAddress, LocalStack.Domain, ct);
-                Cell cell = CellOf(harness);
-                string? spactl = environment?.GetValueOrDefault("SPACTL", "dotnet");
-                List<LogQuery> reads = [];
-                CellAnswers answers = new() { Lines = query => { reads.Add(query); return CloudWatch(harness, cell, query, shipped); } };
-                RecordedRunner runner = answers.Runner(command => command.Program == spactl
-                    ? new CommandResult(0, "")
-                    : throw new InvalidOperationException($"no recorded answer for {command.Program} {string.Join(' ', command.Arguments)}"));
-                string spki = tunnel.Spki;
-                DeployedStack stack = await DeployedStack.StartAsync(new DeployedStackSetup(cell, ExampleOutputs, runner,
-                    int.Parse(tunnel.Endpoint.Split(':')[1], CultureInfo.InvariantCulture))
-                {
-                    Environment = environment is null ? System.Environment.GetEnvironmentVariable : name => environment.GetValueOrDefault(name),
-                    // The workstation trusts the ALB through certs.sh's authority; the stand-in by its key.
-                    TrustedKeys = [spki],
-                    RawValidation = (_, certificate, _, _) => certificate is X509Certificate2 presented && ForeignSites.SpkiOf(presented) == spki,
-                    // Each run's recorded log is its own, so no line of an earlier stack can reach it.
-                    Quiet = TimeSpan.Zero,
-                    // The captured log holds a line within milliseconds of its request, as CloudWatch does not.
-                    RuleArrival = TimeSpan.FromSeconds(10),
-                });
-                return new Run(harness, tunnel, runner, reads, stack);
-            }
-            catch
-            {
-                if (tunnel is not null)
-                {
-                    await tunnel.DisposeAsync();
-                }
-
-                await harness.DisposeAsync();
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// The outputs document's cell with the harness's clients: the contract's example, whose provider
-        /// is a Cognito domain the browser never reaches, since the test provider approves at once.
-        /// </summary>
-        private static Cell CellOf(GatewayHarness harness)
-        {
-            JsonObject document = JsonNode.Parse(File.ReadAllText(Path.Combine(FixtureFiles.RepositoryRoot, "contracts", "infra-outputs.example.json")))!.AsObject();
-            JsonObject clients = [];
-            foreach (string appId in new[] { "app1", "app2" })
-            {
-                clients[appId] = new JsonObject { ["clientId"] = harness.App(appId).ClientId };
-            }
-
-            document["clients"] = clients;
-            return Cell.Parse(document.ToJsonString());
-        }
-
-        /// <summary>
-        /// The lines a log read gets for the cell's log group and the gateway's stream prefix from its start
-        /// time: the gateway's lines, stamped with their own <c>ts</c>.
-        /// </summary>
-        private static IEnumerable<CellLine> CloudWatch(GatewayHarness harness, Cell cell, LogQuery query, Func<JsonElement, bool> shipped)
-        {
-            Assert.Equal(cell.LogGroup, query.LogGroup);
-            Assert.Equal(CellAws.GatewayStreamPrefix, query.StreamPrefix);
-
-            return [.. harness.Log.Json
-                .Select(line => (At: DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.Parse(line.GetProperty("ts").GetString()!, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds()), Line: line))
-                .Where(entry => entry.At >= query.StartTime && shipped(entry.Line))
-                .Select(entry => CellLine.OnTask("local", entry.At, entry.Line))];
         }
     }
 }

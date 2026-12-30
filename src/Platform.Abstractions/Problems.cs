@@ -83,8 +83,8 @@ public static class Problems
     /// <summary>
     /// 503. The identity provider could not be reached to refresh the token or failed the refresh other
     /// than with <c>invalid_grant</c>, no refresh was started because the gateway is stopping, or another
-    /// writer replaced the session during the refresh and left it with no access token; the session is
-    /// kept.
+    /// writer replaced the shell's token set during the refresh and left it with no access token, or with
+    /// one already due for refresh; the session is kept.
     /// </summary>
     public const string IdpUnavailable = "idp_unavailable";
 

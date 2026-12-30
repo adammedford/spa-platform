@@ -36,7 +36,7 @@ public sealed class SuccessorRace(ISuccessorSessions sessions)
     public async Task<(SuccessorRecord Record, IReadOnlyList<Step> Steps)> RunAsync(LiveFragment fragment, int attempt, CancellationToken ct)
     {
         SuccessorRecord record = new("", fragment.FragmentId);
-        string path = $"/fragments/{fragment.FragmentId}/api/{fragment.Apis[0]}/whoami";
+        string path = FragmentsWorkloads.FragmentCallPath(fragment);
         (Step signIn, SessionCookies? cookies) = await sessions.SignInAsync("o3-sign-in", ct);
         if (cookies is null)
         {

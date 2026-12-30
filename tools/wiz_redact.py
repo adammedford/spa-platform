@@ -6,7 +6,12 @@
 
 The `wiz` skill posts each stage's evidence to its ticket from captured output, and every post goes
 through this script first (#259). It used to follow a paragraph of prose, which can fail quietly;
-tools/wiz_redact_tests.py holds each rule to a case. It applies ten rules, in this order:
+tools/wiz_redact_tests.py holds each rule to a case.
+
+Before the first rule, in both modes, it removes every ANSI colour code: `ESC[`, digits and
+semicolons, then `m` (#1950). The rules match plain text, so a colour code inside an account id or a
+token would hide it from them, and one before `F-31:` hides that line from a search for its start.
+Any other escape sequence is kept. It then applies ten rules, in this order:
 
 1. A twelve-digit number, or one written 1234-5678-9012, becomes `<account>`. With
    --keep-last-four it becomes `<account-9012>`, for a ticket whose grill asks for the last four
@@ -35,10 +40,18 @@ tools/wiz_redact_tests.py holds each rule to a case. It applies ten rules, in th
    `aws_cognito_user_pool_client` resource (`Creation complete`, `Refreshing state...`,
    `Destroying...`) becomes `[id=<elided>]`; a `clientId = "..."` attribute, its key quoted or not,
    as an apply's Outputs block prints the apps root's `clients`, becomes `clientId = "<elided>"`;
-   and an `id`, `client_id` or `value` attribute whose quoted value is 25 or 26 lowercase letters
-   and digits, the two lengths of the cell's client ids and a shape no other id in the roots has,
-   becomes `"<elided>"`, as a plan prints the client, the managed login branding's `client_id` and
-   the mock API's `MockApi__App*Client` environment value.
+   and each word of 25 or 26 lowercase letters and digits, the two lengths of the cell's client ids
+   and a shape no other id in the roots has, becomes `<elided>` where it is the whole of a named
+   value or a whole member of its comma-separated list, with or without a space after the comma
+   (#1950). The commas stay, so a reader can count the ids, and so does a member of another shape.
+   The named values are:
+   - an `id`, `client_id` or `value` attribute, on both sides of a plan's `->`, as a plan prints the
+     client, the managed login branding's `client_id` and the mock API's environment;
+   - a JSON member of those names, plain or inside an escaped string;
+   - what follows `MockApi__App1Client`, `MockApi__App2Client` or `MockApi__FragmentClients` and a
+     tab or `=`, as the CLI's text output, an environment assignment and a plan's map print it, the
+     last on both sides of its `->` too.
+   A bare word of that shape anywhere else is kept, since the shape alone fits other words.
 9. A Cognito user pool id, a region, an underscore and nine letters and digits
    (`us-east-2_Ab3dE6gH9`, as the identity root's apply prints it and the issuer URL carries it),
    becomes `<user-pool>` (#1004). The nine must hold a digit or a capital, so a region beside a
@@ -53,9 +66,10 @@ tools/wiz_redact_tests.py holds each rule to a case. It applies ten rules, in th
 
 It catches shapes, not meaning, so the skill still reads the result once as a reviewer would.
 
-A post that carries `AccessDenied` or `Access Denied` is not redacted at all: AWS answering that
-where it did not before is a stop of the skill's (ask about the spend limit, per
-docs/agents/aws-rules.md), so the script writes nothing to stdout, one line to stderr, and exits 3.
+A post that carries `AccessDenied` or `Access Denied`, read with its colour codes removed, is not
+redacted at all: AWS answering that where it did not before is a stop of the skill's (ask about the
+spend limit, per docs/agents/aws-rules.md), so the script writes nothing to stdout, one line to
+stderr, and exits 3.
 One shape is let through (#468): a whole line of P-04's passing cases,
 `pass  <case>: 403 AccessDenied (<the kind of policy>)`, as verify-release-immutability.sh prints
 it, since there the refusal is the evidence. Any other line naming the refusal still stops.
@@ -78,6 +92,10 @@ import sys
 import typing
 
 ACCESS_DENIED_EXIT = 3
+
+# A console's colour code. The rules match plain text, so one left inside a value hides it from them
+# all, and one inside a refusal hides that from the stop (#1950). Nothing else of the text goes with it.
+COLOUR_CODE = re.compile(r"\x1b\[[0-9;]*m")
 
 ACCESS_DENIED = re.compile(r"AccessDenied|Access Denied")
 
@@ -142,11 +160,37 @@ BEARER = re.compile(r"(?<![\w-])(Bearer[ \t]+)[A-Za-z0-9._~+/=-]{16,}")
 
 TOKEN_HEADER = re.compile(rf"(?<![\w-])((?:{TOKEN_HEADERS})\s*:[ \t]*)[^\s]+", re.IGNORECASE)
 
-# Terraform's progress line for a user pool client, whose resource id is the client id; the HCL
-# attribute an Outputs block prints it as; and the attributes a plan prints it in, by its shape.
+# Terraform's progress line for a user pool client, whose resource id is the client id; and the
+# HCL attribute an Outputs block prints it as.
 TERRAFORM_CLIENT_ID = re.compile(r"(aws_cognito_user_pool_client[^\n]*\[id=)[^\]\n]+(\])")
 HCL_CLIENT_ID = re.compile(r"((?<![\w-])\"?clientId\"?\s*=\s*\")[^\"\n]*(\")")
-HCL_ID_IN_CLIENT_SHAPE = re.compile(r"((?<![\w-])\"?(?:client_id|id|value)\"?\s*=\s*\")[a-z0-9]{25,26}(\")")
+
+# The cell's client ids by their shape, alone or as members of a comma-separated list, inside a value
+# that one of the patterns below found by its name (#1950). A member must match whole, up to its comma,
+# its quote, an escape that is no quote's or the value's end, so a 32-character task id is kept.
+CLIENT_ID_MEMBER = re.compile(r"((?:\A|(?<=[\",])) *)[a-z0-9]{25,26}(?=[\",]|\\+[^\"\\]|\Z)")
+# The names the mock API's containers give a client id or a list of them (infra/envs/poc/platform).
+MOCK_API_CLIENTS = r"MockApi__(?:App1Client|App2Client|FragmentClients)"
+# A named attribute's value, with the right side of a plan's `->`.
+HCL_STRING = r"\"(?:[^\"\\\n]|\\.)*\""
+HCL_CLIENT_IDS = re.compile(
+    rf"((?<![\w-])\"?(?:client_id|id|value|{MOCK_API_CLIENTS})\"?\s*=\s*)"
+    rf"(?P<value>(?:{HCL_STRING}|null)(?:[ \t]*->[ \t]*{HCL_STRING})?)"
+)
+# The JSON member of those names. Inside an escaped string each quote carries its backslashes, the
+# same number at each of the member's quotes. A value runs over an escape such as `\n`, and ends at any
+# quote, an escaped one too, since a member of a string held in this one may start there.
+JSON_CLIENT_IDS = re.compile(
+    r"((\\*\")(?:client_id|id|value)\2\s*:\s*\2)(?P<value>(?:[^\"\\\n]|\\+[^\"\\\n])*)"
+)
+# The value after one of the mock API's names, as an environment assignment or the CLI's text output
+# prints it. It has no closing quote to run to, so it ends at whitespace that follows no comma, at a
+# quote, a backtick or a closing bracket, less a sentence's full stop, and before another of the names.
+UNQUOTED_MEMBER = r"(?:[^\s,\"'`\\;)\]}>]*[^\s,\"'`\\;)\]}>.])?"
+NAMED_CLIENT_IDS = re.compile(
+    rf"({MOCK_API_CLIENTS}[ \t]*[=\t][ \t]*(?:\\*[\"'])?)"
+    rf"(?P<value>{UNQUOTED_MEMBER}(?:, *(?!MockApi__){UNQUOTED_MEMBER})*)"
+)
 
 # A user pool id: <region>_ and nine letters and digits, at least one a digit or a capital. A hyphen
 # may come before the region, as in a name that ends with one, but no letter or digit may.
@@ -203,6 +247,11 @@ def aws_key(text: str) -> str:
         elided = '"<elided>"' if value.startswith('"') else "<elided>"
         return match.group(0)[: match.start(4) - match.start()] + elided
     return AWS_KEY.sub(replace, text)
+
+
+def client_ids(match: re.Match) -> str:
+    """The match's name as it was, and its value with each client id in it elided."""
+    return match.group(1) + CLIENT_ID_MEMBER.sub(r"\1<elided>", match.group("value"))
 
 
 def cookie_line(match: re.Match) -> str:
@@ -265,6 +314,7 @@ def json_members(text: str, member: re.Pattern) -> str:
 
 
 def redact(text: str, keep_last_four: bool = False) -> str:
+    text = COLOUR_CODE.sub("", text)
     text = ACCOUNT.sub(account(keep_last_four), text)
     text = ARN.sub(lambda m: m.group(1), text)
     text = QUERY_KEY.sub(lambda m: f"{m.group(1)}=<elided>", text)
@@ -277,7 +327,9 @@ def redact(text: str, keep_last_four: bool = False) -> str:
     text = TOKEN_HEADER.sub(lambda m: f"{m.group(1)}<elided>", text)
     text = TERRAFORM_CLIENT_ID.sub(r"\1<elided>\2", text)
     text = HCL_CLIENT_ID.sub(r"\1<elided>\2", text)
-    text = HCL_ID_IN_CLIENT_SHAPE.sub(r"\1<elided>\2", text)
+    text = HCL_CLIENT_IDS.sub(client_ids, text)
+    text = JSON_CLIENT_IDS.sub(client_ids, text)
+    text = NAMED_CLIENT_IDS.sub(client_ids, text)
     text = USER_POOL_ID.sub("<user-pool>", text)
     text = SSM_SESSION_ID.sub(lambda m: f"{m.group(1)}<elided>", text)
     text = SSM_SESSION_BRACKETED.sub(r"\1<elided>\2", text)
@@ -312,7 +364,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     text = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
-    if ACCESS_DENIED.search(P04_CASE.sub("", text)):
+    if ACCESS_DENIED.search(P04_CASE.sub("", COLOUR_CODE.sub("", text))):
         sys.stderr.write(
             "wiz_redact: the input carries an AWS AccessDenied answer; nothing was written. "
             "Stop the sitting and ask about the spend limit (docs/agents/aws-rules.md).\n"

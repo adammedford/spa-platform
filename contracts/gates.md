@@ -215,8 +215,10 @@ no id are sitting records, cited by the tag message as #348's comments are for G
 - **O6, activation behaviour:** F-29.
 - **O7, concurrency traces:** F-35.
 - **O8, the prompt-less fallback on one host:** F-40.
-- **O9, header limits:** a sitting record of the ALB, Kestrel and browser limits against the merged
-  policy at the cap, and the merged size.
+- **O9, header limits:** a sitting record of the ALB and browser limits against the merged policy at
+  the cap, and the merged size. It holds no Kestrel limit, which the cell cannot measure. In its
+  place it cites a hermetic test in which the gateway's own host sends, over a socket, the merged
+  policy and a single response header value at least as large as the largest the ALB accepted.
 - **O10, the cache invariant:** F-36, and F-37 on the cell's bucket.
 - **O11, cross-client selection and refusal:** F-38 and N-37.
 - **O12, the entry import:** F-41.

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Amazon.SimpleSystemsManagement;
 using Amazon.SimpleSystemsManagement.Model;
+using Gateway.IntegrationTests.Continuity;
 using Gateway.TestHarness;
 using Microsoft.AspNetCore.WebUtilities;
 using Platform.Registry;
@@ -245,7 +246,7 @@ public sealed class AdopterOnboardingTests
 
         // Mutation that turns it red: host-b polled into a swap (the parameter left in place).
         Assert.Equal(1, held.Exit);
-        Assert.Contains("instance host-b last answered revision 2", held.Error, StringComparison.Ordinal);
+        Assert.True(WaitOutput.NamesLagging(held.Error, "host-b", 2), $"the wait did not name host-b at revision 2: {held.Error}");
         Assert.DoesNotContain("instance host-a", held.Error, StringComparison.Ordinal);
 
         // app remove frees it.
@@ -257,7 +258,7 @@ public sealed class AdopterOnboardingTests
             Ct, "wait", "--url", HarnessSpactl.Url, "--revision", "4", "--instances", "host-a,host-b", "--timeout", "30");
 
         Assert.Equal(0, freed.Exit);
-        Assert.Contains("instance host-a at revision 4, instance host-b at revision 4", freed.Out, StringComparison.Ordinal);
+        Assert.True(WaitOutput.NamesAt(freed.Out, 4, "host-a", "host-b"), $"the wait did not name both hosts at revision 4: {freed.Out}");
         Assert.Equal(NextRelease, b.Registry.Current.ByAppId["app1"].Release);
     }
 

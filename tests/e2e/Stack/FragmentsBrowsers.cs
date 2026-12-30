@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Gateway.TestHarness;
 using Microsoft.Playwright;
 
@@ -14,7 +15,11 @@ namespace Gateway.E2ETests.Stack;
 /// </summary>
 public sealed record Hop(int Status, string Path, bool OnProvider, string? Site, string? Mode, string? Dest)
 {
-    public bool IsRedirect => Status is >= 300 and < 400;
+    /// <summary>
+    /// Whether the response sent the browser on: the Fetch standard's redirect statuses, 301, 302, 303, 307 and 308
+    /// (https://fetch.spec.whatwg.org/#redirect-status). A 304 answers a revalidation and is none (#1933).
+    /// </summary>
+    public bool IsRedirect => Status is 301 or 302 or 303 or 307 or 308;
 }
 
 /// <summary>One navigation: its hops in order, the path it came to rest on (null when it stopped with an error), and whether the provider showed its form.</summary>
@@ -75,7 +80,7 @@ public interface IEngine
 /// <summary>
 /// The engines a row runs in. <see cref="LaunchAsync"/> answers the ones that launched and the reason
 /// each other did not: an engine that does not launch is missing from the record, which the observer
-/// reports, never a pass on the others.
+/// reports, never a pass on the others. O1 alone is refused instead (<see cref="FragmentsBrowserRows.RedirectsAsync"/>).
 /// </summary>
 public interface IEngines : IAsyncDisposable
 {
@@ -144,13 +149,92 @@ public static class FragmentsNavigations
 }
 
 /// <summary>
-/// Chromium, Firefox and WebKit from Microsoft.Playwright, each on the cell through <see cref="RoutingProxy"/>:
-/// the app hosts to the tunnel, every other host direct, since Firefox and WebKit take no host-resolver
-/// switch. Each trusts what the workstation trusts (Firefox through its enterprise-roots preference),
-/// so the ALB's certificate must chain to the authority certs.sh installed. Installed and launched only
-/// when a row runs, after its skip.
+/// The hops of one navigation (#1933): each response kept as it arrives, and its request's Fetch Metadata read by
+/// <see cref="HopsAsync"/> once the navigation has ended and before its page closes.
+///
+/// <para>The values come from <c>Request.AllHeadersAsync</c>, the complete set
+/// (https://playwright.dev/dotnet/docs/api/class-request#request-all-headers). <c>Request.Headers</c> "does not return
+/// security-related headers, including cookie-related ones" (#request-headers), and Chromium leaves <c>Sec-Fetch-*</c> out
+/// of it (#1011 row 9; PlaywrightEnginesTests). The complete set holds the session cookie, so the three values are taken
+/// from it and nothing else is kept, printed or recorded (N-16).</para>
 /// </summary>
-public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : IEngines
+public sealed class HopRecorder(string providerHost, TimeSpan? bound = null)
+{
+    /// <summary>
+    /// How long <see cref="HopsAsync"/> waits for every request's headers together. A request whose headers cannot be read
+    /// by then leaves its three values empty, which <see cref="FragmentsObserver.Chain"/> reports as not proved, and loses
+    /// no hop, since O1 records navigations that stop with an error.
+    /// </summary>
+    public static readonly TimeSpan HeadersBound = TimeSpan.FromSeconds(5);
+
+    private readonly List<IResponse> responses = [];
+
+    public void Keep(IResponse response)
+    {
+        lock (responses)
+        {
+            responses.Add(response);
+        }
+    }
+
+    public async Task<IReadOnlyList<Hop>> HopsAsync(CancellationToken ct)
+    {
+        IResponse[] kept;
+        lock (responses)
+        {
+            kept = [.. responses];
+        }
+
+        Task<(string? Site, string? Mode, string? Dest)>[] reads = [.. kept.Select(response => FetchMetadataAsync(response.Request))];
+        // WhenAny never throws, so a failed read's exception, whose text is Playwright's, goes nowhere.
+        await Task.WhenAny(Task.WhenAll(reads), Task.Delay(bound ?? HeadersBound, ct));
+        ct.ThrowIfCancellationRequested();
+
+        List<Hop> hops = [];
+        foreach ((IResponse response, Task<(string? Site, string? Mode, string? Dest)> read) in kept.Zip(reads))
+        {
+            Uri at = new(response.Url);
+            (string? site, string? mode, string? dest) = read.IsCompletedSuccessfully ? await read : default;
+            hops.Add(new Hop(response.Status, at.AbsolutePath, at.Host == providerHost, site, mode, dest));
+        }
+
+        return hops;
+    }
+
+    private static async Task<(string? Site, string? Mode, string? Dest)> FetchMetadataAsync(IRequest request)
+    {
+        // Lower-cased names, as Playwright documents them.
+        Dictionary<string, string> complete = await request.AllHeadersAsync();
+        return (complete.GetValueOrDefault("sec-fetch-site"), complete.GetValueOrDefault("sec-fetch-mode"), complete.GetValueOrDefault("sec-fetch-dest"));
+    }
+}
+
+/// <summary>
+/// What <see cref="PlaywrightEngines"/> needs of the stack it drives: the domain every app host sits under, the local
+/// port that answers for them, the provider's host, and how a login the page has at the provider is completed.
+/// </summary>
+public sealed record EngineTarget(string Domain, int LocalPort, string ProviderHost, Func<IBrowserContext, IPage, CancellationToken, Task> CompleteLoginAsync)
+{
+    /// <summary>
+    /// The certificate keys Chromium trusts beyond the workstation's store, by its switch (<see cref="ForeignSites.TrustSwitch"/>):
+    /// a stand-in load balancer's, which no store trusts. Firefox and WebKit take no such switch and refuse it. None on
+    /// the cell, whose certificate must chain to the authority certs.sh installed.
+    /// </summary>
+    public IReadOnlyList<string> TrustedKeys { get; init; } = [];
+
+    /// <summary>The cell through its tunnel, its login filled as the deployed stack fills it, trusting what the workstation trusts and nothing else.</summary>
+    public static EngineTarget Of(DeployedStack stack, HarnessApp shell) =>
+        new(stack.Cell.Domain, stack.TunnelLocalPort, stack.ProviderHost, (context, page, ct) => stack.CompleteLoginCancellableAsync(new Profile(stack, context, page), shell, ct));
+}
+
+/// <summary>
+/// Chromium, Firefox and WebKit from Microsoft.Playwright, each on the target's stack through <see cref="RoutingProxy"/>:
+/// the app hosts to the local port, every other host direct, since Firefox and WebKit take no host-resolver
+/// switch. Each trusts what the workstation trusts (Firefox through its enterprise-roots preference) and
+/// <see cref="EngineTarget.TrustedKeys"/>, and none ignores a certificate error. Installed and launched only
+/// by <see cref="LaunchAsync"/>, which a deployed row calls after its skip.
+/// </summary>
+public sealed partial class PlaywrightEngines(EngineTarget target, HarnessApp shell) : IEngines
 {
     private readonly List<IBrowser> browsers = [];
     private IPlaywright? playwright;
@@ -165,7 +249,7 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
         }
 
         playwright ??= await Playwright.CreateAsync();
-        proxy ??= RoutingProxy.Start(stack.Cell.Domain, stack.TunnelLocalPort);
+        proxy ??= RoutingProxy.Start(target.Domain, target.LocalPort);
         List<IEngine> launched = [];
         List<string> refused = [];
         foreach (string name in names)
@@ -182,16 +266,16 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
                 }).LaunchAsync(new()
                 {
                     Headless = true,
+                    Args = name == "chromium" && target.TrustedKeys.Count > 0 ? [ForeignSites.TrustSwitch([.. target.TrustedKeys])] : null,
                     Proxy = new() { Server = $"http://127.0.0.1:{proxy.Port}" },
                     FirefoxUserPrefs = name == "firefox" ? new Dictionary<string, object> { ["security.enterprise_roots.enabled"] = true } : null,
                 });
                 browsers.Add(browser);
-                launched.Add(new Engine(name, browser, stack, shell));
+                launched.Add(new Engine(name, browser, target, shell));
             }
             catch (PlaywrightException failed)
             {
-                // The launch error names the engine's executable and profile directory, never a URL of the cell.
-                string reason = $"{name}: {Redacted.Text(failed.Message.Split('\n')[0], [])}";
+                string reason = ReasonOf(name, failed.Message);
                 refused.Add(reason);
                 Console.WriteLine($"not launched: {reason}");
             }
@@ -199,6 +283,39 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
 
         return (launched, refused);
     }
+
+    /// <summary>
+    /// Why an engine did not launch, from Playwright's message (#1935): its first line and, where the browser wrote to
+    /// its standard error, those lines after the code or signal it exited with. Playwright lists the browser's log under
+    /// the first line, then repeats it under <c>Call log:</c>; the rest of it, the <c>&lt;launching&gt;</c> command line
+    /// among it, is left out. A row's output prints the reason and a refusal's message carries it, so the home directory
+    /// is printed as <c>~</c> and the whole passes <see cref="FragmentsEvidence.Screened"/>.
+    /// </summary>
+    public static string ReasonOf(string name, string message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        string[] lines = [.. message.Split('\n').Select(line => line.TrimEnd('\r'))];
+        string reason = lines[0];
+        string[] errors = [.. lines.Select(line => BrowserError().Match(line)).Where(match => match.Success).Select(match => match.Groups["text"].Value)];
+        if (errors.Length > 0)
+        {
+            Match exit = lines.Select(line => BrowserExit().Match(line)).FirstOrDefault(match => match.Success) ?? Match.Empty;
+            string ended = !exit.Success ? "" : exit.Groups["code"].Value == "null" ? $" (signal {exit.Groups["signal"].Value})" : $" (exit code {exit.Groups["code"].Value})";
+            reason += ended + string.Concat(errors.Select(error => " [err] " + error));
+        }
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return $"{name}: {FragmentsEvidence.Screened(home.Length > 1 ? reason.Replace(home, "~", StringComparison.Ordinal) : reason)}";
+    }
+
+    // The log lines as Playwright 1.63.0's processLauncher writes them: [pid=N][err] text, and
+    // [pid=N] <process did exit: exitCode=N, signal=S>, either value null.
+    // Anchored, since the repeat under "Call log:" is the same lines, each after "  - ".
+    [GeneratedRegex(@"^\[pid=[^\]]*\]\[err\] (?<text>.*)$", RegexOptions.ExplicitCapture, RegexTimeout.Milliseconds)]
+    private static partial Regex BrowserError();
+
+    [GeneratedRegex(@"^\[pid=[^\]]*\] <process did exit: exitCode=(?<code>[^,]*), signal=(?<signal>[^>]*)>$", RegexOptions.ExplicitCapture, RegexTimeout.Milliseconds)]
+    private static partial Regex BrowserExit();
 
     public async ValueTask DisposeAsync()
     {
@@ -211,7 +328,7 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
         proxy?.Dispose();
     }
 
-    private sealed class Engine(string name, IBrowser browser, DeployedStack stack, HarnessApp shell) : IEngine
+    private sealed class Engine(string name, IBrowser browser, EngineTarget target, HarnessApp shell) : IEngine
     {
         public string Name => name;
 
@@ -221,44 +338,33 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
         {
             ct.ThrowIfCancellationRequested();
             IBrowserContext context = await browser.NewContextAsync(new() { IgnoreHTTPSErrors = false });
-            return new EnginePage(context, await context.NewPageAsync(), stack, shell);
+            return new EnginePage(context, await context.NewPageAsync(), target, shell);
         }
     }
 
-    private sealed class EnginePage(IBrowserContext context, IPage page, DeployedStack stack, HarnessApp shell) : IEnginePage
+    private sealed class EnginePage(IBrowserContext context, IPage page, EngineTarget target, HarnessApp shell) : IEnginePage
     {
         public async Task<Navigation> NavigateAsync(Uri url, bool fill, string landed, CancellationToken ct)
         {
-            List<Hop> hops = [];
+            HopRecorder recorder = new(target.ProviderHost);
             void Seen(object? sender, IResponse response)
             {
                 if (response.Request.IsNavigationRequest && response.Frame == page.MainFrame)
                 {
-                    Uri at = new(response.Url);
-                    // Request.Headers "does not return security-related headers, including cookie-related ones"
-                    // (https://playwright.dev/dotnet/docs/api/class-request#request-headers); the complete set is
-                    // AllHeadersAsync's (#request-all-headers), which this synchronous event handler does not await (an
-                    // async one would be async void). Whether an engine counts Sec-Fetch-* among them is not documented;
-                    // #1411's session found that Chromium and WebKit "report redirect responses and Sec-Fetch-*" here
-                    // (comment 7149835958). The choice fails closed: an omitted header is null, and
-                    // FragmentsObserver.Chain reports a step with no Fetch Metadata recorded as not proved.
-                    IReadOnlyDictionary<string, string> headers = response.Request.Headers;
-                    lock (hops)
-                    {
-                        hops.Add(new Hop(response.Status, at.AbsolutePath, at.Host == stack.ProviderHost,
-                            headers.GetValueOrDefault("sec-fetch-site"), headers.GetValueOrDefault("sec-fetch-mode"), headers.GetValueOrDefault("sec-fetch-dest")));
-                    }
+                    recorder.Keep(response);
                 }
             }
 
             page.Response += Seen;
+            string? at = null;
             bool prompted = false;
             try
             {
-                string target = new Uri(url, landed).ToString();
+                string end = new Uri(url, landed).ToString();
                 await Redacted.PlaywrightAsync(() => page.GotoAsync(url.ToString()));
-                await Redacted.PlaywrightAsync(() => page.WaitForURLAsync(at => at == target || new Uri(at).Host == stack.ProviderHost));
-                if (new Uri(page.Url).Host == stack.ProviderHost)
+                await Redacted.PlaywrightAsync(() => page.WaitForURLAsync(reached => reached == end || new Uri(reached).Host == target.ProviderHost));
+                bool stopped = false;
+                if (new Uri(page.Url).Host == target.ProviderHost)
                 {
                     prompted = await page.Locator("input[name='username']:visible").First.IsVisibleAsync()
                         || await Redacted.PlaywrightAsync(async () =>
@@ -266,25 +372,26 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
                             await page.Locator("input[name='username']:visible").First.WaitForAsync(new() { Timeout = 10_000 });
                             return true;
                         });
-                    if (!fill)
+                    stopped = !fill;
+                    if (fill)
                     {
-                        return new Navigation(Snapshot(hops), null, prompted);
+                        await target.CompleteLoginAsync(context, page, ct);
+                        await Redacted.PlaywrightAsync(() => page.WaitForURLAsync(end));
                     }
-
-                    await stack.CompleteLoginCancellableAsync(new Profile(stack, context, page), shell, ct);
-                    await Redacted.PlaywrightAsync(() => page.WaitForURLAsync(target));
                 }
 
-                return new Navigation(Snapshot(hops), new Uri(page.Url).AbsolutePath, prompted);
+                at = stopped ? null : new Uri(page.Url).AbsolutePath;
             }
             catch (PlaywrightException)
             {
-                return new Navigation(Snapshot(hops), null, prompted);
+                // It stopped with an error: the hops up to it are the record (#1005 O1).
             }
             finally
             {
                 page.Response -= Seen;
             }
+
+            return new Navigation(await recorder.HopsAsync(ct), at, prompted);
         }
 
         public async Task<(Navigation Navigation, HeldStep? Held)> NavigateHoldingAsync(Uri url, bool fill, string landed, CancellationToken ct)
@@ -322,14 +429,6 @@ public sealed class PlaywrightEngines(DeployedStack stack, HarnessApp shell) : I
         {
             ct.ThrowIfCancellationRequested();
             await context.ClearCookiesAsync(new() { Domain = shell.Origin.Host });
-        }
-
-        private static Hop[] Snapshot(List<Hop> hops)
-        {
-            lock (hops)
-            {
-                return [.. hops];
-            }
         }
 
         public ValueTask DisposeAsync() => context.DisposeAsync();

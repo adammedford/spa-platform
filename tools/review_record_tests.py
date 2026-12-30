@@ -27,8 +27,8 @@ wraps each page in an outer array (`gh api --help`), which is why every fixture 
 **Each refusal has a case that shows it firing**, against an input that would merge if the rule were
 gone: a hold, a record of an earlier head, an abbreviated or malformed line, a sha mentioned in
 passing, a review's own `commit_id`, a review that is not `COMMENTED`, a line posted from outside
-the repository. docs/agents/review.md -> "Landing or holding" fixes the record line these cases hold
-the reader to.
+the repository, which is named by its author and URL and never quoted. docs/agents/review.md ->
+"Landing or holding" fixes the record line these cases hold the reader to.
 
 Run: python3 -I tools/review_record_tests.py
 """
@@ -171,6 +171,13 @@ class ClearedTests(ReaderTestCase):
                                          association="NONE", login="a-stranger")])
         self.assertCleared(outcome, f"{PULL}#issuecomment-11")
 
+    def test_a_later_near_miss_from_outside_the_repository_does_not_hold(self):
+        outcome = read(comments=[comment(11, record(HEAD, "merge"), "2026-10-18T01:00:00Z"),
+                                 comment(12, f"Reviewed {HEAD[:7]} by CANARY", "2026-10-18T02:00:00Z",
+                                         association="NONE", login="a-stranger")])
+        self.assertCleared(outcome, f"{PULL}#issuecomment-11")
+        self.assertEqual("", outcome.stderr)
+
     def test_the_base_is_not_compared(self):
         # main's protection sets strict: false, leaving base drift to CI, so a record names its base
         # for the reader of the record and the check reads only the head.
@@ -269,6 +276,38 @@ class RefusalTests(ReaderTestCase):
                     f"posted by a-stranger, whose author_association is {association}",
                     f"{PULL}#issuecomment-11", f"{PULL}#pullrequestreview-21")
 
+    def test_an_outside_comment_or_review_is_named_without_its_text(self):
+        # Its text is an outsider's and goes into the landing session's output, so each comment or
+        # review gives one line, with its author and URL, however many of its lines are read.
+        near = f"Reviewed {OTHER[:7]} by CANARY"
+        bodies = (near, f"{near}\n{near}", f"{near}\n{record(OTHER, 'merge')}", record(OTHER, "merge"))
+        for association in OUTSIDE:
+            for body in bodies:
+                with self.subTest(association=association, body=body):
+                    outcome = read(
+                        comments=[comment(11, body, "2026-10-18T01:00:00Z", association=association,
+                                          login="a-stranger")],
+                        reviews=[review(21, body, "2026-10-18T01:00:01Z", association=association,
+                                        login="a-stranger")])
+                    self.assertRefused(outcome, f"no review record names {HEAD}")
+                    self.assertEqual(
+                        [f"review_record: posted by a-stranger, whose author_association is "
+                         f"{association}, from outside the repository, so not read: {url}"
+                         for url in (f"{PULL}#issuecomment-11", f"{PULL}#pullrequestreview-21")],
+                        outcome.stderr.splitlines()[1:-1])
+                    for text in ("CANARY", OTHER[:7], BASE):
+                        self.assertNotIn(text, outcome.stderr)
+
+    def test_a_near_miss_from_each_account_the_repository_lets_in_is_quoted(self):
+        # Its author is the reviewer, who needs the line to post it again in the form.
+        line = f"Reviewed {HEAD[:7]} against {BASE[:7]}: merge"
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association=association):
+                outcome = read(comments=[comment(11, line, "2026-10-18T01:00:00Z",
+                                                 association=association)])
+                self.assertRefused(outcome, "not in the record's form, so not read: "
+                                            f"{PULL}#issuecomment-11: {line}")
+
     def test_a_dismissed_hold_still_leaves_an_earlier_merge_standing(self):
         # The other half of the case above: a review that is not COMMENTED is not read at all, so
         # it neither clears nor holds.
@@ -318,6 +357,14 @@ class InputTests(ReaderTestCase):
         entry = comment(11, record(HEAD, "merge"), "2026-10-18T01:00:00Z")
         del entry["author_association"]
         self.assertUnreadable(read(comments=[entry]), "author_association")
+
+    def test_a_near_miss_with_no_author_association(self):
+        # Without the field the reader cannot say whose text the line is, so it prints none of it.
+        entry = comment(11, f"Reviewed {HEAD[:7]} by CANARY", "2026-10-18T01:00:00Z")
+        del entry["author_association"]
+        outcome = read(comments=[entry])
+        self.assertUnreadable(outcome, "author_association")
+        self.assertNotIn("CANARY", outcome.stderr)
 
     def test_an_empty_body_is_no_record_rather_than_unreadable(self):
         # GitHub returns a review with no summary as an empty body, and an older one as null.
@@ -401,7 +448,8 @@ def ask(*arguments: str, head: str = HEAD, comments: list | None = None,
 
 
 # Listings as a pull request might carry them, each answered by the stdin form one way: a clear,
-# a hold, a record of another head, a near miss, a line from outside, two pages, and nothing.
+# a hold, a record of another head, a near miss, a record and a near miss from outside, two pages,
+# and nothing.
 CAPTURED = {
     "a merge record in a comment": {
         "comments": [[comment(11, record(HEAD, "merge"), "2026-10-18T01:00:00Z")]], "reviews": [[]]},
@@ -418,6 +466,9 @@ CAPTURED = {
                               "2026-10-18T01:00:00Z")]], "reviews": [[]]},
     "a record from outside the repository": {
         "comments": [[comment(11, record(HEAD, "merge"), "2026-10-18T01:00:00Z", "NONE",
+                              "a-stranger")]], "reviews": [[]]},
+    "a near miss from outside the repository": {
+        "comments": [[comment(11, f"Reviewed {HEAD[:7]} by CANARY", "2026-10-18T01:00:00Z", "NONE",
                               "a-stranger")]], "reviews": [[]]},
     "a record on the second page": {
         "comments": [[comment(n, "LGTM", "2026-10-18T00:00:00Z") for n in range(1, 31)],

@@ -102,10 +102,18 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     ///
     /// The earlier version is chosen by its place in the history, never by ETag: S3 ETags are content
     /// hashes, so a registry that went A, B, A holds two versions with one ETag. Without
-    /// <c>--to-revision</c> it is the version before the newest; with it, the newest earlier version
-    /// whose document carries that revision. A second rollback therefore returns to the first state,
-    /// because the version before a rollback is the one it rolled back from; <c>--to-revision</c> is
-    /// how to go further back.
+    /// <c>--to-revision</c> it is the version before the live one this command read; with it, the newest
+    /// version before that one whose document carries that revision. A second rollback therefore returns
+    /// to the first state, because the version before a rollback is the one it rolled back from;
+    /// <c>--to-revision</c> is how to go further back.
+    ///
+    /// A plain rollback refused because the registry moved must not be run again as typed: the version
+    /// before the live one is then the revision the operator was leaving (#1982). Its refusal gives the
+    /// command that names the revision it was restoring.
+    ///
+    /// The earlier content comes back whole, its client secret references included, so a rollback across
+    /// a rotation warns (<see cref="OlderSecrets"/>, #1983). It does not refuse: an urgent rollback is
+    /// not held up for one app's secret.
     /// </summary>
     public async Task<int> RegistryRollbackAsync(CancellationToken ct)
     {
@@ -124,10 +132,20 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         IRegistryHistory history = environment.History(Location());
         IReadOnlyList<string> versions = await history.ListVersionsAsync(RegistryKey, ct);
 
+        // The listing can already hold a write that landed after the read above, so the live version is
+        // found by its revision, not taken to be the newest: the one before the newest would then be
+        // the live version itself, and the refusal would name it as the one to restore (#1982).
         JsonObject? earlier = null;
-        foreach (string versionId in versions.Skip(1))
+        bool pastLive = false;
+        foreach (string versionId in versions)
         {
             JsonObject candidate = await ReadVersionAsync(history, versionId, ct);
+            if (!pastLive)
+            {
+                pastLive = RevisionOf(candidate) == live.Revision;
+                continue;
+            }
+
             if (toRevision is null || RevisionOf(candidate) == toRevision)
             {
                 earlier = candidate;
@@ -146,12 +164,85 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         earlier["revision"] = live.Revision!.Value + 1;
         KeepSchemaVersion(earlier, live.Document);
         WriteMode mode = Mode();
-        int result = await CheckAndWriteAsync(earlier.ToJsonString(Indented), live, policy, mode, ct);
+        List<string> olderSecrets = OlderSecrets(earlier, live.Document, mode == WriteMode.DryRun ? "would restore" : "restores");
+        int result = await CheckAndWriteAsync(
+            earlier.ToJsonString(Indented), live, policy, mode, ct, toRevision is null ? PlainRollbackMoved(restored) : RunAgain);
         await Out.WriteLineAsync(mode == WriteMode.DryRun
             ? $"The rollback would restore the content of revision {restored}."
             : $"Rolled back to the content of revision {restored}.");
+
+        // Said after the write, so a refused rollback never says it restored one.
+        foreach (string warning in olderSecrets)
+        {
+            WarnLine(warning);
+        }
+
         return result;
     }
+
+    /// <summary>
+    /// One warning for each shell and each fragment of <paramref name="restored"/> whose <c>clientSecretRef</c>
+    /// names a lower version of the parameter the live one of the same id names (#1983). That version
+    /// is still readable, so nothing after this refuses it, but a rotation ends by deleting the old
+    /// secret at the provider (docs/runbooks/secret-rotation.md). An entry the live document lacks has
+    /// no version to compare. The live document has passed no validator, so what cannot be read there is
+    /// skipped, and only a parameter name the restored document holds too and a number are printed.
+    /// </summary>
+    private static List<string> OlderSecrets(JsonObject restored, JsonObject live, string restores)
+    {
+        List<string> warnings = [];
+        foreach (JsonObject entry in Objects(restored["apps"]))
+        {
+            string appId = Text(entry["appId"]);
+            JsonObject? liveEntry = live["apps"] is JsonArray liveApps ? Find(liveApps, appId) : null;
+            Compare(appId, appId, entry, liveEntry);
+            foreach (JsonObject fragment in Objects(entry["fragments"]))
+            {
+                string fragmentId = Text(fragment["fragmentId"]);
+                Compare($"fragment {fragmentId} of {appId}", appId, fragment, liveEntry is null ? null : FindFragment(liveEntry, fragmentId));
+            }
+        }
+
+        return warnings;
+
+        // The recovery is the app's whichever reference is older: app add completes the shell and its fragments together.
+        void Compare(string owner, string appId, JsonObject older, JsonObject? newer)
+        {
+            if (SecretVersion(older) is { } from && SecretVersion(newer) is { } to && from.Parameter == to.Parameter && from.Version < to.Version)
+            {
+                warnings.Add(
+                    $"the rollback {restores} the client secret of {owner} at version {from.Version} of {from.Parameter}, below the live " +
+                    $"version {to.Version}: the provider may no longer hold the older secret, and users could then not sign in. To recover, " +
+                    $"run spactl app add with the definition of {appId} and the current outputs document.");
+            }
+        }
+
+        static IEnumerable<JsonObject> Objects(JsonNode? array) => (array as JsonArray)?.OfType<JsonObject>() ?? [];
+    }
+
+    /// <summary>
+    /// The parameter and version an entry's or a fragment's <c>clientSecretRef</c> names, or null when it
+    /// is missing or is not <c>ssm:{name}:{version}</c> (registry.schema.json#/$defs/clientSecretRef).
+    /// </summary>
+    private static (string Parameter, long Version)? SecretVersion(JsonObject? entry)
+    {
+        const string prefix = "ssm:";
+        string reference = Text((entry?["oauth"] as JsonObject)?["clientSecretRef"]);
+        int colon = reference.LastIndexOf(':');
+        return reference.StartsWith(prefix, StringComparison.Ordinal) && colon > prefix.Length
+            && long.TryParse(reference.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out long version)
+                ? (reference[prefix.Length..colon], version)
+                : null;
+    }
+
+    /// <summary>What a plain rollback says when the registry moved under it (<see cref="RegistryRollbackAsync"/>).</summary>
+    private static string PlainRollbackMoved(long? restoring) =>
+        "The live registry changed after spactl read it: another revision has landed, so nothing was written. " +
+        (restoring is { } revision
+            ? $"This rollback was restoring revision {revision}; to restore it over the new live version, " +
+              $"run spactl registry rollback --to-revision {revision} with the same other options."
+            : "The version this rollback was restoring carries no revision, so --to-revision cannot name it, and a " +
+              "plain rollback would now restore a different version.");
 
     // ---- release --------------------------------------------------------------------------------
 
@@ -541,7 +632,8 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     ///
     /// With <c>--instances</c>, every instance listed must have answered at that revision or later,
     /// each read going through the one URL to whichever instance the ALB picks (change request P2-5,
-    /// decision 5). Without it, nothing here differs from before that option.
+    /// decision 5). Without it, nothing here differs from before that option. Either way a build version
+    /// the answer carries is printed beside what it names (#1774).
     /// </summary>
     public async Task<int> WaitAsync(CancellationToken ct)
     {
@@ -625,7 +717,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             {
                 if (answer?.Revision >= revision)
                 {
-                    await Out.WriteLineAsync($"Ready: {readyz} reports revision {answer.Revision}.");
+                    await Out.WriteLineAsync($"Ready: {readyz} reports revision {answer.Revision}{Built(answer.Version)}.");
                     return 0;
                 }
 
@@ -713,19 +805,28 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     }
 
     /// <summary>
+    /// The refusal of a write whose live version changed under it, for a command that means the same
+    /// when it is run again. A plain rollback does not (<see cref="PlainRollbackMoved"/>).
+    /// </summary>
+    private const string RunAgain =
+        "The live registry changed after spactl read it, so nothing was written: run the command again " +
+        "to apply against the new live version.";
+
+    /// <summary>
     /// Every check a registry document must pass before it is written, then, by <paramref name="mode"/>:
     /// the write, conditional on the live object's ETag, or create-only when there is no live object
     /// (<see cref="IObjectStore.PutAsync"/>); the change printed in its place (<see cref="WriteMode.DryRun"/>);
     /// or a line saying it is valid (<see cref="WriteMode.Check"/>). Throws when refused, with the same
     /// text in every mode, since every check's refusal comes before the mode is read; the one refusal
-    /// after it is the write's own, a live version that changed under the put, which only a write meets.
+    /// after it is the write's own, a live version that changed under the put, which only a write meets,
+    /// and which says <paramref name="moved"/>.
     ///
     /// The checks run on the proposed document, every shell and every fragment of it, not only the one
     /// a command changed, so a write never leaves a live entry the gateway cannot serve
     /// (contracts/s3-layout.md, "A fragment release is complete when its entry file exists"; the
     /// fragments spec, #961, "The import map").
     /// </summary>
-    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, WriteMode mode, CancellationToken ct)
+    private async Task<int> CheckAndWriteAsync(string document, LiveDocument live, PlatformPolicy policy, WriteMode mode, CancellationToken ct, string moved = RunAgain)
     {
         RegistryValidation validation = Validate(document, policy, live.Revision);
         JsonObject proposed = JsonNode.Parse(document)!.AsObject();
@@ -815,9 +916,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
 
         if (!await objects.PutAsync(RegistryKey, new MemoryStream(Utf8.GetBytes(document), writable: false), live.ETag, ct))
         {
-            throw new RefusedException(
-                "The live registry changed after spactl read it, so nothing was written: run the command again " +
-                "to apply against the new live version.");
+            throw new RefusedException(moved);
         }
 
         applied = validation.Revision;
@@ -1181,24 +1280,44 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     }
 
     /// <summary>
-    /// A <c>/readyz</c> 200 body, read by member name: a reader takes the members it names and ignores
-    /// the rest (contracts/pipeline.md, Health endpoints).
+    /// A build version as the wait's lines carry it, or nothing for an answer that gives none, so a
+    /// gateway built before the field is named as it always was (#1602 Q2; #1774).
     /// </summary>
-    private sealed record ReadyAnswer(long? Revision, string? Instance)
+    private static string Built(string? version) => version is null ? "" : $" (version {version})";
+
+    /// <summary>
+    /// A <c>/readyz</c> 200 body, read by member name: a reader takes the members it names and ignores
+    /// the rest (contracts/runtime-contract.md, "The health paths"). <c>version</c> is optional, null when
+    /// absent or blank; one that is not a string makes the whole answer malformed, as a body that is not
+    /// JSON is (#1774).
+    /// </summary>
+    private sealed record ReadyAnswer(long? Revision, string? Instance, string? Version)
     {
+        private static readonly ReadyAnswer Malformed = new(null, null, null);
+
         public static ReadyAnswer Parse(string body)
         {
             try
             {
-                return JsonNode.Parse(body) is JsonObject document
-                    ? new ReadyAnswer(
-                        RevisionOf(document),
-                        document["instance"] is JsonValue value && value.TryGetValue(out string? instance) && instance.Length > 0 ? instance : null)
-                    : new ReadyAnswer(null, null);
+                if (JsonNode.Parse(body) is not JsonObject document)
+                {
+                    return Malformed;
+                }
+
+                string? version = null;
+                if (document["version"] is { } member && !(member is JsonValue text && text.TryGetValue(out version)))
+                {
+                    return Malformed;
+                }
+
+                return new ReadyAnswer(
+                    RevisionOf(document),
+                    document["instance"] is JsonValue value && value.TryGetValue(out string? instance) && instance.Length > 0 ? instance : null,
+                    string.IsNullOrWhiteSpace(version) ? null : version);
             }
             catch (JsonException)
             {
-                return new ReadyAnswer(null, null);
+                return Malformed;
             }
         }
     }
@@ -1207,11 +1326,13 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
     /// The bookkeeping of <c>wait --instances</c> (change request P2-5, decision 5). An answer counts for
     /// the instance it names; one that names none (a non-200, which carries no body, or a 200 with no
     /// readable revision or instance) counts for none and is kept as the last unattributed answer. An
-    /// instance once seen at the revision stays counted.
+    /// instance once seen at the revision stays counted. Each is named with the build version its latest
+    /// answer gave.
     /// </summary>
     private sealed class InstanceWait
     {
         private readonly Dictionary<string, long?> lastRevision;
+        private readonly Dictionary<string, string?> lastVersion = new(StringComparer.Ordinal);
         private readonly HashSet<string> unlistedSeen = new(StringComparer.Ordinal);
         private string? unattributed;
 
@@ -1243,6 +1364,7 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
             {
                 // Stays counted once at the revision: a later read cannot unsee it.
                 lastRevision[id] = before >= revision ? before : reported;
+                lastVersion[id] = answer.Version;
                 return null;
             }
 
@@ -1252,14 +1374,16 @@ internal sealed class Commands(Arguments arguments, SpactlEnvironment environmen
         public bool AllAt(long revision) => lastRevision.Values.All(reported => reported >= revision);
 
         public string Summary() =>
-            string.Join(", ", lastRevision.Select(entry => $"instance {entry.Key} at revision {entry.Value}"));
+            string.Join(", ", lastRevision.Select(entry => $"{Named(entry.Key)} at revision {entry.Value}"));
 
         public string Behind(long revision) =>
             string.Join("; ", lastRevision
                 .Where(entry => !(entry.Value >= revision))
                 .Select(entry => entry.Value is { } reported
-                    ? $"instance {entry.Key} last answered revision {reported}"
+                    ? $"{Named(entry.Key)} last answered revision {reported}"
                     : $"instance {entry.Key} never answered"));
+
+        private string Named(string id) => $"instance {id}{Built(lastVersion.GetValueOrDefault(id))}";
 
         public string Unattributed() =>
             unattributed is null ? "" : $"; the last answer that named no instance was {unattributed}";

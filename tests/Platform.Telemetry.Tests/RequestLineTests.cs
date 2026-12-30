@@ -105,8 +105,11 @@ public sealed class RequestLineTests
     [InlineData("/readyz", "health")]
     [InlineData("/", "asset")]
     [InlineData("/apiary/index.html", "asset")]
+    [InlineData("/fragments/orders/api/orders/items", "asset")]
     public async Task The_route_names_which_part_of_the_contract_the_path_belongs_to(string path, string route)
     {
+        // The fragment's API path records what RouteOf does, which contracts/telemetry.md does not settle (#1931).
+        // Mutation: answering "api" for a path under /fragments/{id}/api in RequestTelemetry.RouteOf turns that row red.
         await using TelemetryHost host = await TelemetryHost.StartAsync(Ct);
         using HttpClient client = new();
 

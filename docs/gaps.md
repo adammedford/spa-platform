@@ -88,11 +88,17 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
   unless no app's secret can be read: then the document is not applied and the task stays not ready.
 - **Risk.** On a live cell, one such entry holds back every later registry change, an unrelated
   release activation or another app's onboarding among them, until the parameter is fixed or the
-  entry removed. `spactl wait` times out, and the gateway logs the rejection.
+  entry removed. `spactl wait` times out, and the gateway logs the rejection. Seeing the stalled
+  adoption from outside, per instance, is #1579's.
 - **Found.** #1481, item 9.
-- **Closes with.** Accepted, no plan, reopened by an adopter's report. The recovery is either to fix
+- **Closes with.** Accepted, no plan; reopens (dated 2026-11-27) if an adopter reports multi-team
+  registry contention where fixing the parameter or running `spactl app remove` is insufficient, with
+  per-entry readiness reporting required alongside any partial live swap. The recovery is either to fix
   the parameter so the task role can read it, or to run `spactl app remove` for the entry, then
-  `spactl wait` either way.
+  `spactl wait` either way. Partial live swaps were declined on 2026-11-27 (#1583, Q2 and Q6): taking
+  the revision without the app whose secret cannot be read would advance `/readyz` to revision N, and
+  let `spactl wait` for N pass, while the new app's host still answers `404`. That breaks the
+  onboarding completion invariant (`GLOSSARY.md` → Onboarding).
 
 ### GAP-31. The fragment boundary is logical, not isolation
 
@@ -121,10 +127,20 @@ full: each of its areas has an entry, or names the entry that carries it, in GAP
 
 ### GAP-33. A removed or rotated fragment's tokens are not revoked
 
-- **Missing.** Logout revokes each token set through its own current client. A set no current
-  credential can revoke is dropped unrevoked and logged: a removed fragment's, a rotated client's
-  (outcomes `no_scheme` and `client_changed`, `contracts/telemetry.md`), a superseded successor's,
-  and a set a callback could not deliver (`contracts/http-contract.md` → "Logout").
+- **Missing.** Logout revokes each token set through its own current client, and a refresh or a
+  fragment callback that finds the session gone revokes the grant it obtained
+  (`contracts/http-contract.md` → "Sign-in" and "Logout"). Among what stays unrevoked are two
+  kinds, and one short residual:
+  - **No current credential can revoke it.** A removed fragment's set and a rotated client's are
+    dropped and logged (outcomes `no_scheme` and `client_changed`, `contracts/telemetry.md`).
+  - **Spared as a precaution,** while a live session or another user's grant may stand: a refresh
+    whose write ends `superseded` or `exhausted`, a fragment callback whose merge ends `exhausted`,
+    and a fragment callback whose tokens were issued for another `sub` than the session's. A provider
+    may keep one grant per user and client, so revoking these could end a live one.
+  - **A callback from before the upgrade.** A fragment callback that finds the session gone, but
+    whose continuation an earlier build minted, before #1763, carries no `sub` to compare and revokes
+    nothing. Such a continuation lives at most `ChainLifetime`, five minutes, so this can happen only
+    during the rolling deploy that ships #1763 (#1605, decided 2026-12-14).
 - **Risk.** Each such token lives at the provider until it expires: 780 minutes for a refresh token
   on poc (`infra/envs/poc/apps/main.tf`, the longest session plus an hour). A token copied before
   the change stays usable that long.

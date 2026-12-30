@@ -68,7 +68,7 @@ public sealed class FragmentsRunTests : IDisposable
         RowResult result = row switch
         {
             FragmentsBounds.O1 => await Run(runner).RowAsync(row, control, (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (d, _) => FragmentsObserver.Redirects(d.Record), Ct),
-            FragmentsBounds.O2 => await Run(runner).RowAsync(row, control, (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodContention())), (d, _) => FragmentsObserver.Contention(d.Record), Ct),
+            FragmentsBounds.O2 => await Run(runner).RowAsync(row, control, (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodContention())), (d, _) => FragmentsObserver.Contention(d.Steps, d.Record), Ct),
             FragmentsBounds.O3 => await Run(runner).RowAsync(row, control, (_, _) => Task.FromResult(new Driven<SuccessorRecord>(Context(), o3Steps, o3)), (d, c) => FragmentsObserver.Successor(d.Steps, d.Record, c), Ct),
             FragmentsBounds.O4 => await Run(runner).RowAsync(row, control, (_, _) => Task.FromResult(Drive(new RecordSize(new ItemSize(369, 300),
                 new CapacitySample("sign-ins", Now.AddMinutes(-3), Now.AddMinutes(-1), 2, [new CapacityPeriod(Minute(Now.AddMinutes(-4)), 0), new CapacityPeriod(Minute(Now.AddMinutes(-3)), 1), new CapacityPeriod(Minute(Now.AddMinutes(-2)), 1), new CapacityPeriod(Minute(Now.AddMinutes(-1)), 1), new CapacityPeriod(Minute(Now), 0)], [], [])))),
@@ -269,10 +269,13 @@ public sealed class FragmentsRunTests : IDisposable
     [InlineData("/signin-oidc?x=1\\u0026state=x", "a query parameter")]
     [InlineData("__Host-spa-csrf=abc", "a __Host- cookie")]
     [InlineData("__Host-spa-corr.Xk3vQ9=N", "a __Host- cookie")]
+    [InlineData("AKIA" + "ABCDEFGH2345", "an AWS access key id")]
+    [InlineData("ASIA" + "ABCDEFGH2345", "an AWS access key id")]
     public void The_guard_names_each_credential_shape_and_passes_a_clean_record(string text, string kind)
     {
         // Mutation: removing any one arm of FragmentsEvidence.Unsafe passes its case (M44 and M54 to M57 of the Task commit);
-        // taking the dot out of HostCookie's name class passes the correlation cookie's case.
+        // taking the dot out of HostCookie's name class passes the correlation cookie's case, and either prefix out of
+        // AccessKeyId passes that prefix's case.
         Assert.StartsWith(kind, FragmentsEvidence.Unsafe("{\"path\":\"" + text + "\"}"), StringComparison.Ordinal);
         Assert.Null(FragmentsEvidence.Unsafe(JsonSerializer.Serialize(FragmentsObserverTests.GoodRedirects())));
     }
@@ -538,12 +541,13 @@ public sealed class FragmentsRunTests : IDisposable
     [Fact]
     public async Task A_file_written_before_the_clocks_still_reads_and_budgets_a_rerun()
     {
-        // A sitting's file from before #1708 holds no Clock; it reads, budgets the rerun, and keeps its attempt's clock null
+        // A sitting's file from before #1708 holds no Clock, nor what #1938 added; it reads, budgets the rerun, and keeps its attempt's clock null
         // beside the new attempt's. Mutation: dropping `capture?.Clock(control)` from FragmentsRun.Recorded fails here too.
         Step control = Control();
         string before = $$"""
             { "Row": "{{FragmentsBounds.O1}}", "Attempts": 1, "WallSeconds": 10, "Verdict": "NotProved", "Reason": "earlier", "Observations": [],
-              "N": 2, "UserAgents": [], "TaskIds": [], "Runs": [ { "Number": 1, "Context": { "N": 2, "UserAgents": [], "TaskIds": [] }, "Steps": [], "Record": {} } ] }
+              "N": 2, "UserAgents": [], "TaskIds": [], "Runs": [ { "Number": 1, "Context": { "N": 2, "UserAgents": [], "TaskIds": [] },
+                "Steps": [ { "Name": "call", "TraceId": "f00d", "At": "2026-12-20T02:00:00+00:00", "Status": 403, "Expect": null, "ConnectionError": null, "Readiness": false, "Route": null } ], "Record": {} } ] }
             """;
         await File.WriteAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), before, Ct);
 
@@ -553,7 +557,350 @@ public sealed class FragmentsRunTests : IDisposable
         FragmentsRowEvidence written = Written(FragmentsBounds.O1);
         Assert.Equal(2, written.Attempts);
         Assert.Null(written.Runs[0].Clock);
+
+        // Nor does it hold a placement or a refusal's code (#1938). Mutation: [JsonRequired] on Step.Refusal fails the read.
+        Assert.Null(written.Runs[0].Placements);
+        Assert.Null(Assert.Single(written.Runs[0].Steps).Refusal);
+        Assert.NotNull(written.Runs[1].Placements);
         Assert.NotNull(written.Runs[1].Clock);
+    }
+
+    // ---- what an attempt keeps of its read (#1938) ----
+
+    [Fact]
+    public async Task Each_attempts_file_says_where_its_steps_and_control_were_placed_and_the_route_a_missed_line_had()
+    {
+        // Mutation: dropping the control from the placements in FragmentsRun.Recorded loses the last entry; leaving Routes
+        // out of StepPlacement.Of says nothing of the asset line, as O3's file did (#1011).
+        Step control = Control();
+        Step Sent(string name, string? route) => new(name, ClientTrace.Fresh().TraceId, Now, 200) { Route = route };
+        Step missed = Sent("missed", "api");
+        Step placed = Sent("placed", null);
+        Step split = Sent("split", null);
+        Step absent = Sent("absent", null);
+        Step broken = Step.Failed("broken", ClientTrace.Fresh(), Now, new HttpRequestException("reset"));
+        CellLine On(string task, Step step, string route) => FragmentsObserverTests.Line(task, step.At, FragmentsObserverTests.RequestLine(step, route));
+        RecordedRunner runner = Runner(true, control,
+            On(FragmentsObserverTests.TaskA, missed, "asset"),
+            On(FragmentsObserverTests.TaskB, missed, "asset"),
+            On(FragmentsObserverTests.TaskB, placed, "asset"),
+            On(FragmentsObserverTests.TaskA, split, "bff"),
+            On(FragmentsObserverTests.TaskB, split, "bff"));
+
+        await Run(runner).RowAsync(FragmentsBounds.O12, control,
+            (_, _) => Task.FromResult(new Driven<EntryImportRecord>(Context(), [missed, placed, split, absent, broken], FragmentsObserverTests.GoodImports())),
+            (d, _) => FragmentsObserver.EntryImports(d.Record), Ct);
+
+        IReadOnlyList<StepPlacement> placements = Assert.Single(Written(FragmentsBounds.O12).Runs).Placements!;
+        (string, string, PlacementKind, string?, string?)[] expected =
+        [
+            ("missed", missed.TraceId, PlacementKind.NoLine, null, "asset"),
+            ("placed", placed.TraceId, PlacementKind.OnTask, FragmentsObserverTests.TaskB, null),
+            ("split", split.TraceId, PlacementKind.SeveralStreams, null, null),
+            ("absent", absent.TraceId, PlacementKind.NoLine, null, ""),
+            ("broken", broken.TraceId, PlacementKind.ConnectionError, null, null),
+            ("control", control.TraceId, PlacementKind.OnTask, FragmentsObserverTests.TaskA, null),
+        ];
+        Assert.Equal(expected, placements.Select(each => (each.Name, each.TraceId, each.Kind, each.TaskId, each.Routes is null ? null : string.Join(',', each.Routes))));
+
+        // The kind is written by its name, which a later order of the enum cannot change.
+        Assert.Contains("\"Kind\": \"NoLine\"", await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O12 + ".json"), Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>O3 as its drive leaves it: the call before the race among its steps, the session's reference not yet read.</summary>
+    private static (Driven<SuccessorRecord> Driven, SuccessorRecord Filled, CellLine[] Lines) DrivenSuccessor()
+    {
+        (IReadOnlyList<Step> steps, SuccessorRecord filled, CellLine[] lines) = FragmentsObserverTests.GoodSuccessor();
+        Step before = new(SuccessorRace.BeforeStep, ClientTrace.Fresh().TraceId, steps[0].At.AddMinutes(-6), 200);
+        CellLine called = FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, before.At, FragmentsObserverTests.RequestLine(before, "asset", filled.SessionRef));
+        return (new Driven<SuccessorRecord>(Context(), [before, .. steps], filled with { SessionRef = "" }), filled, [called, .. lines]);
+    }
+
+    private SuccessorRecord WrittenSuccessor() =>
+        Assert.Single(Written(FragmentsBounds.O3).Runs).Record.Deserialize<SuccessorRecord>()!;
+
+    [Fact]
+    public async Task O3s_file_holds_the_session_reference_its_judge_saw()
+    {
+        // Mutation: recording the attempt before the fill-in step in FragmentsRun.RowAsync, as before #1938, writes an empty
+        // reference beside a verdict that had one.
+        Step control = Control();
+        (Driven<SuccessorRecord> driven, SuccessorRecord filled, CellLine[] lines) = DrivenSuccessor();
+        SuccessorRecord? judged = null;
+
+        RowResult result = await Run(Runner(true, control, lines)).RowAsync(FragmentsBounds.O3, control,
+            (_, _) => Task.FromResult(driven),
+            (d, c) =>
+            {
+                judged = d.Record;
+                return FragmentsObserver.Successor(d.Steps, d.Record, c);
+            },
+            Ct,
+            fill: (d, c) => SuccessorRace.WithSession(d.Record, d.Steps, c));
+
+        Assert.True(result.Verdict == Verdict.Passed, result.Message);
+        Assert.Equal(filled, judged);
+        Assert.Equal(filled, WrittenSuccessor());
+    }
+
+    [Fact]
+    public async Task A_row_whose_control_was_not_placed_keeps_the_record_as_driven()
+    {
+        // Mutation: filling in the record before the control is checked in FragmentsRun.RowAsync writes the reference.
+        Step control = Control();
+        (Driven<SuccessorRecord> driven, _, CellLine[] lines) = DrivenSuccessor();
+        RecordedRunner runner = Runner(true, Control(), lines);
+
+        RowResult result = await Run(runner).RowAsync(FragmentsBounds.O3, control,
+            (_, _) => Task.FromResult(driven), (_, _) => RowResult.Passed("", []), Ct,
+            fill: (d, c) => SuccessorRace.WithSession(d.Record, d.Steps, c));
+
+        Assert.StartsWith($"the control request {control.TraceId} was", result.Reason, StringComparison.Ordinal);
+        Assert.Equal(driven.Record, WrittenSuccessor());
+        Assert.Equal(lines.Length + 1, (await LinesAsync(FragmentsBounds.O3, 1)).Length);
+    }
+
+    [Fact]
+    public async Task A_row_whose_fill_in_step_throws_keeps_the_record_as_driven_and_stops_as_a_stopped_driver_does()
+    {
+        // Mutation: letting the step's exception out of FragmentsRun.RowAsync before the attempt is recorded loses the attempt.
+        Step control = Control();
+        (Driven<SuccessorRecord> driven, _, CellLine[] lines) = DrivenSuccessor();
+
+        FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control, lines)).RowAsync(FragmentsBounds.O3, control,
+            (_, _) => Task.FromResult(driven), (_, _) => RowResult.Passed("", []), Ct,
+            fill: (_, _) => throw new DriverBroke("two sessions on one step")));
+
+        Assert.Equal("not proved: the driver stopped with DriverBroke: two sessions on one step", failed.Message);
+        Assert.Equal(1, Written(FragmentsBounds.O3).Attempts);
+        Assert.Equal(driven.Record, WrittenSuccessor());
+        Assert.Equal(lines.Length + 1, (await LinesAsync(FragmentsBounds.O3, 1)).Length);
+    }
+
+    // ---- the lines each verdict used (#1938) ----
+
+    private string LinesPath(string row, int attempt) => Path.Combine(directory, $"{row}.attempt{attempt}.lines.json");
+
+    private async Task<JsonElement[]> LinesAsync(string row, int attempt) =>
+        [.. JsonDocument.Parse(await File.ReadAllTextAsync(LinesPath(row, attempt), Ct)).RootElement.EnumerateArray()];
+
+    private static DateTimeOffset Millisecond(DateTimeOffset at) => DateTimeOffset.FromUnixTimeMilliseconds(at.ToUnixTimeMilliseconds());
+
+    [Fact]
+    public async Task A_rows_lines_file_holds_every_line_its_judge_was_given_with_its_task_and_timestamp_in_the_captures_order()
+    {
+        // Mutation: leaving out the health checks, or the lines on no step's trace id, in FragmentsEvidence.WriteLinesAsync loses
+        // a line; writing Ingested for the timestamp is three seconds late.
+        Step control = Control();
+        DateTimeOffset at = Millisecond(Now);
+        JsonObject health = new() { ["msg"] = "request", ["route"] = "health", ["trace_id"] = "f00d", ["status"] = 200, ["ms"] = 0.10 };
+        JsonObject audit = new() { ["msg"] = "audit", ["sub"] = "3f1c-user", ["session_ref"] = "5e5510a0f00d", ["nested"] = new JsonObject { ["list"] = new JsonArray(1, "two", null) } };
+        CellLine[] lines =
+        [
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at.AddSeconds(2), audit),
+            FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at.AddSeconds(1), health),
+        ];
+        int judged = 0;
+
+        await Run(Runner(true, control, lines)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())),
+            (_, c) =>
+            {
+                judged = c.Events.Count;
+                return RowResult.Passed("", []);
+            },
+            Ct);
+
+        JsonElement[] kept = await LinesAsync(FragmentsBounds.O1, 1);
+        Assert.Equal(judged, kept.Length);
+        (string Task, DateTimeOffset At, JsonObject Line)[] expected =
+        [
+            (FragmentsObserverTests.TaskA, Millisecond(control.At), FragmentsObserverTests.RequestLine(control, "health")),
+            (FragmentsObserverTests.TaskB, at.AddSeconds(1), health),
+            (FragmentsObserverTests.TaskB, at.AddSeconds(2), audit),
+        ];
+        Assert.Equal(expected.Length, kept.Length);
+        foreach ((JsonElement line, (string task, DateTimeOffset written, JsonObject message)) in kept.Zip(expected))
+        {
+            Assert.Equal(["TaskId", "Timestamp", "Line"], line.EnumerateObject().Select(member => member.Name));
+            Assert.Equal((task, written), (line.GetProperty("TaskId").GetString(), line.GetProperty("Timestamp").GetDateTimeOffset()));
+            Assert.Equal(message.ToJsonString(), line.GetProperty("Line").GetRawText());
+        }
+    }
+
+    [Fact]
+    public async Task Each_attempt_writes_its_own_lines_file_and_a_rerun_adds_one_and_leaves_the_earlier_ones()
+    {
+        // Mutation: numbering from this run's attempts alone in FragmentsRun.RowAsync, as Attempt.Number did before #1938, meets the
+        // first run's file; numbering from the earlier file's Runs in place of its Attempts writes attempt1 for O5.
+        Step control = Control();
+        int made = 0;
+        async Task DriveAsync(string row, int until) => await Run(Runner(true, control)).RowAsync(row, control,
+            (_, _) => Task.FromResult(Drive(new EntryImportRecord([]))),
+            (_, _) => ++made == until ? RowResult.Passed("", []) : RowResult.NotProved("not yet", []), Ct);
+
+        await DriveAsync(FragmentsBounds.O12, until: 2);
+        string[] first = [LinesPath(FragmentsBounds.O12, 1), LinesPath(FragmentsBounds.O12, 2)];
+        Assert.Equal(first, Directory.GetFiles(directory, "*.lines.json").Order(StringComparer.Ordinal));
+        await File.WriteAllTextAsync(first[0], "the first run's", Ct);
+        await File.WriteAllTextAsync(first[1], "its second", Ct);
+
+        await DriveAsync(FragmentsBounds.O12, until: 3);
+
+        Assert.Equal([.. first, LinesPath(FragmentsBounds.O12, 3)], Directory.GetFiles(directory, "*.lines.json").Order(StringComparer.Ordinal));
+        Assert.Equal("the first run's", await File.ReadAllTextAsync(first[0], Ct));
+        Assert.Equal("its second", await File.ReadAllTextAsync(first[1], Ct));
+        Assert.Equal([1, 2, 3], Written(FragmentsBounds.O12).Runs.Select(run => run.Number));
+
+        // A file rewritten bare counts its attempts and holds none of them.
+        FragmentsRowEvidence bare = new(FragmentsBounds.O5, 2, 10, Verdict.NotProved, "the row's attempts held a JWT-shaped value", [], 2, [], [], []);
+        await File.WriteAllTextAsync(Path.Combine(directory, FragmentsBounds.O5 + ".json"), JsonSerializer.Serialize(bare), Ct);
+        await DriveAsync(FragmentsBounds.O5, until: 4);
+        Assert.True(File.Exists(LinesPath(FragmentsBounds.O5, 3)));
+        Assert.False(File.Exists(LinesPath(FragmentsBounds.O5, 1)));
+    }
+
+    [Fact]
+    public async Task A_lines_file_that_cannot_be_written_stops_the_row_and_loses_neither_the_attempt_nor_the_file_in_its_place()
+    {
+        // Mutation: writing the lines before the attempt is recorded in FragmentsRun.RowAsync loses the attempt; FileMode.Create in
+        // place of CreateNew in FragmentsEvidence.WriteLinesAsync overwrites the file an unrecorded run left. A fill-in step that
+        // failed too is reported beside it: dropping WriteBesideAsync there loses one of the two.
+        Step control = Control();
+        await File.WriteAllTextAsync(LinesPath(FragmentsBounds.O1, 1), "an earlier run's", Ct);
+        await File.WriteAllTextAsync(LinesPath(FragmentsBounds.O3, 1), "an earlier run's", Ct);
+
+        FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (_, _) => RowResult.Passed("", []), Ct));
+        FailException both = await Assert.ThrowsAsync<FailException>(() => Run(Runner(true, control)).RowAsync(FragmentsBounds.O3, control,
+            (_, _) => Task.FromResult(Drive(new SuccessorRecord("", "orders"))), (_, _) => RowResult.Passed("", []), Ct,
+            fill: (_, _) => throw new DriverBroke("two sessions on one step")));
+
+        Assert.StartsWith("not proved: the driver stopped with IOException: ", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("two sessions on one step", both.Message, StringComparison.Ordinal);
+        Assert.Contains("o3-successor-revocation.attempt1.lines.json", both.Message, StringComparison.Ordinal);
+        foreach (string row in new[] { FragmentsBounds.O1, FragmentsBounds.O3 })
+        {
+            Assert.Equal("an earlier run's", await File.ReadAllTextAsync(LinesPath(row, 1), Ct));
+            Assert.Equal(1, Written(row).Attempts);
+            Assert.Single(Written(row).Runs);
+        }
+    }
+
+    [Fact]
+    public async Task A_lines_file_the_scan_refuses_leaves_the_rows_file_and_fails_with_the_scans_exception_alone()
+    {
+        // Mutation: dropping the whole file's check from FragmentsEvidence.WriteLinesAsync writes the task id, which no line's check
+        // sees; dropping UnsafeEvidenceException from the passed-on stops in FragmentsRun.RowAsync fails through the verdict.
+        Step control = Control();
+        CellLine stray = FragmentsObserverTests.Line(Canary, Now, new JsonObject { ["msg"] = "started" });
+
+        UnsafeEvidenceException refused = await Assert.ThrowsAsync<UnsafeEvidenceException>(() => Run(Runner(true, control, stray)).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (_, _) => RowResult.Passed("", []), Ct));
+
+        Assert.Contains("attempt1.lines.json", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, refused.ToString(), StringComparison.Ordinal);
+        Assert.False(File.Exists(LinesPath(FragmentsBounds.O1, 1)));
+        FragmentsRowEvidence written = Written(FragmentsBounds.O1);
+        Assert.Equal((Verdict.NotProved, 1), (written.Verdict, written.Attempts));
+        Assert.Single(written.Runs);
+        Assert.DoesNotContain(Canary, await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O1 + ".json"), Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_lines_file_git_does_not_ignore_is_never_written()
+    {
+        // Mutation: dropping RefuseUnlessIgnoredAsync from FragmentsEvidence.WriteLinesAsync writes the file.
+        Step control = Control();
+        RecordedRunner runner = new CellAnswers().WithLines(FragmentsObserverTests.Line(FragmentsObserverTests.TaskA, control.At, FragmentsObserverTests.RequestLine(control, "health")))
+            .Runner(command => new CommandResult(command.Arguments[^1].EndsWith(".lines.json", StringComparison.Ordinal) ? 1 : 0, ""));
+
+        FailException failed = await Assert.ThrowsAsync<FailException>(() => Run(runner).RowAsync(FragmentsBounds.O1, control,
+            (_, _) => Task.FromResult(Drive(FragmentsObserverTests.GoodRedirects())), (_, _) => RowResult.Passed("", []), Ct));
+
+        Assert.Contains("not ignored by git", failed.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(LinesPath(FragmentsBounds.O1, 1)));
+        Assert.Single(Written(FragmentsBounds.O1).Runs);
+    }
+
+    [Fact]
+    public async Task No_canary_in_a_refused_answer_or_a_gateway_line_reaches_a_step_a_verdict_the_rows_file_or_its_lines_file()
+    {
+        // Mutation: keeping a line whole in FragmentsEvidence.Kept, whatever Unsafe finds, refuses the lines file and stops the row;
+        // keeping the body's `error` whatever its characters in TracedClient.RefusalAsync puts the last canary in a step.
+        const string Jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJjYW5hcnkifQ.Y2FuYXJ5";
+        (string Leaked, string Kind)[] canaries =
+        [
+            ("__Host-spa-session=canary-cookie", "a __Host- cookie with its value"),
+            (Jwt, "a JWT-shaped value"),
+            (Canary, "a data-protection payload (a cookie, ticket or continuation)"),
+            ("/signin-oidc?code=canary-code", "a query parameter carrying a code, state, continuation or token"),
+            ("/signin-oidc?x=1&state=canary-state", "a query parameter carrying a code, state, continuation or token"),
+        ];
+        string leaked = string.Join(' ', canaries.Select(each => each.Leaked));
+        int call = 0;
+        TracedClient client = new((_, _) =>
+        {
+            int set = call++ % (canaries.Length + 1);
+            JsonObject body = set == 0
+                ? new JsonObject { ["error"] = "client_not_admitted", ["detail"] = leaked }
+                : new JsonObject { ["error"] = canaries[set - 1].Leaked };
+            HttpResponseMessage response = new(System.Net.HttpStatusCode.Forbidden) { Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+            response.Headers.Add("Set-Cookie", "__Host-spa-session=canary-cookie; Path=/; Secure; HttpOnly");
+            response.Headers.Add("X-Canary", leaked);
+            return Task.FromResult(response);
+        });
+        Step control = Control();
+        DateTimeOffset at = Millisecond(Now);
+        List<Step> steps = [];
+        CellLine good = FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at.AddSeconds(30), new JsonObject { ["msg"] = "audit", ["sub"] = "3f1c-user" });
+
+        RowResult result = await Run(Runner(true, control,
+            [.. canaries.Select((each, i) => FragmentsObserverTests.Line(FragmentsObserverTests.TaskB, at.AddSeconds(i + 1), new JsonObject { ["msg"] = "leak", ["path"] = each.Leaked })), good])).RowAsync(FragmentsBounds.O2, control,
+            async (_, ct) =>
+            {
+                List<Step> sent = [];
+                for (int i = 0; i <= canaries.Length; i++)
+                {
+                    sent.Add(await client.SendAsync($"{FragmentsWorkloads.CallsOf(1)}1-set{i}", HttpMethod.Get, new Uri("https://app1.spa-poc.test:8443/api/orders/whoami"), null, null, ct));
+                }
+
+                steps.AddRange(sent);
+                return new Driven<RefreshContention>(Context(), sent, new RefreshContention([new LatencySample(1, 6, 6, 1, [], null)], null));
+            },
+            (d, _) => FragmentsObserver.Contention(d.Steps, d.Record), Ct);
+
+        Assert.Contains("5 of 6 answered 403, 1 of 6 answered 403 client_not_admitted", result.Message, StringComparison.Ordinal);
+        string linesFile = await File.ReadAllTextAsync(LinesPath(FragmentsBounds.O2, 1), Ct);
+        foreach (string kept in new[] { string.Join('\n', steps), JsonSerializer.Serialize(steps), result.Message, await File.ReadAllTextAsync(Path.Combine(directory, FragmentsBounds.O2 + ".json"), Ct), linesFile })
+        {
+            Assert.DoesNotContain("canary", kept, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Jwt[..20], kept, StringComparison.Ordinal);
+        }
+
+        // Every line is still there: the control's and the audit's whole, each bad one by its task, its time and its kind.
+        JsonElement[] lines = await LinesAsync(FragmentsBounds.O2, 1);
+        Assert.Equal(canaries.Length + 2, lines.Length);
+        Assert.Equal("request", lines[0].GetProperty("Line").GetProperty("msg").GetString());
+        Assert.Equal("3f1c-user", lines[^1].GetProperty("Line").GetProperty("sub").GetString());
+        Assert.Equal(
+            canaries.Select((each, i) => (FragmentsObserverTests.TaskB, at.AddSeconds(i + 1), each.Kind)),
+            lines[1..^1].Select(line => (line.GetProperty("TaskId").GetString()!, line.GetProperty("Timestamp").GetDateTimeOffset(), line.GetProperty("Withheld").GetString()!)));
+        Assert.All(lines[1..^1], line => Assert.False(line.TryGetProperty("Line", out _)));
+    }
+
+    [Fact]
+    public async Task No_judge_of_the_class_fills_in_its_record_itself()
+    {
+        // Mutation: judging FragmentsWorkloads.WithWrites(driven.Record, …) in FragmentsTests' O2, as before #1938, fails here:
+        // the file would hold another record than the judge's.
+        string[] source = await File.ReadAllLinesAsync(Path.Combine(Gateway.TestHarness.FixtureFiles.RepositoryRoot, "tests", "e2e", "Deployed", "FragmentsTests.cs"), Ct);
+
+        foreach (string filler in new[] { "FragmentsWorkloads.WithWrites(", "SuccessorRace.WithSession(", "FragmentsWorkloads.Measured(" })
+        {
+            string line = Assert.Single(source, line => line.Contains(filler, StringComparison.Ordinal));
+            Assert.StartsWith("fill: (driven, capture) => " + filler, line.TrimStart(), StringComparison.Ordinal);
+        }
     }
 
     // ---- the class: its skip on the local stack, and its names ----

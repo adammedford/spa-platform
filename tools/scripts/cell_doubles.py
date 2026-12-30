@@ -122,6 +122,9 @@ _REPO = re.search(r'name = "(spa-\$\{var\.cell\}/)\$\{each\.key\}"', (MODULE / "
 assert _REPO, "storage.tf no longer names the repositories spa-${var.cell}/${each.key}"
 GATEWAY_REPOSITORY = _REPO[1].replace("${var.cell}", CELL) + "gateway"
 MOCK_API_REPOSITORY = _REPO[1].replace("${var.cell}", CELL) + "mock-api"
+# The reserved tag prefix whose lifecycle rule keeps an image that has been in service (#1994), read
+# from the module, so that a script giving another prefix fails the cases that look for this one.
+SERVED_TAG_PREFIX = terraform_local(MODULE / "storage.tf", "served_tag_prefix")
 ECR_GATEWAY = f"{REGISTRY_HOST}/{GATEWAY_REPOSITORY}"
 ECR_MOCK_API = f"{REGISTRY_HOST}/{MOCK_API_REPOSITORY}"
 BUCKET = f"spa-platform-{CELL}-{ACCOUNT}-{REGION}-an"
@@ -407,6 +410,8 @@ def aws_answer(world: dict, words: list[str], options: dict, case: pathlib.Path,
         return None
     if command == "ecr batch-get-image":
         return batch_get_image(world, options)
+    if command == "ecr put-image":
+        return put_image(world, options)
     if command == "ecr describe-images":
         repository = world["repositories"].get(options["repository-name"])
         if repository is None:
@@ -445,6 +450,13 @@ def aws_answer(world: dict, words: list[str], options: dict, case: pathlib.Path,
         service = world["service"]
         if service is None:
             raise ServiceError("ServiceNotFoundException", "DescribeServices")
+        if query == "services[0].deployments[?rolloutState==`COMPLETED`].taskDefinition":
+            # The primary deployment once its rollout completed, and "replacing": the task definition
+            # of a completed deployment whose tasks still run while the primary replaces it, status
+            # ACTIVE: https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Deployment.html
+            settled = service["rolloutState"] == "COMPLETED" and not service.get("inProgressReads", 0)
+            return [td_arn(name) for name in ([service["taskDefinition"]] if settled else [])
+                    + ([service["replacing"]] if service.get("replacing") else [])]
         if query == "services[0].[taskDefinition, loadBalancers[0].targetGroupArn]":
             return [td_arn(service["taskDefinition"]), TARGET_GROUP_ARN]
         if query == ("services[0].[taskDefinition, deployments[?status==`PRIMARY`] | [0].rolloutState, "
@@ -896,7 +908,9 @@ def terraform_double(argv: list[str], case: pathlib.Path) -> int:
                 variables[name] = value
         record["vars"] = variables
         outputs = world["roots"][root]
-        if command == "output":
+        if world["faults"].get("interrupt") == command:
+            status = interrupted_terraform(record)
+        elif command == "output":
             if world["faults"].get(f"output {root}"):
                 sys.stderr.write("Error: No outputs found\n")
                 status = 1
@@ -1082,6 +1096,42 @@ def apply_platform(world: dict, variables: dict):
     group["targets"] += [{"id": ident, "state": state} for ident, state in world["faults"].get("extra_targets", [])]
 
 
+# What the terraform double prints last after an interrupt, and what the scripts' filter makes of it.
+STOPPED = "Stopped after arn:aws:s3:::{bucket}; the state is saved and the lock released."
+STOPPED_LINE = STOPPED.format(bucket=BUCKET)
+STOPPED_REDACTED = STOPPED_LINE.replace(ACCOUNT, "<account>")
+
+
+def interrupted_terraform(record: dict) -> int:
+    """Ctrl-C at a terminal while Terraform runs, for faults["interrupt"], the subcommand it comes in:
+    SIGINT to the whole foreground process group, which is the script, this double and the filter its
+    output goes through. Terraform takes the first interrupt as a request to stop: it prints its notice,
+    finishes the call in hand, saves the state and releases the lock
+    (https://github.com/hashicorp/terraform/blob/main/internal/command/views/operation.go, `interrupted`;
+    https://github.com/hashicorp/terraform/blob/main/internal/command/meta.go, RunOperation). It is a Go
+    program, so a write to a standard output nobody reads any more kills it with SIGPIPE
+    (https://pkg.go.dev/os/signal#hdr-SIGPIPE), where Python would raise: hence SIG_DFL below. Only a
+    double that got to the end of its handling returns, and so is recorded, "stopped_cleanly".
+
+    Case.run gives a case with this fault a process group of its own, so nothing else is signalled."""
+    import signal
+    import time
+    received = []
+    signal.signal(signal.SIGINT, lambda *_: received.append(True))
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    os.killpg(os.getpgrp(), signal.SIGINT)
+    # Long enough for an unprotected filter to have died of the signal before a line reaches it.
+    time.sleep(0.3)
+    sys.stdout.write("\nInterrupt received.\nPlease wait for Terraform to exit or data loss may occur.\n"
+                     "Gracefully shutting down...\n\n")
+    sys.stdout.flush()
+    time.sleep(0.1)
+    sys.stderr.write(STOPPED_LINE + "\n")
+    sys.stderr.flush()
+    record["stopped_cleanly"] = bool(received)
+    return 1
+
+
 # One resource of each root, as `terraform destroy -auto-approve -no-color` names it: first in the
 # plan it prints, every attribute going to null, ARNs among them, and then on the line that destroys
 # it, by its id. The account id is in each, as it is in the real output, so a destroy whose output
@@ -1187,11 +1237,39 @@ def batch_get_image(world: dict, options: dict):
     # "manifest_text": what the registry answers instead, for a manifest the scripts cannot read.
     if "manifest_text" in world["faults"]:
         return world["faults"]["manifest_text"]
+    return manifest_of(world, digest)
+
+
+def manifest_of(world: dict, digest: str) -> str:
+    """The manifest the registry holds for a digest, as the text that was pushed. A world's own string
+    is that text as it stands."""
     if digest in world["manifests"]:
-        return json.dumps(world["manifests"][digest], indent=3)
+        held = world["manifests"][digest]
+        return held if isinstance(held, str) else json.dumps(held, indent=3)
     return json.dumps({"schemaVersion": 2, "mediaType": OCI_MANIFEST,
                        "config": {"mediaType": "application/vnd.oci.image.config.v1+json", "digest": digest_of(digest),
                                   "size": 4000}, "layers": []}, indent=3)
+
+
+def put_image(world: dict, options: dict):
+    """`aws ecr put-image`, as cell-common.sh's tag_served gives an image the repository holds one more
+    tag: https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-retag.html. The digest is of the
+    manifest's bytes, so a manifest that is not the one held for --image-digest, byte for byte, is
+    refused, and a tag the repository holds is never moved: each error is the API reference's,
+    https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_PutImage.html#API_PutImage_Errors"""
+    if (set(options) != {"region", "output", "repository-name", "image-tag", "image-digest", "image-manifest", "query"}
+            or options["query"] != "image.imageId.imageDigest"):
+        raise Unexpected(f"put-image {options}")
+    repository = world["repositories"].get(options["repository-name"])
+    if repository is None:
+        raise ServiceError("RepositoryNotFoundException", "PutImage")
+    digest = options["image-digest"]
+    if digest not in repository.values() or options["image-manifest"] != manifest_of(world, digest):
+        raise ServiceError("ImageDigestDoesNotMatchException", "PutImage")
+    if options["image-tag"] in repository:
+        raise ServiceError("ImageTagAlreadyExistsException", "PutImage")
+    repository[options["image-tag"]] = digest
+    return digest
 
 
 def imagetools_inspect(world: dict, args: list[str], record: dict) -> int:
@@ -1607,7 +1685,9 @@ class Case:
             shutil.copyfile(ROOT / relative, self.repo / relative)
         (self.dir / "repo-root").write_text(str(self.repo))
         for tool in TOOLS:
-            found = shutil.which(tool)
+            # rm is the system's: in a Claude Code session the first on PATH is a guard that, from a
+            # case's bin, finds itself again and removes nothing.
+            found = shutil.which(tool, path="/bin:/usr/bin" if tool == "rm" else None)
             test.assertIsNotNone(found, f"{tool} is required to run this companion and is not on PATH")
             (self.bin / tool).symlink_to(TOOL_WRAPPERS.wrapper(tool, found))
         # bash for a script run by its `#!/usr/bin/env bash` line rather than by $BASH: the teardown
@@ -1686,7 +1766,10 @@ class Case:
 
     def run(self, name: str, *args: str, env: dict[str, str] | None = None) -> Result:
         completed = subprocess.run([BASH, str(self.script(name)), *args], cwd=self.dir, env=env or self.env(),
-                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+                                   # A group of its own where a double interrupts the group, as Ctrl-C
+                                   # does, so the signal never reaches this test runner.
+                                   start_new_session="interrupt" in self.world["faults"])
         result = Result(completed)
         for secret in SECRETS:
             self.test.assertNotIn(secret, result.output, "the script printed the account id, a password or a credential")
@@ -1716,6 +1799,19 @@ class Case:
 class CompanionTestCase(unittest.TestCase):
     def assertNoUnexpectedCall(self, case: Case):
         self.assertEqual([], case.unexpected(), "a script made a call the doubles do not answer")
+
+    def assertTerraformStopsCleanlyOnCtrlC(self, case: Case, command: str, result: Result):
+        """#1993. After Ctrl-C during `terraform <command>` (faults["interrupt"]): Terraform reached the
+        end of its own interrupt handling, what it printed after the signal came through and redacted,
+        and the script ran no Terraform after it and exited with the interrupt's status."""
+        self.assertNoUnexpectedCall(case)
+        ran = [call for call in case.calls("terraform") if call["command"] != "output"]
+        self.assertTrue(ran and ran[-1]["command"] == command and ran[-1].get("stopped_cleanly"),
+                        f"terraform {command} was killed before it finished stopping: {result.output}")
+        lines = result.stdout.splitlines()
+        self.assertIn("Gracefully shutting down...", lines)
+        self.assertIn(STOPPED_REDACTED, lines)
+        self.assertEqual(130, result.status, result.output)
 
 
 def bash_banner(name: str):

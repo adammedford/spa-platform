@@ -33,6 +33,7 @@ public sealed class PublicSurfaceTests
         "ContentSecurityPolicy",
         "FragmentDefinition",
         "FreezeAttribute",
+        "GatewayBuild",
         "IAccessTokenSource",
         "IAppFeature",
         "IAuditEvents",

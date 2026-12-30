@@ -28,6 +28,9 @@ namespace Platform.Identity;
 /// keeps the gateway's one failure page.</item>
 /// </list>
 ///
+/// A callback whose merge finds the session gone revokes the refresh token it obtained, since no record
+/// is left for a logout to revoke it from (#1763; contracts/http-contract.md, the same section).
+///
 /// Each fragment write logs one event line with its <c>store_attempts</c>, the versioned replaces it
 /// sent, retries included, and its outcome, also when the budget ran out or the store failed: G9's
 /// O2 evidence (#961, Q35, Q44).
@@ -105,7 +108,8 @@ internal static partial class FragmentEvents
 
             string returnUrl = context.ReturnUri is { } back && ReturnUrl.IsLocal(back) ? back : "/";
             ChainContinuation first = new(
-                key, [.. app.Fragments.Select(f => f.FragmentId)], 0, returnUrl, Clock(http).GetUtcNow() + ChainContinuation.Lifetime);
+                key, [.. app.Fragments.Select(f => f.FragmentId)], 0, returnUrl, Clock(http).GetUtcNow() + ChainContinuation.Lifetime,
+                principal.FindFirst("sub")?.Value);
             http.Response.Redirect(BffFragments.StepUrl(http, app, first));
             context.HandleResponse();
         };
@@ -134,11 +138,7 @@ internal static partial class FragmentEvents
                 return;
             }
 
-            string? subject = context.Principal?.FindFirst("sub")?.Value;
-            await WriteAsync(http, app, fragment, hop, record =>
-                string.Equals(record.Subject, subject, StringComparison.Ordinal)
-                    ? Merge(record, fragment, context.Properties?.GetTokens() ?? [])
-                    : null);
+            await WriteAsync(http, app, fragment, hop, context.Principal?.FindFirst("sub")?.Value, [.. context.Properties?.GetTokens() ?? []]);
         };
 
         Func<RemoteFailureContext, Task> page = options.Events.OnRemoteFailure;
@@ -168,11 +168,12 @@ internal static partial class FragmentEvents
     }
 
     /// <summary>
-    /// The merge's write (W1, W2): the set replaces whatever the fragment had, or, for a set issued to
-    /// another <c>sub</c>, <paramref name="change"/> answers null and the hop is a definitive refusal.
+    /// The merge's write (W1, W2): the set, <paramref name="tokens"/>, replaces whatever the fragment had,
+    /// or, for a set whose <paramref name="subject"/> is not the session's, nothing is written and the hop
+    /// is a definitive refusal. A session found gone has its set's refresh token revoked (#1763).
     /// </summary>
     private static async Task WriteAsync(
-        HttpContext http, AppDefinition app, FragmentDefinition fragment, Hop hop, Func<SessionRecord, SessionRecord?> change)
+        HttpContext http, AppDefinition app, FragmentDefinition fragment, Hop hop, string? subject, IReadOnlyList<AuthenticationToken> tokens)
     {
         bool foreign = false;
         MergeResult result;
@@ -182,9 +183,8 @@ internal static partial class FragmentEvents
             {
                 result = await Bounded(http, turn, record =>
                 {
-                    SessionRecord? next = change(record);
-                    foreign = next is null;
-                    return next;
+                    foreign = !string.Equals(record.Subject, subject, StringComparison.Ordinal);
+                    return foreign ? null : Merge(record, fragment, tokens);
                 });
             }
             catch (MergeFailedException e)
@@ -195,7 +195,11 @@ internal static partial class FragmentEvents
             }
         }
 
-        if (foreign)
+        // A first read that found no record compared no subject, so the continuation's stands in for the
+        // record's; one that carries none, minted by an earlier build, leaves the subject unknown (#1763).
+        bool missing = result.Outcome == MergeOutcome.Missing;
+        string? expected = hop.Continuation.Subject;
+        if (foreign || (missing && expected is not null && !string.Equals(expected, subject, StringComparison.Ordinal)))
         {
             // The set was issued for another user than the session's: refused, and a definitive refusal.
             Rejection.Note(http, RuleIds.AuthCallback);
@@ -210,13 +214,39 @@ internal static partial class FragmentEvents
             Exhausted(Logger(http), app.AppId, fragment.FragmentId, SessionRef(http), result.Attempts);
         }
 
-        if (result.Outcome == MergeOutcome.Missing)
+        if (missing)
         {
+            if (expected is not null
+                && tokens.FirstOrDefault(t => t.Name == TokenSet.RefreshTokenName)?.Value is { Length: > 0 } refreshToken)
+            {
+                await RevokeOrphanAsync(http, app, fragment, hop, refreshToken);
+            }
+
             http.Response.Redirect(hop.Continuation.ReturnUrl);
             return;
         }
 
         Continue(http, app, hop);
+    }
+
+    /// <summary>
+    /// The refresh token a callback obtained for a session that was gone at its write, revoked through the
+    /// fragment's scheme with logout's revocation call (#1763; contracts/http-contract.md -> Fragments ->
+    /// "Sign-in"). Called once the turn is disposed, so a logout waiting on the fragment's gate never spends
+    /// its <see cref="AccessTokenSourceOptions.LogoutGateBudget"/> on this provider call, and under a fresh
+    /// <see cref="AccessTokenSourceOptions.ProviderDeadline"/>, never the request's cancellation token, as
+    /// <see cref="AccessTokenSource"/> revokes a refresh's orphaned successor (#1544). One orphaned fragment
+    /// grant line records the outcome (contracts/telemetry.md); the callback redirects whatever it is.
+    /// </summary>
+    private static async Task RevokeOrphanAsync(
+        HttpContext http, AppDefinition app, FragmentDefinition fragment, Hop hop, string refreshToken)
+    {
+        IServiceProvider services = http.RequestServices;
+        using CancellationTokenSource deadline = new(services.GetRequiredService<AccessTokenSourceOptions>().ProviderDeadline);
+        string outcome = await services.GetRequiredService<SessionEnd>()
+            .RevokeAsync(app, SchemeNames.Oidc(app.AppId, fragment.FragmentId), refreshToken, deadline.Token);
+        OrphanedGrant(
+            Logger(http), app.AppId, fragment.FragmentId, Abstractions.SessionRef.Of(hop.Continuation.SessionKey), outcome);
     }
 
     /// <summary>
@@ -348,6 +378,12 @@ internal static partial class FragmentEvents
         Message = "Fragment sign-in for app {AppId}, fragment {FragmentId}, session {SessionRef} lost every one of its {StoreAttempts} "
             + "versioned replaces: the other writer's record stands, and this hop's tokens are dropped unrevoked.")]
     private static partial void Exhausted(ILogger logger, string appId, string fragmentId, string sessionRef, int storeAttempts);
+
+    // The event name is contracted, so it is stated and a rename of the method cannot move it (#1697 Q10).
+    [LoggerMessage(EventName = "orphaned_fragment_grant", Level = LogLevel.Information,
+        Message = "Fragment sign-in for app {AppId}, fragment {FragmentId}, session {SessionRef} found the session gone at its write; "
+            + "revoking the refresh token it obtained: {Outcome}.")]
+    private static partial void OrphanedGrant(ILogger logger, string appId, string fragmentId, string sessionRef, string outcome);
 
     /// <summary>A hop's marker and continuation, read from a fragment callback's protected state.</summary>
     private sealed record Hop(string Kind, ChainContinuation Continuation)

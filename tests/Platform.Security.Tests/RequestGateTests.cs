@@ -316,13 +316,22 @@ public sealed class RequestGateTests
     [InlineData("/api/orders/a%2fb")]
     [InlineData("/api/orders\\..\\secret")]
     [InlineData("/assets/..;jsessionid=1/index.html")]
+    [InlineData("/api/orders/..%3b/secret")]
+    [InlineData("/api/orders/.%3b/secret")]
+    [InlineData("/api/orders/..%3b")]
+    [InlineData("/api/orders/..%3Bx=1/secret")]
+    [InlineData("/api/orders/..%3bx;y/secret")]
+    [InlineData("/api/orders/..;x%3by/secret")]
+    [InlineData("/fragments/orders/api/orders/..%3b/secret")]
+    [InlineData("/assets/..%3bjsessionid=1/index.html")]
     [InlineData("http://{authority}/api/orders/x")]
     public async Task N10_a_path_built_to_escape_its_prefix_gets_400_invalid_request(string target)
     {
         // Finding T-C10: YARP forwards each of the first five to the app's own upstream as sent. These
         // go over a socket, because Uri would resolve the dot segments before the request left. The last is
         // the absolute form with the authority Kestrel requires to match Host: legal HTTP that no browser
-        // sends an origin server.
+        // sends an origin server. The rows with %3b carry an escaped ';', which YARP writes to the upstream
+        // as ';', so the gate judges both forms alike.
         await using GateHost host = await GateHost.StartAsync(Ct);
 
         RawResponse response = await host.RawAsync(
@@ -340,11 +349,15 @@ public sealed class RequestGateTests
     [InlineData("/api/orders/items/")]
     [InlineData("/api/orders/a%20b")]
     [InlineData("/api/orders/v1.2/items")]
+    [InlineData("/api/orders/a;v=1/items")]
+    [InlineData("/api/orders/a%3bb/items")]
+    [InlineData("/api/orders/..a%3bb/items")]
+    [InlineData("/api/orders/...%3b/items")]
     [InlineData("/")]
     public async Task A_normal_path_passes_the_path_check(string target)
     {
         // The query is not part of the path, a trailing slash is not a doubled one, and a dot inside a
-        // segment is not a dot segment.
+        // segment is not a dot segment. A ';', escaped or not, is refused only after '.' or '..'.
         await using GateHost host = await GateHost.StartAsync(Ct);
 
         RawResponse response = await host.RawAsync("GET", target, Ct, ("Sec-Fetch-Site", "same-origin"));

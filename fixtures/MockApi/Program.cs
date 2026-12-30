@@ -12,10 +12,12 @@ using MockApi;
 //   MockApi:MetadataAddress  optional; the issuer's discovery document when absent.
 //   MockApi:App1Client       required; the client the orders listener admits.
 //   MockApi:App2Client       required; the client the reports listener admits.
-//   MockApi:FragmentClients  optional (#1662); fragment client ids separated by commas, as
-//                            "id1,id2", blanks around an id and empty entries ignored. Each is
-//                            admitted on /pad of both listeners, beside the listener's own app, and
-//                            on no other route, for O9's drive through a fragment's API route.
+//   MockApi:FragmentClients  optional (#1662); client ids separated by commas, as "id1,id2",
+//                            blanks around an id and empty entries ignored. Each is admitted on
+//                            /pad of both listeners, beside the listener's own app, and on no other
+//                            route. The name says less than the value holds: the platform root
+//                            lists each fragment's client and also the client of each app that has
+//                            fragments (#1932), for O2's, O3's and O9's drives.
 //                            Absent or empty, the listeners admit exactly what they did before.
 //                            The Dockerfile sets no default for it: unset is the default.
 

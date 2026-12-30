@@ -1,6 +1,9 @@
 using System.Collections.Immutable;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Platform.Abstractions;
 using Platform.Testing;
 
@@ -159,6 +162,62 @@ public sealed class ContentSecurityPolicyTests
 
         Assert.Equal(["'self'", "https://kept.test"], merged.SourcesOf("script-src"));
         Assert.Equal([((string?)"orders-ui", "script-src")], merged.Dropped);
+    }
+
+    [Theory]
+    [InlineData("\u2018self\u2019")]
+    [InlineData("https://b\u00fccher.test")]
+    [InlineData("https://a.test/\ud83d\ude00")]
+    public void A_source_with_a_non_ascii_character_is_dropped_and_named_by_whoever_added_it(string source)
+    {
+        // #1987: kept, the source made the server refuse the header, and every response was a bare 500.
+        // Mutation: drop CanSplice's upper bound.
+        AppDefinition shell = TestApps.Entry(
+            csp: Csp(("script-src", [source, "https://shell.test"]), ("object-src", [source])),
+            fragments:
+            [
+                TestApps.Fragment("orders-ui", csp: Csp(("script-src", ["https://orders.test", source]))),
+            ]);
+
+        MergedContentSecurityPolicy merged = ContentSecurityPolicy.Merge(shell, Origin);
+
+        Assert.Equal(["'self'", "https://shell.test", "https://orders.test"], merged.SourcesOf("script-src"));
+        Assert.Equal(["'none'"], merged.SourcesOf("object-src"));
+        Assert.Equal(
+            [((string?)null, "script-src"), ("orders-ui", "script-src"), (null, "object-src")],
+            merged.Dropped);
+    }
+
+    [Fact]
+    public async Task Every_source_the_merge_accepts_is_sent_by_the_server_and_no_visible_ascii_source_is_lost()
+    {
+        // #1987: one source for each UTF-16 code unit. The expected characters are written out, so the
+        // test does not repeat CanSplice's range, and Kestrel, not this test, judges what a header holds.
+        // Mutation: move either bound of CanSplice by one, or drop ';' or ',' from it.
+        const string Kept =
+            "!\"#$%&'()*+-./0123456789:<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+        string[] sources = [.. Enumerable.Range(char.MinValue, char.MaxValue + 1).Select(c => "https://a.test/" + (char)c)];
+        AppDefinition shell = TestApps.Entry(csp: Csp(("img-src", sources)));
+
+        MergedContentSecurityPolicy merged = ContentSecurityPolicy.Merge(shell, Origin);
+
+        await using StageHost host = await StageHost.StartAsync(
+            new StageHostOptions
+            {
+                Pipeline = app => app.Run(context =>
+                {
+                    context.Response.Headers.ContentSecurityPolicy = merged.HeaderValue();
+                    return Task.CompletedTask;
+                }),
+            },
+            TestContext.Current.CancellationToken);
+        using HttpResponseMessage response = await host.Client.GetAsync(
+            new Uri("/", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(merged.HeaderValue(), Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal(["'self'", .. Kept.Select(c => "https://a.test/" + c)], merged.SourcesOf("img-src"));
+        Assert.Equal(sources.Length - Kept.Length, merged.Dropped.Length);
     }
 
     [Fact]

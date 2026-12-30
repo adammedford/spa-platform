@@ -201,8 +201,9 @@ the cutover replaces only the gateway's task definition, so the roll drains no h
 yet seen a session through the bastion outlast a roll of the gateway's service (#1167's decision,
 under "Not verified").
 The restart #348 Q20 set for a drained hop stays as it was: once `describe-tasks` lists a new task
-RUNNING, stop `tunnel.sh`, note the UTC time, and start it again in the background. It prints
-`through task <id>`, the bastion task’s id. Keep it for the post. Row 4 stops a gateway task and
+RUNNING, stop `tunnel.sh`, note the UTC time, and start it again in the background as
+`tools/scripts/tunnel.sh --keepalive 300`. It prints `through task <id>`, the bastion task’s id.
+Keep it for the post. Row 4 stops a gateway task and
 takes no tunnel id (#1382). Run `verify-tunnel.sh /healthz` and note the time it passed. Post the
 interval between the two times as missing coverage, and name any `tunnel-down` line outside it as
 further missing coverage. Then convergence:
@@ -413,7 +414,7 @@ mutation the summary does not name stops the sitting:
   mkdir -p "$E/results-row6"
   shown dotnet run --project tests/e2e -- -method "Gateway.E2ETests.Deployed.ContinuityTests.Row6_*" \
     -result-junit "$E/results-row6/row6.junit.xml" > "$E/row6-test.out" &
-  tools/wiz_d6.sh --test-pid $! --test-output "$E/row6-test.out" --record "$R"; echo "wiz_d6 exit=$?"; wait
+  tools/wiz_d6.sh --test-pid $! --test-output "$E/row6-test.out" --record "$R" --keepalive 300; echo "wiz_d6 exit=$?"; wait
   ```
 
   The lever runs bare, not under `shown`: it writes `deploy.sh`'s command and output and its own

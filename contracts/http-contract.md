@@ -16,7 +16,7 @@ it, which an SPA may copy and change; this contract is the promise.
 | `GET /bff/fragments` | Fetch | 200 with `{"fragments": [{"fragmentId": …, "entryUrl": …}]}`, one item for every fragment of the app, and `Cache-Control: no-store`. `entryUrl` is `/fragments/{fragmentId}/{entry}` and names no release: the path resolves to the live one. 401 `unauthenticated` when there is no session. |
 | `GET /bff/login?returnUrl=/path` | Navigation | Discards any existing session, then redirects to the provider. `returnUrl` must be a local path, or it becomes `/`. For an app with fragments, the login callback then signs in to each fragment's client in turn through `/bff/chain` before redirecting to `returnUrl` (Fragments → "Sign-in"). |
 | `GET /bff/login?fragment={fragmentId}&returnUrl=/path` | Navigation | Signs in to that one fragment's client and redirects to `returnUrl`; discards nothing. Started only by the user (Fragments → "Sign-in"). |
-| `POST /bff/logout` | Form navigation | Attempts to revoke every token set's refresh token, the shell's and each fragment's, always removes the session even if a revocation fails, then redirects once through the provider's logout back to `/` (Fragments → "Logout"). |
+| `POST /bff/logout` | Form navigation | Attempts to revoke every token set's refresh token, the shell's and each fragment's, always removes the session even if a revocation fails, then redirects once through the provider's logout back to `/` (Fragments → "Logout"). If no usable discovery document is available for provider logout, it clears both cookies and answers with the static `503` failure page in place of the redirect, even without a live gateway session. |
 | Any method on `/api/{name}/{rest}` | Fetch | Proxied to the app's upstream called `name`, with `/api/{name}` removed. 404 for a name the app does not list. |
 | Any method on `/fragments/{fragmentId}/api/{name}/{rest}` | Fetch | Proxied to the upstream called `name` in that fragment's `apis`, with `/fragments/{fragmentId}/api/{name}` removed, carrying the fragment's access token and never the shell's. 404 for a name the fragment does not list. 401 `fragment_login_required` when the session holds no usable token set for the fragment. |
 | `GET` or `HEAD` on `/fragments/{fragmentId}/{rest}` | Subresource | The asset at `{rest}` in the fragment's live release. No `index.html` fallback. |
@@ -100,13 +100,30 @@ nothing; on a failed sign-in it writes `unavailable` only for a definitive refus
 confirmed, otherwise nothing, and redirects to `returnUrl`; on a session store failure it answers
 503 `session_store_unavailable`.
 
+A hop or a fragment login whose callback has redeemed a code for the session's `sub`, as its
+continuation records it, merges that fragment's token set into the session under the fragment's
+session gate. When the merge finds the session gone, removed by a logout, an expiry or a client
+rotation while the callback ran, the callback gives up the fragment's session gate, then revokes
+any refresh token it obtained, through the fragment's client in the profile's credential style
+under one `ProviderDeadline`, logs one orphaned fragment grant line (`contracts/telemetry.md`),
+and redirects `302` to `returnUrl` whatever the revocation answered; a token response that carried
+no refresh token is revoked by no call and logs no such line. A continuation that records no
+`sub`, as one minted by an earlier build does, leaves the subject unknown: a callback that finds
+the session gone with it revokes nothing, logs no such line and redirects `302` to `returnUrl`.
+When the merge exhausts `MergeBudget` while the session still lives, the live record stands, the unmerged tokens are
+dropped unrevoked with a Warning, and the hop continues: a chain hop to the chain's next step, a
+fragment login to `returnUrl`.
+
 ### Token sets
 
 The session holds one token set per client, the shell's and one for each fragment, each with its
 own expiry and refresh token. `expiresAt` is the shell's and the session's only expiry. A
 fragment's refresh refused with `invalid_grant` ends only that fragment's set, and the call
-answers 401 `fragment_login_required`; the shell's ends the session, 401 `session_ended`. A
-fragment API call with no usable token set for its fragment answers 401
+answers 401 `fragment_login_required`; the shell's ends the session, 401 `session_ended`. When the
+gateway finds that another writer replaced the set during the refresh, it keeps that writer's set,
+after a refusal too; if the set then has no access token, or one already due for refresh, the call
+answers 503 `idp_unavailable` for the shell's set and 401 `fragment_login_required` for a
+fragment's. A fragment API call with no usable token set for its fragment answers 401
 `fragment_login_required`; with no session at all, 401 `unauthenticated`. A token set recorded to
 a client the entry no longer names reads as absent.
 
@@ -128,11 +145,11 @@ links to it, calls it or reads it.
   as a callback's is its state.
 - **The continuation** `c` is minted by the shell's login callback and by each fragment hop, and
   protected by the data-protection key ring under a purpose naming the app and `chain`. It
-  carries the session key it was minted for, the snapshot of the app's `fragmentId`s in registry
-  order, the position of the next fragment, the validated local `returnUrl` from `/bff/login`,
-  and an expiry, `ChainLifetime`, five minutes from minting, renewed by each hop's new
-  continuation. Nothing in the query is read but `c`, so a caller can choose neither the position
-  nor the `returnUrl`.
+  carries the session key it was minted for, the session's subject (`sub`), the snapshot of the
+  app's `fragmentId`s in registry order, the position of the next fragment, the validated local
+  `returnUrl` from `/bff/login`, and an expiry, `ChainLifetime`, five minutes from minting,
+  renewed by each hop's new continuation. Nothing in the query is read but `c`, so a caller can
+  choose neither the position nor the `returnUrl`.
 - **Binding.** The step requires the session: a cookie that resolves to no session for this app
   gets the usual challenge, and the session's key must equal the continuation's. A continuation
   minted for another session or another app, or past its expiry, is refused.
@@ -166,13 +183,17 @@ ends any other way revokes nothing, as a precaution: the record still holds the 
 grant, and whether revoking a successor reaches its predecessor is not established. A token no current credential can revoke, such as a removed fragment's or a rotated client's,
 is dropped unrevoked and logged, and lives at the provider until it expires.
 
+If the gateway has no usable discovery document for the shell and cannot obtain one within the logout bound, it cannot redirect the browser to provider logout. It still records each token set’s outcome, removes the session subject to F11 and clears the session and antiforgery cookies. Even if no gateway session was found, it answers `503` with the static failure page and `Cache-Control: no-store`. The provider session may still be live.
+
 The bound. The clock starts at logout's entry. The whole operation takes at most
 `LogoutGateBudget` + `StoreDeadline` (the re-read) + `ProviderDeadline` (the parallel
 revocations) + `StoreDeadline` (the remove, under the `continuity` spec's F11) = 20 + 5 +
 10 + 5 = 40 s at today's values, inside the load balancer's idle timeout; revocation and removal alone, from the
 re-read's return, take at most `ProviderDeadline` + `StoreDeadline`. The provider logout is the
 browser's redirect and outside the bound. So is the revocation by a refresh whose write found
-the session gone, which runs after the removal, outside the set's gate, within that refresh's call.
+the session gone, which runs after the removal, outside the set's gate, within that refresh's call. So is the revocation by a fragment's
+callback whose merge found the session gone, which likewise runs after the removal, outside the
+fragment's session gate, within that callback's call.
 
 ### Fragment activation
 
@@ -193,7 +214,7 @@ belongs to G1b (ADR-0017).
 | --- | --- | --- |
 | `__Host-spa-session` | `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain` | A session id, encrypted for this app's scheme |
 | `__Host-spa-csrf` | `Secure; HttpOnly; SameSite=Strict; Path=/`, no `Domain` | The antiforgery cookie token. Cleared at logout. |
-| `__Host-spa-corr.*` and `__Host-spa-nonce.*` | `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`, minutes (`SameSite=None` under a profile that uses `form_post`: `pingfederate`, change request P2-6) | Login state. Deleted by the callback. |
+| `__Host-spa-corr.*` and `__Host-spa-nonce.*` | `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`, minutes (`SameSite=None` under a profile that uses `form_post`: `pingfederate`, change request P2-6) | Login state. The callback deletes login state. A new login keeps up to nine of each kind sent on the request and expires the rest, then adds its own pair. Concurrent starts can briefly leave more than ten of either kind. |
 
 Every cookie carries the `__Host-` prefix, so only the app's own host can set it. That includes the
 login-state cookies: under their framework names a sibling SPA could plant them and complete a
@@ -223,6 +244,7 @@ Set on every response, including proxied ones, where they overwrite what the ups
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Resource-Policy: same-origin`
 - `Strict-Transport-Security: max-age=31536000`
+- `X-Trace-Id`: the request's 32-character lowercase hexadecimal trace identifier, equal to `trace_id` on its request log line, on every response the gateway writes. The two answers the server writes itself carry none: Kestrel's 431 for oversized headers ("Errors") and the empty 500 it sends when a request ends in an unhandled exception.
 - No `Access-Control-*` header, ever. One sent by an upstream is stripped.
 
 ### The baseline content security policy
@@ -267,7 +289,7 @@ itself, with 431 and no body.
 | 405 | `method_not_allowed` | The path does not accept the method |
 | 500 | `shell_unavailable` | The app's release has no readable index.html |
 | 502 | `upstream_unavailable` | The upstream could not be reached |
-| 503 | `idp_unavailable` | The identity provider could not be reached to refresh the token or failed the refresh other than with `invalid_grant`, no refresh was started because the gateway is stopping, or another writer replaced the session during the refresh and left it with no access token; the session is kept |
+| 503 | `idp_unavailable` | The identity provider could not be reached to refresh the token or failed the refresh other than with `invalid_grant`, no refresh was started because the gateway is stopping, or another writer replaced the shell's token set during the refresh and left it with no access token, or with one already due for refresh; the session is kept |
 | 503 | `store_unavailable` | The object store could not be read to serve an asset or the app's document, for a reason other than a refusal; the live snapshot is unaffected |
 | 503 | `session_store_unavailable` | A session store operation failed or ran out `StoreDeadline`, or a refresh ended at the store's bound (2 × TTL, the `continuity` spec's D2); not the session remove `POST /bff/logout` makes, which answers the usual logout (F11); no cookie is cleared and the session, if it exists, is kept |
 | 504 | `upstream_timeout` | The upstream exceeded the entry's timeout |
@@ -284,8 +306,10 @@ readable state marks the fragment as Fragments → "Sign-in" says, and the chain
 `/bff/chain` step answers 302 to `/` under rule id `auth.chain` (Fragments → "`/bff/chain`").
 
 The `code` says little on purpose. Which rule fired is in the log line and in
-`security.rejections`, under the rule ids in `contracts/request-gate.md`. Both the method
-allowlist and the request gate write `gate.method` for their 405 rejections.
+`security.rejections`, under the rule ids in `contracts/request-gate.md`. Every problem response
+carries `X-Trace-Id` ("Response headers"), the key that finds its log line, whose `trace_id` it
+equals. Both the method allowlist and the request gate write `gate.method` for their 405
+rejections.
 
 ## When a dependency is unavailable
 
@@ -301,6 +325,8 @@ has no answer the contract promises yet.
 | Dependency, case | Answer | Logged | Snapshot |
 | --- | --- | --- | --- |
 | The object store refuses a read for an asset (S3 `AccessDenied`, how every missing key arrives under the deployed role) | `404` `not_found` with `Cache-Control: private, no-store`, no rule id; for the app's document, `500` `shell_unavailable` with the same header | The request line's `read_refused`, `asset` or `shell` (`contracts/telemetry.md`), never the key; for the app's document, one Error naming the app, the release and that the store refused | Stays |
-| Parameter Store cannot be read at a cold start, for the secret of every app in the document (when only some cannot, those apps are left out and the rest go live: `contracts/README.md`, `clientSecretRef`) | `/readyz` stays `503`; every app path is `404` `not_found`, since before a snapshot every host is unknown | One Warning per app whose secret cannot be read, naming the app and the reference, never the value; one Error per poll that the revision is not applied | There is none, and each poll reads the document again |
+| Parameter Store cannot be read at a cold start, for the secret of every app in the document (when only some cannot, those apps are left out and the rest go live: `contracts/README.md`, `clientSecretRef`) | `/readyz` stays `503`; every app path is `404` `not_found`, since before a snapshot every host is unknown | One Warning per unreadable secret from the secret source, naming the reference, and one per app or fragment that names it, naming the app, the fragment when the secret is a fragment's, and the reference, never the value; one Error per poll that the revision is not applied | There is none, and each poll reads the document again |
 | The in-memory session store is at `Session:MaxSessions` | The login succeeds; the session nearest its expiry, an expired one first, is ended, and that session's next request is `401` `unauthenticated` | Nothing at the eviction | Stays |
 | The identity provider's discovery document cannot be read when a login starts, at `GET /bff/login` or the shell gate's challenge, or when a login callback needs it: the connection is refused, the provider does not answer within the provider deadline (the backchannel's timeout), or it answers `5xx`; the process holds no copy of the document for that issuer | A navigation to either: `503` with the static failure page (HTML, `Cache-Control: no-store`) and no login state set. Anything else the shell gate challenges: `401` `unauthenticated`, as a fetch always gets; a `GET /bff/login` that is not a navigation is refused earlier, under `gate.navigation`. The outage writes no rule id. A login callback that meets it: `400` with the static failure page under `auth.callback`, as every refused callback. A browser gone before the read ended is not answered | One Warning per challenge under `Platform.Identity.ProviderDiscovery` naming the issuer and the type of the exception that caused the failure (`HttpRequestException`, `TaskCanceledException`, `IOException`), never the discovery URL, the provider's answer or the exception's message; no such Warning for a browser gone first | Stays |
+| The object store cannot be read to serve an asset or the app's document for a reason other than a refusal: it fails, the header read or a body chunk's read runs out the gateway's deadline, or the body fails part-way | Before the response has started (the header read or the first body chunk failed or ran out its deadline): `503` `store_unavailable` with `Cache-Control: private, no-store`, no rule id, for an asset and the app's document alike. After the `200` headers have started on the wire: the connection is aborted, so an incomplete body cannot be cached as complete, and the request line carries `200` | Before the start, one Warning per request naming the app, the release, `asset` or `shell`, and the exception's type or `deadline_exceeded`, never the key or the exception's message (`read_refused` unset); after the start, one mid-response Warning with the same fields, never the key or the exception's message | Stays |
+| Parameter Store cannot be read on a live poll, or a read runs out the gateway's deadline, a secret's own or the cap on the poll's whole preload, for a secret the candidate revision names | `/readyz` stays `200` at the live revision; every live app keeps serving from the live snapshot, and `spactl wait` for the candidate revision times out until the parameter is fixed or the entry removed | When single secrets fail or run out their deadline (`SecretsUnreadable`): one Warning per unreadable secret from the secret source, naming the reference and the store's error code, the exception's type or `deadline_exceeded`, and one per app or fragment that names it, never the value, and one Error per poll that the candidate revision is not applied. When the preload's cap runs out (`Failed`): one Error per poll naming `deadline_exceeded` and the live revision | Stays, and each later poll reads the candidate again |

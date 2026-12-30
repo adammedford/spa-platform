@@ -71,9 +71,9 @@ public sealed class AssetPathTests : IAsyncLifetime
 
     /// <summary>
     /// The shapes the row names, each sent exactly as written: plain and encoded dot segments, a dot
-    /// segment with the <c>;</c> parameter some servers strip before resolving it, encoded slashes
-    /// and backslashes, a literal backslash, and a doubled slash. The targets aim at a sibling app's
-    /// release, which is the object a traversal would be after.
+    /// segment with the <c>;</c> parameter some servers strip before resolving it, that <c>;</c>
+    /// escaped, encoded slashes and backslashes, a literal backslash, and a doubled slash. The targets
+    /// aim at a sibling app's release, which is the object a traversal would be after.
     /// </summary>
     private static readonly string[] TraversalTargets =
         [
@@ -82,6 +82,7 @@ public sealed class AssetPathTests : IAsyncLifetime
             "/%2e%2e/secret",
             "/.;/secret",
             "/..;/secret",
+            "/..%3b/secret",
             "/assets/../../../app2/releases/x/index.html",
             "/assets%2f..%2findex.html",
             "/assets%5c..%5cindex.html",

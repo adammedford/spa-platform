@@ -117,7 +117,7 @@ code, which is the proof. Do not paste it anywhere: it is a credential until it 
 
 | Output | Feeds |
 | --- | --- |
-| `clients` | `clients` in `contracts/infra-outputs.schema.json`, already in its shape: `clientId`, `secretParameter`, `secretVersion`, never the secret. `spactl app add` reads it; the platform root reads the client ids of apps 1 and 2 for the mock API's allowlists. |
+| `clients` | `clients` in `contracts/infra-outputs.schema.json`, already in its shape: `clientId`, `secretParameter`, `secretVersion`, never the secret. `spactl app add` reads it; the platform root reads, for the mock API's allowlists, the client ids of apps 1 and 2, and the client id of each app that has fragments with those of its fragments (#1663, #1932). |
 
 ## Tests
 

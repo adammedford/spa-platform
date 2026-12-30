@@ -717,7 +717,9 @@ class Bench:
         desired = service.get("desiredCount")
         if desired != 1 or isinstance(desired, bool):
             raise Refused(f"{self.service}'s desiredCount is {'none' if desired is None else desired}, not 1: the benchmark "
-                          "runs on one task, one old and new pair per restart. Apply the cell with multi_task = false first.")
+                          "runs on one task, one old and new pair per restart. A two-task cell reaches one task only "
+                          "through a teardown, which deletes every release, registry version and session: see "
+                          "docs/runbooks/teardown.md.")
         balancers = service.get("loadBalancers") or []
         if not balancers or not balancers[0].get("targetGroupArn") or not balancers[0].get("containerName"):
             raise Refused(f"{self.service} has no load balancer target group.")

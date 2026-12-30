@@ -33,6 +33,7 @@ backend.hcl
 # in it carry the account id, and the apps' client ids are in it too (change requests 1.5 and 1.7
 # item 1, #204).
 infra/envs/poc/outputs.json
+infra/envs/poc2/outputs.json
 
 # Local certificate authority and keys made by tools/scripts/poc/certs.sh. Never commit a private key.
 *.pem
