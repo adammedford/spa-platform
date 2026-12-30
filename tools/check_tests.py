@@ -76,6 +76,9 @@ HOOK = ROOT / ".githooks" / "pre-push"
 TOUCHES = ROOT / ".github" / "touches.sh"
 FLOOR_HELPER = ROOT / "tools" / "terraform-floor.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+# The rules the check and CI both hold, each through one file they source (#2107).
+PART_ROW_RULE = ROOT / "tools" / "part-row-merges.sh"
+POC2_RULE = ROOT / "tools" / "poc2-links.sh"
 
 # The floor, as the repository's one file names it: CI installs exactly this version and the local
 # check runs it when this machine has it (#69). Read, not typed, so raising the floor raises the
@@ -431,6 +434,8 @@ class Case:
             (self.work / ".github" / "touches.sh").symlink_to(TOUCHES)
             (self.work / "tools" / "check.sh").symlink_to(SCRIPT)
             (self.work / "tools" / "terraform-floor.sh").symlink_to(FLOOR_HELPER)
+            (self.work / "tools" / "part-row-merges.sh").symlink_to(PART_ROW_RULE)
+            (self.work / "tools" / "poc2-links.sh").symlink_to(POC2_RULE)
         for script, name in (("smoke.sh", "smoke"), ("image-check.sh", "image"), ("dockerfile-lint.sh", "lint")):
             path = self.work / "tools" / script
             self.write_executable(path, self.double(name, fails_on.get(name, ""), "yes")
@@ -491,6 +496,14 @@ class Case:
         names = sorted(self.log.glob("call-*"), key=lambda path: int(path.name.split("-")[1]))
         return [path.read_bytes().decode("utf-8", "surrogateescape").split("\0")[:-1]
                 for path in names]
+
+
+def ci_step(test: unittest.TestCase, step_id: str) -> str:
+    """The step of ci.yml with this id, as the workflow holds it, from the line under its id."""
+    workflow = WORKFLOW.read_text()
+    marker = f"        id: {step_id}\n"
+    test.assertEqual(1, workflow.count(marker), f"ci.yml has no single step with id {step_id}")
+    return workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
 
 
 class CheckTestCase(unittest.TestCase):
@@ -1092,6 +1105,50 @@ class Poc2SymlinkTests(CheckTestCase):
         self.assertEqual("", result.stderr)
 
 
+class CiPoc2SymlinkTests(CheckTestCase):
+    """#2107: CI's Terraform job holds the same rule through the same file, with no Terraform. The
+    step's block runs here as the workflow holds it."""
+
+    STEP_ID = "poc2-links"
+    PASSES = "infra/envs/poc2 holds no Terraform of its own, or is not there"
+
+    def run_step(self, case: Case) -> subprocess.CompletedProcess:
+        script = textwrap.dedent(ci_step(self, self.STEP_ID).split("        run: |\n", 1)[1])
+        return subprocess.run([BASH, "-c", script], cwd=case.work, env=case.env(), capture_output=True,
+                              text=True, timeout=30)
+
+    def test_a_regular_tf_file_fails_it_and_is_named(self):
+        case = Case(self, change=Poc2SymlinkTests.OWN, missing=("terraform",))
+        completed = self.run_step(case)
+        self.assertEqual(1, completed.returncode, completed.stderr)
+        self.assertLines([f"::error::{poc2_own_tf(*Poc2SymlinkTests.OWN)}"], completed.stdout)
+
+    def test_a_listing_that_fails_fails_it(self):
+        case = Case(self, change="infra/envs/poc2/README.md")
+        fail_tool(case, "find", '[ "$1" = infra/envs/poc2 ]', 1)
+        completed = self.run_step(case)
+        self.assertEqual(1, completed.returncode, completed.stderr)
+        self.assertLines(["::error::could not list the .tf files under infra/envs/poc2, so whether they are "
+                          "links was not judged."], completed.stdout)
+
+    def test_links_and_the_cells_own_inputs_pass(self):
+        case = Case(self, change="infra/envs/poc2/platform/terraform.tfvars")
+        (case.work / "infra" / "envs" / "poc2" / "platform" / "main.tf").symlink_to("../../../roots/a/main.tf")
+        completed = self.run_step(case)
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertLines([self.PASSES], completed.stdout)
+
+    def test_no_poc2_passes(self):
+        completed = self.run_step(Case(self, change="infra/envs/poc/platform/main.tf"))
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertLines([self.PASSES], completed.stdout)
+
+    def test_a_missing_rule_file_fails_it(self):
+        case = Case(self)
+        (case.work / "tools" / "poc2-links.sh").unlink()
+        self.assertNotEqual(0, self.run_step(case).returncode)
+
+
 class TerraformListingTests(CheckTestCase):
     """#2054: the check lists the directories it validates and tests with `find`. One that failed
     partway left directories out, and the check passed over what it had not run."""
@@ -1324,6 +1381,73 @@ class PartRowMergeTests(CheckTestCase):
         self.assertEqual(1, result.status, result.stdout)
         self.assertLines([part_row_missing("pre-push", sha, subject, "Outstanding:"),
                           f"pre-push: {PART_ROW_FAIL}", HOOK_FIX], result.stderr)
+
+
+class CiPartRowMergeTests(CheckTestCase):
+    """#2107: CI's Documents job holds the same rule through the same file, on a pull request. The
+    step's block runs here as the workflow holds it."""
+
+    STEP_ID = "part-row-merges"
+    SUBJECT = "Merge part of task 6.7: operating notes"
+
+    merge = PartRowMergeTests.merge
+    short = staticmethod(PartRowMergeTests.short)
+
+    def run_step(self, case: Case, base: str = "origin/main") -> subprocess.CompletedProcess:
+        script = textwrap.dedent(ci_step(self, self.STEP_ID).split("        run: |\n", 1)[1])
+        return subprocess.run([BASH, "-c", script], cwd=case.work, env={**case.env(), "BASE": base},
+                              capture_output=True, text=True, timeout=30)
+
+    def test_it_runs_on_a_pull_request_over_the_base_the_decision_step_resolved(self):
+        step = ci_step(self, self.STEP_ID)
+        self.assertIn("        if: ${{ github.event_name == 'pull_request' }}\n", step)
+        self.assertIn("          BASE: ${{ steps.touches.outputs.base }}\n", step)
+
+    def test_a_merge_missing_either_line_fails_it_and_is_named(self):
+        for present, absent in ((OUTSTANDING_IDS, "Outstanding:"), (OUTSTANDING, "Outstanding test ids:")):
+            with self.subTest(absent=absent):
+                case = Case(self, change="docs/notes.md")
+                sha = self.merge(case, self.SUBJECT, "What landed.", "", present)
+                completed = self.run_step(case)
+                self.assertEqual(1, completed.returncode, completed.stderr)
+                self.assertLines([part_row_missing("part-row-merges", sha, self.SUBJECT, absent)],
+                                 completed.stderr)
+                self.assertLines([f"::error::{PART_ROW_FAIL}"], completed.stdout)
+
+    def test_both_lines_pass(self):
+        case = Case(self, change="docs/notes.md")
+        self.merge(case, self.SUBJECT, OUTSTANDING, OUTSTANDING_IDS)
+        completed = self.run_step(case)
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        self.assertLines(["every part-row merge from origin/main to HEAD carries its Outstanding lines"],
+                         completed.stdout)
+
+    def test_a_base_that_does_not_resolve_fails_it(self):
+        # The decision step's output is empty when it resolved no base.
+        case = Case(self, change="docs/notes.md")
+        for base in ("", "origin/gone"):
+            with self.subTest(base=base):
+                completed = self.run_step(case, base)
+                self.assertEqual(1, completed.returncode, completed.stderr)
+                self.assertLines([f"::error::the part-row merges were not judged: no commit '{base}' to judge "
+                                  "from."], completed.stdout)
+
+    def test_a_git_that_fails_fails_it(self):
+        for command, reason in (("log", "git log failed"), ("show", "git show failed on "),
+                                ("rev-parse --short", "git rev-parse failed on ")):
+            with self.subTest(command=command):
+                case = Case(self, change="docs/notes.md")
+                self.merge(case, self.SUBJECT, OUTSTANDING, OUTSTANDING_IDS)
+                fail_tool(case, "git", f'[[ "$*" = "{command} "* ]]', 128)
+                completed = self.run_step(case)
+                self.assertEqual(1, completed.returncode, completed.stderr)
+                self.assertTrue(completed.stdout.startswith(
+                    f"::error::the part-row merges were not judged: {reason}"), completed.stdout)
+
+    def test_a_missing_rule_file_fails_it(self):
+        case = Case(self)
+        (case.work / "tools" / "part-row-merges.sh").unlink()
+        self.assertNotEqual(0, self.run_step(case).returncode)
 
 
 LANDING_FAIL = ("a full-landing merge names a ticket with an open box or a plan row with an open part ticket, "
@@ -1884,10 +2008,7 @@ class FloorFileTests(CheckTestCase):
     STEP_ID = "terraform-floor"
 
     def workflow_step(self) -> str:
-        workflow = WORKFLOW.read_text()
-        marker = f"        id: {self.STEP_ID}\n"
-        self.assertEqual(1, workflow.count(marker), f"ci.yml has no single step with id {self.STEP_ID}")
-        step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+        step = ci_step(self, self.STEP_ID)
         self.assertIn("        run: |\n", step)
         return textwrap.dedent(step.split("        run: |\n", 1)[1])
 
@@ -2187,7 +2308,8 @@ class CompanionTests(CheckTestCase):
         # The files Case links to the real ones, which a case must not change. Two have a companion
         # this case cannot reach, because it changes neither script: .github/touches.sh, whose rule
         # is tools/land.sh's, and tools/smoke.sh, whose tools/smoke_tests.py came with #1401.
-        linked = {".github/touches.sh", "tools/check.sh", "tools/terraform-floor.sh", "tools/smoke.sh"}
+        linked = {".github/touches.sh", "tools/check.sh", "tools/terraform-floor.sh", "tools/part-row-merges.sh",
+                  "tools/poc2-links.sh", "tools/smoke.sh"}
         beside = [path for path in tracked
                   if path.rsplit("/", 1)[0] in folders and path not in linked]
         scripts = tuple(path for path in beside if path not in real)
@@ -2859,10 +2981,7 @@ class CiWorkflowCompanionTests(CheckTestCase):
 
     def step(self) -> tuple[str, str]:
         """The step's `if` and its run block, as ci.yml holds them."""
-        workflow = WORKFLOW.read_text()
-        marker = f"        id: {self.STEP_ID}\n"
-        self.assertEqual(1, workflow.count(marker), f"ci.yml has no single step with id {self.STEP_ID}")
-        step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+        step = ci_step(self, self.STEP_ID)
         condition = next(line.strip() for line in step.splitlines() if line.strip().startswith("if:"))
         return condition, textwrap.dedent(step.split("        run: |\n", 1)[1])
 

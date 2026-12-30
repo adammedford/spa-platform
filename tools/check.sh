@@ -57,7 +57,8 @@
 #
 # The Terraform half, in both modes, holds infra/envs/poc2, the second proof cell's directory, to
 # symbolic links: a regular .tf file there fails the check, which names it, so the second cell's
-# roots and bootstrap stay the first cell's code (#1784, #1250 Q9).
+# roots and bootstrap stay the first cell's code (#1784, #1250 Q9). CI's Terraform job holds it too,
+# through the same tools/poc2-links.sh (#2107).
 #
 # Two things differ from the default mode, both because a verdict is read without the lines above
 # it:
@@ -69,7 +70,8 @@
 #
 # Both modes skip the same halves: the build, the tests, the smoke test and the gateway image when
 # no .NET source changed, and Terraform and its tests when nothing under infra/ or contracts/ did,
-# whose files the Terraform suites read with file(), nor the floor's file or its helper.
+# whose files the Terraform suites read with file(), nor the floor's file or its helper, nor
+# tools/poc2-links.sh.
 # .github/touches.sh says what each half is, and CI's jobs skip by the same
 # classifier, so a green full check predicts CI's verdict on the same diff. CI additionally runs
 # both halves when its workflow, the classifier, tools/smoke.sh, tools/image-check.sh or the image
@@ -117,7 +119,8 @@
 # one starting `Outstanding test ids:`, which docs/agents/landing-work.md asks of a row that lands
 # unfinished. The check names each such commit and each line it lacks, on its own line, and fails.
 # A "Merge task" commit is held to neither. On #287 row 6.7's merge 340fd07 carried neither line,
-# and fixing it then would have rewritten every later commit.
+# and fixing it then would have rewritten every later commit. CI's Documents job holds a pull request
+# to it too, through the same tools/part-row-merges.sh (#2107).
 #
 # Both modes hold a full-landing merge whose ticket is unfinished (#296): tools/landing_subjects.py
 # reads every commit over the same range whose subject starts "Merge task" or "Merge tasks", takes
@@ -534,50 +537,21 @@ fi
 
 # --- the part-row merges ----------------------------------------------------------------------
 #
-# docs/agents/landing-work.md asks a merge that lands a row unfinished, "Merge part of task <id>:
-# ...", for two lines: `Outstanding:`, what the row still owes, and `Outstanding test ids:`. On #287
-# row 6.7's merge 340fd07 carried neither while its sibling 118293a carried both, and by the time
-# the review saw it, fixing it meant rewriting every later commit, so it was carried instead (#291).
-# A fixed pattern belongs here rather than with the reviewer.
+# tools/part-row-merges.sh holds the rule and its reasons, and CI's Documents job runs the same file
+# (#2107). A fixed pattern belongs here rather than with the reviewer.
 #
 # It reads commits, like the steering check's authority rule, over the same range: from the base
 # A-05 judges against to HEAD, so an overnight lane that names its fork point is judged on its own
-# commits and not on an earlier lane's. The subject decides, as it does for tools/roadmap.py and
-# tools/land.sh, whatever the commit's parents: "Merge part of task" and "Merge part of tasks" are
-# held, "Merge task(s)" is not. Each line must start a line of the message; a mention mid-sentence
-# is not the line. Every offending commit and every missing line is named before the one verdict.
+# commits and not on an earlier lane's. Every offending commit and every missing line is named before
+# the one verdict.
 #
 # With no base it does not read every commit HEAD reaches, as the steering check does: 340fd07 is
 # on main for good, and would hold every push. The hook says it did not check; the full check has
 # already failed at A-05. A git that cannot list or read the range fails the check rather than
 # reading as a range with nothing to hold (CODING_STANDARDS.md, "A check fails closed").
 if [ -n "$base" ]; then
-  part_rows="$(git log --format='%H %s' "$base..HEAD")" \
-    || fail "the part-row merges were not judged: git log failed."
-  part_rows_missing=0
-  while IFS= read -r part_row; do
-    [ -n "$part_row" ] || continue
-    part_row_sha="${part_row%% *}"
-    part_row_subject="${part_row#* }"
-    case "$part_row_subject" in
-      "Merge part of task"*) ;;
-      *) continue ;;
-    esac
-    part_row_body="$(git show -s --format=%B "$part_row_sha")" \
-      || fail "the part-row merges were not judged: git show failed on $part_row_sha."
-    part_row_short="$(git rev-parse --short "$part_row_sha")" \
-      || fail "the part-row merges were not judged: git rev-parse failed on $part_row_sha."
-    for part_row_line in "Outstanding:" "Outstanding test ids:"; do
-      if ! printf '%s\n' "$part_row_body" | grep -E -e "^$part_row_line" > /dev/null; then
-        echo "$me: the part-row merge $part_row_short \"$part_row_subject\" has no line starting \"$part_row_line\"." >&2
-        part_rows_missing=$((part_rows_missing + 1))
-      fi
-    done
-  done << EOF
-$part_rows
-EOF
-  [ "$part_rows_missing" -eq 0 ] \
-    || fail "a part-row merge lacks a line docs/agents/landing-work.md requires of a row that stays unfinished."
+  . tools/part-row-merges.sh
+  part_row_merges "$me" "$base" || fail "$part_rows_why"
   elapsed "the part-row merges"
 else
   echo "pre-push: part-row merges not checked: no main to diff against." >&2
@@ -824,24 +798,13 @@ if touches terraform; then
   terraform_choose "$floor"
 fi
 
-# The second proof cell's directory, infra/envs/poc2, holds the first cell's roots and bootstrap as
-# symbolic links to their .tf files, under a second set of inputs of its own, so the two cells are
-# one code (#1245 R1 Q1, #1250 Q9). A regular .tf file there is Terraform of the second cell's own:
-# the check names each one and fails. Its inputs, a regular .tfvars or entry file, are not held to
-# it, and with no infra/envs/poc2 there is nothing to check. `find` without -L reports a symbolic
-# link as type l, not f, and does not descend through a linked directory. It reads the tree, as the
-# validation below does, and needs no Terraform, so it runs whichever Terraform this machine has.
-# A listing that fails, on a directory it cannot read for one, fails the check: in a `for` list its
-# status is lost, and what it did not list would pass (#2053).
-if $terraform_half && [ -d infra/envs/poc2 ]; then
-  own_tf=""
-  poc2_tf="$(find infra/envs/poc2 -name '*.tf' -type f -not -path '*/.terraform/*' | sort)" \
-    || fail "could not list the .tf files under infra/envs/poc2, so whether they are links was not judged."
-  for file in $poc2_tf; do
-    own_tf="${own_tf:+$own_tf, }$file"
-  done
-  [ -z "$own_tf" ] \
-    || fail "infra/envs/poc2 holds Terraform of its own, where only symbolic links to the first cell's .tf files belong: $own_tf."
+# The second proof cell's directory, infra/envs/poc2, holds only symbolic links to the first cell's
+# .tf files. tools/poc2-links.sh holds the rule and its reasons, and CI's Terraform job runs the same
+# file (#2107). It reads the tree, as the validation below does, and needs no Terraform, so it runs
+# whichever Terraform this machine has.
+if $terraform_half; then
+  . tools/poc2-links.sh
+  poc2_links || fail "$poc2_why"
 fi
 
 if ! $terraform_half; then
