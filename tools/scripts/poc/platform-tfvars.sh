@@ -1,29 +1,30 @@
 #!/usr/bin/env bash
 #
 # platform-tfvars.sh -- write the platform root's issuers and the sample image pin into its
-# terraform.tfvars, from the identity root's outputs and the sample image's current digest.
+# terraform.tfvars, from the identity root's outputs and tools/scripts/image-pins.env.
 #
 # #470, raised by #242. Before the platform root's first apply (docs/plan/05-infrastructure-and-cost.md,
 # First deployment, step 3) its terraform.tfvars needs three things only a run can know: the new
-# identity root's issuer, its Cognito domain, and the digest the sample image's tag points to now.
+# identity root's issuer, its Cognito domain, and the sample image's digest.
 # On the from-nothing run of 2026-10-27 that rewrite was done by hand, ECR Public answered the digest
 # lookup with a 429, and the file was left with gateway_image = "public.ecr.aws/nginx/nginx-unprivileged@".
-# This script does the rewrite, and leaves the file as it was unless every value is well formed.
+# This script does the rewrite, and leaves the file as it was unless every value is well formed. Since
+# #2087 it asks no registry: image-pins.env names each image by tag and digest.
 #
 #   tools/scripts/poc/platform-tfvars.sh
-#   tools/scripts/poc/platform-tfvars.sh --sample-digest sha256:<64 hex>   # no lookup
+#   tools/scripts/poc/platform-tfvars.sh --sample-digest sha256:<64 hex>   # not the pin
 #   tools/scripts/poc/platform-tfvars.sh --bastion                         # and the tunnel's hop
 #   tools/scripts/poc/platform-tfvars.sh --drill                           # and the compromise drill
-#   tools/scripts/poc/platform-tfvars.sh --drill --drill-digest sha256:<64 hex>   # no lookup for it
+#   tools/scripts/poc/platform-tfvars.sh --drill --drill-digest sha256:<64 hex>   # not the pin
 #
 # It writes into infra/envs/poc/platform/terraform.tfvars, which you copy from
 # terraform.tfvars.example first:
 #   - issuers["cognito-poc"]'s authority, the identity root's `issuer` output, and its
 #     browser_origin, https:// plus the identity root's `cognito_domain` output (the platform root's
 #     variables.tf -> issuers). A file with no issuers block gains one, with profile "cognito".
-#   - gateway_image, the sample image public.ecr.aws/nginx/nginx-unprivileged pinned by the digest
-#     --sample-digest gives, or else by the current digest of its stable-alpine tag, read with
-#     `docker buildx imagetools inspect`.
+#   - gateway_image, the repository of image-pins.env's SAMPLE_IMAGE by the digest --sample-digest
+#     gives, or else by the one that file pins. The tag is left out: the module takes
+#     <repository>@sha256:<digest> alone (infra/modules/cell/variables.tf -> gateway_image).
 #   - health_check_path = "/", the sample image's (infra/modules/cell/variables.tf -> health_check_path).
 #   - gateway_writable_root = true, the sample image's shape (#1380): it runs as uid 101 and writes
 #     under /tmp, which the gateway's read-only root mounts root-owned 0755, so it needs a writable
@@ -36,36 +37,31 @@
 #     sitting that deploys passes it; without it neither key is written, and any the file sets is
 #     left as it is. The bastion runs, and is billed, until an apply sets it back to false.
 #   - with --drill only, the compromise drill's three inputs (#1790; "The compromise drill" #1246 Q3
-#     and Q4): drill = true and drill_image, the public AWS CLI image public.ecr.aws/aws-cli/aws-cli
-#     pinned by the digest --drill-digest gives, or else by the current digest of its latest tag,
-#     read as the sample image's is; and drill_script, the text of tools/scripts/drill-task.sh, the
-#     attempts the drill's task runs as its command. The script goes into drill.auto.tfvars.json
-#     beside this file, written whole as JSON, whose string values Terraform takes literally where a
-#     .tfvars string would read the script's ${...} as interpolation, and which Terraform loads after
-#     this file. So the task definition's revision fixes the image and the text that ran. The drill
-#     is on for the drilled-from cell only, in the drill's sitting (#1246 Q5, Q12), and starts no
-#     task by itself: tools/scripts/drill.sh launches it. Without --drill none of the three is
-#     written, and any the files set is left as it is.
+#     and Q4): drill = true and drill_image, the repository of image-pins.env's
+#     AWS_CLI_IMAGE by the digest --drill-digest gives, or else by the one that file pins; and
+#     drill_script, the text of tools/scripts/drill-task.sh, the attempts the drill's task runs as
+#     its command. The script goes into drill.auto.tfvars.json beside terraform.tfvars, written whole
+#     as JSON, whose string values Terraform takes literally where a .tfvars string would read the
+#     script's ${...} as interpolation, and which Terraform loads after terraform.tfvars. So
+#     the task definition's revision fixes the image and the text that ran. The drill is on for the
+#     drilled-from cell only, in the drill's sitting (#1246 Q5, Q12), and starts no task by itself:
+#     tools/scripts/drill.sh launches it. Without --drill none of the three is written, and any the
+#     files set is left as it is.
 # A key the file sets is changed in place, its comments and every other line kept; a key it does not
 # set is added, gateway_image, bastion, bastion_image, drill and drill_image under the example's
 # commented line for each. Every value is checked first, and each new file is written beside the old
-# one and moved over it only then, so a failed or malformed lookup leaves both files byte for byte as
+# one and moved over it only then, so a missing or malformed value leaves both files byte for byte as
 # they were. A run that would change nothing writes nothing.
 #
 # It prints which keys changed and which did not, and no value but the two digests: the issuer
 # names the user pool, and the Cognito domain carries the account id.
 #
 # Run it as the operator's own session after the identity root is applied, with its backend
-# initialised. It needs Terraform and python3, and Docker unless --sample-digest is given. It makes
-# no AWS call of its own.
+# initialised. It needs Terraform and python3. It makes no AWS call of its own.
 #
-# A failed or malformed digest lookup says to try again later or pass --sample-digest; when the file
-# already pins the sample image by a full digest, it names that digest and prints the --sample-digest
-# line that reuses it (#1015).
-#
-# Exit status: 0 when the file holds the values, written or already there; 1 when a lookup failed or
-# answered a malformed value, or the file holds a key in a shape this script does not edit, each
-# named, and the file is unchanged; 2 when it did not start (a usage error, a malformed
+# Exit status: 0 when the file holds the values, written or already there; 1 when image-pins.env or
+# an identity output is missing or malformed, or the file holds a key in a shape this script does not
+# edit, each named, and the file is unchanged; 2 when it did not start (a usage error, a malformed
 # --sample-digest or --drill-digest, a missing tool, no terraform.tfvars).
 #
 # Written for the bash 3.2 that ships with macOS, like tools/scripts/poc/certs.sh.
@@ -78,9 +74,10 @@ PROGRAM="platform-tfvars"
 # shellcheck source=tools/scripts/cell-common.sh
 . "$(dirname -- "$0")/../cell-common.sh"
 
-# The sample image the platform root's first apply runs (Q5 on #98; terraform.tfvars.example).
-SAMPLE_REPOSITORY="public.ecr.aws/nginx/nginx-unprivileged"
-SAMPLE_TAG="stable-alpine"
+# The repositories of the sample image the platform root's first apply runs (Q5 on #98) and of the
+# drill's AWS CLI image (#1246 Q3), read from image-pins.env below.
+SAMPLE_REPOSITORY=""
+CLI_REPOSITORY=""
 # The one issuer of Assumption A4, named as contracts/platform-config.example.json names it.
 ISSUER_NAME="cognito-poc"
 # The proof cell's own roots, named here: cell-common.sh holds no cell's paths (#1348), and this
@@ -89,9 +86,7 @@ ISSUER_NAME="cognito-poc"
 IDP_ROOT="${REPO_ROOT}/infra/envs/poc/idp"
 PLATFORM_ROOT="${REPO_ROOT}/infra/envs/poc/platform"
 TFVARS="${PLATFORM_ROOT}/terraform.tfvars"
-# The drill's image and its script (#1246 Q3): the public AWS CLI image, and the attempts its task runs.
-CLI_REPOSITORY="public.ecr.aws/aws-cli/aws-cli"
-CLI_TAG="latest"
+# The attempts the drill's task runs (#1246 Q3).
 DRILL_TASK_SCRIPT="${SCRIPTS_DIR}/drill-task.sh"
 DRILL_TFVARS="${PLATFORM_ROOT}/drill.auto.tfvars.json"
 
@@ -118,10 +113,10 @@ usage() {
   cat <<EOF
 
 Options
-  --sample-digest sha256:<64 hex>   Pin the sample image by this digest, with no lookup.
+  --sample-digest sha256:<64 hex>   Pin the sample image by this digest, not image-pins.env's.
   --bastion                         Also write bastion = true and bastion_image, the same pin.
   --drill                           Also write drill = true, drill_image and drill_script.
-  --drill-digest sha256:<64 hex>    Pin the drill's AWS CLI image by this digest, with no lookup.
+  --drill-digest sha256:<64 hex>    Pin the drill's AWS CLI image by this digest, not that file's.
   -h, --help                        This text.
 EOF
 }
@@ -162,8 +157,6 @@ fi
 
 need_terraform
 need_tool python3 "xcode-select --install"
-[ -n "$DIGEST_GIVEN" ] || need_tool docker "Install Docker Desktop, or pass --sample-digest."
-[ -z "$DRILL" ] || [ -n "$DRILL_DIGEST_GIVEN" ] || need_tool docker "Install Docker Desktop, or pass --drill-digest."
 [ -z "$DRILL" ] || [ -f "$DRILL_TASK_SCRIPT" ] || refuse "there is no $(root_name "$DRILL_TASK_SCRIPT") to write as drill_script."
 [ -f "$TFVARS" ] ||
   refuse "there is no $(root_name "$TFVARS"). Copy $(root_name "$PLATFORM_ROOT")/terraform.tfvars.example to it first."
@@ -190,65 +183,16 @@ identity_output() {
 ISSUER="$(identity_output issuer "$ISSUER_FORM" "an https URL")"
 DOMAIN="$(identity_output cognito_domain "$DOMAIN_FORM" "a host name")"
 
-# --- the sample image's digest ---------------------------------------------------------------------
+# --- the images' digests ---------------------------------------------------------------------------
 
-# What a failed lookup advises (#1015). When the file already pins the sample image by a full digest,
-# set once at the top level, the advice names that digest and the line that reuses it: in sitting D
-# of 2026-11-04 the operator had to find it in the file by hand. Otherwise, the plain retry advice.
-# The digest is the one value this script prints, as it does after a good run.
-retry_advice() {
-  local pinned
-  pinned="$(python3 -I -c 'import re, sys
-text = open(sys.argv[1]).read()
-keys = re.findall(r"(?m)^gateway_image\s*=.*$", text)
-pin = re.fullmatch(r"gateway_image\s*=\s*\"" + re.escape(sys.argv[2]) + r"@(sha256:[0-9a-f]{64})\"\s*(#.*)?", keys[0]) if len(keys) == 1 else None
-if pin:
-    print(pin[1])' "$TFVARS" "$SAMPLE_REPOSITORY" 2> /dev/null || true)"
-  if [[ "$pinned" =~ $DIGEST_FORM ]]; then
-    printf 'It already pins the sample image at %s. To reuse that pin, run:\n  tools/scripts/poc/platform-tfvars.sh --sample-digest %s' \
-      "$pinned" "$pinned"
-  else
-    printf 'Try again later, or pass --sample-digest.'
-  fi
-}
-
-if [ -z "$DIGEST_GIVEN" ]; then
-  LOOKUP="the digest lookup of ${SAMPLE_REPOSITORY}:${SAMPLE_TAG}"
-  # --format '{{json .Manifest}}' prints the reference's own descriptor as JSON: for a multi-platform
-  # image, the index's, which is what ECS resolves the task's platform from.
-  # https://docs.docker.com/reference/cli/docker/buildx/imagetools/inspect/
-  status=0
-  docker buildx imagetools inspect --format '{{json .Manifest}}' "${SAMPLE_REPOSITORY}:${SAMPLE_TAG}" \
-    > "${WORK}/manifest" 2> "$ERR" || status=$?
-  if [ "$status" -ne 0 ]; then
-    # The registry's own line names the status, a 429 among them (#242). A public registry's URL
-    # carries no account id.
-    fail "${LOOKUP} failed (exit ${status}): $(sed -n '$p' "$ERR"). $(root_name "$TFVARS") is unchanged. $(retry_advice)"
-  fi
-  SAMPLE_DIGEST="$(python3 -I -c 'import json, sys
-try:
-    print(json.load(open(sys.argv[1]))["digest"])
-except Exception:
-    pass' "${WORK}/manifest")"
-  [[ "$SAMPLE_DIGEST" =~ $DIGEST_FORM ]] ||
-    fail "${LOOKUP} answered no full digest. $(root_name "$TFVARS") is unchanged. $(retry_advice)"
-fi
-
-# The drill's image, looked up as the sample's is.
-if [ -n "$DRILL" ] && [ -z "$DRILL_DIGEST_GIVEN" ]; then
-  LOOKUP="the digest lookup of ${CLI_REPOSITORY}:${CLI_TAG}"
-  status=0
-  docker buildx imagetools inspect --format '{{json .Manifest}}' "${CLI_REPOSITORY}:${CLI_TAG}" \
-    > "${WORK}/drill-manifest" 2> "$ERR" || status=$?
-  [ "$status" -eq 0 ] ||
-    fail "${LOOKUP} failed (exit ${status}): $(sed -n '$p' "$ERR"). $(root_name "$TFVARS") is unchanged. Try again later, or pass --drill-digest."
-  DRILL_DIGEST="$(python3 -I -c 'import json, sys
-try:
-    print(json.load(open(sys.argv[1]))["digest"])
-except Exception:
-    pass' "${WORK}/drill-manifest")"
-  [[ "$DRILL_DIGEST" =~ $DIGEST_FORM ]] ||
-    fail "${LOOKUP} answered no full digest. $(root_name "$TFVARS") is unchanged. Try again later, or pass --drill-digest."
+# image_pin says what is wrong with the pins file; these say what that leaves.
+PIN="$(image_pin SAMPLE_IMAGE)" || fail "no pin was read for the sample image. $(root_name "$TFVARS") is unchanged."
+SAMPLE_REPOSITORY="${PIN%:*@*}"
+[ -n "$DIGEST_GIVEN" ] || SAMPLE_DIGEST="${PIN#*@}"
+if [ -n "$DRILL" ]; then
+  PIN="$(image_pin AWS_CLI_IMAGE)" || fail "no pin was read for the drill's AWS CLI image. $(root_name "$TFVARS") is unchanged."
+  CLI_REPOSITORY="${PIN%:*@*}"
+  [ -n "$DRILL_DIGEST_GIVEN" ] || DRILL_DIGEST="${PIN#*@}"
 fi
 
 # --- the rewrite -----------------------------------------------------------------------------------

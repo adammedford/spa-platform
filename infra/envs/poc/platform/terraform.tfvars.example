@@ -13,14 +13,14 @@ certificate_domain = "spa-poc.test"
 
 # The first apply runs the sample image, because the gateway image does not
 # exist yet (docs/plan/05-infrastructure-and-cost.md -> First deployment,
-# step 3): public.ecr.aws/nginx/nginx-unprivileged:stable-alpine (Q5 on #98).
+# step 3): SAMPLE_IMAGE in tools/scripts/image-pins.env (Q5 on #98; #2087).
 # It is built for arm64 and listens on 8080, the gateway port, where the stock
 # nginx image listens on 80 and its target would never turn healthy:
 # https://github.com/nginx/docker-nginx-unprivileged
-# The tag moves to each new build, so pin the image by the digest the tag
-# points to when you apply: tools/scripts/poc/platform-tfvars.sh writes the pin
-# below this line, with the issuers block from the identity root's outputs,
-# and leaves this file unchanged if a lookup fails (#470).
+# A tag moves to each new build, so the image is pinned by the digest that file
+# names: tools/scripts/poc/platform-tfvars.sh writes the pin below this line,
+# with the issuers block from the identity root's outputs, and leaves this file
+# unchanged if a value is missing or malformed (#470).
 # gateway_image = "public.ecr.aws/nginx/nginx-unprivileged@sha256:<digest>"
 
 # / on the sample image, /readyz once the gateway runs.

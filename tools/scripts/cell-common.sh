@@ -560,14 +560,44 @@ build_revision() {
   printf '%s' "$commit"
 }
 
+# The image image-pins.env names $1, <repository>:<tag>@sha256:<64 hex>. Returns 1, saying why and
+# printing no image, unless the file holds $1 exactly once and in that form, so no caller goes on to
+# a floating tag or an empty reference (#2087).
+image_pin() {
+  local file="${SCRIPTS_DIR}/image-pins.env" line="" value="" count=0
+  local form='^[a-z0-9.-]+(/[a-z0-9._-]+)+:[A-Za-z0-9_][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$'
+  if [ ! -r "$file" ]; then
+    printf '%s: there is no readable %s, which pins %s.\n' "$PROGRAM" "$(root_name "$file")" "$1" >&2
+    return 1
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "$1="*)
+        value="${line#*=}"
+        count=$((count + 1))
+        ;;
+    esac
+  done < "$file"
+  if [ "$count" -ne 1 ] || ! [[ "$value" =~ $form ]]; then
+    printf '%s: %s does not name %s once as <repository>:<tag>@sha256:<64 lowercase hex>.\n' \
+      "$PROGRAM" "$(root_name "$file")" "$1" >&2
+    return 1
+  fi
+  printf '%s' "$value"
+}
+
 # Docker's own output, through the redaction: it names the repository, which carries the account.
 # VERSION is the operator's SPA_BUILD_VERSION and never a tag on HEAD: a gate tag such as
-# g6-continuity names a gate, not a release (#1767).
+# g6-continuity names a gate, not a release (#1767). The SBOM's generator is named by digest, where
+# --sbom=true runs BuildKit's floating default (#2087):
+# https://docs.docker.com/build/metadata/attestations/sbom/
 docker_build() {
-  local status=0 source revision
+  local status=0 source revision generator
+  generator="$(image_pin SBOM_GENERATOR_IMAGE)" || return 1
   source="$(build_source)"
   revision="$(build_revision)"
-  docker buildx build --pull --platform linux/arm64 --sbom=true --provenance=mode=max \
+  docker buildx build --pull --platform linux/arm64 \
+    --attest "type=sbom,generator=${generator}" --provenance=mode=max \
     --build-arg "SOURCE=${source}" --build-arg "REVISION=${revision}" \
     --build-arg "VERSION=${SPA_BUILD_VERSION:-unset}" \
     --file "${REPO_ROOT}/$1" --tag "$2" --push "$REPO_ROOT" 2>&1 | redact_stream || status=$?
