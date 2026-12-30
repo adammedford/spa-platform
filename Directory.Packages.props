@@ -50,12 +50,15 @@
     <PackageVersion Include="Amazon.AspNetCore.DataProtection.SSM" Version="4.1.0" />
   </ItemGroup>
 
+  <!-- #2099: the five OpenTelemetry pins move together. 1.22.0 was the newest of each on nuget.org on
+       30 December 2026. OpenTelemetry.Api asks for System.Diagnostics.DiagnosticSource 11.0.0 on
+       .NET 10, so the gateway carries that copy in place of the shared framework's. -->
   <ItemGroup Label="Telemetry">
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.19.1" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.19.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.19.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
-    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.19.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.22.0" />
   </ItemGroup>
 
   <ItemGroup Label="Fixtures">

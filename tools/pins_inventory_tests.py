@@ -224,10 +224,16 @@ class Classification(Case):
         "OpenTelemetry.Instrumentation.Http": ["1.19.0", "1.20.0"],
     }
 
-    def test_each_planted_newest_gives_its_status_and_prereleases_are_ignored(self):
+    def behind(self):
+        """A checkout whose pins are the versions LISTS plants a newer release after."""
         r = self.repo()
-        r.pin_at("AWSSDK.S3", "4.0.101.6")
-        data = self.inventory(r, self.LISTS)
+        for pid, version in (("AWSSDK.S3", "4.0.101.6"), ("OpenTelemetry.Extensions.Hosting", "1.19.1"),
+                             ("OpenTelemetry.Instrumentation.AspNetCore", "1.19.0"), ("OpenTelemetry.Instrumentation.Http", "1.19.0")):
+            r.pin_at(pid, version)
+        return r
+
+    def test_each_planted_newest_gives_its_status_and_prereleases_are_ignored(self):
+        data = self.inventory(self.behind(), self.LISTS)
         self.assertEqual("behind-patch", self.pin(data, "AWSSDK.S3")["status"])
         self.assertEqual("4.0.104.4", self.pin(data, "AWSSDK.S3")["newest"])
         self.assertEqual("behind-minor", self.pin(data, "OpenTelemetry.Extensions.Hosting")["status"])
@@ -237,9 +243,9 @@ class Classification(Case):
 
     def test_swapping_two_lists_flips_two_statuses(self):
         a, b = "OpenTelemetry.Instrumentation.AspNetCore", "OpenTelemetry.Instrumentation.Http"
-        before = self.inventory(self.repo(), self.LISTS)
+        before = self.inventory(self.behind(), self.LISTS)
         swapped = dict(self.LISTS, **{a: self.LISTS[b], b: self.LISTS[a]})
-        after = self.inventory(self.repo(), swapped)
+        after = self.inventory(self.behind(), swapped)
         self.assertEqual(("behind-patch", "behind-minor"), (self.pin(before, a)["status"], self.pin(before, b)["status"]))
         self.assertEqual(("behind-minor", "behind-patch"), (self.pin(after, a)["status"], self.pin(after, b)["status"]))
 
