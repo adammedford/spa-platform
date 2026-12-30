@@ -325,6 +325,14 @@ class DiscoveryRead(unittest.TestCase):
         startup.check_discovery_read("floor", {"healthz": {"at_ns": 5}}, "ready\n")
 
 
+class StandInImage(unittest.TestCase):
+    """The moto image is one image every night (#2088): a tag alone can be pushed again with no commit here."""
+
+    def test_moto_is_named_by_its_version_and_its_digest(self):
+        # Mutation: dropping `@sha256:...` from MOTO_IMAGE fails this test, and so does dropping the version.
+        self.assertRegex(startup.MOTO_IMAGE, r"\Amotoserver/moto:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\Z")
+
+
 # A Dockerfile's FROM: optional flags such as --platform, the image, and an optional stage name.
 FROM_LINE = re.compile(r"^FROM\s+(?P<flags>(?:--\S+\s+)*)(?P<ref>\S+)(?:\s+AS\s+(?P<stage>\S+))?\s*$", re.I)
 

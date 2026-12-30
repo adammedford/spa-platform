@@ -35,7 +35,7 @@ public sealed class FragmentsBrowserRows(IEngines engines, HarnessAppUrl shell)
     /// <summary>O13's chain (F-42): in each engine, one interactive sign-in, each hop's step with its Fetch Metadata, and whether it reached <c>returnUrl</c>.</summary>
     public async Task<(ChainRecord Record, IReadOnlyList<string> Agents, IReadOnlyList<string> Refused)> ChainAsync(CancellationToken ct)
     {
-        (IReadOnlyList<IEngine> launched, IReadOnlyList<string> refused) = await engines.LaunchAsync(FragmentsObserver.Engines, ct);
+        (IReadOnlyList<IEngine> launched, IReadOnlyList<string> refused) = await engines.LaunchWithFirefoxLogAsync(FragmentsObserver.Engines, ct);
         List<ChainRun> runs = [];
         foreach (IEngine engine in launched)
         {
