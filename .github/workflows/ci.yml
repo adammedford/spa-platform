@@ -440,6 +440,14 @@ jobs:
         # only place it appears.
         run: python3 -I tools/pins_inventory_tests.py
 
+      - name: The dependency watch reports what the inventory prints, and calls no source it could not read current
+        # tools/dependency_watch.py rewrites a public issue from the daily workflow dependency-watch.yml
+        # (#2083). Its companion runs the real script and the real inventory over a small repository,
+        # with doubles for gh, curl and docker, so no case reaches GitHub or a registry; it holds what
+        # adds a comment, whose issue is rewritten, what text from outside becomes, and the workflow's
+        # permissions.
+        run: python3 -I tools/dependency_watch_tests.py
+
       - name: The companions' runner reports every case it runs, each in its suite's order
         # tools/land_tests.py, tools/check_tests.py and tools/prune_branches_tests.py run their cases
         # at the same time through tools/companion_runner.py (#107), so a failure the runner lost

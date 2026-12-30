@@ -1,0 +1,61 @@
+# The daily dependency watch. Owner: integrator, written for #2083 (ADR-0050; #2079 Q2, Q11, Q12).
+#
+# It rewrites one standing issue with every version pin, its newest release and its due date, and
+# comments there when a row changed. tools/dependency_watch.py's header says what is read and what is
+# written; this file only runs it. No agent runs here and no AWS credential is held (ADR-0016). It
+# files no other issue, and it is report-only: a missed deadline does not fail it (#2079 Q21).
+#
+# - A `schedule` fires on the default branch's latest commit alone, and GitHub pauses it after 60 days
+#   with no activity in the repository
+#   (https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule).
+#   The job cannot report its own absence, so tools/preflight.sh warns when the issue goes stale.
+# - `workflow_dispatch` runs it by hand. The checkout names main, so a run started from another branch
+#   still reports main and runs main's script.
+# - One run at a time: two at once could each find no issue and open one.
+# - The token goes to the two steps that call gh and to no other, and the checkout does not keep it.
+# - What the registries and the advisory database answer goes from the script into files and from
+#   there to gh on standard input. Nothing here expands any of it into shell.
+#
+# tools/dependency_watch_tests.py holds the permissions, the triggers and the token's steps.
+
+name: Dependency watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+# A permission left out of this block is set to none
+# (https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/controlling-permissions-for-github_token).
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependency-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Dependency watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Read each dependency's releases
+        # A source that does not answer fails nothing here: its rows say "not read".
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/dependency_watch.py gather --repo . --out "$RUNNER_TEMP/dependency-watch"
+
+      - name: Rewrite the standing issue
+        # After a step above failed too: what it did not write is reported as not read.
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I tools/dependency_watch.py report --repo . --inputs "$RUNNER_TEMP/dependency-watch"
