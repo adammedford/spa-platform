@@ -15,8 +15,11 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
+  <!-- #2093: the three Microsoft.AspNetCore.* pins, the OpenID Connect handler here, the JWT bearer
+       handler and the MVC test host below, move together. 10.0.16 is the newest 10.0 patch, confirmed
+       on nuget.org on 30 December 2026; the 11.0 line is for .NET 11. -->
   <ItemGroup Label="Identity">
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <!-- Check A-04: only Platform.Identity references the token-management package. -->
     <PackageVersion Include="Duende.AccessTokenManagement.OpenIdConnect" Version="4.2.0" />
     <!-- Fallback for G0 item 4 only. It is already a transitive dependency of the package above. -->
@@ -67,7 +70,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Fixtures">
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <!-- Same IdentityModel version the two ASP.NET Core authentication packages depend on. -->
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />
     <!-- #1645: no project references it. Microsoft.IdentityModel.Tokens 8.19.2 asks for 10.0.2, which
@@ -85,7 +88,7 @@
          are already transitive dependencies of it. -->
     <PackageVersion Include="xunit.v3.extensibility.core" Version="4.0.2" />
     <PackageVersion Include="xunit.v3.assert" Version="4.0.2" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.10.0" />
     <PackageVersion Include="Microsoft.Playwright" Version="1.63.0" />
     <!-- Decision D-1 in docs/dependencies.md. The 8.0.5 package declares MIT;

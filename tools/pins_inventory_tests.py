@@ -81,6 +81,12 @@ class Repo:
     def read(self, rel):
         return (self.dir / rel).read_text(encoding="utf-8")
 
+    def pin_at(self, pid, version):
+        """The pins file with one package at a version the case names."""
+        text, n = re.subn(rf'(<PackageVersion Include="{re.escape(pid)}" Version=")[^"]+"', rf'\g<1>{version}"', self.read(PROPS))
+        assert n == 1, pid
+        self.write(PROPS, text)
+
     def remove(self, rel):
         (self.dir / rel).unlink()
 
@@ -475,6 +481,7 @@ class BaseImageDigests(Case):
 class Rendering(Case):
     def canned(self):
         r = self.repo()
+        r.pin_at("Microsoft.AspNetCore.Authentication.OpenIdConnect", "10.0.12")
         r.write("docs/adr/0099-planted.md", "Yarp.ReverseProxy 2.3.0 and JsonSchema.Net 8.0.5 ran.\n")
         vul = Advisories.listing(None, True)
         releases = {"latest-sdk": "10.0.402", "latest-runtime": "10.0.13", "latest-release-date": "2026-10-13",
@@ -528,11 +535,13 @@ class Inputs(Case):
     def test_the_sdk_row_reports_a_newer_security_release(self):
         rel = {"latest-sdk": "10.0.402", "latest-runtime": "10.0.13", "latest-release-date": "2026-10-13",
                "releases": [{"release-version": "10.0.13", "security": True}]}
-        sdk = self.inventory(self.repo(), releases=rel)["sdk"]
+        r = self.repo()
+        r.pin_at("Microsoft.AspNetCore.Authentication.OpenIdConnect", "10.0.12")
+        sdk = self.inventory(r, releases=rel)["sdk"]
         self.assertEqual(("10.0.100", "latestFeature", "advisory", "10.0.13", "10.0.12"),
                          (sdk["floor"], sdk["rollForward"], sdk["status"], sdk["securityRelease"], sdk["frameworkRuntime"]))
         rel["releases"][0]["security"] = False
-        self.assertEqual("behind-patch", self.inventory(self.repo(), releases=rel)["sdk"]["status"])
+        self.assertEqual("behind-patch", self.inventory(r, releases=rel)["sdk"]["status"])
 
     def test_terraform_lock_files_are_rows_only_when_asked(self):
         r = self.repo()
