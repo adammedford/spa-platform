@@ -236,12 +236,12 @@ full_sha='^[0123456789abcdef]{40}$'
 # pinned head has to name (#566). tools/closing_references.py beside this script holds the rule, its
 # why and its citations (#1741); its lookup form reads the description and then GitHub's own list of
 # the tickets it closes with gh (#1713), and the commits with git only when there is a reference and
-# the two agree, and answers on its status: 0 and each reference as `#n` on a
-# line of its own, which the decision reads and the overnight answers call below go on to use; 1 and
-# the refusal's one sentence; 2 and one line on why it could not judge, gh's or git's words folded
-# onto it. Either sentence is carried whole on the `land:` line, behind a literal prefix. It runs
-# with --unreviewed too, and before the review records are read: a review record clears a head, not
-# a description, which can change after it.
+# the two agree, and answers on its status: 0 and each reference as `#n` on a line of its own, which
+# the decision reads and the overnight answers call below go on to use; 1 and the refusal's one
+# sentence; 2 and one line on why it could not judge, gh's or git's words folded onto it. Either
+# sentence is carried whole on the `land:` line, behind a literal prefix. It runs with --unreviewed
+# too, and before the review records are read: a review record clears a head, not a description,
+# which can change after it.
 status=0
 closes="$(python3 -I "$here/closing_references.py" --pr "$pr" --base "$base" --head "$head" 2>&1)" || status=$?
 case "$status" in

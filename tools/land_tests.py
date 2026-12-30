@@ -108,9 +108,10 @@ message never counts, the head fetched by sha before its commits are read, --unr
 nothing, unreadable commits and an unreadable description refused, the unnamed tickets' and the
 owner/repo form's sentences in the lookup form's wording) and the pure-rule cases #745 left in
 place. GitHubListTests holds the lookup form's check against GitHub's own list of the tickets the
-description closes (#1713), which the stdin form never makes. A change to the reader earns this companion through the line below, since the lookup form is
-proved only here, and so does a change to the table, since four of its rows run here; a change to
-the table also earns every workflow companion through its directory.
+description closes (#1713), which the stdin form never makes. A change to the reader earns this
+companion through the line below, since the lookup form is proved only here, and so does a change to
+the table, since four of its rows run here; a change to the table also earns every workflow companion
+through its directory.
 
 Checkout inputs: .claude/workflows/fixtures/closing-references.json tools/closing_references.py
 
