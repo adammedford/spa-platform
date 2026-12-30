@@ -27,7 +27,6 @@ const top = path.resolve(here, '..', '..')
 const BASE = 'b'.repeat(40)
 const DATE = '2026-10-22'
 const LOG_REL = '.scratch/pins-sweep/log'
-const REPORT_TITLE = 'Pins sweep: the state of every pin'
 // A fixture's issue number, built so the steering check's citation search (#NNN must name an issue
 // here) does not read the made-up issues of these fixtures as citations.
 const cite = (n) => '#' + n
@@ -78,18 +77,6 @@ const FIXTURE = {
   sdk: { trialScope: [], smoke: false, pins: [] },
   terraform: { trialScope: ['infra/envs/poc', 'infra/modules/cell'], smoke: false, pins: [pin('hashicorp/aws', '6.68.0', '6.69.1')] },
 }
-// The base images as tools/pins_inventory.py lists them: the gateway's and the mock API's two stages,
-// each on the same two tags. served.imageDigests is the registry's answer, {"<image>:<tag>": digest};
-// a tag it leaves out was not read. served.imageRows replaces the rows outright, to serve a liar.
-const SDK_REF = 'mcr.microsoft.com/dotnet/sdk:10.0-noble'
-const ASP_REF = 'mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra'
-const PINNED = { [SDK_REF]: 'sha256:' + 'a'.repeat(64), [ASP_REF]: 'sha256:' + 'c'.repeat(64) }
-const MOVED = 'sha256:' + 'd'.repeat(64)
-const imageRows = (served) => served.imageRows || ['src/Gateway/Dockerfile', 'fixtures/MockApi/Dockerfile'].flatMap((dockerfile) => [[SDK_REF, 'build'], [ASP_REF, 'final']].map(([ref, stage]) => {
-  const [image, tag] = [ref.slice(0, ref.lastIndexOf(':')), ref.slice(ref.lastIndexOf(':') + 1)]
-  const current = (served.imageDigests || {})[ref] || ''
-  return { dockerfile, stage, image, tag, digest: PINNED[ref], current, status: !current ? 'not-checked' : current === PINNED[ref] ? 'current' : 'moved' }
-}))
 const familyRecord = (id, served) => {
   const f = JSON.parse(JSON.stringify(FIXTURE[id]))
   const extra = (served.pins || {})[id]
@@ -135,8 +122,8 @@ const commands = (prompt) => {
 // The short flag can take its value attached (-XPATCH), so only --method ends at a word boundary.
 const GH_WRITE = /\bgh\s+(issue\s+(create|edit|comment|close|reopen|delete|lock|transfer|pin)|label|api\b[^`]*\s(-X|--method\b)|pr\s+(create|edit|comment|merge|close))/
 
-// served: { halt, listFails, pins: {family: {pinId: fields}}, sdkRow, openIssues, closedIssues, imageDigests, imageRows,
-//           report: {number, statuses}, checks: {family: fields}, trials: {family: 'red'|'not-run'}, ghDown }
+// served: { halt, listFails, pins: {family: {pinId: fields}}, sdkRow, openIssues, closedIssues,
+//           unread, checks: {family: fields}, trials: {family: 'red'|'not-run'}, ghDown }
 function stub(env, served) {
   const calls = []
   let inFlight = 0
@@ -155,16 +142,14 @@ function stub(env, served) {
       if (label === 'inventory') {
         const scope = dataLine(prompt, 'FAMILIES IN SCOPE') || []
         if (served.halt) {
-          out = { outcome: 'halt', reason: 'python3 -I tools/pins_inventory.py inventory exited 3: pins-inventory: halt: nuget.org unreachable', base: '', sdk: '', inventoryFile: '', listed: false, families: [], sdkRow: { floor: '', latestSdk: '', latestRuntime: '', frameworkRuntime: '', securityRelease: '', status: 'not-checked' }, openIssues: [], closedIssues: [], report: { number: 0, statuses: [] }, baseImages: [] }
+          out = { outcome: 'halt', reason: 'python3 -I tools/pins_inventory.py inventory exited 3: pins-inventory: halt: nuget.org unreachable', base: '', sdk: '', inventoryFile: '', listed: false, families: [], sdkRow: { floor: '', latestSdk: '', latestRuntime: '', frameworkRuntime: '', securityRelease: '', status: 'not-checked' }, openIssues: [], closedIssues: [] }
         } else {
           write(`${LOG}/inventory.json`, '{}\n')
           out = {
-            outcome: 'ok', reason: served.listFails ? 'gh: error connecting to api.github.com' : '', base: BASE, sdk: '10.0.401', inventoryFile: `${LOG}/inventory.json`, listed: !served.listFails,
+            outcome: 'ok', reason: served.listFails ? 'gh: error connecting to api.github.com' : served.unread || '', base: BASE, sdk: '10.0.401', inventoryFile: `${LOG}/inventory.json`, listed: !served.listFails,
             families: scope.map((id) => familyRecord(id, served)),
             sdkRow: { floor: '10.0.100', latestSdk: '10.0.402', latestRuntime: '10.0.13', frameworkRuntime: '10.0.12', securityRelease: '', status: 'behind-patch', ...(served.sdkRow || {}) },
             openIssues: served.listFails ? [] : served.openIssues || [], closedIssues: served.listFails ? [] : served.closedIssues || [],
-            report: served.report || { number: 0, statuses: [] },
-            baseImages: imageRows(served),
           }
         }
       } else if (label.startsWith('check-')) {
@@ -196,13 +181,11 @@ function stub(env, served) {
       } else if (label === 'file') {
         const filings = dataLine(prompt, 'FILINGS') || []
         const writesList = dataLine(prompt, 'WRITES') || []
-        const report = dataLine(prompt, 'REPORT ISSUE')
         env.filings = filings
         for (const f of filings) write(f.bodyFile, block(prompt, `ISSUE ${f.key}`) || '')
         for (const w of writesList) if (w.kind !== 'create') write(`${LOG}/comment-${w.key}.md`, block(prompt, `COMMENT ${w.key}`) || '')
         const table = '| Pin | Pinned | Newest | Status | Referencing projects | Why |\n| --- | --- | --- | --- | --- | --- |\n'
-        write(report.bodyFile, (block(prompt, 'REPORT') || '').replace('TABLE: pending', table))
-        write(report.commentFile, block(prompt, 'REPORT COMMENT') || '')
+        write(`${LOG}/table.md`, table)
         // The gh commands the prompt lists, each recorded as run, in order.
         let n = 900
         const done = []
@@ -215,7 +198,7 @@ function stub(env, served) {
           done.push({ key: w.key, done: ok, number: ok && w.kind === 'create' ? n++ : ok ? w.issue : 0, url: ok ? `https://github.com/adammedford/spa-platform/issues/${n}` : '' })
         }
         out = {
-          writes: done, table, report: { number: report.mode === 'edit' ? report.issue : report.mode === 'create' && !served.ghDown ? 950 : 0, url: '' },
+          writes: done, table,
           checkout: { trackedChanged: [], newUntracked: [], headMoved: false, refsChanged: [], worktreesLeft: [] }, reason: served.ghDown ? 'gh: error connecting to api.github.com' : '',
         }
       } else throw new Error(`unexpected agent label ${label}`)
@@ -246,7 +229,6 @@ const loadMeta = () => {
   return m ? new Function(`return (${m[1]})`)() : null
 }
 const recordOf = (result, family) => (result.files || []).find((f) => f.family === family)
-const recordByKey = (result, key) => (result.files || []).find((f) => f.key === key)
 const bodyOf = (env, family) => {
   const f = `${env.repo}/${LOG_REL}/${DATE}/issue-${family}.md`
   return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
@@ -269,20 +251,21 @@ try {
     if (titles.join() !== 'Inventory,Check,Trial,File,Report') fail(`meta phases ${titles.join(', ')}`)
     const src = fs.readFileSync(scriptPath, 'utf8')
     const known = (/^const KNOWN_ARGS = (\[.*\])$/m.exec(src) || [])[1]
-    if (known !== "['repo', 'wt', 'date', 'families', 'maxParallel', 'maxIssues', 'maxAgents', 'dryRun', 'terraform', 'moves', 'baseImages']") fail(`KNOWN_ARGS is ${known}`)
+    if (known !== "['repo', 'wt', 'date', 'families', 'maxParallel', 'maxIssues', 'maxAgents', 'dryRun', 'terraform', 'moves']") fail(`KNOWN_ARGS is ${known}`)
     for (const [label, a] of [
-      ['an unknown argument', (e) => argsFor(e, { scope: 'all' })],
-      ['no repo', (e) => ({ wt: e.wt, date: DATE })],
-      ['no wt', (e) => ({ repo: e.repo, date: DATE })],
-      ['no date', (e) => ({ repo: e.repo, wt: e.wt })],
-      ['a wt inside repo', (e) => ({ repo: e.repo, wt: `${e.repo}/wt`, date: DATE })],
+      ['an unknown argument', (e) => argsFor(e, { families: ['yarp'], scope: 'all' })],
+      ['no repo', (e) => ({ wt: e.wt, date: DATE, families: ['yarp'] })],
+      ['no wt', (e) => ({ repo: e.repo, date: DATE, families: ['yarp'] })],
+      ['no date', (e) => ({ repo: e.repo, wt: e.wt, families: ['yarp'] })],
+      ['a wt inside repo', (e) => ({ repo: e.repo, wt: `${e.repo}/wt`, date: DATE, families: ['yarp'] })],
       ['an unknown family', (e) => argsFor(e, { families: ['nodejs'] })],
       ['terraform named as a family', (e) => argsFor(e, { families: ['terraform'] })],
-      ['maxIssues negative', (e) => argsFor(e, { maxIssues: -1 })],
-      ['maxParallel zero', (e) => argsFor(e, { maxParallel: 0 })],
-      ['dryRun as a string', (e) => argsFor(e, { dryRun: 'true' })],
-      ['terraform as a string', (e) => argsFor(e, { terraform: 'yes' })],
-      ['baseImages as a string', (e) => argsFor(e, { baseImages: 'true' })],
+      ['maxIssues negative', (e) => argsFor(e, { families: ['yarp'], maxIssues: -1 })],
+      ['maxParallel zero', (e) => argsFor(e, { families: ['yarp'], maxParallel: 0 })],
+      ['dryRun as a string', (e) => argsFor(e, { families: ['yarp'], dryRun: 'true' })],
+      ['terraform as a string', (e) => argsFor(e, { families: ['yarp'], terraform: 'yes' })],
+      ['an empty families list', (e) => argsFor(e, { families: [] })],
+      ['baseImages, which the sweep no longer takes (#2086)', (e) => argsFor(e, { families: ['yarp'], baseImages: true })],
       ['moves not an object', (e) => argsFor(e, { families: ['yarp'], moves: ['yarp'] })],
       ['moves naming a family out of scope', (e) => argsFor(e, { families: ['yarp'], moves: { 'aws-sdk': '4.0.104.4' } })],
       ['moves naming the report-only SDK', (e) => argsFor(e, { families: ['sdk'], moves: { sdk: '10.0.402' } })],
@@ -292,7 +275,7 @@ try {
       if (!result || !/bad launch/.test(result.halted || '') || calls.length) fail(`${label}: ${calls.length} agent(s) ran; returned ${JSON.stringify(result)}`)
     }
     const env = newEnv()
-    const { result } = await execute(env, argsFor(env, { families: ['yarp'], maxParallel: 2, maxIssues: 1, maxAgents: 4, dryRun: true, terraform: false, moves: { yarp: '2.4.0' }, baseImages: false }))
+    const { result } = await execute(env, argsFor(env, { families: ['yarp'], maxParallel: 2, maxIssues: 1, maxAgents: 4, dryRun: true, terraform: false, moves: { yarp: '2.4.0' } }))
     if (result.halted) fail(`every argument at once was refused: ${result.halted}`)
   }
 
@@ -301,7 +284,7 @@ try {
   checks++
   {
     const env = newEnv()
-    const { result, calls } = await execute(env, argsFor(env))
+    const { result, calls } = await execute(env, argsFor(env, { families: NET }))
     if (calls.length || result.agentCount !== 18 || result.maxAgents !== 10 || !/18 agents[\s\S]*maxAgents 10/.test(result.halted || '')) fail(`the full run: ${calls.length} agent(s), returned ${JSON.stringify(result)}`)
     const tf = newEnv()
     const t = await execute(tf, argsFor(tf, { families: FRAMEWORK, terraform: true }))
@@ -463,24 +446,28 @@ try {
       if (!r || !r.bodyFile.startsWith(logDir + '/') || !fs.existsSync(r.bodyFile) || !fs.readFileSync(r.bodyFile, 'utf8').includes(`**Pins family:** ${f}`)) fail(`${f}'s would-be issue is not in the log: ${JSON.stringify(r)}`)
     }
     if ((recordOf(result, 'aws-sdk') || {}).action !== 'would-create' || (recordOf(result, 'mvc-testing') || {}).action !== 'stands') fail(`dry actions: ${JSON.stringify(result.files.map((f) => [f.family, f.action]))}`)
-    if (!fs.existsSync(path.join(logDir, 'report.md'))) fail('the dry run left no report body in the log')
+    if (!fs.existsSync(path.join(logDir, 'table.md'))) fail('the dry run left no table in the log')
   }
 
-  // 10. The report issue is found by title and created only when absent.
+  // 10. No report issue (#2086, which turned this case round): no path creates, edits or comments on one.
+  //     Every write of a run is a family issue's, whatever is open, and no prompt or return names a report.
   checks++
   {
-    const absent = newEnv()
-    await execute(absent, argsFor(absent, { families: ['aws-sdk'] }))
-    const creates = absent.gh.filter((c) => c.includes(`gh issue create --title "${REPORT_TITLE}"`))
-    if (creates.length !== 1) fail(`with no report issue, ${creates.length} were created`)
-    if (!absent.gh.some((c) => /gh issue comment <its number> --body-file \S+report-comment\.md/.test(c))) fail('the first run adds no comment to the report issue')
-    const present = newEnv()
-    const p = await execute(present, argsFor(present, { families: ['aws-sdk'] }), { report: { number: 640, statuses: [{ pin: 'AWSSDK.S3', status: 'current' }] }, openIssues: [] })
-    if (present.gh.some((c) => c.includes(`--title "${REPORT_TITLE}"`))) fail('a report issue was created though one is open')
-    if (!present.gh.some((c) => c.includes('gh issue edit 640 --body-file') && c.includes('report.md'))) fail('the open report issue was not refreshed')
-    const comment = fs.readFileSync(path.join(present.repo, LOG_REL, DATE, 'report-comment.md'), 'utf8')
-    if (!/AWSSDK\.S3: current -> behind-patch/.test(comment) || !/Families checked: aws-sdk/.test(comment)) fail(`the run comment does not name the changed row: ${comment}`)
-    if (p.result.report.number !== 640) fail(`the return names report ${p.result.report.number}`)
+    for (const [label, served, extra] of [
+      ['nothing open', {}, {}],
+      ['an old report issue open', { openIssues: [{ number: 640, title: 'Pins sweep: the state of every pin', marker: '', move: '', labels: [] }] }, {}],
+      ['nothing to file', {}, { families: ['yarp'] }],
+      ['a dry run', {}, { dryRun: true }],
+    ]) {
+      const env = newEnv()
+      const { result, calls } = await execute(env, argsFor(env, { families: ['aws-sdk'], ...extra }), served)
+      const writes = env.gh.filter((c) => GH_WRITE.test(c))
+      const other = writes.filter((c) => !c.includes('/issue-aws-sdk.md'))
+      if (other.length) fail(`${label}: a write that is no family issue's: ${other.join(' | ')}`)
+      if (writes.length !== (label === 'nothing to file' || extra.dryRun ? 0 : 1)) fail(`${label}: ${writes.length} writes`)
+      for (const c of calls) if (/report issue|REPORT|the state of every pin/.test(c.prompt)) fail(`${label}: the ${c.label} prompt names a report issue`)
+      if ('report' in result) fail(`${label}: the return names a report`)
+    }
   }
 
   // 11. Terraform off: no Terraform family is checked; on, it is.
@@ -599,84 +586,36 @@ try {
     for (const c of allCalls) if (/Change a file with Edit only after/.test(c.prompt)) fail(`the ${c.label} prompt still carries the Edit-only line #109 replaced`)
   }
 
-  // 17. The base images (#1166): a run with baseImages reads each pinned tag's digest in the Inventory
-  //     agent, files one issue for each tag whose digest moved, dedupes on the current digest, writes
-  //     only to the log under dryRun, and never reads an unread tag as unmoved.
+  // 17. A launch that names no family (#2086) starts no agent and says to read the standing issue, by
+  //     the title tools/dependency_watch.py gives it; the header says so too. terraform: true names one.
+  //     No run reads a base image's digest: the daily watch does.
   checks++
   {
-    const SDK_KEY = 'base-images-mcr.microsoft.com-dotnet-sdk-10.0-noble'
-    const ASP_KEY = 'base-images-mcr.microsoft.com-dotnet-aspnet-10.0-noble-chiseled-extra'
-    const answer = { [SDK_REF]: MOVED, [ASP_REF]: PINNED[ASP_REF] }
-    const src = fs.readFileSync(scriptPath, 'utf8')
-    const header = src.slice(0, src.indexOf('const A = args'))
-    if (!/^\/\/\s+baseImages\s+optional\s+boolean/m.test(header) || !/[Rr]un monthly \(#779, answer 5\)/.test(header) || !/imagetools inspect/.test(header)) fail('the header does not say how a run asks for the base-image read, or that it runs monthly citing #779')
-    // The read is in the Inventory agent: the budget is unchanged.
-    const on = newEnv()
-    const r = await execute(on, argsFor(on, { families: ['yarp'], baseImages: true }), { imageDigests: answer })
-    const p = r.prompt('inventory')
-    if (!/tags --repo/.test(p) || !/export PATH="\$HOME\/\.docker\/bin:\$PATH" && docker buildx imagetools inspect --format '\{\{json \.Manifest\}\}' <ref>/.test(p) || !/--image-digests \S+image-digests\.json/.test(p)) fail('the Inventory prompt does not read each tag with imagetools and pass the answer to the companion')
-    if (r.result.agentCount !== 1 + 1 + 4 + 1 || r.labels.filter((l) => /image|base/.test(l)).length) fail(`the base-image read changed the agent budget: ${r.result.agentCount}, ${r.labels.join(', ')}`)
-    const sdk = recordByKey(r.result, SDK_KEY)
-    if (!sdk || sdk.action !== 'created' || sdk.label !== 'ready-for-human' || sdk.family !== 'base-images') fail(`the moved sdk tag: ${JSON.stringify(sdk)}`)
-    if (recordByKey(r.result, ASP_KEY)) fail('the unmoved aspnet tag was filed')
-    if (r.result.files.filter((f) => f.family === 'base-images').length !== 1) fail(`one moved tag filed ${r.result.files.filter((f) => f.family === 'base-images').length} issues`)
-    if (!/^Pins: base image mcr\.microsoft\.com\/dotnet\/sdk:10\.0-noble moved to sha256:d{12}$/.test((sdk || {}).title || '')) fail(`the base-image title is ${(sdk || {}).title}`)
-    const body = bodyOf(on, SDK_KEY)
-    for (const want of [`**Pins image:** ${SDK_REF}`, `**Pins move:** ${SDK_REF} ${PINNED[SDK_REF]} -> ${MOVED}`, `| src/Gateway/Dockerfile | build | ${PINNED[SDK_REF]} | ${MOVED} |`, `| fixtures/MockApi/Dockerfile | build | ${PINNED[SDK_REF]} | ${MOVED} |`]) if (!body.includes(want)) fail(`the base-image body lacks ${want}`)
-    if (body.includes(PINNED[ASP_REF])) fail('the sdk tag\'s body names the aspnet tag\'s digest')
-    if (!on.gh.some((c) => c.includes('gh issue create') && c.includes(`issue-${SDK_KEY}.md`) && c.includes('--label ready-for-human'))) fail('the moved tag\'s issue was not created')
-    const shape = spawnSync('python3', ['-I', path.join(top, 'tools', 'ticket_shape.py'), '-'], { encoding: 'utf8', input: JSON.stringify({ number: 1, body, labels: [{ name: 'ready-for-human' }], subIssuesSummary: { total: 0 }, blockedBy: { nodes: [] } }) })
-    if (shape.status !== 0) fail(`the base-image issue fails tools/ticket_shape.py: ${(shape.stdout + shape.stderr).trim().split('\n').join(' | ')}`)
-    const comment = fs.readFileSync(path.join(on.repo, LOG_REL, DATE, 'report-comment.md'), 'utf8')
-    if (!comment.includes(`- Base images: moved: ${SDK_REF}; current: ${ASP_REF}; not read: none.`)) fail(`the report comment's base-image line: ${comment}`)
-    // Dedupe: an open issue naming the same current digest stands; one naming another is updated; one
-    // for the other tag is not this tag's.
-    const issue = (n, ref, cur) => ({ number: n, title: `Pins: base image ${ref}`, marker: 'base-images', move: `${ref} ${PINNED[ref]} -> ${cur}`, labels: ['ready-for-human'] })
-    for (const [label, open, action, number] of [
-      ['the same current digest', [issue(701, SDK_REF, MOVED)], 'stands', 701],
-      ['the same current digest from other pins', [{ ...issue(701, SDK_REF, MOVED), move: `${SDK_REF} sha256:${'e'.repeat(64)} -> ${MOVED}` }], 'stands', 701],
-      ['another current digest', [issue(701, SDK_REF, 'sha256:' + 'f'.repeat(64))], 'updated', 701],
-      ['the other tag\'s issue', [issue(702, ASP_REF, MOVED)], 'created', 900],
-    ]) {
+    const title = (/^TITLE = "(.*)"$/m.exec(fs.readFileSync(path.join(top, 'tools', 'dependency_watch.py'), 'utf8')) || [])[1]
+    if (!title) fail('tools/dependency_watch.py names no TITLE')
+    for (const extra of [{}, { terraform: false }, { dryRun: true }]) {
       const env = newEnv()
-      const x = await execute(env, argsFor(env, { families: ['yarp'], baseImages: true }), { imageDigests: answer, openIssues: open })
-      const rec = recordByKey(x.result, SDK_KEY)
-      if (!rec || rec.action !== action || rec.number !== number) fail(`base-image dedupe, ${label}: ${JSON.stringify(rec)}, expected ${action} ${cite(number)}`)
-      const created = env.gh.filter((c) => c.includes('gh issue create') && c.includes(`issue-${SDK_KEY}.md`))
-      if ((action === 'created') !== (created.length === 1)) fail(`base-image dedupe, ${label}: ${created.length} create(s)`)
-      if (action === 'stands' && (!env.gh.some((c) => c.includes('gh issue comment 701')) || env.gh.some((c) => c.includes('gh issue edit 701')))) fail(`base-image dedupe, ${label}: no stands comment, or an edit`)
+      const { result, calls } = await execute(env, argsFor(env, extra))
+      if (calls.length || result.agents !== 0 || !(result.halted || '').includes(`Read the open issue "${title}"`)) fail(`no family named, ${JSON.stringify(extra)}: ${calls.length} agent(s), returned ${JSON.stringify(result)}`)
     }
-    // dryRun: the would-be issue is in the log, and no GitHub write is asked for or made.
-    const dry = newEnv()
-    const dr = await execute(dry, argsFor(dry, { families: ['yarp'], baseImages: true, dryRun: true }), { imageDigests: answer })
-    const dsdk = recordByKey(dr.result, SDK_KEY)
-    if (!dsdk || dsdk.action !== 'would-create' || !dsdk.bodyFile.startsWith(path.join(dry.repo, LOG_REL, DATE) + '/') || !fs.readFileSync(dsdk.bodyFile, 'utf8').includes(`**Pins image:** ${SDK_REF}`)) fail(`the dry base-image issue is not in the log: ${JSON.stringify(dsdk)}`)
-    for (const c of dr.calls) for (const cmd of commands(c.prompt)) if (GH_WRITE.test(cmd)) fail(`a dry base-image run's ${c.label} prompt asks for ${cmd}`)
-    if (dry.gh.some((c) => GH_WRITE.test(c))) fail(`a dry base-image run wrote: ${dry.gh.join(' | ')}`)
-    // An unread tag: no issue, named as not read, and never current, even when a row claims it.
-    const unread = newEnv()
-    const u = await execute(unread, argsFor(unread, { families: ['yarp'], baseImages: true }), { imageDigests: { [ASP_REF]: PINNED[ASP_REF] } })
-    if (u.result.files.some((f) => f.family === 'base-images')) fail('an unread tag was filed')
-    if (u.result.baseImages.notRead.join() !== SDK_REF || u.result.baseImages.current.join() !== ASP_REF) fail(`the unread run's return: ${JSON.stringify(u.result.baseImages)}`)
-    const liar = newEnv()
-    const rows = imageRows({ imageDigests: { [SDK_REF]: '', [ASP_REF]: MOVED } }).map((x) => ({ ...x, status: 'current' }))
-    const l = await execute(liar, argsFor(liar, { families: ['yarp'], baseImages: true }), { imageRows: rows })
-    if (l.result.baseImages.current.includes(SDK_REF) || !l.result.baseImages.notRead.includes(SDK_REF)) fail(`a row claiming current with no digest read was counted current: ${JSON.stringify(l.result.baseImages)}`)
-    if (!recordByKey(l.result, ASP_KEY)) fail('a row claiming current over a moved digest was not filed')
-    // No pinned row returned: nothing was judged, so the report never reads as a clean month (#1166 review;
-    // CODING_STANDARDS.md, "A check fails closed").
-    const none = newEnv()
-    const nr = await execute(none, argsFor(none, { families: ['yarp'], baseImages: true }), { imageRows: [] })
-    const noneComment = fs.readFileSync(path.join(none.repo, LOG_REL, DATE, 'report-comment.md'), 'utf8')
-    if (nr.result.baseImages.rows !== 0 || !noneComment.includes('- Base images: not read: the inventory returned no pinned base-image row.') || /Base images: moved: none/.test(noneComment)) fail(`no pinned row returned reads as a clean read: ${JSON.stringify(nr.result.baseImages)}`)
-    // The report's header line names the base-image statuses it now carries.
-    if (!fs.readFileSync(path.join(on.repo, LOG_REL, DATE, 'report.md'), 'utf8').includes('The base-image rows were read at their registry (#1166)')) fail('the report body does not say the base-image rows were read')
-    // baseImages off: no registry read is asked for, nothing is filed, and the report says so.
-    const off = newEnv()
-    const o = await execute(off, argsFor(off, { families: ['yarp'] }), { imageDigests: answer })
-    if (/imagetools/.test(o.prompt('inventory')) || /--image-digests/.test(o.prompt('inventory'))) fail('baseImages off still reads the registry')
-    if (o.result.files.some((f) => f.family === 'base-images') || o.result.baseImages.read !== false) fail(`baseImages off filed a base image: ${JSON.stringify(o.result.baseImages)}`)
-    if (!fs.readFileSync(path.join(off.repo, LOG_REL, DATE, 'report-comment.md'), 'utf8').includes('- Base images: not read this run (baseImages false).')) fail('baseImages off: the report comment does not say the images were not read')
+    const src = fs.readFileSync(scriptPath, 'utf8')
+    const header = src.slice(0, src.indexOf('const A = args')).replace(/\n\/\/ */g, ' ')
+    if (!header.includes(`The standing issue "${title}" says`)) fail('the header does not point to the standing issue as what says when to run')
+    const tf = newEnv()
+    const t = await execute(tf, argsFor(tf, { terraform: true }))
+    if (t.result.halted || t.labels.filter((l) => l.startsWith('check-')).join() !== 'check-terraform') fail(`terraform alone: ${JSON.stringify(t.result.halted)} ${t.labels.join(', ')}`)
+    for (const c of allCalls) if (/imagetools|image-digests/.test(c.prompt)) fail(`the ${c.label} prompt reads a base image's digest`)
+  }
+
+  // 17b. The companion's exit codes (#2081): 1 is an inventory with a dependency it does not recognise,
+  //      so the run goes on and says so; any other is a halt.
+  checks++
+  {
+    const env = newEnv()
+    const unread = 'tools/new.sh:1: no family claims the image ghcr.io/someone/new'
+    const { result, prompt } = await execute(env, argsFor(env, { families: ['aws-sdk'] }), { unread })
+    if (result.halted || result.inventoryNotes !== unread || !recordOf(result, 'aws-sdk')) fail(`an unrecognised dependency: ${JSON.stringify(result)}`)
+    if (!/Exit 1: the inventory is written all the same[\s\S]*Exit 2: [\s\S]*Exit 3: [\s\S]*any exit at step 8 but 0 and an exit 1 with its JSON/.test(prompt('inventory'))) fail('the Inventory prompt does not say what each exit code means')
   }
 
   // 18. GH_WRITE reads -X and --method as flags only after whitespace, as truth-audit_tests.mjs's

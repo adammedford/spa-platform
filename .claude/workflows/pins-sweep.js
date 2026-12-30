@@ -1,12 +1,12 @@
 export const meta = {
   name: 'pins-sweep',
-  description: 'Inventory every package pin at origin/main, check each family in scope against nuget.org, advisories and vendor notes, trial-build each candidate move in a throwaway worktree, and file one issue per family with something to decide, plus the standing report issue; it never commits',
-  whenToUse: 'In a foreground session on this Mac, launched by scriptPath, over one named group of families at a time (the full set is over the agent budget); dryRun: true writes the would-be issues to the log and nothing to GitHub',
+  description: 'For the families named at launch: inventory their pins at origin/main, check each against nuget.org, advisories and vendor notes, trial-build each candidate move in a throwaway worktree, and file one issue per family with something to decide; it never commits',
+  whenToUse: 'In a foreground session on this Mac, launched by scriptPath, over the families the standing issue "Dependency watch: every version pin and its due date" shows due (the full set is over the agent budget); dryRun: true writes the would-be issues to the log and nothing to GitHub',
   phases: [
     { title: 'Inventory', detail: 'one agent: fetch, a baseline worktree detached at origin/main, restore, the outdated and vulnerable listings, the advisory database, the release index, tools/pins_inventory.py, and the issue listings; nuget.org unreachable halts the run' },
     { title: 'Check', detail: 'one agent per family in scope, maxParallel at once: second source for the newest, vendor notes by URL, licence before and after, each evidence tie confirmed or refuted; a move, no move, or hold' },
     { title: 'Trial', detail: 'one agent per candidate, at most maxIssues, advisory-bearing families first then by distance: edit the pins in a throwaway worktree, restore, build, run the trial scope; the log ends TRIAL: GREEN or TRIAL: RED' },
-    { title: 'File', detail: 'one agent: writes each would-be issue to the log, then, unless dryRun, makes exactly the creates, updates and comments the script chose; refreshes the report issue; removes the base worktree and checks the checkout' },
+    { title: 'File', detail: 'one agent: writes each would-be issue to the log, then, unless dryRun, makes exactly the creates, updates and comments the script chose; renders the table; removes the base worktree and checks the checkout' },
     { title: 'Report', detail: 'no agent: the script returns the base, the table, each family\'s filing action, the leftovers and whether the main checkout is clean' },
   ],
 }
@@ -16,9 +16,14 @@ export const meta = {
 // beside it. Nothing collects what the pins need (#82 -> "Problem Statement"): which trail nuget.org,
 // which carry an advisory, which a recorded run names. This script orchestrates; what can be
 // decided in code is decided here, so the companion can hold it: the agent budget, the families in
-// scope, the trial order and the cap, each issue's title, body and label, the dedupe outcome, the
-// report issue and its comment. tools/pins_inventory.py gathers the facts and renders the table; the
-// agents read vendors, judge, build and run gh. Test companion: pins-sweep_tests.mjs beside this file.
+// scope, the trial order and the cap, each issue's title, body and label, and the dedupe outcome.
+// tools/pins_inventory.py gathers the facts and renders the table; the agents read vendors, judge, build and run gh. Test companion: pins-sweep_tests.mjs beside this file.
+//
+// **When to run it.** The standing issue "Dependency watch: every version pin and its due date" says: the
+// daily job .github/workflows/dependency-watch.yml rewrites it with every pin, its newest release and its
+// due date (ADR-0050). This script no longer watches. It takes the families that issue shows due and
+// trial-builds their moves (#2079's Q15), so it keeps no report issue, reads no base-image digest and
+// refuses a launch that names no family (#2086).
 //
 // Launch (Workflow tool), by scriptPath so the landed file runs and not a session's snapshot:
 //   scriptPath: /Users/adammedford/Projects/spa-platform/.claude/workflows/pins-sweep.js
@@ -29,31 +34,25 @@ export const meta = {
 //                          but for its git-ignored log directory and git's own bookkeeping.
 //   wt           required  the worktree root, an absolute path outside repo: the base and trial worktrees.
 //   date         required  YYYY-MM-DD; an argless new Date() throws in a Workflow script.
-//   families     optional  family ids from FAMILIES below; default every .NET family.
+//   families     required  family ids from FAMILIES below. Only terraform: true may stand without it, since
+//                          that names the provider family.
 //   maxParallel  optional  positive integer, default 3: agents in flight at once.
 //   maxIssues    optional  integer >= 0, default 4: trials, and family issues created or updated.
 //   maxAgents    optional  positive integer, default 10: the run's agent budget.
 //   dryRun       optional  boolean, default false: no GitHub write of any kind.
-//   terraform    optional  boolean, default false: add the Terraform provider family.
+//   terraform    optional  boolean, default false: add the Terraform provider family, or name it alone.
 //   moves        optional  {family: "version"} or {family: {"<package id>": "version"}}: replaces the
 //                          Check phase's candidate for that family, so a named bump is trialled.
-//   baseImages   optional  boolean, default false: read each base-image tag the Dockerfiles pin by digest.
-//                          The Inventory agent asks the registry for each tag's digest today (`docker
-//                          buildx imagetools inspect`, the command docs/dependencies.md gives), so it
-//                          adds no agent to the budget; the script files one issue for each tag whose
-//                          digest moved, which counts toward maxIssues after the families' filings, and
-//                          the File agent writes it under the same dryRun and dedupe rules. A tag that
-//                          could not be read stays not-checked, and the return and the report comment
-//                          name it as not read. Run monthly (#779, answer 5): one run a month passes
-//                          baseImages: true beside that month's group of families (#1166).
-// The documented invocation names a group and rotates (#82 -> "Arguments"): the framework group
-// [aspnetcore, mvc-testing, fake-clock, sdk], the identity-and-proxy group [duende, yarp, playwright],
-// and the rest [aws-sdk, opentelemetry, xunit, schema-validator, analyzers]; analyzers joined under #607.
+// Families that move together, each group within the default budget: the framework group [aspnetcore,
+// mvc-testing, fake-clock, sdk], the identity-and-proxy group [duende, yarp, playwright], and the rest
+// [aws-sdk, opentelemetry, xunit, schema-validator, analyzers]; analyzers joined under #607.
 const A = args || {}
-const KNOWN_ARGS = ['repo', 'wt', 'date', 'families', 'maxParallel', 'maxIssues', 'maxAgents', 'dryRun', 'terraform', 'moves', 'baseImages']
+const KNOWN_ARGS = ['repo', 'wt', 'date', 'families', 'maxParallel', 'maxIssues', 'maxAgents', 'dryRun', 'terraform', 'moves']
 // The families of tools/pins_inventory.py, by id; the companion holds the two lists equal.
 const FAMILIES = ['aspnetcore', 'duende', 'yarp', 'aws-sdk', 'opentelemetry', 'xunit', 'playwright', 'schema-validator', 'fake-clock', 'mvc-testing', 'analyzers', 'sdk']
 const TERRAFORM = 'terraform'
+// The TITLE of tools/dependency_watch.py; the companion holds the two equal.
+const STANDING_ISSUE = 'Dependency watch: every version pin and its due date'
 const badArguments = (a) => {
   const bad = []
   for (const k of Object.keys(a)) if (!KNOWN_ARGS.includes(k)) bad.push(`${k}: not an argument of this workflow; it takes ${KNOWN_ARGS.join(', ')}`)
@@ -62,14 +61,16 @@ const badArguments = (a) => {
   if (!abs(a.wt)) bad.push('wt: required, the worktree root as an absolute path')
   else if (abs(a.repo) && (a.wt === a.repo || a.wt.startsWith(a.repo.replace(/\/$/, '') + '/'))) bad.push('wt: must be outside repo; a worktree is never created under the repository')
   if (!(typeof a.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.date))) bad.push('date: required, YYYY-MM-DD')
-  if (a.families !== undefined) {
+  if (a.families === undefined) {
+    if (a.terraform !== true) bad.push(`families: required, and none is named. Read the open issue "${STANDING_ISSUE}": it says which dependencies are due. Name their families, from ${FAMILIES.join(', ')}`)
+  } else {
     if (!(Array.isArray(a.families) && a.families.length && a.families.every((f) => typeof f === 'string'))) bad.push(`families: a non-empty array of family ids, from ${FAMILIES.join(', ')}`)
     else for (const f of a.families) if (!FAMILIES.includes(f)) bad.push(`families: ${f} is not a .NET family (${FAMILIES.join(', ')})${f === TERRAFORM ? '; the provider family is terraform: true' : ''}`)
   }
   for (const [k, min, def] of [['maxParallel', 1, 3], ['maxIssues', 0, 4], ['maxAgents', 1, 10]]) {
     if (a[k] !== undefined && !(Number.isInteger(a[k]) && a[k] >= min)) bad.push(`${k}: an integer, ${min} or more (default ${def})`)
   }
-  for (const k of ['dryRun', 'terraform', 'baseImages']) if (a[k] !== undefined && typeof a[k] !== 'boolean') bad.push(`${k}: true or false, a boolean (the string "true" is refused)`)
+  for (const k of ['dryRun', 'terraform']) if (a[k] !== undefined && typeof a[k] !== 'boolean') bad.push(`${k}: true or false, a boolean (the string "true" is refused)`)
   if (a.moves !== undefined) {
     if (!(a.moves && typeof a.moves === 'object' && !Array.isArray(a.moves))) bad.push('moves: an object from family id to a version, or to {"<package id>": "<version>"}')
     else {
@@ -93,12 +94,11 @@ if (BAD_LAUNCH.length) {
 const REPO = A.repo.replace(/\/$/, '')
 const WT = A.wt.replace(/\/$/, '')
 const DATE = A.date
-const SCOPE = [...(A.families || FAMILIES), ...(A.terraform ? [TERRAFORM] : [])]
+const SCOPE = [...(A.families || []), ...(A.terraform ? [TERRAFORM] : [])]
 const MAX_PAR = A.maxParallel || 3
 const MAX_ISSUES = A.maxIssues === undefined ? 4 : A.maxIssues
 const MAX_AGENTS = A.maxAgents || 10
 const DRY = A.dryRun === true
-const IMAGES = A.baseImages === true
 const MOVES = A.moves || {}
 for (const f of Object.keys(MOVES)) {
   if (!SCOPE.includes(f)) return { halted: `bad launch; no agent started. moves names ${f}, which is not in this run's families (${SCOPE.join(', ')})`, agents: 0 }
@@ -119,7 +119,6 @@ const LOG = `${REPO}/.scratch/pins-sweep/log/${DATE}` // git-ignored (.gitignore
 const BASE_WT = `${WT}/pins-sweep-${DATE}-base`
 const trialWt = (f) => `${WT}/pins-sweep-${DATE}-trial-${f}`
 const COMPANION = `${BASE_WT}/tools/pins_inventory.py`
-const REPORT_TITLE = 'Pins sweep: the state of every pin'
 // Trials that run the smoke test bind one port each, from here up, by trial order.
 const TRIAL_PORT = 6480
 const STATUSES = ['advisory', 'blocked-by-evidence', 'held-by-decision', 'behind-minor', 'behind-patch', 'current', 'not-checked']
@@ -164,9 +163,6 @@ const PIN = {
   required: ['id', 'pinned', 'newest', 'newestInBound', 'hold', 'comment', 'status', 'referencedBy', 'evidence', 'documents', 'advisories'],
 }
 const LISTED_ISSUE = { type: 'object', properties: { number: { type: 'integer' }, title: { type: 'string' }, marker: { type: 'string' }, move: { type: 'string' }, labels: { type: 'array', items: { type: 'string' } } }, required: ['number', 'title', 'marker', 'move', 'labels'] }
-// A row of the inventory's baseImages (tools/pins_inventory.py): current is the digest the tag names
-// today, "" when it was not read.
-const BASE_ROW = { type: 'object', properties: { dockerfile: { type: 'string' }, stage: { type: 'string' }, image: { type: 'string' }, tag: { type: 'string' }, digest: { type: 'string' }, current: { type: 'string' }, status: { type: 'string', enum: ['moved', 'current', 'not-checked'] } }, required: ['dockerfile', 'stage', 'image', 'tag', 'digest', 'current', 'status'] }
 const INVENTORY = {
   type: 'object',
   properties: {
@@ -179,10 +175,8 @@ const INVENTORY = {
     sdkRow: { type: 'object', properties: { floor: { type: 'string' }, latestSdk: { type: 'string' }, latestRuntime: { type: 'string' }, frameworkRuntime: { type: 'string' }, securityRelease: { type: 'string' }, status: { type: 'string', enum: STATUSES } }, required: ['floor', 'latestSdk', 'latestRuntime', 'frameworkRuntime', 'securityRelease', 'status'] },
     openIssues: { type: 'array', items: LISTED_ISSUE },
     closedIssues: { type: 'array', items: LISTED_ISSUE },
-    report: { type: 'object', properties: { number: { type: 'integer' }, statuses: { type: 'array', items: { type: 'object', properties: { pin: { type: 'string' }, status: { type: 'string' } }, required: ['pin', 'status'] } } }, required: ['number', 'statuses'] },
-    baseImages: { type: 'array', items: BASE_ROW },
   },
-  required: ['outcome', 'reason', 'base', 'sdk', 'inventoryFile', 'listed', 'families', 'sdkRow', 'openIssues', 'closedIssues', 'report', 'baseImages'],
+  required: ['outcome', 'reason', 'base', 'sdk', 'inventoryFile', 'listed', 'families', 'sdkRow', 'openIssues', 'closedIssues'],
 }
 const MOVE = { type: 'object', properties: { id: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, required: ['id', 'from', 'to'] }
 const TIE = { type: 'object', properties: { path: { type: 'string' }, line: { type: 'integer' }, why: { type: 'string' } }, required: ['path', 'line', 'why'] }
@@ -211,11 +205,10 @@ const FILED = {
   properties: {
     writes: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, done: { type: 'boolean' }, number: { type: 'integer' }, url: { type: 'string' } }, required: ['key', 'done', 'number', 'url'] } },
     table: { type: 'string' },
-    report: { type: 'object', properties: { number: { type: 'integer' }, url: { type: 'string' } }, required: ['number', 'url'] },
     checkout: { type: 'object', properties: { trackedChanged: { type: 'array', items: { type: 'string' } }, newUntracked: { type: 'array', items: { type: 'string' } }, headMoved: { type: 'boolean' }, refsChanged: { type: 'array', items: { type: 'string' } }, worktreesLeft: { type: 'array', items: { type: 'string' } } }, required: ['trackedChanged', 'newUntracked', 'headMoved', 'refsChanged', 'worktreesLeft'] },
     reason: { type: 'string' },
   },
-  required: ['writes', 'table', 'report', 'checkout', 'reason'],
+  required: ['writes', 'table', 'checkout', 'reason'],
 }
 
 // ---------------------------------------------------------------- versions, in code
@@ -249,12 +242,10 @@ TERRAFORM: ${JSON.stringify(!!A.terraform)}
 5. GitHub's advisory database, one query per PackageVersion in ${BASE_WT}/Directory.Packages.props: \`cd ${REPO} && gh api "/advisories?ecosystem=nuget&affects=<id>@<version>" > ${LOG}/advisories-<id>.json\`, then \`jq -s add ${LOG}/advisories-*.json > ${LOG}/advisories.json\`.
 6. Microsoft's release index for the SDK's channel (the major.minor of global.json's sdk.version): \`curl -fsS https://builds.dotnet.microsoft.com/dotnet/release-metadata/<channel>/releases.json -o ${LOG}/releases.json\`.
 ${A.terraform ? `7. The provider versions, for each provider a .terraform.lock.hcl names: \`curl -fsS https://registry.terraform.io/v1/providers/<namespace>/<name>/versions | jq '{"<namespace>/<name>": [.versions[].version]}' > ${LOG}/provider-<name>.json\`, then \`jq -s add ${LOG}/provider-*.json > ${LOG}/provider-versions.json\`.` : '7. Terraform is off: read no lock file and fetch no provider version.'}
-${IMAGES ? `7b. The base images' registry read (#1166). The tags: \`python3 -I ${COMPANION} tags --repo ${BASE_WT} --commit <base> > ${LOG}/image-tags.txt\`. For each line <ref> of that file, numbered from 1 as <n>: \`export PATH="$HOME/.docker/bin:$PATH" && docker buildx imagetools inspect --format '{{json .Manifest}}' <ref> > ${LOG}/manifest-<n>.json\`; only when it exits 0, \`jq -n --arg r <ref> --arg d "$(jq -r .digest ${LOG}/manifest-<n>.json)" '{($r): $d}' > ${LOG}/digest-<n>.json\`. A tag whose read fails gets no digest file: never write one empty or guessed, since its rows must stay not-checked. Then \`echo '{}' > ${LOG}/digest-0.json\` and \`jq -s add ${LOG}/digest-*.json > ${LOG}/image-digests.json\`. A failed read is no halt; reason names each tag not read and its error's last line.` : '7b. Base images are off: read no registry, and pass the companion no digests file.'}
-8. The companion: \`python3 -I ${COMPANION} inventory --repo ${BASE_WT} --commit <base> --vulnerable ${LOG}/vulnerable.json --advisories ${LOG}/advisories.json --releases ${LOG}/releases.json${A.terraform ? ` --terraform --provider-versions ${LOG}/provider-versions.json` : ''}${IMAGES ? ` --image-digests ${LOG}/image-digests.json` : ''} > ${LOG}/inventory.json\`. It fetches each version list from nuget.org; exit 3 means nuget.org is unreachable.
-9. A halt (nuget.org unreachable at step 3, 4 or 8): \`git -C ${REPO} worktree remove --force ${BASE_WT}\`, then return outcome halt, reason the failing command and its error, and nothing else. The run ends there: a quiet run must never read as a clean one.
-10. The tracker. Open issues: \`cd ${REPO} && gh issue list --state open --limit 500 --json number,title,labels,body > ${LOG}/open-issues.json\`; closed ones whose title starts "Pins:": \`cd ${REPO} && gh issue list --state closed --limit 500 --search "Pins: in:title" --json number,title,labels,body > ${LOG}/closed-issues.json\`. For each issue return {number, title, marker: the text after "**Pins family:**" on its body's line starting so, else "", move: the text after "**Pins move:**" likewise, else "", labels: their names}. openIssues lists the open issues that have a marker or whose title is "${REPORT_TITLE}"; closedIssues the closed ones with a marker. listed is true only when both commands exited 0; if either fails, listed false: an empty listing from a failed command is not an empty tracker, and the run stops on it.
-11. report: the open issue titled exactly "${REPORT_TITLE}": number, and statuses, one {pin, status} per row of the table in its body (the first and fourth cells). None open: number 0, statuses [].
-Return outcome ok, base, sdk, inventoryFile ${LOG}/inventory.json, listed, and from that file: families, those in scope only, each {id, status, trialScope, smoke, pins: its pins with id, pinned, newest, newestInBound, hold, comment, status, referencedBy, evidence and documents as {path, line}, advisories}; sdkRow from its "sdk"; and baseImages, its "baseImages" rows as they are, each {dockerfile, stage, image, tag, digest, current, status}. reason is "" when nothing failed.`
+8. The companion: \`python3 -I ${COMPANION} inventory --repo ${BASE_WT} --commit <base> --vulnerable ${LOG}/vulnerable.json --advisories ${LOG}/advisories.json --releases ${LOG}/releases.json${A.terraform ? ` --terraform --provider-versions ${LOG}/provider-versions.json` : ''} > ${LOG}/inventory.json\`. It fetches each version list from nuget.org. Exit 0: go on. Exit 1: the inventory is written all the same, as whole JSON, and a dependency in the tree has no family, no tier or no version it can read; go on, and reason carries each line it printed on standard error. Exit 1 with no whole JSON in the file is a crash, and a halt. Exit 2: it could not read its input or the tree. Exit 3: nuget.org is unreachable.
+9. A halt (nuget.org unreachable at step 3, 4 or 8, or any exit at step 8 but 0 and an exit 1 with its JSON): \`git -C ${REPO} worktree remove --force ${BASE_WT}\`, then return outcome halt, reason the failing command and its error, and nothing else. The run ends there: a quiet run must never read as a clean one.
+10. The tracker. Open issues: \`cd ${REPO} && gh issue list --state open --limit 500 --json number,title,labels,body > ${LOG}/open-issues.json\`; closed ones whose title starts "Pins:": \`cd ${REPO} && gh issue list --state closed --limit 500 --search "Pins: in:title" --json number,title,labels,body > ${LOG}/closed-issues.json\`. For each issue return {number, title, marker: the text after "**Pins family:**" on its body's line starting so, else "", move: the text after "**Pins move:**" likewise, else "", labels: their names}. openIssues lists the open issues that have a marker; closedIssues the closed ones with a marker. listed is true only when both commands exited 0; if either fails, listed false: an empty listing from a failed command is not an empty tracker, and the run stops on it.
+Return outcome ok, base, sdk, inventoryFile ${LOG}/inventory.json, listed, and from that file: families, those in scope only, each {id, status, trialScope, smoke, pins: its pins with id, pinned, newest, newestInBound, hold, comment, status, referencedBy, evidence and documents as {path, line}, advisories}; and sdkRow from its "sdk". reason is "" when nothing failed.`
 
 const checkPrompt = (ctx, fam, phaseFile) => `Check ${fam.id}: decide this family's recommendation from the vendor's own sources (#82 -> "Phases" -> Check). You read; you write only your phase file.
 
@@ -356,7 +347,7 @@ const issueBody = (d, ctx) => {
   L.push(ws1 ? '**Touches:** `infra/`, `docs/dependencies.md`' : '**Touches:** `Directory.Packages.props`, `docs/dependencies.md`')
   L.push(`**Pins family:** ${d.family}`, `**Pins move:** ${moveLine(d.moves)}`, '')
   L.push(d.label === 'ready-for-agent' ? '**Label:** ready-for-agent: the trial is green, no evidence names the old version, the licence is unchanged and no decision holds the pin.' : `**Label:** ready-for-human, because ${d.reasons.join('; ')}.`, '')
-  L.push(`Swept on ${ctx.date} at origin/main ${ctx.base}, reported on the "${REPORT_TITLE}" issue.`, '')
+  L.push(`Swept on ${ctx.date} at origin/main ${ctx.base}.`, '')
   L.push('## Pins', '', '| Pin | Current | Proposed | Newest | Status |', '| --- | --- | --- | --- | --- |')
   for (const p of d.pins) {
     const m = d.moves.find((x) => x.id === p.id)
@@ -403,26 +394,8 @@ const issueBody = (d, ctx) => {
   L.push('', '_Filed by the pins-sweep workflow (#82)._')
   return L.join('\n')
 }
-// A moved base-image tag's issue (#1166). Its Dockerfiles have their own owners (OWNERSHIP.md), and two
-// of them hold their FROM lines equal to the gateway's, so the move is one issue per tag, routed by the
-// integrator, ready-for-human: no trial builds the image on the new digest.
-const IMAGE_FAMILY = 'base-images'
-const SHA = /^sha256:[0-9a-f]{64}$/
-const shortDigest = (d) => d.slice(0, 'sha256:'.length + 12)
-const imageBody = (d, ctx) => {
-  const L = ['**Owner:** integrator', `**Pins family:** ${IMAGE_FAMILY}`, `**Pins image:** ${d.ref}`, `**Pins move:** ${d.move}`, '']
-  L.push(`**Label:** ready-for-human, because ${d.reasons.join('; ')}.`, '')
-  L.push(`Swept on ${ctx.date} at origin/main ${ctx.base}, reported on the "${REPORT_TITLE}" issue. The registry names ${d.current} for ${d.ref} today, read with \`docker buildx imagetools inspect --format '{{json .Manifest}}' ${d.ref}\`.`, '')
-  L.push('## Pins', '', '| Dockerfile | Stage | Pinned digest | Current digest |', '| --- | --- | --- | --- |')
-  for (const r of d.rows) L.push(`| ${r.dockerfile} | ${r.stage || '(unnamed)'} | ${r.digest} | ${r.current} |`)
-  L.push('', '## Acceptance criteria', '')
-  for (const r of d.rows) L.push(`- [ ] ${r.dockerfile}'s ${r.stage ? `${r.stage} stage` : 'FROM'} pins ${d.ref}@${d.current}.`)
-  L.push('- [ ] `tools/check.sh --full` passes.', '', 'The change that lands this cites this issue, so the registry read behind the move is one hop away.')
-  L.push('', '_Filed by the pins-sweep workflow (#82, #1166)._')
-  return L.join('\n')
-}
-const standsBody = (d, ctx) => `The pins sweep of ${ctx.date} at origin/main ${ctx.base} makes the same recommendation: ${d.family === IMAGE_FAMILY ? d.move : moveLine(d.moves)}. The body is unchanged.`
-const changedBody = (d, prev, ctx) => `The pins sweep of ${ctx.date} at origin/main ${ctx.base} replaced the body: the move was "${prev}" and is now "${d.family === IMAGE_FAMILY ? d.move : moveLine(d.moves)}", labelled ${d.label}.`
+const standsBody = (d, ctx) => `The pins sweep of ${ctx.date} at origin/main ${ctx.base} makes the same recommendation: ${moveLine(d.moves)}. The body is unchanged.`
+const changedBody = (d, prev, ctx) => `The pins sweep of ${ctx.date} at origin/main ${ctx.base} replaced the body: the move was "${prev}" and is now "${moveLine(d.moves)}", labelled ${d.label}.`
 
 // ---------------------------------------------------------------- run
 phase('Inventory')
@@ -431,9 +404,8 @@ if (!inv || inv.outcome !== 'ok') {
   return { halted: `Inventory halted${inv && inv.reason ? `: ${inv.reason}` : ': the agent returned nothing'}; no Check or Trial agent was dispatched`, base: (inv && inv.base) || '', date: DATE, agents: agentsRun }
 }
 if (!/^[0-9a-f]{40}$/.test(inv.base)) return { halted: `Inventory returned base ${JSON.stringify(inv.base)}; nothing was checked`, date: DATE, agents: agentsRun }
-// The listing feeds dedupe and the report issue's lookup; read as empty after a failure, every
-// family would be created again, so the run stops here, dry or not (CODING_STANDARDS.md -> "A check
-// fails closed").
+// The listing feeds dedupe; read as empty after a failure, every family would be created again, so the
+// run stops here, dry or not (CODING_STANDARDS.md -> "A check fails closed").
 if (!inv.listed) return { halted: `the issue listings could not be read${inv.reason ? `: ${inv.reason}` : ''}; dedupe cannot run, so nothing was checked or filed`, base: inv.base, date: DATE, agents: agentsRun }
 const ctx = { base: inv.base, date: DATE, sdk: inv.sdk, sdkRow: inv.sdkRow }
 const famById = new Map(inv.families.map((f) => [f.id, f]))
@@ -508,53 +480,20 @@ for (const id of scoped) {
   d.advisory = advisories.length > 0
   d.distance = distanceOf(moves)
   d.key = id
-  d.name = FAMILY_NAMES[id]
   decisions.push(d)
 }
 decisions.sort((a, b) => (a.advisory === b.advisory ? 0 : a.advisory ? -1 : 1) || cmpDistance(a.distance, b.distance) || (a.family < b.family ? -1 : 1))
-
-// The base images (#1166): one decision per pinned tag whose digest moved, after the families, so the
-// families keep their order for the cap. The script holds each row to the registry's digest itself: a
-// row is moved only when its current is a digest and differs from its pin, whatever status it carries.
-// A row with no current digest was not read, and is never counted as unmoved.
-const imageRows = IMAGES ? inv.baseImages.filter((r) => SHA.test(r.digest || '') && r.tag) : []
-const refOf = (r) => `${r.image}:${r.tag}`
-const imageRefs = [...new Set(imageRows.map(refOf))].sort()
-// rows counts the pinned rows the Inventory agent returned: none means nothing was judged, and the
-// report says so rather than reading as a month with nothing moved (CODING_STANDARDS.md, "A check fails closed").
-const images = { read: IMAGES, rows: imageRows.length, moved: [], current: [], notRead: [] }
-for (const ref of imageRefs) {
-  const rows = imageRows.filter((r) => refOf(r) === ref)
-  const read = rows.filter((r) => SHA.test(r.current || ''))
-  if (read.length < rows.length) images.notRead.push(ref)
-  const moved = read.filter((r) => r.current !== r.digest)
-  if (!moved.length) { if (read.length === rows.length) images.current.push(ref); continue }
-  images.moved.push(ref)
-  const current = moved[0].current
-  const d = {
-    family: IMAGE_FAMILY, key: `${IMAGE_FAMILY}-${ref.replace(/[^A-Za-z0-9.-]+/g, '-')}`, name: `Base image ${ref}`, ref, current, rows: moved,
-    moves: [], advisories: [], label: 'ready-for-human',
-    reasons: ['no trial ran: the sweep builds no image, so neither the build nor tools/image-check.sh has run on the new digest', 'each Dockerfile that pins the tag has its owner (OWNERSHIP.md), and the integrator splits the move by owner or lands the FROM lines together where a test holds them equal'],
-  }
-  d.move = norm(`${ref} ${[...new Set(moved.map((r) => r.digest))].sort().join(', ')} -> ${current}`)
-  d.title = `Pins: base image ${ref} moved to ${shortDigest(current)}`.replace(/[`$"\\]/g, '')
-  decisions.push(d)
-}
-const currentOf = (move) => norm(move).split('->').pop().trim()
 
 // #82 -> "Dedupe": the marker line, matched locally against the listing, never GitHub's search
 // index. Creations and body updates count toward maxIssues; a stands comment does not.
 let counted = 0
 const writes = []
 for (const d of decisions) {
-  // A base-image issue is its tag's: the marker names the family, and the move line starts with the
-  // tag. It stands while its move names the same current digest, whatever the pins were (#1166).
-  const isImage = d.family === IMAGE_FAMILY
-  const mine = (i) => norm(i.marker) === d.family && (!isImage || norm(i.move).startsWith(`${d.ref} `))
-  const same = (i) => (isImage ? currentOf(i.move) === d.current : norm(i.move) === d.move)
+  const mine = (i) => norm(i.marker) === d.family
+  const same = (i) => norm(i.move) === d.move
   const open = inv.openIssues.filter(mine).sort((a, b) => b.number - a.number)[0]
   const closed = inv.closedIssues.filter(mine).sort((a, b) => b.number - a.number)[0]
-  d.body = isImage ? imageBody(d, ctx) : issueBody(d, ctx)
+  d.body = issueBody(d, ctx)
   d.bodyFile = `${LOG}/issue-${d.key}.md`
   if (open && same(open)) { d.action = 'stands'; d.issue = open.number }
   else if (!open && closed && closed.labels.includes('wontfix') && same(closed)) { d.action = 'declined'; d.issue = closed.number }
@@ -569,36 +508,12 @@ for (const d of decisions) {
   if (d.action === 'created') writes.push({ key: d.key, kind: 'create', title: d.title, bodyFile: d.bodyFile, label: d.label })
 }
 
-// The standing report issue (#82): found by title in the listing, created only when absent; each run
-// adds one comment naming the families checked, the rows whose status changed and each filing.
-const prevStatus = new Map(inv.report.statuses.map((s) => [s.pin, s.status]))
-const nowStatus = []
-for (const id of scoped) for (const p of famById.get(id).pins) nowStatus.push({ pin: p.id, status: p.status })
-if (scoped.includes('sdk')) nowStatus.push({ pin: 'SDK (global.json)', status: ctx.sdkRow.status })
-const changed = inv.report.number ? nowStatus.filter((s) => prevStatus.has(s.pin) && prevStatus.get(s.pin) !== s.status).map((s) => `${s.pin}: ${prevStatus.get(s.pin)} -> ${s.status}`) : []
-const actionText = (d) => `${d.name}: ${d.action}${d.issue ? ` #${d.issue}` : d.action === 'created' ? ` NUMBER(${d.key})` : ''}, ${d.label}`
-const reportBody = [
-  `## ${REPORT_TITLE}`, '',
-  `Swept on ${ctx.date} at origin/main ${ctx.base}. Families checked: ${scoped.join(', ')}. A row outside them reads not-checked. Precedence: advisory, blocked-by-evidence, held-by-decision, behind-minor, behind-patch, current.${IMAGES ? ' The base-image rows were read at their registry (#1166): moved, current, or not-checked for a tag not read.' : ''}`, '',
-  'TABLE: pending', '',
-  '_Refreshed by the pins-sweep workflow (#82); each run adds one comment._',
-].join('\n')
-const reportComment = [
-  `Pins sweep ${ctx.date} at origin/main ${ctx.base}.`, '',
-  `- Families checked: ${scoped.join(', ')}.`,
-  `- Rows whose status changed: ${changed.length ? changed.join('; ') : inv.report.number ? 'none' : 'the first run, nothing to compare'}.`,
-  `- Filed: ${decisions.length ? decisions.map(actionText).join('; ') : 'nothing to decide'}.`,
-  `- Not trialled or not checked: ${leftovers.length ? leftovers.map((l) => `${l.family} (${l.why})`).join('; ') : 'none'}.`,
-  `- Base images: ${IMAGES && !imageRows.length ? 'not read: the inventory returned no pinned base-image row' : IMAGES ? `moved: ${images.moved.join(', ') || 'none'}; current: ${images.current.join(', ') || 'none'}; not read: ${images.notRead.join(', ') || 'none'}` : 'not read this run (baseImages false)'}.`,
-].join('\n')
-const report = { mode: DRY ? 'dry' : inv.report.number ? 'edit' : 'create', issue: inv.report.number, bodyFile: `${LOG}/report.md`, commentFile: `${LOG}/report-comment.md` }
-
 const ghLines = (w) => {
   if (w.kind === 'create') return [`\`cd ${REPO} && gh issue create --title "${w.title}" --label ${w.label} --body-file ${w.bodyFile}\``]
   if (w.kind === 'comment') return [`\`cd ${REPO} && gh issue comment ${w.issue} --body-file ${w.bodyFile}\``]
   return [`\`cd ${REPO} && gh issue edit ${w.issue} --body-file ${w.bodyFile} --add-label ${w.label}${w.drop.length ? ` --remove-label ${w.drop.join(',')}` : ''}\``, `\`cd ${REPO} && gh issue comment ${w.issue} --body-file ${w.commentFile}\``]
 }
-const filePrompt = () => `File: write the would-be issues to the log, then ${DRY ? 'stop: this is a dry run, and you make no GitHub write of any kind' : 'make exactly the GitHub writes below, in order, and nothing else'}; refresh the report issue; clean up and check the checkout (#82 -> "Phases" -> File). The script chose every write: dedupe and the cap are already applied.
+const filePrompt = () => `File: write the would-be issues to the log, then ${DRY ? 'stop: this is a dry run, and you make no GitHub write of any kind' : 'make exactly the GitHub writes below, in order, and nothing else'}; render the table; clean up and check the checkout (#82 -> "Phases" -> File). The script chose every write: dedupe and the cap are already applied.
 
 ${HOUSE}
 
@@ -606,25 +521,17 @@ PHASE FILE: ${LOG}/file-record.json
 Write your return value to the PHASE FILE as JSON before you return.
 FILINGS: ${JSON.stringify(decisions.map((d) => ({ key: d.key, family: d.family, action: d.action, issue: d.issue, title: d.title, label: d.label, bodyFile: d.bodyFile })))}
 WRITES: ${JSON.stringify(writes.map((w) => ({ key: w.key, kind: w.kind, issue: w.issue || 0 })))}
-REPORT ISSUE: ${JSON.stringify(report)}
 
 1. Write each would-be issue first: the text between BEGIN ISSUE <key> and END ISSUE <key>, without the markers, to its bodyFile; then each comment's text between BEGIN COMMENT <key> and END COMMENT <key> to ${LOG}/comment-<key>.md. Then \`jq -n --argjson f '${JSON.stringify(decisions.map((d) => ({ key: d.key, family: d.family, action: d.action, issue: d.issue, title: d.title, label: d.label })))}' '$f' > ${LOG}/would-file.json\`.
-2. The table: \`python3 -I ${COMPANION} render --input ${LOG}/inventory.json --families ${scoped.join(',')} > ${LOG}/table.md\`. Write the text between BEGIN REPORT and END REPORT to ${report.bodyFile} with its line "TABLE: pending" replaced by the contents of ${LOG}/table.md, and the text between BEGIN REPORT COMMENT and END REPORT COMMENT to ${report.commentFile}. table is the table's text.
-${DRY ? '3. Post nothing. Every write is done false, number 0, url "".' : `3. The writes, in order. For a create, number and url are the new issue's; then replace NUMBER(<key>) in ${report.commentFile} with #<number>.
+2. The table: \`python3 -I ${COMPANION} render --input ${LOG}/inventory.json --families ${scoped.join(',')} > ${LOG}/table.md\`. table is the table's text.
+${DRY ? '3. Post nothing. Every write is done false, number 0, url "".' : `3. The writes, in order. For a create, number and url are the new issue's.
 ${writes.map((w) => `- ${w.key}: ${ghLines(w).join(', then ')}`).join('\n') || '- none'}
-4. The report issue: ${report.mode === 'edit' ? `\`cd ${REPO} && gh issue edit ${report.issue} --body-file ${report.bodyFile}\`` : `\`cd ${REPO} && gh issue create --title "${REPORT_TITLE}" --body-file ${report.bodyFile}\``}, then \`cd ${REPO} && gh issue comment <its number> --body-file ${report.commentFile}\`. report is {number, url}.
 If GitHub cannot be reached, stop writing: the would-be issues stay in the log, each write not made is done false, and reason says so. There is no replay file; the next run re-derives everything.`}
-5. Clean up: \`git -C ${REPO} worktree remove --force ${BASE_WT}\`, then \`git -C ${REPO} worktree prune\`. worktreesLeft: each path \`git -C ${REPO} worktree list --porcelain\` names under ${WT}/pins-sweep-${DATE}-.
-6. The checkout: trackedChanged, each tracked file \`git -C ${REPO} status --porcelain --untracked-files=no\` shows that ${LOG}/checkout-at-start.txt does not; newUntracked, each untracked path \`git -C ${REPO} status --porcelain --untracked-files=all\` shows that is not in that file and not under ${LOG}/; headMoved, whether \`git -C ${REPO} rev-parse HEAD\` differs from ${LOG}/head-at-start.txt; refsChanged, each line of \`git -C ${REPO} for-each-ref --format='%(refname) %(objectname)'\` not in ${LOG}/refs-at-start.txt, outside refs/remotes/.
-Return writes (one per WRITE, {key, done, number, url}), table, report, checkout and reason ("" when nothing failed).
+4. Clean up: \`git -C ${REPO} worktree remove --force ${BASE_WT}\`, then \`git -C ${REPO} worktree prune\`. worktreesLeft: each path \`git -C ${REPO} worktree list --porcelain\` names under ${WT}/pins-sweep-${DATE}-.
+5. The checkout: trackedChanged, each tracked file \`git -C ${REPO} status --porcelain --untracked-files=no\` shows that ${LOG}/checkout-at-start.txt does not; newUntracked, each untracked path \`git -C ${REPO} status --porcelain --untracked-files=all\` shows that is not in that file and not under ${LOG}/; headMoved, whether \`git -C ${REPO} rev-parse HEAD\` differs from ${LOG}/head-at-start.txt; refsChanged, each line of \`git -C ${REPO} for-each-ref --format='%(refname) %(objectname)'\` not in ${LOG}/refs-at-start.txt, outside refs/remotes/.
+Return writes (one per WRITE, {key, done, number, url}), table, checkout and reason ("" when nothing failed).
 ${decisions.map((d) => `BEGIN ISSUE ${d.key}\n${d.body}\nEND ISSUE ${d.key}`).join('\n')}
-${writes.filter((w) => w.kind !== 'create').map((w) => `BEGIN COMMENT ${w.key}\n${w.kind === 'comment' ? w.body : w.comment}\nEND COMMENT ${w.key}`).join('\n')}
-BEGIN REPORT
-${reportBody}
-END REPORT
-BEGIN REPORT COMMENT
-${reportComment}
-END REPORT COMMENT`
+${writes.filter((w) => w.kind !== 'create').map((w) => `BEGIN COMMENT ${w.key}\n${w.kind === 'comment' ? w.body : w.comment}\nEND COMMENT ${w.key}`).join('\n')}`
 const filed = await run(filePrompt(), { label: 'file', phase: 'File', schema: FILED })
 
 phase('Report')
@@ -644,9 +551,8 @@ const trialLeft = [...trials.values()].filter((t) => !t.worktreeRemoved && t.out
 return {
   halted: false, base: ctx.base, date: DATE, dryRun: DRY, families: scoped, log: LOG,
   table: (filed && filed.table) || '', files: records,
-  report: { number: filed && filed.report ? filed.report.number : 0, url: filed && filed.report ? filed.report.url : '', action: report.mode },
   trials: [...trials.values()].map((t) => ({ family: t.family, outcome: t.outcome, verdictLine: t.verdictLine, logPath: t.logPath })),
-  baseImages: images, leftovers, worktreesLeft: [...new Set([...checkout.worktreesLeft, ...trialLeft])],
+  leftovers, inventoryNotes: inv.reason, worktreesLeft: [...new Set([...checkout.worktreesLeft, ...trialLeft])],
   mainCheckoutClean: !!filed && !checkout.trackedChanged.length && !checkout.newUntracked.length && !checkout.headMoved && !checkout.refsChanged.length,
   reason: (filed && filed.reason) || (filed ? '' : 'the File agent returned nothing'),
   agentCount: AGENT_COUNT, maxAgents: MAX_AGENTS, agents: agentsRun,
