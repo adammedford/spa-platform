@@ -29,7 +29,8 @@ platform root declares that task only with `bastion = true` (README.md, "Waiting
 the tunnel").
 
 Docker Desktop must also use the containerd image store. Step 2 builds the image with
-`--sbom=true --provenance=mode=max`, and those attestations make the pushed tag an image index.
+`--attest type=sbom,generator=<image> --provenance=mode=max`, the image being the one
+`tools/scripts/image-pins.env` names, and those attestations make the pushed tag an image index.
 The classic image store cannot hold an image index, so with it Docker's default builder, the docker
 driver, fails the build and nothing is pushed (`tools/scripts/deploy.sh`'s header;
 https://docs.docker.com/build/metadata/attestations/). Turn it on before you run `deploy.sh`:
