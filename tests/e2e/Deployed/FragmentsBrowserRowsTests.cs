@@ -120,6 +120,17 @@ public sealed class FragmentsBrowserRowsTests
         public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchAsync(IReadOnlyList<string> names, CancellationToken ct) =>
             Task.FromResult<(IReadOnlyList<IEngine>, IReadOnlyList<string>)>(([.. launched.Where(engine => names.Contains(engine.Name))], [.. refused.Where(reason => names.Any(name => reason.StartsWith(name, StringComparison.Ordinal)))]));
 
+        /// <summary>Whether this row may turn Firefox's network log on: O13's chain alone (#2071).</summary>
+        public bool MayLog { get; init; }
+
+        public bool Logged { get; private set; }
+
+        public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchWithFirefoxLogAsync(IReadOnlyList<string> names, CancellationToken ct)
+        {
+            Logged = true;
+            return MayLog ? LaunchAsync(names, ct) : throw new NotSupportedException("O13's chain row alone turns Firefox's network log on (#2071).");
+        }
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
@@ -159,9 +170,14 @@ public sealed class FragmentsBrowserRowsTests
         // and fails the first verdict assertion.
         Scripted chromium = new("chromium", () => 2, 19);
         Scripted webkit = new("webkit", () => 2, 20);
-        FragmentsBrowserRows rows = new(new Engines([chromium, webkit], ["firefox: Failed to launch the browser process."]), Shell);
+        Engines engines = new([chromium, webkit], ["firefox: Failed to launch the browser process."]) { MayLog = true };
+        FragmentsBrowserRows rows = new(engines, Shell);
 
         (ChainRecord record, IReadOnlyList<string> agents, IReadOnlyList<string> refused) = await rows.ChainAsync(Ct);
+
+        // Mutation: launching with LaunchAsync in ChainAsync fails this; LaunchWithFirefoxLogAsync in any other row throws
+        // in that row's own test, here, in ImportMapAndRefusalsTests or in HeaderLimitsTests.
+        Assert.True(engines.Logged, "the chain row starts Firefox with its network log on");
 
         Assert.Equal(["chromium 153.0", "webkit 26.6"], agents);
         Assert.Equal(["firefox: Failed to launch the browser process."], refused);
@@ -173,12 +189,12 @@ public sealed class FragmentsBrowserRowsTests
         // Mutation: recording Completed as true whatever the navigation landed on (FragmentsBrowserRows.ChainAsync) passes
         // the stopped run below and fails the last assertion.
         Scripted firefox = new("firefox", () => 2, 20);
-        (ChainRecord all, IReadOnlyList<string> every, _) = await new FragmentsBrowserRows(new Engines([chromium, firefox, webkit], []), Shell).ChainAsync(Ct);
+        (ChainRecord all, IReadOnlyList<string> every, _) = await new FragmentsBrowserRows(new Engines([chromium, firefox, webkit], []) { MayLog = true }, Shell).ChainAsync(Ct);
         RowResult passed = FragmentsObserver.Chain(all, new FragmentsContext(2, every, []));
         Assert.True(passed.Verdict == Verdict.Passed, passed.Message);
 
         Scripted stopped = new("chromium", () => 2, 19) { Answer = (_, _) => SignIn(2, prompt: true) with { Landed = null } };
-        (ChainRecord failed, IReadOnlyList<string> stoppedAgents, _) = await new FragmentsBrowserRows(new Engines([stopped, firefox, webkit], []), Shell).ChainAsync(Ct);
+        (ChainRecord failed, IReadOnlyList<string> stoppedAgents, _) = await new FragmentsBrowserRows(new Engines([stopped, firefox, webkit], []) { MayLog = true }, Shell).ChainAsync(Ct);
         Assert.Equal(Verdict.Failed, FragmentsObserver.Chain(failed, new FragmentsContext(2, stoppedAgents, [])).Verdict);
     }
 

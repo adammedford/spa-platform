@@ -122,7 +122,9 @@ import time
 import traceback
 from typing import Dict, List, NamedTuple, Optional
 
-MOTO_IMAGE = "motoserver/moto:5.2.4"   # the research's pin (#170)
+# By digest beside the tag, so the tag cannot move the stand-in with no commit (#2088). The digest is
+# the index's, which holds both architectures: `docker buildx imagetools inspect motoserver/moto:<tag>`.
+MOTO_IMAGE = "motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219"
 DISCOVERY_PORT = 9000
 # https, as a deployed gateway's provider is (#1112): the app-host clock then includes the TLS
 # handshake a deployed first discovery fetch makes. The schema would admit plain http here too

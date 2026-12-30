@@ -35,6 +35,9 @@ public sealed class ImportMapAndRefusalsTests : IDisposable
             Task.FromResult<(IReadOnlyList<IEngine>, IReadOnlyList<string>)>(([.. launched.Where(engine => names.Contains(engine.Name))],
                 [.. names.Where(name => launched.All(engine => engine.Name != name)).Select(name => $"{name}: did not launch in the test")]));
 
+        public Task<(IReadOnlyList<IEngine> Launched, IReadOnlyList<string> Refused)> LaunchWithFirefoxLogAsync(IReadOnlyList<string> names, CancellationToken ct) =>
+            throw new NotSupportedException("O13's chain row alone turns Firefox's network log on (#2071).");
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
