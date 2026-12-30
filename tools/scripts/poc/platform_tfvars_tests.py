@@ -5,15 +5,15 @@
 rewritten by hand from the new identity root's outputs and the sample image's current digest, ECR
 Public answered the digest lookup with a 429, and the rewrite wrote
 `gateway_image = "public.ecr.aws/nginx/nginx-unprivileged@"`. platform-tfvars.sh is that rewrite as
-a script, and these cases hold it to the ticket's list: a 429 on the lookup leaves the file byte for
-byte as it was; an empty or a short digest is refused, from the lookup or from --sample-digest; a
-good run changes exactly the named keys; the other keys and the comments survive.
+a script, and these cases hold it to the ticket's list: a run that fails leaves the file byte for byte
+as it was; an empty or a short digest is refused, from tools/scripts/image-pins.env or from
+--sample-digest; a good run changes exactly the named keys; the other keys and the comments survive.
+Since #2087 the digests come from that file and no registry is asked.
 
 The doubles, the world they share and the universal every run holds (no output names the account
 id, which the identity root's cognito_domain carries) are tools/scripts/cell_doubles.py's: the
-terraform double answers the identity root's outputs, and the docker double answers
-`docker buildx imagetools inspect` from world["public_images"], or with the status in
-faults["imagetools"].
+terraform double answers the identity root's outputs. Every case takes the docker double off PATH, so
+a lookup would fail the case rather than be answered.
 
 The file each case starts from is the root's own terraform.tfvars.example, read from the tree, with
 what an operator has added to it after a first apply: an uncommented gateway_image and an issuers
@@ -45,8 +45,8 @@ EXAMPLE = cell.ROOT / "infra/envs/poc/platform/terraform.tfvars.example"
 TFVARS = "infra/envs/poc/platform/terraform.tfvars"
 
 SAMPLE = "public.ecr.aws/nginx/nginx-unprivileged"
-SAMPLE_REFERENCE = f"{SAMPLE}:stable-alpine"
-CURRENT = "sha256:" + "7" * 64
+SAMPLE_PIN = cell.image_pin("SAMPLE_IMAGE")
+CURRENT = SAMPLE_PIN.split("@")[1]
 GIVEN = "sha256:" + "8" * 64
 OLD_IMAGE = f"{SAMPLE}@sha256:" + "5" * 64
 OLD_AUTHORITY = f"https://cognito-idp.{cell.REGION}.amazonaws.com/{cell.REGION}_OLDPOOL"
@@ -80,12 +80,17 @@ def setUpModule():
 
 class Tfvars(cell.CompanionTestCase):
 
-    def case(self, content: str | None = None, *, digest: str | None = CURRENT) -> cell.Case:
-        world = cell.default_world()
-        if digest is not None:
-            world["public_images"] = {SAMPLE_REFERENCE: digest}
-        case = cell.Case(self, world=world)
+    def case(self, content: str | None = None, *, pins: dict[str, str | None] | None = None) -> cell.Case:
+        """A case whose image-pins.env is the checkout's, but for the names in pins: each takes the
+        value given, or loses its line for None."""
+        case = cell.Case(self, world=cell.default_world())
         case.remove("aws")
+        case.remove("docker")
+        for name, value in (pins or {}).items():
+            path = case.script("image-pins.env")
+            old = f"{name}={cell.image_pin(name)}\n"
+            self.assertIn(old, path.read_text())
+            path.write_text(path.read_text().replace(old, "" if value is None else f"{name}={value}\n"))
         if content is not None:
             path = case.repo / TFVARS
             path.write_text(content)
@@ -109,7 +114,7 @@ class Tfvars(cell.CompanionTestCase):
         self.assertEqual(before, self.tfvars(case), "the file changed although the run failed")
         self.assertEqual(["terraform.tfvars"], self.neighbours(case), "the run left a file beside terraform.tfvars")
         self.assertNoUnexpectedCall(case)
-        # A refusal names keys and lookups, never a value: the identity root's outputs, as the world
+        # A refusal names keys and pins, never a value: the identity root's outputs, as the world
         # holds them for this case, and the values already in the file.
         idp = case.world["roots"]["idp"]
         for value in (idp["issuer"], idp["cognito_domain"], OLD_AUTHORITY, OLD_ORIGIN, OLD_IMAGE):
@@ -117,85 +122,44 @@ class Tfvars(cell.CompanionTestCase):
                 self.assertNotIn(value, result.output)
 
 
-class AFailedOrMalformedLookupLeavesTheFileAsItWas(Tfvars):
+def malformed(name: str, pin: str) -> dict[str, str | None]:
+    """What a pins file could hold in place of pin, none of it an image by tag and full digest."""
+    tagged, digest = pin.split("@")
+    return {
+        "no line": None,
+        "empty": "",
+        "a tag alone": tagged,
+        "a digest alone": f"{tagged.rpartition(':')[0]}@{digest}",
+        "an empty digest": f"{tagged}@",
+        "a short digest": f"{tagged}@sha256:517607ae",
+        "an upper-case digest": f"{tagged}@sha256:" + "A" * 64,
+        "a trailing comment": f"{pin} # the sample",
+        "quoted": f'"{pin}"',
+        # Which of two lines is meant is not the script's to guess.
+        "set twice": f"{pin}\n{name}={pin}",
+    }
 
-    def test_a_429_on_the_digest_lookup_leaves_the_file_byte_identical_and_names_the_lookup(self):
-        case = self.case(operator_file())
-        case.world["faults"]["imagetools"] = 429
-        case.save()
-        before = self.tfvars(case)
-        result = case.run(SCRIPT)
-        self.assertUnchanged(case, before, result, 1)
-        self.assertIn(f"the digest lookup of {SAMPLE_REFERENCE}", result.stderr)
-        self.assertIn("429", result.stderr)
-        self.assertEqual([["buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", SAMPLE_REFERENCE]],
-                         [call["argv"] for call in case.calls("docker")])
 
-    def test_an_empty_digest_from_the_lookup_is_refused(self):
-        case = self.case(operator_file(), digest="")
-        before = self.tfvars(case)
-        result = case.run(SCRIPT)
-        self.assertUnchanged(case, before, result, 1)
-        self.assertIn(f"the digest lookup of {SAMPLE_REFERENCE}", result.stderr)
+class AMissingOrMalformedValueLeavesTheFileAsItWas(Tfvars):
 
-    def test_a_short_digest_from_the_lookup_is_refused(self):
-        case = self.case(operator_file(), digest="sha256:517607ae")
-        before = self.tfvars(case)
-        result = case.run(SCRIPT)
-        self.assertUnchanged(case, before, result, 1)
-        self.assertIn(f"the digest lookup of {SAMPLE_REFERENCE}", result.stderr)
-
-    # #1015: in sitting D the human had to find the digest the file already pinned to pass it back.
-    def assertPinnedAdvice(self, result: cell.Result, digest: str):
-        self.assertIn(f"tools/scripts/poc/platform-tfvars.sh --sample-digest {digest}", result.stderr)
-        self.assertNotIn("Try again later, or pass --sample-digest.", result.stderr)
-
-    def assertPlainAdvice(self, result: cell.Result):
-        self.assertIn("Try again later, or pass --sample-digest.", result.stderr)
-        self.assertNotIn("platform-tfvars.sh --sample-digest", result.stderr)
-
-    def test_a_failed_lookup_names_the_digest_the_file_already_pins(self):
-        pinned = OLD_IMAGE.split("@", 1)[1]
-        for fault, digest in (("429", CURRENT), ("empty", ""), ("short", "sha256:517607ae")):
-            with self.subTest(fault=fault):
-                case = self.case(operator_file(), digest=digest)
-                if fault == "429":
-                    case.world["faults"]["imagetools"] = 429
-                    case.save()
+    def test_a_malformed_sample_pin_leaves_the_file_byte_identical_and_names_the_pin(self):
+        for name, value in malformed("SAMPLE_IMAGE", SAMPLE_PIN).items():
+            with self.subTest(pin=name):
+                case = self.case(operator_file(), pins={"SAMPLE_IMAGE": value})
                 before = self.tfvars(case)
-                result = case.run(SCRIPT)
+                result = case.run(SCRIPT, "--bastion")
                 self.assertUnchanged(case, before, result, 1)
-                self.assertIn(f"the digest lookup of {SAMPLE_REFERENCE}", result.stderr)
-                self.assertPinnedAdvice(result, pinned)
+                self.assertIn("tools/scripts/image-pins.env does not name SAMPLE_IMAGE once", result.stderr)
 
-    def test_a_failed_lookup_with_no_sample_pin_gives_the_plain_retry_advice(self):
-        other = "123456789012.dkr.ecr.us-east-2.amazonaws.com/gateway@sha256:" + "6" * 64
-        files = {
-            # The example's own commented line is no pin.
-            "the bare example": EXAMPLE.read_text(),
-            # A digest of another repository is not the sample image's to reuse.
-            "another repository": operator_file().replace(OLD_IMAGE, other),
-            # A tag is no digest.
-            "a tag": operator_file().replace(OLD_IMAGE, SAMPLE_REFERENCE),
-            # A short or upper-case digest is no full one: --sample-digest would refuse it with exit 2.
-            "a short pin": operator_file().replace(OLD_IMAGE, f"{SAMPLE}@sha256:517607ae"),
-            "an upper-case pin": operator_file().replace(OLD_IMAGE, f"{SAMPLE}@sha256:" + "A" * 64),
-            # Two pins: which one Terraform keeps is not this script's to guess.
-            "set twice": operator_file() + f'gateway_image = "{SAMPLE}@{GIVEN}"\n',
-        }
-        for name, content in files.items():
-            with self.subTest(file=name):
-                case = self.case(content)
-                case.world["faults"]["imagetools"] = 429
-                case.save()
-                before = self.tfvars(case)
-                result = case.run(SCRIPT)
-                self.assertEqual(1, result.status, result.output)
-                self.assertEqual(before, self.tfvars(case))
-                self.assertPlainAdvice(result)
-                self.assertNotIn("6" * 64, result.output)
+    def test_a_missing_pins_file_leaves_the_file_byte_identical(self):
+        case = self.case(operator_file())
+        case.script("image-pins.env").unlink()
+        before = self.tfvars(case)
+        result = case.run(SCRIPT)
+        self.assertUnchanged(case, before, result, 1)
+        self.assertIn("there is no readable tools/scripts/image-pins.env", result.stderr)
 
-    def test_an_empty_or_short_sample_digest_is_refused_before_any_lookup(self):
+    def test_an_empty_or_short_sample_digest_is_refused_before_any_call(self):
         for given in ("", "sha256:", "sha256:517607ae", "517607ae" * 8, "sha256:" + "A" * 64):
             with self.subTest(given=given):
                 case = self.case(operator_file())
@@ -275,14 +239,12 @@ class AGoodRunChangesExactlyTheNamedKeys(Tfvars):
                       f"{cell.REGION}_EXAMPLE", OLD_AUTHORITY, OLD_ORIGIN, OLD_IMAGE):
             self.assertNotIn(value, result.output)
 
-    def test_a_given_sample_digest_is_written_with_no_lookup(self):
+    def test_a_given_sample_digest_is_written_in_place_of_the_pin(self):
         case = self.case(operator_file())
-        case.remove("docker")
         result = case.run(SCRIPT, "--sample-digest", GIVEN)
         self.assertEqual(0, result.status, result.output)
         self.assertNoUnexpectedCall(case)
         self.assertIn(f'\ngateway_image = "{SAMPLE}@{GIVEN}"\n', self.tfvars(case).decode())
-        self.assertEqual([], case.calls("docker"))
 
     def test_the_bare_example_gains_the_three_values_and_keeps_every_line_in_order(self):
         start = EXAMPLE.read_text()
@@ -380,10 +342,8 @@ class BastionWritesTheHopAndItsPin(Tfvars):
 
     def test_a_given_sample_digest_pins_the_bastion_too(self):
         case = self.case(EXAMPLE.read_text())
-        case.remove("docker")
         result = case.run(SCRIPT, "--bastion", "--sample-digest", GIVEN)
         self.assertEqual(0, result.status, result.output)
-        self.assertEqual([], case.calls("docker"))
         after = self.tfvars(case).decode()
         self.assertIn(f'\nbastion_image = "{SAMPLE}@{GIVEN}"\n', after)
         self.assertIn(f'\ngateway_image = "{SAMPLE}@{GIVEN}"\n', after)
@@ -399,20 +359,6 @@ class BastionWritesTheHopAndItsPin(Tfvars):
                 self.assertEqual(once, self.tfvars(case))
                 self.assertNotIn("changed:", result.stdout.replace("unchanged:", ""))
                 self.assertIn("bastion, bastion_image", result.stdout)
-
-    def test_a_failed_lookup_leaves_the_file_byte_identical(self):
-        for name, start in (("the bare example", EXAMPLE.read_text()), ("the operator's file", operator_file_with_bastion())):
-            for fault, digest in (("429", CURRENT), ("empty", ""), ("short", "sha256:517607ae")):
-                with self.subTest(file=name, fault=fault):
-                    case = self.case(start, digest=digest)
-                    if fault == "429":
-                        case.world["faults"]["imagetools"] = 429
-                        case.save()
-                    before = self.tfvars(case)
-                    result = case.run(SCRIPT, "--bastion")
-                    self.assertUnchanged(case, before, result, 1)
-                    self.assertIn(f"the digest lookup of {SAMPLE_REFERENCE}", result.stderr)
-                    self.assertNotIn(OLD_BASTION_IMAGE, result.output)
 
     def test_a_bastion_key_in_a_shape_it_does_not_edit_is_left_alone(self):
         start = operator_file_with_bastion()
@@ -502,22 +448,19 @@ class TheSampleGetsAWritableRoot(Tfvars):
 
 
 # #1790: the compromise drill's three inputs (#1246 Q3, Q4). drill_image is the public AWS CLI image by
-# digest, looked up as the sample image's is, and drill_script is tools/scripts/drill-task.sh's text, in
-# drill.auto.tfvars.json beside the file, so the drill's task definition revision fixes what ran.
+# digest, from image-pins.env as the sample image's is, and drill_script is
+# tools/scripts/drill-task.sh's text, in drill.auto.tfvars.json beside the file, so the drill's task
+# definition revision fixes what ran.
 CLI = "public.ecr.aws/aws-cli/aws-cli"
-CLI_REFERENCE = f"{CLI}:latest"
-CLI_DIGEST = "sha256:" + "c" * 64
+CLI_PIN = cell.image_pin("AWS_CLI_IMAGE")
+CLI_DIGEST = CLI_PIN.split("@")[1]
 DRILL_JSON = "infra/envs/poc/platform/drill.auto.tfvars.json"
 
 
 class DrillWritesTheDrillsInputs(Tfvars):
 
-    def drill_case(self, content: str | None = None, *, cli: str | None = CLI_DIGEST) -> cell.Case:
-        case = self.case(content if content is not None else operator_file())
-        if cli is not None:
-            case.world["public_images"][CLI_REFERENCE] = cli
-        case.save()
-        return case
+    def drill_case(self, content: str | None = None, *, pins: dict[str, str | None] | None = None) -> cell.Case:
+        return self.case(content if content is not None else operator_file(), pins=pins)
 
     def script_text(self, case: cell.Case) -> str:
         return case.script("drill-task.sh").read_text()
@@ -544,9 +487,6 @@ class DrillWritesTheDrillsInputs(Tfvars):
         self.assertEqual(["drill.auto.tfvars.json", "terraform.tfvars"], self.neighbours(case))
         self.assertRegex(result.stdout, r"changed: [^\n]*drill, drill_image, drill_script")
         self.assertIn(CLI_DIGEST, result.stdout)
-        self.assertEqual([["buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", SAMPLE_REFERENCE],
-                          ["buildx", "imagetools", "inspect", "--format", "{{json .Manifest}}", CLI_REFERENCE]],
-                         [call["argv"] for call in case.calls("docker")])
 
     def test_the_script_s_interpolation_and_quotes_reach_the_json_unchanged(self):
         # The text Terraform would read as interpolation in a .tfvars string is in the script; JSON keeps it.
@@ -557,24 +497,25 @@ class DrillWritesTheDrillsInputs(Tfvars):
             self.assertTrue(fragment in text, f"drill-task.sh no longer holds {fragment!r}")
         self.assertEqual(text, json.loads(self.drill_json(case).read_bytes())["drill_script"])
 
-    def test_a_given_drill_digest_is_written_with_no_lookup_for_it(self):
-        case = self.drill_case(cli=None)
+    def test_a_given_drill_digest_is_written_in_place_of_the_pin(self):
+        case = self.drill_case()
         result = case.run(SCRIPT, "--drill", "--drill-digest", GIVEN)
         self.assertEqual(0, result.status, result.output)
-        self.assertIn(f'\ndrill_image = "{CLI}@{GIVEN}"\n', self.tfvars(case).decode())
-        self.assertEqual([SAMPLE_REFERENCE], [call["argv"][-1] for call in case.calls("docker")])
+        after = self.tfvars(case).decode()
+        self.assertIn(f'\ndrill_image = "{CLI}@{GIVEN}"\n', after)
+        self.assertIn(f'\ngateway_image = "{SAMPLE}@{CURRENT}"\n', after)
 
-    def test_a_failed_or_malformed_lookup_of_the_cli_image_leaves_both_files_as_they_were(self):
-        for name, digest in (("not found", None), ("empty", ""), ("short", "sha256:517607ae")):
-            with self.subTest(lookup=name):
-                case = self.drill_case(cli=digest)
+    def test_a_malformed_pin_of_the_cli_image_leaves_both_files_as_they_were(self):
+        for name, value in malformed("AWS_CLI_IMAGE", CLI_PIN).items():
+            with self.subTest(pin=name):
+                case = self.drill_case(pins={"AWS_CLI_IMAGE": value})
                 before = self.tfvars(case)
                 result = case.run(SCRIPT, "--drill")
                 self.assertUnchanged(case, before, result, 1)
-                self.assertIn(f"the digest lookup of {CLI_REFERENCE}", result.stderr)
+                self.assertIn("tools/scripts/image-pins.env does not name AWS_CLI_IMAGE once", result.stderr)
                 self.assertFalse(self.drill_json(case).exists())
 
-    def test_a_malformed_drill_digest_or_one_without_drill_is_refused_before_any_lookup(self):
+    def test_a_malformed_drill_digest_or_one_without_drill_is_refused_before_any_call(self):
         for args in (("--drill", "--drill-digest", "sha256:517607ae"), ("--drill", "--drill-digest", ""),
                      ("--drill-digest", GIVEN)):
             with self.subTest(args=args):
@@ -634,7 +575,6 @@ class DrillWritesTheDrillsInputs(Tfvars):
         self.assertIsNone(re.search(r"(?m)^drill(_image)?\s*=", self.tfvars(case).decode()))
         self.assertFalse(self.drill_json(case).exists())
         self.assertNotIn("drill", result.stdout)
-        self.assertEqual([SAMPLE_REFERENCE], [call["argv"][-1] for call in case.calls("docker")])
 
 
 if __name__ == "__main__":

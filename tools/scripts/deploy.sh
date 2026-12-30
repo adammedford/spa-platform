@@ -44,9 +44,10 @@
 #      a .NET runtime that predates the security fixes the tag's current image carries (#273).
 #      The build attests, so that every image the cell runs carries a record of what it contains and
 #      how it was built, kept in ECR beside it (#779, answer 3,
-#      https://github.com/adammedford/spa-platform/issues/779#issuecomment-6767167834). --sbom=true
-#      attaches BuildKit's SBOM attestation, an SPDX document of the image's packages
-#      (https://docs.docker.com/build/metadata/attestations/sbom/). --provenance=mode=max attaches
+#      https://github.com/adammedford/spa-platform/issues/779#issuecomment-6767167834).
+#      --attest type=sbom attaches BuildKit's SBOM attestation, an SPDX document of the image's
+#      packages, written by the generator image that image-pins.env names by digest (#2087;
+#      https://docs.docker.com/build/metadata/attestations/sbom/). --provenance=mode=max attaches
 #      its SLSA provenance attestation in the fuller of its two modes, which the vendor recommends
 #      and which adds the Dockerfile and the build arguments' values
 #      (https://docs.docker.com/build/metadata/attestations/slsa-provenance/). With either, the

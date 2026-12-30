@@ -134,9 +134,28 @@ class DeployBuildsPushesAppliesAndAsserts(cell.CompanionTestCase):
             self.assertTrue(call["tag"].startswith(repository + ":"), call["tag"])
             # BuildKit's SBOM and provenance attestations, pushed with the image in one image index
             # (#779, answer 3). Each option is asserted whole, so turning either off fails here.
-            self.assertIn("--sbom=true", argv)
+            # The SBOM's generator is the image image-pins.env names, by digest: --sbom=true would run
+            # BuildKit's floating default (#2087).
+            self.assertEqual(f"type=sbom,generator={cell.image_pin('SBOM_GENERATOR_IMAGE')}", argv[argv.index("--attest") + 1])
             self.assertIn("--provenance=mode=max", argv)
-            self.assertEqual([], [a for a in argv if a in ("--sbom=false", "--provenance=false")], argv)
+            self.assertEqual([], [a for a in argv if a.startswith("--sbom") or a == "--provenance=false"], argv)
+
+    def test_a_generator_image_pins_env_does_not_pin_stops_the_deploy_before_the_build(self):
+        # #2087: a tag alone, or no line at all, would leave the build on a floating generator.
+        pin = cell.image_pin("SBOM_GENERATOR_IMAGE")
+        for name, line in (("a tag alone", pin.split("@")[0]), ("a digest alone", re.sub(r":[^:@]+@", "@", pin)),
+                           ("no line", None)):
+            with self.subTest(pin=name):
+                case = cell.Case(self, outputs=True, world=seeded_world())
+                path = case.script("image-pins.env")
+                old = f"SBOM_GENERATOR_IMAGE={pin}\n"
+                self.assertIn(old, path.read_text())
+                path.write_text(path.read_text().replace(old, "" if line is None else f"SBOM_GENERATOR_IMAGE={line}\n"))
+                result = case.run(SCRIPT)
+                self.assertEqual(1, result.status, result.output)
+                self.assertIn("image-pins.env does not name SBOM_GENERATOR_IMAGE once", result.output)
+                self.assertEqual([], [c for c in case.calls("docker") if c["argv"][:2] == ["buildx", "build"]])
+                self.assertEqual([], [c for c in case.calls("terraform") if c.get("command") == "apply"])
 
     def test_the_index_is_read_from_ecr_by_the_digest_applied(self):
         case, _ = self.deployed()
@@ -152,8 +171,8 @@ class DeployBuildsPushesAppliesAndAsserts(cell.CompanionTestCase):
         text = " ".join(" ".join(line.lstrip("#").split()) for line in manual.splitlines())
         self.assertIn("#779, answer 3", text)
         self.assertIn("https://github.com/adammedford/spa-platform/issues/779#issuecomment-6767167834", text)
-        self.assertIn("--sbom=true attaches BuildKit's SBOM attestation, an SPDX document", text)
-        self.assertIn("(https://docs.docker.com/build/metadata/attestations/sbom/)", text)
+        self.assertIn("--attest type=sbom attaches BuildKit's SBOM attestation, an SPDX document", text)
+        self.assertIn("https://docs.docker.com/build/metadata/attestations/sbom/)", text)
         self.assertIn("--provenance=mode=max attaches its SLSA provenance attestation", text)
         self.assertIn("(https://docs.docker.com/build/metadata/attestations/slsa-provenance/)", text)
         self.assertNotIn("No provenance or SBOM attestation", (cell.SCRIPTS / SCRIPT).read_text())
@@ -903,6 +922,14 @@ class DeployRefusesToStart(cell.CompanionTestCase):
         case = cell.Case(self, outputs=True, world=seeded_world())
         case.remove("docker")
         self.refused(case, "brew install --cask docker-desktop")
+
+    def test_without_dotnet_it_names_the_cask_of_the_sdk_global_json_takes(self):
+        # #2090: the unversioned cask moved on to SDK 11, which global.json refuses.
+        major = json.loads((cell.ROOT / "global.json").read_text())["sdk"]["version"].split(".")[0]
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        case.remove("dotnet")
+        result = self.refused(case, "dotnet is not on PATH")
+        self.assertRegex(result.stderr, rf"brew install --cask dotnet-sdk@{major}\s")
 
     def test_without_a_region(self):
         case = cell.Case(self, outputs=True, world=seeded_world())
