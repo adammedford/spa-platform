@@ -87,9 +87,8 @@ if home:
     if sys.platform == "darwin":
         subprocess.run(["/bin/chmod", "+a", "group:everyone deny delete", str(library)], check=True)
 print("Running tests")
-if mode["canaries"]:
-    print("role arn:aws:iam::ACCOUNT:role/x of ACCOUNT")
-    print('CREDENTIALS', file=sys.stderr, flush=True)
+print("role arn:aws:iam::ACCOUNT:role/x of ACCOUNT")
+print('CREDENTIALS', file=sys.stderr, flush=True)
 if mode["report"] is not None:
     results = pathlib.Path(sys.argv[sys.argv.index("--results-directory") + 1])
     results.mkdir(parents=True)
@@ -193,9 +192,9 @@ class Case(unittest.TestCase):
         path.chmod(0o755)
 
     def dotnet(self, exits: int = 0, report: str | None = report(PASSED), reports: int = 1, sleep: float = 0,
-               deaf: bool = False, canaries: bool = True) -> None:
+               deaf: bool = False) -> None:
         (self.dir / "dotnet.json").write_text(json.dumps(
-            {"exit": exits, "report": report, "reports": reports, "sleep": sleep, "deaf": deaf, "canaries": canaries}))
+            {"exit": exits, "report": report, "reports": reports, "sleep": sleep, "deaf": deaf}))
 
     def driver(self) -> pathlib.Path:
         """The Playwright driver a built e2e project carries, whose engines all launch."""
@@ -595,8 +594,6 @@ class Check(Case):
         self.assertIn("does not resolve through credential_process", done.stdout)
 
     def test_it_writes_no_answer_to_any_file_and_leaves_no_bundle(self) -> None:
-        # The three-engine test's output goes to the private directory, which the `aws` double searches for the answer.
-        self.dotnet(canaries=False)
         before = set(self.dir.rglob("*"))
         done = self.row("--check")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

@@ -275,6 +275,7 @@ if [ "$MODE" = "check" ]; then
       { python3 -I -c "$MESSAGE" "$PRIVATE/results" || tail -n 20 "$PRIVATE/headers.out"; } | redacted
       failed="recorded headers"
     fi
+    rm -rf "$PRIVATE/results" "$PRIVATE/headers.out"   # unredacted, and read by nothing after this
   fi
 
   # The answer goes down a pipe to a reader that prints nothing. The CLI's listing names the
