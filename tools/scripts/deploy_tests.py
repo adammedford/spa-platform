@@ -923,6 +923,14 @@ class DeployRefusesToStart(cell.CompanionTestCase):
         case.remove("docker")
         self.refused(case, "brew install --cask docker-desktop")
 
+    def test_without_dotnet_it_names_the_cask_of_the_sdk_global_json_takes(self):
+        # #2090: the unversioned cask moved on to SDK 11, which global.json refuses.
+        major = json.loads((cell.ROOT / "global.json").read_text())["sdk"]["version"].split(".")[0]
+        case = cell.Case(self, outputs=True, world=seeded_world())
+        case.remove("dotnet")
+        result = self.refused(case, "dotnet is not on PATH")
+        self.assertRegex(result.stderr, rf"brew install --cask dotnet-sdk@{major}\s")
+
     def test_without_a_region(self):
         case = cell.Case(self, outputs=True, world=seeded_world())
         self.refused(case, "no Region", env=case.env(AWS_REGION=None, AWS_DEFAULT_REGION=None))

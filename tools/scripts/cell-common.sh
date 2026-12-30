@@ -334,7 +334,7 @@ printed() { awk 'NR == 1' "$OUT"; }
 
 need_spactl() {
   if [ -z "${SPACTL:-}" ]; then
-    need_tool dotnet "brew install --cask dotnet-sdk"
+    need_tool dotnet "brew install --cask dotnet-sdk@10"
   fi
 }
 
