@@ -666,6 +666,8 @@ class WorkflowTests(unittest.TestCase):
         steps = re.split(r"\n      - ", self.text)[1:]
         dotnet = next(s for s in steps if "dotnet restore" in s)
         self.assertIn("continue-on-error: true", dotnet)
+        # In the environment, so it reaches the restore `dotnet list package` runs by itself as well.
+        self.assertIn("env:\n          SpaPackageAdvisoriesFail: 'false'\n", dotnet)
         self.assertLess(dotnet.index("> \"$RUNNER_TEMP/vulnerable.json\""), dotnet.index("mv "))
         for step in steps[2:]:
             self.assertIn("if: ${{ !cancelled() }}", step)

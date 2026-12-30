@@ -61,14 +61,18 @@ jobs:
           global-json-file: global.json
 
       - name: List the solution's vulnerable packages
-        # #2084. The restore passes SpaPackageAdvisoriesFail=false, as CodeQL's builds do: an advisory is
-        # what this reads, not a reason to stop. The listing is moved into place only when it is whole,
-        # and a restore or a listing that fails is reported as not read.
+        # #2084. SpaPackageAdvisoriesFail is false, as in CodeQL's builds: an advisory is what this reads,
+        # not a reason to stop. It is in the environment, where MSBuild reads properties too, because the
+        # listing restores again by itself and takes no property: on 2026-12-30 a planted high advisory
+        # failed that second restore and left no listing. The listing is moved into place only when it is
+        # whole, and a restore or a listing that fails is reported as not read.
         if: ${{ !cancelled() }}
         continue-on-error: true
+        env:
+          SpaPackageAdvisoriesFail: 'false'
         run: |
           set -euo pipefail
-          dotnet restore SpaPlatform.slnx -p:SpaPackageAdvisoriesFail=false
+          dotnet restore SpaPlatform.slnx
           dotnet list SpaPlatform.slnx package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"
           mkdir -p "$RUNNER_TEMP/dependency-watch"
           mv "$RUNNER_TEMP/vulnerable.json" "$RUNNER_TEMP/dependency-watch/vulnerable.json"
