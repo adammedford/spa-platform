@@ -113,7 +113,12 @@ Session Manager ends a session idle for 20 minutes, so `SkillHoldsItsTunnelsOpen
 command of sittings C, D and E that starts a tunnel to `--keepalive` under 1200 seconds. Both hold the
 wording, not a run: no sitting has run this order yet.
 
-Checkout inputs: .claude/skills/wiz/*.md .gitignore infra/envs/poc/platform/terraform.tfvars.example tools/scripts/poc/platform-tfvars.sh infra/modules/idp-cognito/main.tf tests/e2e/Program.cs tests/e2e/Deployed/LoginKindsTests.cs tests/e2e/Stack/StackSwitch.cs tests/e2e/Stack/RollingDeployLoop.cs tests/e2e/Stack/ContinuityObserver.cs tests/e2e/Stack/DeployedStack.cs tools/wiz_d6.sh tools/wiz_row_post.py tools/wiz_redact.py tests/e2e/SittingBrowser/Observations.cs tests/e2e/SittingBrowser/ObservationLine.cs tests/e2e/SittingBrowser/SittingBrowser.cs tests/e2e/SittingBrowser/SittingCommand.cs
+**The running images' findings (#2092).** c.md's stage S reads ECR's scan findings on what a standing cell
+runs. `SkillReadsTheRunningImagesFindings` runs its block as written, through the prelude, against a double
+of `aws`: a digest with no completed scan is named as not scanned, a failed read stops with no verdict, and
+the four reads are the only calls it makes.
+
+Checkout inputs: .claude/skills/wiz/*.md .gitignore infra/envs/poc/platform/terraform.tfvars.example tools/scripts/poc/platform-tfvars.sh infra/modules/idp-cognito/main.tf tests/e2e/Program.cs tests/e2e/Deployed/LoginKindsTests.cs tests/e2e/Stack/StackSwitch.cs tests/e2e/Stack/RollingDeployLoop.cs tests/e2e/Stack/ContinuityObserver.cs tests/e2e/Stack/DeployedStack.cs tools/wiz_d6.sh tools/wiz_row_post.py tools/wiz_redact.py tools/scripts/cell_documents.py tests/e2e/SittingBrowser/Observations.cs tests/e2e/SittingBrowser/ObservationLine.cs tests/e2e/SittingBrowser/SittingBrowser.cs tests/e2e/SittingBrowser/SittingCommand.cs
 """
 from __future__ import annotations
 
@@ -1785,6 +1790,181 @@ else:
         self.assertIn("#1359 (secret rotation walked again across both notes, which W's walk 3 posts on)", flat)
         c = " ".join((SKILL / "c.md").read_text().split())
         self.assertIn("except walk 3's: it goes on #1359 under `## Secret rotation`", c)
+
+
+class SkillReadsTheRunningImagesFindings(Sitting):
+    """c.md's stage S reads ECR's findings on what runs, and a digest with no scan never reads as clean (#2092).
+
+    Each case runs the stage's block as the skill writes it, through the prelude, against a double of `aws`
+    that answers from a fixture and refuses any call that is not one of the stage's four reads. The answers
+    have the API reference's shapes, not a cell's: #788 records the first real ones.
+    https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_DescribeImageScanFindings.html
+    """
+
+    REGISTRY = "123456789012.dkr.ecr.us-east-2.amazonaws.com"  # made up
+    INDEX, IMAGE, ATTESTATION, MOCK, SAMPLE = ("sha256:" + c * 64 for c in "abcde")
+    READS = (["ecs", "list-tasks"], ["ecs", "describe-tasks"], ["ecr", "batch-get-image"],
+             ["ecr", "describe-image-scan-findings"])
+
+    AWS = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+fixture = json.load(open(os.environ["AWS_FIXTURE"]))
+with open(os.environ["AWS_FIXTURE"] + ".calls", "a") as calls:
+    calls.write(json.dumps(args) + "\n")
+digest = next((a.split("=", 1)[1] for a in args if a.startswith("imageDigest=")), None)
+key = " ".join(args[:2]) + (" " + digest if digest else "")
+answer = fixture.get(key)
+if answer is None:
+    sys.exit("aws double: unexpected call " + key)
+if isinstance(answer, str):
+    print("\nAn error occurred (" + answer + ") when calling the operation: refused", file=sys.stderr)
+    sys.exit(254)
+print(json.dumps(answer))
+"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.pin(utc_day(-1) + "\n")
+        (self.repo / "tools" / "scripts").mkdir()
+        shutil.copy2(ROOT / "tools" / "scripts" / "cell_documents.py", self.repo / "tools" / "scripts")
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "aws").write_text(self.AWS)
+        (bin_dir / "aws").chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
+        self.env["AWS_FIXTURE"] = str(self.dir / "aws.json")
+        gateway = {"name": "gateway", "image": f"{self.REGISTRY}/spa-poc/gateway@{self.INDEX}", "imageDigest": self.INDEX}
+        mock = {"name": "mock-api", "image": f"{self.REGISTRY}/spa-poc/mock-api@{self.MOCK}", "imageDigest": self.MOCK}
+        bastion = {"name": "bastion", "image": f"public.ecr.aws/nginx/nginx@{self.SAMPLE}", "imageDigest": self.SAMPLE}
+        index = {"mediaType": "application/vnd.oci.image.index.v1+json", "manifests": [
+            {"digest": self.IMAGE, "platform": {"os": "linux", "architecture": "arm64"}},
+            {"digest": self.ATTESTATION, "platform": {"os": "unknown", "architecture": "unknown"}}]}
+        single = {"mediaType": "application/vnd.oci.image.manifest.v1+json"}
+        self.answers = {
+            "ecs list-tasks": {"taskArns": ["arn:aws:ecs:us-east-2:123456789012:task/spa-poc/one"]},
+            # Two tasks on one gateway image: its findings are read once.
+            "ecs describe-tasks": {"tasks": [{"containers": [gateway, mock]}, {"containers": [gateway]},
+                                             {"containers": [bastion]}], "failures": []},
+            f"ecr batch-get-image {self.INDEX}": {"images": [{"imageManifest": json.dumps(index)}], "failures": []},
+            f"ecr batch-get-image {self.MOCK}": {"images": [{"imageManifest": json.dumps(single)}], "failures": []},
+            f"ecr describe-image-scan-findings {self.IMAGE}": self.scan(),
+            f"ecr describe-image-scan-findings {self.MOCK}": self.scan(),
+        }
+
+    @staticmethod
+    def scan(*severities: str, status: str = "COMPLETE") -> dict:
+        findings = [{"name": f"CVE-2026-{n}", "severity": severity, "uri": f"https://ubuntu.com/security/CVE-2026-{n}",
+                     "attributes": [{"key": "package_name", "value": "libc6"}, {"key": "package_version", "value": "2.39"}]}
+                    for n, severity in enumerate(severities, 1)]
+        return {"imageScanStatus": {"status": status},
+                "imageScanFindings": {"findings": findings, "imageScanCompletedAt": "2026-12-01T10:00:00+00:00",
+                                      "vulnerabilitySourceUpdatedAt": "2026-12-01T04:00:00+00:00",
+                                      "findingSeverityCounts": {s: severities.count(s) for s in severities}}}
+
+    @staticmethod
+    def stage() -> str:
+        found = re.search(r"^\*\*S, the running images' findings.*?(?=^\*\*C1, )", (SKILL / "c.md").read_text(), re.S | re.M)
+        assert found is not None, "c.md has no stage S before C1"
+        return found.group(0)
+
+    def read(self) -> list[str]:
+        (self.dir / "aws.json").write_text(json.dumps(self.answers))
+        blocks = re.findall(r"^```bash\n(.*?)^```$", self.stage(), re.M | re.S)
+        self.assertEqual(len(blocks), 1, f"stage S should hold one block: {blocks}")
+        done = self.bash(SOURCE + "\n" + blocks[0])
+        self.assertEqual(done.stderr, "")
+        return done.stdout.splitlines()
+
+    def line(self, lines: list[str], name: str) -> str:
+        found = [line for line in lines if line.startswith(name + " ")]
+        self.assertEqual(len(found), 1, lines)
+        return found[0]
+
+    def assertStops(self, lines: list[str], why: str) -> None:
+        self.assertEqual(lines[-1], "exit=1", lines)
+        self.assertTrue([line for line in lines if line.startswith("stop: ") and why in line], lines)
+        self.assertFalse([line for line in lines if line.startswith("scan findings: ")], "a stopped read gave a verdict")
+
+    def test_each_running_image_is_read_once_by_its_arm64_digest_with_four_reads(self) -> None:
+        lines = self.read()
+        self.assertEqual(lines[-2:], ["scan findings: 3 running images: 0 with HIGH or CRITICAL findings, 1 not scanned", "exit=0"])
+        calls = [json.loads(line) for line in (self.dir / "aws.json.calls").read_text().splitlines()]
+        self.assertEqual({tuple(call[:2]) for call in calls}, {tuple(read) for read in self.READS})
+        read = [call[call.index("--image-id") + 1] for call in calls if call[1] == "describe-image-scan-findings"]
+        self.assertEqual(sorted(read), [f"imageDigest={self.IMAGE}", f"imageDigest={self.MOCK}"])
+
+    def test_no_severe_finding_is_reported_as_of_the_scans_dates_and_never_as_clean(self) -> None:
+        lines = self.read()
+        self.assertIn("ECR reports no HIGH or CRITICAL finding", self.line(lines, "gateway"))
+        self.assertIn("scanned 2026-12-01T10:00:00+00:00, vulnerability data of 2026-12-01T04:00:00+00:00",
+                      self.line(lines, "gateway"))
+        self.assertNotIn("clean", "\n".join(lines))
+
+    def test_each_severe_finding_is_listed_with_its_attributes_and_advisory(self) -> None:
+        self.answers[f"ecr describe-image-scan-findings {self.IMAGE}"] = self.scan("HIGH", "LOW", "CRITICAL")
+        lines = self.read()
+        self.assertIn("2 HIGH or CRITICAL findings", self.line(lines, "gateway"))
+        self.assertIn("  HIGH CVE-2026-1 package_name=libc6 package_version=2.39 https://ubuntu.com/security/CVE-2026-1", lines)
+        self.assertIn("  CRITICAL CVE-2026-3 package_name=libc6 package_version=2.39 https://ubuntu.com/security/CVE-2026-3", lines)
+        self.assertFalse([line for line in lines if "CVE-2026-2" in line], "a LOW finding was listed")
+        self.assertIn("scan findings: 3 running images: 1 with HIGH or CRITICAL findings, 1 not scanned", lines)
+
+    def test_a_count_the_list_does_not_carry_is_still_a_severe_finding(self) -> None:
+        scan = self.scan()
+        scan["imageScanFindings"]["findingSeverityCounts"] = {"CRITICAL": 1}
+        self.answers[f"ecr describe-image-scan-findings {self.IMAGE}"] = scan
+        self.assertIn("1 HIGH or CRITICAL findings, 0 of them listed", self.line(self.read(), "gateway"))
+
+    def test_no_scan_result_is_not_scanned(self) -> None:
+        self.answers[f"ecr describe-image-scan-findings {self.IMAGE}"] = "ScanNotFoundException"
+        lines = self.read()
+        self.assertIn("NOT SCANNED: ECR holds no scan of it", self.line(lines, "gateway"))
+        self.assertEqual(lines[-2:], ["scan findings: 3 running images: 0 with HIGH or CRITICAL findings, 2 not scanned", "exit=0"])
+
+    def test_every_status_but_complete_is_not_scanned(self) -> None:
+        for status in ("IN_PROGRESS", "PENDING", "FAILED", "UNSUPPORTED_IMAGE", "FINDINGS_UNAVAILABLE", "ACTIVE"):
+            with self.subTest(status=status):
+                self.answers[f"ecr describe-image-scan-findings {self.IMAGE}"] = self.scan(status=status)
+                self.assertIn(f"NOT SCANNED: its scan's status is {status}", self.line(self.read(), "gateway"))
+
+    def test_an_image_outside_the_cells_repositories_is_not_scanned(self) -> None:
+        self.assertIn("NOT SCANNED: not in the cell's ECR repositories", self.line(self.read(), "bastion"))
+
+    def test_a_read_that_fails_stops_and_is_not_a_missing_scan(self) -> None:
+        for key in list(self.answers):
+            with self.subTest(read=key):
+                kept = self.answers[key]
+                self.answers[key] = "AccessDeniedException"
+                self.assertStops(self.read(), "AccessDeniedException")
+                self.answers[key] = kept
+
+    def test_an_answer_that_judges_nothing_stops(self) -> None:
+        for key, answer, why in (
+                ("ecs list-tasks", {"taskArns": []}, "no running task"),
+                ("ecs describe-tasks", {"tasks": [], "failures": [{"reason": "MISSING"}]}, "MISSING"),
+                ("ecs describe-tasks", {"tasks": [{"containers": [{"name": "gateway", "image": "x"}]}], "failures": []},
+                 "reports no digest"),
+                (f"ecr batch-get-image {self.INDEX}", {"images": [], "failures": []}, "no manifest"),
+                (f"ecr describe-image-scan-findings {self.IMAGE}", {"imageScanStatus": {"status": "COMPLETE"}},
+                 "no findings")):
+            with self.subTest(why=why):
+                kept = self.answers[key]
+                self.answers[key] = answer
+                self.assertStops(self.read(), why)
+                self.answers[key] = kept
+
+    def test_the_chat_shows_no_account_id_and_the_record_holds_each_answer(self) -> None:
+        self.assertNotIn("123456789012", "\n".join(self.read()))
+        record = (self.repo / ".scratch" / "sitting" / "log" / f"{utc_day(-1)}.log").read_text()
+        self.assertIn('"imageScanCompletedAt"', record)
+        self.assertIn(f"$ aws ecr describe-image-scan-findings --repository-name spa-poc/gateway --image-id imageDigest={self.IMAGE}", record)
+
+    def test_the_stage_offers_only_the_confirmed_stages_and_is_offered_on_a_standing_root(self) -> None:
+        flat = " ".join(self.stage().split())
+        self.assertIn("a redeploy from `main`: C1, on its own confirm", flat)
+        self.assertIn("a teardown: T, on its own confirm", flat)
+        self.assertIn("- **Standing**, a service with a running task: S, C1,", (SKILL / "SKILL.md").read_text())
 
 
 if __name__ == "__main__":
