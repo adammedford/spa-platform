@@ -17,6 +17,7 @@ Run: python3 -I tools/dependency_watch_tests.py
 
 from __future__ import annotations
 
+import datetime
 import importlib.util
 import json
 import os
@@ -311,6 +312,41 @@ class IssueTests(unittest.TestCase):
         case.given()
         self.assertEqual([], case.report(status=1))
         self.assertIn("over GitHub's 65536", case.last.stderr)
+
+
+class AgeTests(unittest.TestCase):
+    """What the two preflight scripts print; their own companions hold what they make of it."""
+
+    def age(self, issues: list, status: int, **env) -> str:
+        case = Case(self)
+        case.keep("issues.json", issues)
+        done = case.run("age", status=status, **env)
+        self.assertEqual((1, ""), (len(done.stdout.splitlines()), done.stderr))
+        return done.stdout.strip()
+
+    def issue(self, hours: float, **changes) -> dict:
+        at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
+        return {"number": 5, "title": watch.TITLE, "user": {"login": watch.BOT}, "author_association": "NONE",
+                "body": f"Read at {at:{watch.TIME}}, at commit {COMMIT}.\n", **changes}
+
+    def test_the_body_a_report_writes_is_one_it_can_read(self):
+        case = Case(self)
+        case.given()
+        case.report(f"{datetime.datetime.now(datetime.timezone.utc):{watch.TIME}}")
+        self.assertRegex(case.run("age").stdout, r"^#900 was read at \S+Z\n$")
+
+    def test_three_days_is_the_limit(self):
+        self.assertIn("#5 was read at", self.age([self.issue(71.9)], 0))
+        self.assertIn("over 3 days ago", self.age([self.issue(72.1)], 1))
+
+    def test_a_missing_an_untrusted_and_an_unreadable_one_each_say_so(self):
+        self.assertIn("no open issue", self.age([], 1))
+        self.assertIn("no open issue", self.age([self.issue(1, user={"login": "someone"})], 1))
+        self.assertIn("#5 has no time of read", self.age([self.issue(1, body=None)], 1))
+        self.assertIn("could not be read", self.age([self.issue(1, body="Read at 2026-99-99T00:00:00Z")], 1))
+        self.assertIn("could not be read", self.age([{"title": watch.TITLE}], 1))
+        self.assertIn("could not be read: gh api --paginate exited 1", self.age([], 1, GH_REFUSES="list"))
+        self.assertIn("in the future", self.age([self.issue(-2)], 1))
 
 
 class AdvisoryTests(unittest.TestCase):

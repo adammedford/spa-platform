@@ -148,6 +148,11 @@
 #             labelled by its forecast status, or, outside the forecast, by its labels from one
 #             `gh issue view <n> --json labels`. It is informational and adds no skip candidate
 #             (#663).
+#   watch     When the daily dependency watch last wrote its standing issue, read and judged by
+#             tools/dependency_watch.py beside this script. `pass` for a read of the last three days
+#             and `warn` for an older one, a missing issue or one that could not be read. It never
+#             fails the launch (#2085): the job's workflow can be disabled with nothing said, and a
+#             run that night is no less safe for it.
 #
 # Each of adr, decision, frozen, moves and unblocks passes when it judged everything and fails only
 # when it could not judge: the forecast failed, origin/main's decision_citation.py or
@@ -157,11 +162,12 @@
 # never a failure, and a pass means the screen completed its stated checks, not that it authorised
 # implementation (#663).
 #
-# A line is `pass: <name>: <evidence>` or `fail: <name>: <evidence>`. Every line runs whatever the
-# ones before it said, so one run shows everything that blocks the launch. Then comes one verdict
-# line, `overnight_preflight: pass: ...` or `overnight_preflight: fail: ...`, and last the Workflow
-# `args` JSON for the date: repo, date, wt, maxParallel and skip (the skip candidates of the
-# demoted, shape, adr, decision, frozen and moves lines, then --skip's ids, each once). maxParallel is
+# A line is `pass: <name>: <evidence>` or `fail: <name>: <evidence>`, and `warn: watch: <evidence>`
+# is the one that is neither. Every line runs whatever the ones before it said, so one run shows
+# everything that blocks the launch. Then comes one verdict line, `overnight_preflight: pass: ...`
+# or `overnight_preflight: fail: ...`, and last the Workflow `args` JSON for the date:
+# repo, date, wt, maxParallel and skip (the skip candidates of the demoted, shape, adr, decision,
+# frozen and moves lines, then --skip's ids, each once). maxParallel is
 # min(2 x lanes, 7), lanes the number of owners with ready-for-agent tickets, at least 1, and is
 # left out when the forecast failed, so the workflow's default applies (#663). It is a launch
 # recommendation and a heuristic, which the verdict line says too, and no measured optimum: slots
@@ -174,7 +180,7 @@
 # is the human's, per launch (ADR-0021 decision 3), so the arguments do not run until they set it.
 # The JSON is printed on a fail as well, so the evidence and the arguments are read together.
 #
-# Exit status: 0 when every line passes, 1 when any fails, 2 for a bad invocation.
+# Exit status: 0 when no line fails, 1 when any does, 2 for a bad invocation.
 #
 # What it writes. Nothing in the main checkout's files, index, HEAD, branches or worktrees, and
 # nothing on the tracker: git reads run with --no-optional-locks, and the tracked changes are listed
@@ -260,9 +266,9 @@ g() { git --no-optional-locks -C "$repo" "$@"; }
 
 failed=""
 row() {
-  # row <pass|fail> <name> <evidence>
+  # row <pass|fail|warn> <name> <evidence>
   echo "$1: $2: $3"
-  [ "$1" = pass ] || failed="$failed $2"
+  case "$1" in pass | warn) ;; *) failed="$failed $2" ;; esac
 }
 
 # --- fetch ------------------------------------------------------------------------------------------
@@ -1154,6 +1160,15 @@ print(f"{scope}; {found}. It is informational and adds no skip candidate")
   else
     row fail unblocks "$scope; the labels gh gave for a blocker outside the forecast could not be read"
   fi
+fi
+
+# --- watch ------------------------------------------------------------------------------------------
+# The copy beside this script, not origin/main's: like the fetch above it judges the tracker, not the
+# tree, and a crash or a copy that is not there leaves no evidence, which is a warning too.
+if evidence="$(cd "$repo" && python3 -I "$here/dependency_watch.py" age --repo "$repo" 2>/dev/null)" && [ -n "$evidence" ]; then
+  row pass watch "$evidence"
+else
+  row warn watch "${evidence:-the standing issue of the dependency watch could not be read}. It does not block the launch"
 fi
 
 # --- verdict and arguments --------------------------------------------------------------------------

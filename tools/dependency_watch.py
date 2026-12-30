@@ -56,7 +56,15 @@ The acceptances are read at the commit from the three places that hold them: the
 .github/image-scan-accepted.json, Directory.Build.props's NuGetAuditSuppress items, and the policy's
 extensions. One within EXPIRY_DAYS of its expiry is marked.
 
-**Report-only.** It exits 0 whatever is overdue or unrecognised, and the body says so. It exits 1 when
+**age** reads that issue's time of read for the two preflight scripts, tools/preflight.sh and
+tools/overnight_preflight.sh, because this job cannot report its own absence (#2085):
+
+    python3 -I tools/dependency_watch.py age --repo .
+
+It prints one line. It exits 0 for a read of the last STALE_DAYS days, and 1 for an older one, a missing
+issue, or an issue or a time it cannot read.
+
+**Report-only.** `report` exits 0 whatever is overdue or unrecognised, and the body says so. It exits 1 when
 the inventory printed nothing to report or GitHub refused a read or a write: the body then keeps its old
 time of read, which tools/preflight.sh warns about. 2 is a bad argument.
 
@@ -75,6 +83,7 @@ import concurrent.futures
 import datetime
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -97,6 +106,7 @@ EXPIRY_DAYS = 10  # #2079 Q13: an acceptance this near its end is reported
 IMAGE_TIERS = {"gateway": "shipped", "mock-api": "support"}  # tools/image-scan.sh's names for what it builds
 NOT_READ = "not read"
 TIME = "%Y-%m-%dT%H:%M:%SZ"
+STALE_DAYS = 3
 READ_AT = re.compile(r"^Read at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)", re.M)
 STATE = re.compile(r"^<!-- dependency-watch-state (\{.*\}) -->\s*$", re.M)
 
@@ -726,6 +736,33 @@ def report(a) -> int:
     return 0
 
 
+def age(a) -> int:
+    try:
+        os.chdir(a.repo)  # gh reads the repository from the directory it runs in
+        issue = standing_issue()
+        found = READ_AT.search(issue["body"] or "") if issue else None
+        at = datetime.datetime.strptime(found.group(1), TIME) if found else None
+    except (Stop, OSError, KeyError, TypeError, ValueError) as error:
+        print(f"its standing issue could not be read: {error}")
+        return 1
+    if issue is None:
+        print(f'no open issue "{TITLE}", so nothing says which dependencies are overdue. Run the workflow dependency-watch.yml')
+        return 1
+    if at is None:
+        print(f"#{issue['number']} has no time of read")
+        return 1
+    since = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - at
+    said = f"#{issue['number']} was read at {found.group(1)}"
+    if since < -datetime.timedelta(hours=1):
+        print(f"{said}, which is in the future")
+        return 1
+    if since > datetime.timedelta(days=STALE_DAYS):
+        print(f"{said}, over {STALE_DAYS} days ago. Look at the runs of dependency-watch.yml: GitHub may have disabled it")
+        return 1
+    print(said)
+    return 0
+
+
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="dependency_watch.py")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -736,9 +773,10 @@ def main(argv) -> int:
         command.add_argument(folder, required=True)
         if name == "report":
             command.add_argument("--now")
+    sub.add_parser("age").add_argument("--repo", required=True)
     a = ap.parse_args(argv)
     try:
-        return gather(a) if a.command == "gather" else report(a)
+        return {"gather": gather, "report": report, "age": age}[a.command](a)
     except Stop as error:
         err(f"fail: {error}")
         return 1
