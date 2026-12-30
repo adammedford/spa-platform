@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""CR 1.1 mutation controls exercise real source files read by the CI guard."""
+"""CR 1.1 mutation controls exercise real source files read by the CI guard.
+
+One case runs the guard on this repository, so a change to any file the guard reads can turn it red.
+The line below names them for tools/check.sh, whose full mode runs this companion when one changes
+(#2104).
+
+Checkout inputs: tools/*.sh tools/*.bash tools/*.yml tools/*.yaml .github/*.sh .github/*.bash .github/*.yml .github/*.yaml
+"""
 
 import importlib.util
 import pathlib
