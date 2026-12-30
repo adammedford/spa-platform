@@ -64,9 +64,9 @@ The version of each is in the file named, and is not repeated here.
 | Image | Where its version is | Note |
 | --- | --- | --- |
 | moto, `motoserver/moto` | `tools/bench/startup.py`, `MOTO_IMAGE` | The startup benchmark's stand-in for AWS |
-| The sample and bastion image, `public.ecr.aws/nginx/nginx-unprivileged` | `tools/scripts/poc/platform-tfvars.sh`, `SAMPLE_TAG` | The platform root's first apply and the tunnel's hop. The script writes the digest the tag names that day |
-| The AWS CLI image, `public.ecr.aws/aws-cli/aws-cli` | `tools/scripts/poc/platform-tfvars.sh`, `CLI_TAG` | The compromise drill's task. The script writes the digest the tag names that day |
-| BuildKit's SBOM generator | Nowhere: `tools/scripts/cell-common.sh` passes `--sbom=true`, which takes BuildKit's own default | Writes the SBOM attestation (ADR-0036 decision 3) |
+| The sample and bastion image, `public.ecr.aws/nginx/nginx-unprivileged` | `tools/scripts/image-pins.env`, `SAMPLE_IMAGE` | The platform root's first apply and the tunnel's hop. `tools/scripts/poc/platform-tfvars.sh` writes the digest this file pins (#2087) |
+| The AWS CLI image, `public.ecr.aws/aws-cli/aws-cli` | `tools/scripts/image-pins.env`, `AWS_CLI_IMAGE` | The compromise drill's task. `tools/scripts/poc/platform-tfvars.sh` writes the digest this file pins (#2087) |
+| BuildKit's SBOM generator, `docker/buildkit-syft-scanner` | `tools/scripts/image-pins.env`, `SBOM_GENERATOR_IMAGE` | Writes the SBOM attestation (ADR-0036 decision 3) |
 
 **Playwright's browser installer.** The documented step is `pwsh bin/Debug/net10.0/playwright.ps1 install`, which needs PowerShell. That script only calls `Microsoft.Playwright.Program.Main`, and the suites make the same call, so PowerShell stays off this list: `tests/e2e/Stack/Chromium.cs` and `fixtures/Fixtures.Tests/HeadlessBrowser.cs` install Chromium, and `tests/e2e/Stack/FragmentsBrowsers.cs` installs the engines a deployed fragments drive names.
 

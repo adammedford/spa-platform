@@ -67,8 +67,10 @@ suite. Stop on any drift.
    disappears on ECS and causes replacement, report F-07 drift and stop (#1692).
 2. In place of N step 7, build the old image first. Use a private directory outside the repo
    and `git worktree add --detach "$old" 6d0856cc`. Check its HEAD and clean status. Use the
-   cell's ECR login and gateway repository from outputs, with a fresh tag. Show
-   `shown docker buildx build --pull --platform linux/arm64 --sbom=true --provenance=mode=max --file "$old/src/Gateway/Dockerfile" --tag "$repo:$tag" --push "$old"`.
+   cell's ECR login and gateway repository from outputs, with a fresh tag. Read the
+   pinned SBOM generator, `sbom="$(sed -n 's/^SBOM_GENERATOR_IMAGE=//p' tools/scripts/image-pins.env)"`,
+   and stop if it is empty (#2087). Show
+   `shown docker buildx build --pull --platform linux/arm64 --attest "type=sbom,generator=$sbom" --provenance=mode=max --file "$old/src/Gateway/Dockerfile" --tag "$repo:$tag" --push "$old"`.
    Resolve the tag with `captured aws ecr describe-images --repository-name spa-poc/gateway --image-ids imageTag="$tag"`.
    Pin repo@sha256 in the saved platform plan with `-var "gateway_image=$pinned" -var health_check_path=/readyz -var gateway_writable_root=false`.
    On success persist exactly these values in images.auto.tfvars as apply_images does. Refresh
