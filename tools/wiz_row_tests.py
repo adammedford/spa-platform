@@ -19,11 +19,12 @@ canary credentials for `configure export-credentials`, and refuses when its conf
 private file, where the real CLI would call itself; for `configure list` it resolves the profile as
 the CLI does, by running the file's `credential_process` split into words with no shell. The driver
 is a Playwright package whose engines launch or throw as the case says, run by the machine's node.
+`--check` starts the same `dotnet` for the three-engine test (#2109), whose name is read from its source.
 
 **The skill's text.** `SkillRunsTheScript` runs the lines e.md and SKILL.md give, so an option the
 script does not take fails here, and compares the exports kept for E0 and E10 with what a row gets.
 
-Checkout inputs: .claude/skills/wiz/SKILL.md .claude/skills/wiz/e.md .gitignore tools/wiz_prelude.sh tools/wiz_redact.py tools/aws-project.env infra/envs/poc/cell.env
+Checkout inputs: tests/e2e/Deployed/FetchMetadataTests.cs .claude/skills/wiz/SKILL.md .claude/skills/wiz/e.md .gitignore tools/wiz_prelude.sh tools/wiz_redact.py tools/aws-project.env infra/envs/poc/cell.env
 """
 from __future__ import annotations
 
@@ -194,6 +195,16 @@ class Case(unittest.TestCase):
                deaf: bool = False) -> None:
         (self.dir / "dotnet.json").write_text(json.dumps(
             {"exit": exits, "report": report, "reports": reports, "sleep": sleep, "deaf": deaf}))
+
+    def driver(self) -> pathlib.Path:
+        """The Playwright driver a built e2e project carries, whose engines all launch."""
+        driver = self.repo / "tests" / "e2e" / "bin" / "Debug" / "net10.0" / ".playwright"
+        (driver / "package").mkdir(parents=True)
+        (driver / "package" / "index.js").write_text(DRIVER)
+        (driver / "node" / "some-platform").mkdir(parents=True)
+        shutil.copy2(self.bin / "node", driver / "node" / "some-platform" / "node")
+        (self.dir / "driver.fails").write_text("")
+        return driver
 
     def row(self, *args: str, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(["/bin/bash", "tools/wiz_row.sh", *args], cwd=self.repo, env={**self.env, **env},
@@ -366,9 +377,9 @@ class ThePrivateDirectory(Case):
                 self.assertFalse(pathlib.Path(self.seen()["env"]["AWS_CONFIG_FILE"]).parent.exists())
                 self.assertEqual(list(self.tmp.iterdir()), [])
 
-    def stop(self, number: int) -> tuple[int, str, float]:
-        """Signal the script alone while its row runs: its status, its output and how long it took."""
-        running = subprocess.Popen(["/bin/bash", "tools/wiz_row.sh", "E2", METHOD], cwd=self.repo, env=self.env,
+    def stop(self, number: int, *args: str) -> tuple[int, str, float]:
+        """Signal the script alone while its test runs: its status, its output and how long it took."""
+        running = subprocess.Popen(["/bin/bash", "tools/wiz_row.sh", *(args or ("E2", METHOD))], cwd=self.repo, env=self.env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=default_signals)
         self.addCleanup(running.kill)
         until = time.monotonic() + 30
@@ -396,6 +407,15 @@ class ThePrivateDirectory(Case):
                 self.assertLess(took, 9, "the signal waited for the row")
                 self.assertEqual(out.splitlines()[-1], f"wiz_row: fail: stopped by {name}")
                 self.assertStopped()
+
+    def test_a_signal_during_the_checks_test_stops_it_and_leaves_no_private_directory(self) -> None:
+        self.driver()
+        self.dotnet(sleep=40)
+        status, out, took = self.stop(signal.SIGTERM, "--check")
+        self.assertEqual(status, 143, out)
+        self.assertLess(took, 9, "the signal waited for the test")
+        self.assertEqual(out.splitlines()[-1], "wiz_row: fail: stopped by TERM")
+        self.assertStopped()
 
     def test_a_signal_while_the_prelude_loads_is_a_stop_and_not_a_refusal(self) -> None:
         # The prelude's first command is git, so a git that waits holds the script there.
@@ -459,17 +479,12 @@ class Print(Case):
 class Check(Case):
     def setUp(self) -> None:
         super().setUp()
-        self.driver = self.repo / "tests" / "e2e" / "bin" / "Debug" / "net10.0" / ".playwright"
-        (self.driver / "package").mkdir(parents=True)
-        (self.driver / "package" / "index.js").write_text(DRIVER)
-        (self.driver / "node" / "some-platform").mkdir(parents=True)
-        shutil.copy2(self.bin / "node", self.driver / "node" / "some-platform" / "node")
+        self.built = self.driver()
         # The engines' files are all there, as they were in sitting E, so a check that looks for them passes.
         for engine in ("chromium_headless_shell-1243", "firefox-1543", "webkit-2359"):
             path = self.dir / "home" / "Library" / "Caches" / "ms-playwright" / engine / "engine"
             path.parent.mkdir(parents=True)
             self.executable(path, "#!/bin/sh\n")
-        self.fails("")
 
     def fails(self, engines: str) -> None:
         (self.dir / "driver.fails").write_text(engines)
@@ -493,7 +508,54 @@ class Check(Case):
             self.assertEqual(call["entries"], [])
             self.assertEqual(pathlib.Path(call["home"]).parent, pathlib.Path(call["config"]).parent)
         self.assertEqual(list(self.tmp.iterdir()), [])
-        self.assertIsNone(self.seen())
+
+    def test_the_three_engine_test_gets_the_private_home_and_no_switch_of_a_row(self) -> None:
+        source = (ROOT / "tests/e2e/Deployed/FetchMetadataTests.cs").read_text()
+        name = re.search(r"\[Fact\(Explicit = true\)\]\s+public async Task (\w+)\(", source).group(1)
+        switches = {"SPA_E2E_STACK": "deployed", "SPA_E2E_OUTPUTS": "x", "SPA_G9_SHELL": "shell", "SPA_G9_O4_TABLE": "two\nlines"}
+        done = self.row("--check", **switches)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        seen = self.seen()
+        private = pathlib.Path(self.tried()[0]["config"]).parent
+        self.assertEqual(seen["args"], ["test", "--no-build", "--project", "tests/e2e", "--explicit", "only", "--filter-method",
+                                        f"Gateway.E2ETests.Deployed.FetchMetadataTests.{name}", "--report-xunit-junit",
+                                        "--results-directory", f"{private}/results"])
+        self.assertEqual((seen["env"]["CFFIXED_USER_HOME"], seen["env"]["AWS_CONFIG_FILE"]), (f"{private}/home", f"{private}/aws-config"))
+        self.assertEqual([key for key in seen["env"] if key.startswith(("SPA_E2E_", "SPA_G9_"))], [])
+        self.assertEqual(seen["env"]["AWS_PROFILE"], "spa-platform")
+        self.assertFalse(self.record.exists())
+
+    def test_a_test_that_did_not_pass_fails_naming_the_recorded_headers(self) -> None:
+        for name, exits, text, says in (("failed", 2, report(FAILED), "no"), ("skipped", 0, report(SKIPPED), "SPA_E2E_STACK is unset"),
+                                        ("no-test", 0, report(), "the row's last line"), ("missing", 0, None, "the row's last line"),
+                                        ("passed-and-exited-3", 3, report(PASSED), "the row's last line"),
+                                        ("cut-short", 0, report(PASSED)[:-9], "the row's last line")):
+            with self.subTest(report=name):
+                self.dotnet(exits=exits, report=text)
+                done = self.row("--check")
+                self.assertFailed(done, "recorded headers")
+                self.assertIn(says, done.stdout.splitlines())
+                self.assertIn(f"the three-engine test exited {exits}, and ", done.stdout)
+                self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_the_tests_message_is_printed_whole_and_redacted(self) -> None:
+        message = f"firefox step 2 Sec-Fetch-Dest: received document of {ACCOUNT}&#10;Authorization: Bearer {TOKEN}&#10;the last difference"
+        self.dotnet(exits=2, report=report(FAILED.replace('message="no"', f'message="{message}"')))
+        done = self.row("--check")
+        self.assertFailed(done, "recorded headers")
+        self.assertIn("firefox step 2 Sec-Fetch-Dest: received document of <account>\nAuthorization: Bearer <elided>\n"
+                      "the last difference\n", done.stdout)
+        # With no message in the report the output is shown, whose lines the double fills with canaries.
+        self.dotnet(exits=2, report=None)
+        for shown in (done, self.row("--check")):
+            for canary in CANARIES:
+                self.assertNotIn(canary, shown.stdout + shown.stderr)
+
+    def test_no_dotnet_fails_naming_the_recorded_headers(self) -> None:
+        (self.bin / "dotnet").unlink()
+        done = self.row("--check")
+        self.assertFailed(done, "recorded headers")
+        self.assertIn("no dotnet command is on PATH", done.stdout)
 
     def test_an_engine_that_does_not_launch_is_named_and_the_next_is_still_tried(self) -> None:
         self.fails("firefox")
@@ -501,6 +563,8 @@ class Check(Case):
         self.assertFailed(done, "firefox")
         self.assertIn("wiz_row: check: firefox did not launch: Could not find profile folder of <account>\n", done.stdout)
         self.assertNotIn("a second line", done.stdout)
+        self.assertIn("wiz_row: check: recorded headers: not compared, since the three engines did not all launch\n", done.stdout)
+        self.assertIsNone(self.seen(), "the test was started")
         self.assertEqual([call["engine"] for call in self.tried()], ["chromium", "firefox", "webkit"])
 
     def test_every_engine_that_failed_is_named(self) -> None:
@@ -514,7 +578,7 @@ class Check(Case):
         self.assertIn("dotnet build tests/e2e", done.stdout)
 
     def test_two_builds_fail_since_either_may_be_stale(self) -> None:
-        shutil.copytree(self.driver, self.driver.parent.parent / "net11.0" / ".playwright")
+        shutil.copytree(self.built, self.built.parent.parent / "net11.0" / ".playwright")
         self.assertFailed(self.row("--check"), "the e2e project's build")
 
     def test_a_credential_process_that_does_not_answer_fails(self) -> None:
@@ -585,6 +649,7 @@ class SkillRunsTheScript(Case):
         item = re.search(r"^6\. After `dotnet build tests/e2e`.*?(?=^7\. )", (SKILL / "SKILL.md").read_text(), re.S | re.M)
         self.assertIsNotNone(item, "Offering E's item 6 is not the script's check")
         self.assertEqual(re.findall(r"`(tools/wiz_row\.sh[^`]*)`", item.group(0)), ["tools/wiz_row.sh --check"])
+        self.assertIn("`recorded headers`", item.group(0))
 
     def test_the_exports_kept_for_e0_and_e10_are_the_switches_a_row_gets(self) -> None:
         kept = subprocess.run(["/bin/bash", "-c", f"E={BUNDLE} step=E2\n{self.blocks[1]}\nenv"], cwd=self.repo,

@@ -112,6 +112,8 @@ ADR-0020 records the decision and its reasons. What it adds to `docs/agents/issu
   only by the session that grilled it. Whoever rewrites names every question number applied and
   posts the changed paragraphs as a diff in a comment headed with the date; the previous body
   verbatim is the issue's edit history, which GitHub keeps for every edit.
+  `python3 -I tools/body_rewrite.py` builds that comment from the new body and a note, and posts
+  both.
   Whoever rewrites ticks or unticks an acceptance box only for work done or undone. The overnight
   grill comments; it never rewrites. A `Confirm` comment is the human's act: no scripted session
   writes one, and a foreground session posts one only on Adam's words given in that session, after
@@ -362,12 +364,15 @@ once that create has posted. An edit's non-empty body replaces the issue's body;
 empty, and the comment file before it says why.
 
 **What waits on Adam.** A decision comment, a body rewrite, a `ready-for-agent` label, a close as
-not planned and an answer given for him carry `decide: yes`. A body rewrite is two files: the dated
-comment holding the changed paragraphs as a diff, then the edit, each posted only while that diff,
-applied to the issue's body, gives the edit's body exactly; the previous body verbatim is the
-issue's edit history. A `Confirm` is never included among these delegated tracker writes:
-confirmation remains Adam's act. A draft prepared for him follows
-`docs/agents/landing-work.md` -> "Drafting a Confirm comment", including its parser check.
+not planned and an answer given for him carry `decide: yes`. A body rewrite is two files: the note
+that heads the dated comment, then the edit. The posting session gives the text after each one's
+frontmatter to the first step of `python3 -I tools/body_rewrite.py`, which adds the changed
+paragraphs to the note as a diff, and puts the comment it prints to Adam. On his words the second
+step makes the edit and then posts the comment, only while that diff, applied to the issue's body,
+gives the edit's body exactly; the previous body verbatim is the issue's edit history. A `Confirm`
+is never included among these delegated tracker writes: confirmation remains Adam's act. A draft
+prepared for him follows `docs/agents/landing-work.md` -> "Drafting a Confirm comment", including
+its parser check.
 
 **The index.** A sub-agent returns one row per file: its path, `issue`, `action`, `decide` and, on
 a create, `title`. It returns no body. The posting session reads the index and the marked files,

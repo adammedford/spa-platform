@@ -335,9 +335,12 @@ never means absent. In dry run list the checks and leave E unverified.
 5. Stage 0's `Container engine` row is ok.
 6. After `dotnet build tests/e2e` at the sitting's commit, `tools/wiz_row.sh --check` exits 0. It
    launches and closes Chromium's headless shell, Firefox and WebKit, at the versions that build
-   pins and with the settings a row gets, and checks that the rows' AWS profile resolves through
-   `credential_process`. It installs nothing and needs no cell. List each engine or profile it
-   names as failed. A pass shows the configuration, not that a login will renew.
+   pins and with the settings a row gets, compares the recorded headers of each engine with what a
+   loopback listener received (#2109), and checks that the rows' AWS profile resolves through
+   `credential_process`. It needs no cell. The comparison runs Playwright's installer, which
+   downloads a pinned part that is missing and may remove old browsers from Playwright's cache. List
+   each engine, `recorded headers` or profile it names as failed. A pass shows the configuration and
+   the recording, not that a login will renew or that a row will pass against the cell.
 7. In `infra/envs/poc/platform`, read `variables.tf` and the entire `module "cell"` block of
    `main.tf`. Require an active `variable "fragments_per_shell"` declaration and the assignment
    `fragments_per_shell = var.fragments_per_shell` inside that block (#1648). Neither a comment
