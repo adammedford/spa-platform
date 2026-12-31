@@ -1961,9 +1961,18 @@ print(json.dumps(answer))
         self.assertIn(f"$ aws ecr describe-image-scan-findings --repository-name spa-poc/gateway --image-id imageDigest={self.IMAGE}", record)
 
     def test_the_stage_offers_only_the_confirmed_stages_and_is_offered_on_a_standing_root(self) -> None:
-        flat = " ".join(self.stage().split())
-        self.assertIn("a redeploy from `main`: C1, on its own confirm", flat)
-        self.assertIn("a teardown: T, on its own confirm", flat)
+        # Every offer S makes is read, not only the two it should make: a third one, or one with no
+        # confirm, fails here wherever in the stage's prose it stands.
+        prose = re.sub(r"^```bash\n.*?^```$", "", self.stage(), flags=re.M | re.S)
+        offers = re.findall(r"^  - ((?:.+\n)+?)(?=  - |\n|- )", prose, re.M)
+        self.assertEqual([" ".join(offer.split()).split(". ")[0].rstrip(".") for offer in offers],
+                         ["`main` has the fix: a redeploy from `main`: C1, on its own confirm",
+                          "`main` has no fix yet: a teardown: T, on its own confirm"])
+        flat = " ".join(prose.split())
+        self.assertEqual(re.findall(r": ([A-Z]\d*)\b,? ([^.:;]*)", flat),
+                         [("C1", "on its own confirm"), ("T", "on its own confirm")])
+        self.assertEqual(re.findall(r"\boffers?\b [a-z]+ [a-z]+", flat), ["offer the human", "offers no redeploy"])
+        self.assertEqual(len(re.findall(r"\bconfirm", flat)), 2)
         self.assertIn("- **Standing**, a service with a running task: S, C1,", (SKILL / "SKILL.md").read_text())
 
 
