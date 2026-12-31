@@ -74,7 +74,7 @@ def report(*, os_packages: int = 10, dotnet_packages: int = 52, os_findings=(), 
         results.append({"Target": "app/Gateway.deps.json", "Class": "lang-pkgs", "Type": "dotnet-core",
                         "Packages": [package(f"Dotnet.{n}") for n in range(dotnet_packages)],
                         "Vulnerabilities": list(dotnet_findings)})
-    return {"SchemaVersion": 2, "Trivy": {"Version": "0.76.1"}, "ArtifactName": "/scan/gateway.tar",
+    return {"SchemaVersion": 2, "Trivy": {"Version": "0.77.0"}, "ArtifactName": "/scan/gateway.tar",
             "ArtifactType": "container_image", "Results": results}
 
 

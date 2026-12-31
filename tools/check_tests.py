@@ -10,7 +10,8 @@ working directory. Both start by moving to that repository's top level, so the c
 reach from there -- .github/touches.sh, tools/smoke.sh, tools/image-check.sh, the Python checks --
 are the case's. The case links .github/touches.sh and tools/check.sh to the real ones, so the halves
 are decided by the real classifier and the hook reaches the real script; it puts doubles at
-tools/smoke.sh, tools/image-check.sh and tools/dockerfile-lint.sh.
+tools/smoke.sh, tools/image-check.sh and tools/dockerfile-lint.sh. A case that asks for real_tools
+gets copies of every tracked file under tools/ and .github/ instead of the links, and may change them.
 
 **The interpreter is named**, as in land_tests.py: /bin/bash, so a Mac with Homebrew's bash first
 on PATH still tests the 3.2 macOS ships, and SCRIPT_TESTS_REQUIRE_BASH (CI's macOS job sets it to
@@ -46,7 +47,10 @@ Run: python3 -I tools/check_tests.py
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import fnmatch
+import functools
 import importlib.util
 import os
 import pathlib
@@ -61,6 +65,7 @@ import textwrap
 import threading
 import time
 import unittest
+from collections.abc import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("companion_runner", ROOT / "tools" / "companion_runner.py")
@@ -275,6 +280,67 @@ class Result:
         return lines[-1] if lines else ""
 
 
+@functools.lru_cache(maxsize=None)
+def real_tools_modes() -> dict[str, int]:
+    """Every tracked file under tools/ and .github/, and the mode a checkout under umask 022 gives it."""
+    listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "-z", "--", "tools", ".github"],
+                             capture_output=True, text=True, check=True).stdout
+    entries = [entry.split("\t", 1) for entry in listing.split("\0") if entry]
+    return {name: 0o755 if entry.startswith("100755") else 0o644 for entry, name in entries}
+
+
+# How long a run that is followed line by line may take before it is killed and its case fails. It
+# only ends a run that would never end, one waiting on a lock its case never releases, say, so it is
+# far past what a loaded machine needs.
+FOLLOWED_LIMIT = 120
+
+
+def kill_group(run: subprocess.Popen):
+    """Kills whatever is left of a run started in a process group of its own."""
+    # macOS answers EPERM, not ESRCH, for a group whose only processes have ended and are not reaped.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(run.pid, signal.SIGKILL)
+
+
+def followed(command: list[str], on_line: Callable[[str], None], **settings) -> subprocess.CompletedProcess:
+    """Runs the command, handing on_line each line of standard output as it comes. The command is not
+    read on until on_line returns. It leads a process group of its own, which is killed at the limit
+    or when on_line raises, so nothing it started outlives the case."""
+    run = subprocess.Popen(command, start_new_session=True, **settings)
+    late = threading.Event()
+
+    def stop():
+        late.set()
+        kill_group(run)
+
+    # Standard error is read on a thread of its own, or a run that fills its pipe would stop there.
+    errors: list[bytes] = []
+    reader = threading.Thread(target=lambda: errors.append(run.stderr.read())) if run.stderr else None
+    limit = threading.Timer(FOLLOWED_LIMIT, stop)
+    lines: list[bytes] = []
+    if reader:
+        reader.start()
+    limit.start()
+    try:
+        for line in run.stdout:
+            lines.append(line)
+            on_line(line.decode("utf-8", "surrogateescape").rstrip("\n"))
+        run.wait()
+    finally:
+        limit.cancel()
+        if run.returncode is None:
+            kill_group(run)
+            run.wait()
+        if reader:
+            reader.join()
+            run.stderr.close()
+        run.stdout.close()
+    output, error = b"".join(lines), b"".join(errors)
+    if late.is_set():
+        raise subprocess.TimeoutExpired(command, FOLLOWED_LIMIT, output, error)
+    return subprocess.CompletedProcess(command, run.returncode, output, error)
+
+
 class Case:
     """One throwaway directory: a bare origin, a clone of it on a branch named `task`, and a bin
     directory holding the doubles and a way to each real tool, which is the case's whole PATH."""
@@ -283,7 +349,10 @@ class Case:
                  fails_on: dict[str, str] | None = None, missing: tuple[str, ...] = (),
                  email: str = "check-tests@users.noreply.github.com", origin: bool = True,
                  path_terraform: str = FLOOR, floor_terraform: str | None = None,
-                 floor_file: str | None = None, extra: dict[str, str] | None = None):
+                 floor_file: str | None = None, extra: dict[str, str] | None = None,
+                 real_tools: bool = False):
+        """With real_tools, the repository starts with the real text of every tracked file under tools/
+        and .github/, tools/check.sh included, each a copy a case may change (#2104)."""
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         self.dir = pathlib.Path(scratch.name).resolve()
@@ -339,6 +408,12 @@ class Case:
             # this companion: under an agent session's 077, write_text leaves 600, which the file
             # modes check refuses (#205), and every case would fail on that instead of its own point.
             path.chmod(0o644)
+        if real_tools:
+            for name, mode in real_tools_modes().items():
+                path = self.work / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / name).read_bytes())
+                path.chmod(mode)
         self.git("add", ".", cwd=self.work)
         self.git("commit", "-q", "-m", "Start", cwd=self.work)
         if origin:
@@ -347,21 +422,25 @@ class Case:
 
         # The check files the script reaches from the top level: the real classifier and the real
         # script, linked, and doubles for the smoke test, the image check and the Dockerfiles' lint.
-        # Left untracked, so no diff includes them.
-        (self.work / ".github").mkdir(exist_ok=True)
-        (self.work / ".github" / "touches.sh").symlink_to(TOUCHES)
-        (self.work / "tools").mkdir(exist_ok=True)
-        (self.work / "tools" / "check.sh").symlink_to(SCRIPT)
-        (self.work / "tools" / "terraform-floor.sh").symlink_to(FLOOR_HELPER)
-        self.write_executable(self.work / "tools" / "smoke.sh",
-                              self.double("smoke", fails_on.get("smoke", ""), "yes"))
-        self.write_executable(self.work / "tools" / "image-check.sh",
-                              self.double("image", fails_on.get("image", ""), "yes"))
-        self.write_executable(self.work / "tools" / "dockerfile-lint.sh",
-                              self.double("lint", fails_on.get("lint", ""), "yes"))
+        # Left untracked, so no diff includes them. With real_tools the copies stand where the links
+        # would, and each double is followed by the real script's text, which the double's exit keeps
+        # from running and the check's search for names still reads.
+        for folder in (".github", "tools"):
+            (self.work / folder).mkdir(exist_ok=True)
+        if not real_tools:
+            (self.work / ".github" / "touches.sh").symlink_to(TOUCHES)
+            (self.work / "tools" / "check.sh").symlink_to(SCRIPT)
+            (self.work / "tools" / "terraform-floor.sh").symlink_to(FLOOR_HELPER)
+        for script, name in (("smoke.sh", "smoke"), ("image-check.sh", "image"), ("dockerfile-lint.sh", "lint")):
+            path = self.work / "tools" / script
+            self.write_executable(path, self.double(name, fails_on.get(name, ""), "yes")
+                                  + (path.read_text(encoding="utf-8") if real_tools else ""))
 
         for name in (change,) if isinstance(change, str) else change or ():
             path = self.work / name
+            # A link leads to the checkout's own file, which a write through it would change.
+            test.assertFalse(path.is_symlink(), f"{name} is the checkout's own file here; change a copy, "
+                                                "with real_tools")
             path.parent.mkdir(parents=True, exist_ok=True)
             # A double the check runs, changed by the case, stays a program it can run: the case
             # touching tools/dockerfile-lint.sh is what earns the lint (#785).
@@ -390,18 +469,23 @@ class Case:
 
     def run(self, *args: str, hook: bool = False, through_shebang: bool = False,
             cwd: pathlib.Path | None = None, umask: int = 0o022, merged: bool = False,
-            env: dict[str, str] | None = None) -> Result:
+            env: dict[str, str] | None = None,
+            on_line: Callable[[str], None] | None = None) -> Result:
         # The file-mode mask is the child's own, set between fork and exec, so the cases running
         # at the same time on other threads keep theirs; os.umask would change the whole process's.
         # 022 by default, what a checkout and CI have, whatever mask runs this companion.
         # merged sends standard error to standard output, as a lane's `> log 2>&1` does, so a case
         # reads the two streams in the order a log holds them. env adds to the case's own variables.
+        # on_line is handed each line of standard output as the script writes it, for a case that acts
+        # on what the script has reached.
         target = HOOK if hook else SCRIPT
         command = [str(target), *args] if through_shebang else [BASH, str(target), *args]
-        completed = subprocess.run(command, cwd=cwd or self.work, env={**self.env(), **(env or {})},
-                                   umask=umask, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT if merged else subprocess.PIPE, timeout=60)
-        return Result(completed)
+        settings = {"cwd": cwd or self.work, "env": {**self.env(), **(env or {})}, "umask": umask,
+                    "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
+                    "stderr": subprocess.STDOUT if merged else subprocess.PIPE}
+        if on_line is not None:
+            return Result(followed(command, on_line, **settings))
+        return Result(subprocess.run(command, timeout=60, **settings))
 
     def calls(self) -> list[list[str]]:
         names = sorted(self.log.glob("call-*"), key=lambda path: int(path.name.split("-")[1]))
@@ -891,6 +975,17 @@ class HalfSearchTests(CheckTestCase):
                 self.assertNotJudged(half, case.run("--full", "--port", PORT))
 
 
+class MovedFileTests(CheckTestCase):
+    def test_a_file_moved_out_of_a_half_runs_that_half(self):
+        # The review of #2120: git lists a move by its new path alone unless told not to.
+        case = Case(self, extra={"infra/roots/a/extra.tf": "# a file that moves, long enough to be seen as one\n"})
+        case.git("mv", "infra/roots/a/extra.tf", "docs/extra.tf", cwd=case.work)
+        case.git("commit", "-q", "-m", "Move extra.tf", cwd=case.work)
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual(FULL_PYTHON_CHECKS + terraform_checks() + TERRAFORM_TESTS, case.calls())
+
+
 class BothHalvesTests(CheckTestCase):
     """--both-halves: both halves run whatever the diff touches. On main the diff against
     origin/main is empty, and #68's second box asks for the full mode green there."""
@@ -1006,6 +1101,31 @@ class Poc2SymlinkTests(CheckTestCase):
         self.assertEqual(0, result.status, result.stderr)
         self.assertEqual(f"pre-push: {HOOK_RAN}, Terraform {FLOOR} pass.", result.last_line(result.stdout))
         self.assertEqual("", result.stderr)
+
+
+class TerraformListingTests(CheckTestCase):
+    """#2054: the check lists the directories it validates and tests with `find`. One that failed
+    partway left directories out, and the check passed over what it had not run."""
+
+    def full(self, pattern: str, listed: str) -> tuple[Case, Result]:
+        """A full check whose find for the pattern lists one directory and then fails."""
+        case = Case(self, change="infra/roots/a/main.tf")
+        fail_tool(case, "find", f'[ "$1" = infra ] && [[ " $* " = *" {pattern} "* ]] && echo {listed}', 1)
+        return case, case.run("--full", "--port", PORT)
+
+    def test_a_listing_to_validate_that_fails_fails_the_check(self):
+        case, result = self.full("*.tf", ROOTS[0])
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not list the directories under infra/ that hold .tf files, so not "
+                         "every one was validated.", result.last_line(result.stderr))
+        self.assertEqual([], [call for call in case.calls() if call[-1] == "validate"])
+
+    def test_a_listing_to_test_that_fails_fails_the_check(self):
+        case, result = self.full("*.tftest.hcl", TEST_DIRS[0])
+        self.assertEqual(1, result.status, result.stdout)
+        self.assertEqual("check: fail: could not list the directories under infra/ that hold *.tftest.hcl files, "
+                         "so not every one was tested.", result.last_line(result.stderr))
+        self.assertEqual([], [call for call in case.calls() if call[-1] == "test"])
 
 
 class DockerfileLintTests(CheckTestCase):
@@ -1421,6 +1541,46 @@ class ProviderCacheTests(CheckTestCase):
             record=shlex.quote(str(record)), floor=shlex.quote(FLOOR), lock=CACHE_LOCK, pause=pause))
         return case
 
+    # No case here starts a clock before the check, whose time to the lock is the machine's to decide:
+    # on 2026-12-30 three did, and under load the lock had changed before the check first read it
+    # (#2075). A case that changes the lock under a waiting check acts on the check's own signals: the
+    # line it prints when it first waits, and the second it sleeps after each read of the lock.
+    WAITING = "check: waiting for Terraform's provider cache lock "
+
+    def at_the_first_wait(self, act: Callable[[], None]) -> Callable[[str], None]:
+        """What Case.run's on_line calls: `act`, once, at the first line that says the check waits."""
+        waiting: list[str] = []
+
+        def on_line(line: str):
+            if line.startswith(self.WAITING) and not waiting:
+                waiting.append(line)
+                act()
+        return on_line
+
+    @staticmethod
+    def record_waits(case: Case) -> pathlib.Path:
+        """Swap the case's sleep for one that records its argument first, and return the record."""
+        waits = case.dir / "waits"
+        waits.write_text("")
+        real = os.readlink(case.bin / "sleep")
+        (case.bin / "sleep").unlink()
+        case.write_executable(case.bin / "sleep", "#!/bin/sh\n"
+                              f"echo \"$1\" >> {shlex.quote(str(waits))}\n"
+                              f'exec {shlex.quote(real)} "$@"\n')
+        return waits
+
+    def let_it_read(self, waits: pathlib.Path):
+        """Return once the check has read the lock as it now stands: at its second sleep from here,
+        since the first may follow a read made before. Only the check's own wait sleeps for 1."""
+        def slept() -> int:
+            return waits.read_text().splitlines().count("1")
+
+        until = slept() + 2
+        deadline = time.monotonic() + 30
+        while slept() < until:
+            self.assertLess(time.monotonic(), deadline, "the check stopped waiting on the lock")
+            time.sleep(0.05)
+
     @staticmethod
     def events(record: pathlib.Path) -> list[list[str]]:
         return [line.split(" ") for line in record.read_text().splitlines()] if record.exists() else []
@@ -1573,16 +1733,20 @@ class ProviderCacheTests(CheckTestCase):
         lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
         lock.mkdir(parents=True)
         (lock / "pid").write_text("")
-        # This process writes its pid 3 seconds in and holds the lock past the grace, then empties the
-        # file, as the next holder's would look in the instant before its write, and releases it 2
-        # seconds later: a wait counts the grace afresh each time the file stops naming a pid.
-        timers = [threading.Timer(3, lambda: (lock / "pid").write_text(f"{os.getpid()}\n")),
-                  threading.Timer(CACHE_GRACE + 3, lambda: (lock / "pid").write_text("")),
-                  threading.Timer(CACHE_GRACE + 5, lambda: shutil.rmtree(lock))]
-        for timer in timers:
-            timer.start()
-            self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT)
+        waits = self.record_waits(case)
+
+        # Once the check waits, this process writes its pid and holds the lock past the grace, then
+        # empties the file, as the next holder's would look in the instant before its write, and
+        # releases it once the check has read that: a wait counts the grace afresh each time the file
+        # stops naming a pid.
+        def hold():
+            (lock / "pid").write_text(f"{os.getpid()}\n")
+            time.sleep(CACHE_GRACE + 2)
+            (lock / "pid").write_text("")
+            self.let_it_read(waits)
+            shutil.rmtree(lock)
+
+        result = case.run("--full", "--port", PORT, on_line=self.at_the_first_wait(hold))
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         self.assertIn(f"check: waiting for Terraform's provider cache lock {lock}, held by pid not yet written.",
                       result.stdout.splitlines())
@@ -1630,11 +1794,9 @@ class ProviderCacheTests(CheckTestCase):
         lock.mkdir(parents=True)
         (lock / "pid").write_text(f"{gone.pid}\n")
         # A check that reads the translation waits on the lock instead; this ends that wait, so the
-        # case fails on its assertions rather than on the run's timeout.
-        timer = threading.Timer(5, lambda: shutil.rmtree(lock, ignore_errors=True))
-        timer.start()
-        self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT,
+        # case fails on its assertions rather than on the run's limit.
+        release = self.at_the_first_wait(lambda: shutil.rmtree(lock, ignore_errors=True))
+        result = case.run("--full", "--port", PORT, on_line=release,
                           env={"BASH_ENV": str(translated), "LC_ALL": "", "LANG": "de_DE.UTF-8"})
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         self.assertIn(f"check: took over Terraform's provider cache lock {lock} from pid {gone.pid}, "
@@ -1647,12 +1809,15 @@ class ProviderCacheTests(CheckTestCase):
         self.cached(case, record)
         lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
         lock.mkdir(parents=True)
-        # This process runs, and holds the lock until the timer releases it.
+        # This process runs, and holds the lock until the check has said it waits and read it again.
         (lock / "pid").write_text(f"{os.getpid()}\n")
-        timer = threading.Timer(3, lambda: shutil.rmtree(lock))
-        timer.start()
-        self.addCleanup(timer.cancel)
-        result = case.run("--full", "--port", PORT)
+        waits = self.record_waits(case)
+
+        def release():
+            self.let_it_read(waits)
+            shutil.rmtree(lock)
+
+        result = case.run("--full", "--port", PORT, on_line=self.at_the_first_wait(release))
         self.assertEqual(0, result.status, result.stdout + result.stderr)
         lines = result.stdout.splitlines()
         waiting = f"check: waiting for Terraform's provider cache lock {lock}, held by pid {os.getpid()}."
@@ -1696,28 +1861,36 @@ class ProviderCacheTests(CheckTestCase):
             with self.subTest(signal=signum.name):
                 case = Case(self, change="infra/roots/a/main.tf")
                 record = case.dir / "record"
-                self.cached(case, record, pause="30")
+                self.cached(case, record, pause=str(FOLLOWED_LIMIT * 2))
                 lock = case.home / ".terraform.d" / "plugin-cache" / CACHE_LOCK
-                run = subprocess.Popen([BASH, str(SCRIPT), "--full", "--port", PORT], cwd=case.work,
-                                       env=case.env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, start_new_session=True)
-                self.addCleanup(lambda run=run: run.poll() is None and os.killpg(run.pid, signal.SIGKILL))
-                deadline = time.monotonic() + 20
+                output = case.dir / "output"
+                with output.open("wb") as log:
+                    run = subprocess.Popen([BASH, str(SCRIPT), "--full", "--port", PORT], cwd=case.work,
+                                           env=case.env(), stdin=subprocess.DEVNULL, stdout=log,
+                                           stderr=subprocess.STDOUT, start_new_session=True)
+                self.addCleanup(kill_group, run)
+                # As long as the run lasts, for the reason FOLLOWED_LIMIT gives.
+                deadline = time.monotonic() + FOLLOWED_LIMIT
                 while not any(event[0] == "start" for event in self.events(record)):
+                    self.assertIsNone(run.poll(), "the run ended before the first init started")
                     self.assertLess(time.monotonic(), deadline, "the first init never started")
                     time.sleep(0.05)
                 self.assertTrue(lock.is_dir(), "the lock is held while init runs")
                 os.killpg(run.pid, signum)
-                _, stderr = run.communicate(timeout=20)
+                # The run alone is waited for, and its output goes to a file: a pipe would stay open as
+                # long as the init's own sleep, which under load can lose the signal between its fork
+                # and its exec and then outlives the run (#2075).
+                run.wait(timeout=FOLLOWED_LIMIT)
                 # The run ends through its EXIT trap, which bash runs for a fatal signal too.
-                self.assertNotEqual(0, run.returncode, stderr)
+                self.assertNotEqual(0, run.returncode, output.read_text())
                 self.assertFalse(lock.exists())
 
 
 class FloorFileTests(CheckTestCase):
     """#69's first box: one file names the floor, and CI's Terraform job installs the version it
-    names. The job's step runs here as the workflow holds it, as .github/touches_tests.py runs the
-    decision step, rather than as a second copy of it."""
+    names, on one leg; #2091's: a second leg runs the current release, and both decide the check. The
+    job's step runs here as the workflow holds it, as .github/touches_tests.py runs the decision
+    step, rather than as a second copy of it."""
 
     STEP_ID = "terraform-floor"
 
@@ -1764,13 +1937,66 @@ class FloorFileTests(CheckTestCase):
                 self.assertIn("::error::.terraform-version does not name one exact version", completed.stdout)
                 self.assertEqual("", output)
 
-    def test_setup_terraform_installs_what_the_step_read(self):
+    def test_setup_terraform_installs_the_legs_version_or_what_the_step_read(self):
         workflow = WORKFLOW.read_text()
         versions = [line.strip() for line in workflow.splitlines() if line.strip().startswith("terraform_version:")]
-        self.assertEqual([f"terraform_version: ${{{{ steps.{self.STEP_ID}.outputs.version }}}}"], versions)
+        self.assertEqual([f"terraform_version: ${{{{ matrix.version || steps.{self.STEP_ID}.outputs.version }}}}"],
+                         versions)
         # The step runs first, in the same job as the install.
-        job = workflow.split("\n  terraform:\n", 1)[1]
+        job = self.job("terraform")
         self.assertLess(job.index(f"id: {self.STEP_ID}"), job.index("uses: hashicorp/setup-terraform@"))
+
+    def job(self, key: str) -> str:
+        """One job of ci.yml as text, from the line under its key to the next job's."""
+        parts = WORKFLOW.read_text().split(f"\n  {key}:\n")
+        self.assertEqual(2, len(parts), f"ci.yml has no single job {key}")
+        return re.split(r"\n  [a-z][a-z0-9-]*:\n", parts[1], maxsplit=1)[0]
+
+    def legs(self) -> list[tuple[str, str]]:
+        """The Terraform job's legs, each its name and the version it pins, empty for the floor's."""
+        block = self.job("terraform").split("        include:\n", 1)[1].split("    steps:\n", 1)[0]
+        return re.findall(r"^ {10}- leg: (.+)\n(?: {12}version: (.+)\n)?", block, re.MULTILINE)
+
+    def test_one_leg_runs_the_floor_and_one_an_exact_later_release(self):
+        # #2091. A leg with no version of its own runs what .terraform-version names.
+        self.assertEqual(["", "exact"], ["exact" if re.fullmatch(r"\d+\.\d+\.\d+", version) else version
+                                         for _, version in self.legs()])
+        current = self.legs()[1][1]
+        self.assertGreater(tuple(map(int, current.split("."))), tuple(map(int, FLOOR.split("."))))
+        # Format, validate and test run on every leg: no step of the job has a condition of its own.
+        job = self.job("terraform")
+        for command in ("terraform fmt -check", '" validate', '" test'):
+            self.assertIn(command, job)
+        self.assertNotRegex(job, r"\n {6,8}(- )?(if|continue-on-error):")
+        self.assertNotIn("continue-on-error", job)
+        self.assertIn("fail-fast: false", job)
+
+    def test_the_register_names_the_floor_and_the_current_release(self):
+        register = (ROOT / "docs" / "dependencies.md").read_text().splitlines()
+        rows = [line for line in register if line.startswith("| Terraform CLI |")]
+        self.assertEqual(1, len(rows))
+        for version in (FLOOR, self.legs()[1][1]):
+            self.assertIn(version, rows[0])
+
+    def test_the_required_check_passes_only_when_every_leg_did(self):
+        # Main's protection requires `Terraform` by name, and a leg's check carries the leg's name.
+        workflow = WORKFLOW.read_text()
+        self.assertEqual(1, workflow.count("\n    name: Terraform\n"))
+        job = self.job("terraform-verdict")
+        self.assertIn("    name: Terraform\n", job)
+        self.assertIn("    needs: [documents, terraform]\n", job)
+        # always(), because a job skipped by a cancellation would report the required check as passed.
+        self.assertIn("    if: ${{ always() && needs.documents.outputs.terraform != 'false' }}\n", job)
+        self.assertIn("          LEGS: ${{ needs.terraform.result }}\n", job)
+        script = textwrap.dedent(job.split("        run: |\n", 1)[1])
+        for result, passes in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False),
+                               ("", False)):
+            with self.subTest(result=result):
+                completed = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=30,
+                                           env={"PATH": "/usr/bin:/bin", "LEGS": result})
+                self.assertEqual(passes, completed.returncode == 0, completed.stdout + completed.stderr)
+                if not passes:
+                    self.assertIn("::error::", completed.stdout)
 
 
 # Scripts and their test companions, for CompanionTests: one of each shape the repository has. A
@@ -2104,6 +2330,19 @@ class LibraryTests(CheckTestCase):
         self.assertEqual(0, result.status, result.stderr)
         self.assertEqual([companion("tools/scripts/deep_tests.py")], companions_run(case))
 
+    def test_a_workflow_the_search_reached_passes_nothing_on(self):
+        # #2104: the workflow names lib2.py and gizmo.py names the workflow, which makes gizmo.py no
+        # user of lib2.py. A workflow that itself changed is searched for as any other file is.
+        scripts = self.scripts(**{".github/workflows/ci.yml": "# runs tools/scripts/lib2.py\n",
+                                  ".github/gizmo.py": "# reads .github/workflows/ci.yml\n"})
+        for change, expected in (("tools/scripts/lib2.py", "tools/scripts/deep_tests.py"),
+                                 (".github/workflows/ci.yml", ".github/gizmo_tests.py")):
+            with self.subTest(change=change):
+                case = Case(self, extra=scripts, change=change)
+                result = self.full(case)
+                self.assertEqual(0, result.status, result.stderr)
+                self.assertEqual([companion(expected)], companions_run(case))
+
     def test_a_name_inside_a_longer_name_is_not_a_use(self):
         # other.py names mylib.sh, not lib.sh; check.sh is not image-check.sh.
         case = Case(self, extra=self.scripts(), change="tools/scripts/lib.sh")
@@ -2333,6 +2572,117 @@ class InputTests(CheckTestCase):
         self.assertIn("infra/envs/poc/.gitignore", reads)
         self.assertEqual([], sorted({path for path in reads
                                      if not any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)}))
+
+
+# What a change to tools/check.sh and this file runs, and why each is a real dependency (#2104).
+CHECK_EARNS = {
+    ".github/plan-secrecy-tests.py": "runs the guard on every shell script under tools/ and .github/",
+    ".github/shell_parse_tests.py": "parses every tracked shell script, and asserts tools/check.sh is among them",
+    "tools/issue_labels_tests.py": "declares *, so any change runs it",
+    "tools/nuget_audit_accepted_tests.py": "reads how tools/check.sh runs the shape check",
+}
+
+# The companions that name check.sh in a string and do not depend on what it holds, with the reason
+# each needs no declaration (#2104).
+CHECK_NAMED_ONLY = {
+    "tools/implement_ticket_tests.py": "writes a stub of its own at that path",
+    "tools/mode_split_tests.py": "a path in the table of modes it expects",
+    "tools/overnight_collect_tests.py": "a path on the Touches line of a ticket it makes up",
+    "tools/preflight_tests.py": "text it expects preflight.sh to print",
+    "tools/ticket_shape_tests.py": "a path on the Touches lines of tickets it makes up",
+}
+
+CHECK_NAME = re.compile(r"(?<![A-Za-z0-9_.-])check\.sh(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])")
+
+
+def names_the_check(text: str) -> bool:
+    """Whether a Python file names check.sh, whole, in a string that is not a docstring."""
+    tree = ast.parse(text)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr)}
+    return any(isinstance(node, ast.Constant) and isinstance(node.value, str)
+               and id(node) not in docstrings and CHECK_NAME.search(node.value) is not None
+               for node in ast.walk(tree))
+
+
+def undeclared(companions: dict[str, str]) -> list[str]:
+    """The companions, by path and text, that name check.sh in a string and do not declare it."""
+    return [path for path, text in companions.items() if names_the_check(text)
+            and not any(fnmatch.fnmatchcase("tools/check.sh", pattern) for pattern in declared_inputs(text))]
+
+
+class RealToolsTests(CheckTestCase):
+    """#2104: which companions a change earns on the real text of tools/ and .github/. A change to
+    tools/check.sh runs only those that declare it, and every other file keeps its rule."""
+
+    def earned(self, change: str | tuple[str, ...]) -> list[str]:
+        case = Case(self, real_tools=True, change=change)
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        return [call[-1] for call in companions_run(case)]
+
+    def test_a_case_changes_a_copy_of_the_check(self):
+        before = SCRIPT.read_bytes()
+        case = Case(self, real_tools=True, change="tools/check.sh")
+        copy = case.work / "tools" / "check.sh"
+        self.assertFalse(copy.is_symlink())
+        self.assertEqual(before + b"changed\n", copy.read_bytes())
+        self.assertEqual(before, SCRIPT.read_bytes())
+
+    def test_a_case_that_links_the_check_refuses_to_change_it(self):
+        before = SCRIPT.read_bytes()
+        with self.assertRaisesRegex(AssertionError, "tools/check.sh is the checkout's own file here"):
+            Case(self, change="tools/check.sh")
+        self.assertEqual(before, SCRIPT.read_bytes())
+
+    def test_a_change_to_the_check_runs_only_what_depends_on_it(self):
+        self.assertEqual(sorted(CHECK_EARNS), self.earned(("tools/check.sh", "tools/check_tests.py")))
+
+    def test_a_change_to_the_check_still_earns_its_own_companion(self):
+        case = Case(self, real_tools=True, change="tools/check.sh")
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertTrue(result.last_line(result.stdout).endswith(", but not tools/check_tests.py, which is CI's."),
+                        result.stdout)
+
+    def test_every_other_file_still_runs_what_names_it(self):
+        cell = {"tools/image_build_tests.py", "tools/scripts/cell_doubles_tests.py", "tools/scripts/deploy_tests.py",
+                "tools/scripts/logs_tests.py", "tools/scripts/poc/seed_tests.py", "tools/scripts/rollback_tests.py",
+                "tools/scripts/teardown_tests.py"}
+        for change, expected in (
+            # #237's seven, on the library and on the one it names.
+            ("tools/scripts/cell-common.sh", cell),
+            ("tools/scripts/cell_documents.py", cell),
+            # #354's: a declared input outside tools/ and .github/.
+            ("Directory.Packages.props", {PINS_COMPANION}),
+            (".github/workflows/ci.yml", {
+                ".github/plan-secrecy-tests.py", ".github/touches_tests.py", "tools/image_scan_tests.py",
+                "tools/nuget_audit_accepted_tests.py", "tools/package_advisories_switch_tests.py",
+                "tools/schema_version_monotonicity_tests.py"}),
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(set(), expected - set(self.earned(change)))
+
+    def test_a_companion_that_names_the_check_declares_it_or_says_why_not(self):
+        companions = {path: (ROOT / path).read_text(encoding="utf-8") for path in real_tools_modes()
+                      if re.search(r"[_-]tests\.py$", path) and path != "tools/check_tests.py"}
+        self.assertEqual(sorted(CHECK_NAMED_ONLY), sorted(undeclared(companions)),
+                         "a companion that reads tools/check.sh declares it on its Checkout inputs line; one "
+                         "that only names it goes in CHECK_NAMED_ONLY with its reason, and leaves it when it stops")
+
+    def test_what_naming_the_check_means(self):
+        declared = '"""Reads.\n\nCheckout inputs: *.sh\n"""\n'
+        for text, expected in (
+            ('CHECK = ROOT / "tools" / "check.sh"\n', True),
+            ('print(f"{ROOT}/tools/check.sh, read")\n', True),
+            ('x = "as tools/check.sh."\n', True),
+            (declared + 'CHECK = "tools/check.sh"\n', False),
+            ('"""As tools/check.sh does."""\n# tools/check.sh\ndef f():\n    """tools/check.sh"""\n', False),
+            ('x = "tools/image-check.sh", "check.sh.bak"\n', False),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(["a_tests.py"] if expected else [], undeclared({"a_tests.py": text}))
 
 
 # Workflow scripts and their test companions, for WorkflowCompanionTests: a script's companion is

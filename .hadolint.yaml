@@ -1,7 +1,7 @@
 # hadolint's configuration (#785). Owner: integrator. tools/dockerfile-lint.sh passes it with
 # --config, and tools/check.sh --full runs that script on a change to a Dockerfile, to this file or
 # to the script. The keys are hadolint's
-# (https://github.com/hadolint/hadolint/blob/v2.15.1/README.md#configure).
+# (https://github.com/hadolint/hadolint/blob/v2.19.0/README.md#configure).
 #
 # Every finding fails, info included, which is hadolint's default stated outright, so a rule is
 # quiet only when it is turned off below. A rule turned off carries its reason on its own line, and

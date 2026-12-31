@@ -24,7 +24,8 @@
 # tests, hadolint over every Dockerfile through tools/dockerfile-lint.sh when the change touches a
 # Dockerfile, .hadolint.yaml or that script (#785), and the test companions the change earns: that of each script in tools/ or .github/ it
 # touches (#134), and that of each script or companion naming a library it touches, followed through
-# the libraries that name that one (#237), and that of each companion declaring, on its
+# the libraries that name that one (#237), though a change to this script earns only the companions
+# that declare it and a workflow passes nothing on (#2104), and that of each companion declaring, on its
 # `Checkout inputs:` line, a file of the checkout the change touches (#354), so a new pin runs the
 # pins inventory's companion, and a change to .dockerignore, a Dockerfile or a file one copies runs
 # the image build's (#390). CI runs the companions .github/workflows/ci.yml lists,
@@ -461,7 +462,9 @@ else
 fi
 
 if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
-  changed="$(git diff --name-only "$base"...HEAD)"
+  # --no-renames, as CI's step has it: without it a moved file is listed by its new path alone, and
+  # the half it left is not judged.
+  changed="$(git diff --no-renames --name-only "$base"...HEAD)"
 else
   base=""
 fi
@@ -888,7 +891,11 @@ elif [ -n "$terraform_bin" ]; then
 
   quietly "$terraform_bin" fmt -check -recursive infra || fail "terraform fmt -check -recursive infra failed."
 
-  for dir in $(find infra -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
+  # Listed first, and a failed listing fails the check: in a `for` list its status is lost, and a
+  # directory it did not list would pass without being validated (#2054).
+  terraform_dirs="$(find infra -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)" \
+    || fail "could not list the directories under infra/ that hold .tf files, so not every one was validated."
+  for dir in $terraform_dirs; do
     # init's progress lines stay hidden in both modes. Its errors go to standard error, which the
     # full check shows and the hook, as it always has, does not.
     cache_lock_take
@@ -907,7 +914,10 @@ elif [ -n "$terraform_bin" ]; then
 
   if $full; then
     tested=""
-    for found in $(find infra -type f -name '*.tftest.hcl' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u); do
+    # Listed first, for the reason the validation above is (#2054).
+    terraform_test_dirs="$(find infra -type f -name '*.tftest.hcl' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)" \
+      || fail "could not list the directories under infra/ that hold *.tftest.hcl files, so not every one was tested."
+    for found in $terraform_test_dirs; do
       if [ "$(basename "$found")" = tests ]; then
         found="$(dirname "$found")"
       fi
@@ -1013,6 +1023,20 @@ companion_names() {
 #     so "for logs.sh." in tools/scripts/cell_doubles.py names logs.sh (#237's review).
 # A name in a comment counts as a use. That over-runs, which costs time and is safe; skipping
 # comments would need a reader for each language, and a rule that fails open when it misreads one.
+#
+# Two files are not searched for, because nearly every use of theirs is such a mention. On 2026-12-30
+# a change to this script and tools/check_tests.py ran 28 companions, 554 s of a 585 s check, and 22
+# of them, 456 s, depended on neither file (#2104, which narrows #193's Q8 and #237's bounds):
+#   - tools/check.sh, when it changed. It earns its own companion, which is CI's, and each companion
+#     whose "Checkout inputs:" line names it, below. A companion that comes to read this script
+#     declares it there; a case in tools/check_tests.py fails one that names it in a string, does not
+#     declare it and is not in that file's CHECK_NAMED_ONLY, with its reason. .github/steering_tests.py reads this script, as it reads every tracked text file, and
+#     declares nothing on purpose: this check runs .github/steering.py on the tree in every run, and
+#     CI runs that companion on every change. tools/image_check_tests.py copies this script with
+#     every tracked file, but reads nothing in it, and the gateway's image is built from none of
+#     tools/; a change to tools/image-check.sh still runs it.
+#   - A workflow the search reached. It names the companions it runs, and its own users are not users
+#     of what it names. A workflow that itself changed is searched for as any other file is.
 is_companion() {
   case "$1" in
     *_tests.py | *-tests.py) return 0 ;;
@@ -1066,6 +1090,7 @@ reach_from_changes() {
   frontier=""
   for path in $reach; do
     case "$path" in
+      tools/check.sh) ;;
       tools/* | .github/*) is_companion "$path" || frontier="$frontier $path" ;;
     esac
   done
@@ -1077,6 +1102,9 @@ reach_from_changes() {
         lists "$reach" "$user" && continue
         reach="$reach
 $user"
+        case "$user" in
+          .github/workflows/*) continue ;;
+        esac
         if is_library "$user"; then
           next="$next $user"
         fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test companion for tools/preflight.sh: the AWS project guard and the parse it reads its file
-with, the script's own directory under an exported CDPATH, the two rows a landing needs, and the
-Terraform floor's rows. Owner: integrator.
+with, the script's own directory under an exported CDPATH, the two rows a landing needs, the .NET
+runtime's security patches, and the Terraform floor's rows. Owner: integrator.
 
 Built in #69 for the floor's rows and extended in #96, in the form D-3 in docs/dependencies.md
 records and tools/land_tests.py set (#66).
@@ -31,9 +31,11 @@ AWS_DEFAULT_REGION, the static keys or CDPATH. Inherited, any of them changes wh
 
 **Nothing reaches the network or AWS.** The bin directory holds the few real tools preflight reads
 its answers with and a double for each day-one tool it asks about but curl: aws, terraform, git,
-dotnet, openssl, gh and python3. It holds no curl, so the nuget.org row checks nothing and says so,
-and no tool a later item asks about. Each double records its calls and answers only the ones
-preflight makes; any other call is recorded and exits 97. Every run asserts that row, that no
+dotnet, openssl, gh and python3. It holds no curl unless the case gives it a double, so the nuget.org
+row checks nothing and says so, and no tool a later item asks about. The curl double answers the
+nuget.org probe and the request for Microsoft's release index, with the index the case crafts. The
+python3 double runs the real interpreter for the index's reader, which is part of the script. Each
+double records its calls and answers only the ones preflight makes; any other call is recorded and exits 97. Every run asserts that row, that no
 double met a call it does not answer, and that preflight wrote nothing to standard error, where a
 file it could not source or a tool missing from PATH would show.
 
@@ -54,10 +56,13 @@ keeps the carriage return and the parse drops it, so the guard fails closed, and
 there.
 
 Run: python3 -I tools/preflight_tests.py
+
+Checkout inputs: Brewfile
 """
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -146,6 +151,24 @@ def row(status: str, label: str, detail: str) -> str:
 
 # With no curl on PATH the nuget.org row checks nothing and says so; every run asserts it.
 NUGET_UNCHECKED = row("info", "nuget.org", "curl not found, so this was not checked")
+
+
+# A runtime the crafted index calls up to date, which a ready machine has.
+RUNTIME = "10.0.16"
+
+# The index preflight reads for the 10.0 channel, typed here so a change of address is a change of both.
+INDEX_URL = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json"
+
+
+def release(runtime: str | None, security: bool) -> dict:
+    """One release in the index's shape: `runtime` is null when a release carried an SDK alone."""
+    return {"release-version": runtime or "10.0.999", "security": security,
+            "runtime": {"version": runtime} if runtime else None}
+
+
+# The newest releases as the real index gave them on 2026-12-30, newest first.
+INDEX = json.dumps({"channel-version": "10.0", "releases": [
+    release(version, True) for version in ("10.0.16", "10.0.15", "10.0.14", "10.0.13", "10.0.12")]})
 
 
 def write_executable(path: pathlib.Path, text: str):
@@ -264,7 +287,9 @@ class Case:
                  dotnet: str | None = "10.0.401", aws: str | None = "2.37.12",
                  profile_region: str = INTENDED_REGION,
                  openssl: str | None = "LibreSSL 3.3.6", gh: str | None = GH_SIGNED_IN,
-                 python3: str | None = PYTHON):
+                 python3: str | None = PYTHON, runtimes: tuple[str, ...] | None = (RUNTIME,),
+                 aspnetcore: tuple[str, ...] | None = None,
+                 index: str | None = None, curl_status: int | None = None):
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         # Resolved, because bash's pwd reports the physical path when the caller's PWD is not
@@ -318,11 +343,36 @@ class Case:
             write_executable(self.bin / "git", double(
                 "git", self.log, "", answering("--version", f"git version {git}\n")))
         if dotnet is not None:
-            # One SDK a line, its version and then its directory in brackets:
+            # One SDK a line, its version and then its directory in brackets, and one runtime a line,
+            # its name before those two:
             # https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet#options
+            # `runtimes` None is a dotnet that cannot list them. ASP.NET Core has the same versions
+            # unless the case gives it its own.
+            listed = "".join(f"{name} {version} [/usr/local/share/dotnet/shared/{name}]\n"
+                             for name, versions in (("Microsoft.AspNetCore.App", aspnetcore or runtimes),
+                                                    ("Microsoft.NETCore.App", runtimes))
+                             for version in versions or ())
             write_executable(self.bin / "dotnet", double(
                 "dotnet", self.log, "",
-                answering("--list-sdks", f"{dotnet} [/usr/local/share/dotnet/sdk]\n")))
+                'if [ "$*" = --list-runtimes ]; then\n'
+                f"  printf '%s' {shlex.quote(listed)}\n"
+                f"  exit {1 if runtimes is None else 0}\n"
+                "fi\n"
+                + answering("--list-sdks", f"{dotnet} [/usr/local/share/dotnet/sdk]\n")))
+        # A curl only when the case gives it an index or a failure to answer the index with.
+        self.has_curl = index is not None or curl_status is not None
+        if self.has_curl:
+            body = self.dir / "index.json"
+            body.write_text(index or "")
+            # `-f` makes curl exit 22 on an HTTP error, and 6 is a host it could not resolve:
+            # https://curl.se/docs/manpage.html#EXIT
+            write_executable(self.bin / "curl", double(
+                "curl", self.log, "",
+                'case "$*" in\n'
+                '  "-fsS -m 15 -o /dev/null https://api.nuget.org/v3/index.json") exit 0 ;;\n'
+                f'  "-fsS -m 15 {INDEX_URL}") /bin/cat {shlex.quote(str(body))}; exit {curl_status or 0} ;;\n'
+                "esac\n"
+                "unexpected\n"))
         if aws is not None:
             profiles = self.dir / "aws-profiles"
             # The intended profile's configured Region is the case's to change, because the guard
@@ -349,7 +399,10 @@ class Case:
             answer = (answering("--version", f"Python {python3}\n") if python3 else
                       answering("--version", "", "xcode-select: note: No developer tools were found, "
                                 "requesting install.\n", 1))
-            write_executable(self.bin / "python3", double("python3", self.log, "", answer))
+            # The index's reader is python3 -I -c, part of the script under test, so it runs for real.
+            real = (f'if [ "$1 $2" = "-I -c" ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
+                    if python3 else "")
+            write_executable(self.bin / "python3", double("python3", self.log, "", real + answer))
 
     def write_project_env(self, text: str):
         """Crafts the case's tools/aws-project.env, byte for byte."""
@@ -394,12 +447,13 @@ class PreflightTestCase(unittest.TestCase):
     def preflight(self, case: Case, *argv: str, cwd: pathlib.Path | None = None,
                   env: dict[str, str] | None = None) -> Result:
         """Runs preflight in `case` and asserts what holds for every run: it wrote nothing to
-        standard error and exited 0 or 1, the nuget.org row ran no curl, and no double met a call
-        it does not answer."""
+        standard error and exited 0 or 1, the nuget.org row ran no curl but the case's double, and
+        no double met a call it does not answer."""
         result = case.run(*argv, cwd=cwd, env=env)
         self.assertEqual("", result.stderr, f"preflight wrote to standard error:\n{result.stdout}")
         self.assertIn(result.status, (0, 1), result.stdout)
-        self.assertIn(NUGET_UNCHECKED, result.lines, f"the nuget.org row ran curl, or never ran:\n{result.stdout}")
+        nuget = row("ok", "nuget.org", "reachable") if case.has_curl else NUGET_UNCHECKED
+        self.assertIn(nuget, result.lines, f"the nuget.org row ran curl, or never ran:\n{result.stdout}")
         self.assertFalse((case.log / "unexpected").exists(),
                          f"a double was asked a call it does not answer: {sorted(p.name for p in case.log.iterdir())}")
         return result
@@ -466,6 +520,105 @@ class FloorRowTests(PreflightTestCase):
         self.assertIn(row("MISSING", "Terraform floor",
                           f"{case.repo / '.terraform-version'} does not name one exact version, such as 1.11.0"),
                       lines)
+
+
+RUNTIME_LABEL = ".NET runtime 10.0"
+REMEDY = ("brew upgrade --cask dotnet-sdk@10, or, from the old dotnet-sdk cask, the one-time switch in "
+          "docs/dependencies.md, \"The .NET runtimes\"")
+
+
+class RuntimePatchRowTests(PreflightTestCase):
+    """#2089: preflight compares the installed 10.0 runtime with Microsoft's release index and warns
+    when a security release is missing, or when it could not tell. A warning never counts as missing,
+    so every case that starts from a ready machine ends ready."""
+
+    def runtime_row(self, result: Result) -> str:
+        self.assertReady(result)
+        rows = [line for line in result.lines if f" {RUNTIME_LABEL} " in line]
+        self.assertEqual(1, len(rows), result.stdout)
+        return rows[0]
+
+    def check(self, *runtimes: str, index: str = INDEX) -> str:
+        return self.runtime_row(self.preflight(Case(self, runtimes=runtimes, index=index), env=INTENDED))
+
+    def lacking(self, runtime: str, security: str) -> str:
+        return row("warn", RUNTIME_LABEL, f"{runtime} lacks the security release {security}. {REMEDY}")
+
+    def current(self, runtime: str) -> str:
+        return row("ok", RUNTIME_LABEL, f"{runtime}, with every security release in Microsoft's index")
+
+    def test_a_runtime_behind_the_newest_security_release_warns_and_names_it(self):
+        self.assertEqual(self.lacking("10.0.12", "10.0.16"), self.check("10.0.12"))
+
+    def test_the_newest_security_release_does_not_warn(self):
+        self.assertEqual(self.current("10.0.16"), self.check("10.0.16"))
+
+    def test_a_later_release_that_fixes_no_security_hole_is_not_asked_for(self):
+        index = json.dumps({"channel-version": "10.0", "releases": [
+            release("10.0.17", False), release(None, True), release("10.0.16", True), release("10.0.15", True)]})
+        self.assertEqual(self.current("10.0.16"), self.check("10.0.16", index=index))
+        self.assertEqual(self.lacking("10.0.15", "10.0.16"), self.check("10.0.15", index=index))
+
+    def test_versions_compare_as_numbers_whatever_the_order(self):
+        index = json.dumps({"channel-version": "10.0", "releases": [
+            release("10.0.9", True), release("10.0.10", True), release("10.0.0-rc.2.25502.107", True)]})
+        self.assertEqual(self.lacking("10.0.9", "10.0.10"), self.check("10.0.9", index=index))
+
+    def test_the_highest_10_0_runtime_installed_is_the_one_compared(self):
+        # The host runs an app on the highest patch installed:
+        # https://learn.microsoft.com/en-us/dotnet/core/versions/selection#framework-dependent-apps-roll-forward
+        # The highest 10.0 patch stands between two others, so it is neither the first listed nor the
+        # last. By name it is the second, so neither end of that order is it either.
+        self.assertEqual(self.current("10.0.16"), self.check("9.0.20", "10.0.9", "10.0.16", "10.0.10", "11.0.1"))
+
+    def test_only_the_base_runtime_is_compared(self):
+        # ASP.NET Core's own patches are listed beside it. A double with a later one, and an index that
+        # asks for it, tells the two apart.
+        case = Case(self, runtimes=("10.0.12",), aspnetcore=("10.0.16",), index=INDEX)
+        self.assertEqual(self.lacking("10.0.12", "10.0.16"), self.runtime_row(self.preflight(case, env=INTENDED)))
+
+    def test_an_index_that_does_not_answer_warns(self):
+        for status in (6, 22):
+            with self.subTest(status=status):
+                result = self.preflight(Case(self, curl_status=status), env=INTENDED)
+                self.assertEqual(row("warn", RUNTIME_LABEL, f"{RUNTIME}, not compared: Microsoft's release index "
+                                     f"did not answer. {INDEX_URL}"), self.runtime_row(result))
+
+    def test_an_index_that_cannot_be_read_warns(self):
+        for index in ("<html>", "{}", '{"channel-version": "10.0", "releases": []}',
+                      json.dumps({"channel-version": "9.0", "releases": [release("9.0.1", True)]}),
+                      json.dumps({"channel-version": "10.0", "releases": [{"runtime": {"version": "10.0.16"}}]})):
+            with self.subTest(index=index):
+                self.assertEqual(row("warn", RUNTIME_LABEL, f"{RUNTIME}, not compared: Microsoft's release index "
+                                     f"was not in the form this reads. {INDEX_URL}"), self.check(RUNTIME, index=index))
+
+    def test_no_curl_warns(self):
+        self.assertEqual(row("warn", RUNTIME_LABEL, f"{RUNTIME}, not compared: curl not found"),
+                         self.runtime_row(self.preflight(Case(self), env=INTENDED)))
+
+    def test_a_runtime_that_cannot_be_read_warns(self):
+        for runtimes in (None, (), ("11.0.1",)):
+            with self.subTest(runtimes=runtimes):
+                result = self.preflight(Case(self, runtimes=runtimes, index=INDEX), env=INTENDED)
+                self.assertEqual(row("warn", RUNTIME_LABEL, "dotnet --list-runtimes names no 10.0 runtime, so "
+                                     "its patches were not checked"), self.runtime_row(result))
+
+
+class DotnetCaskTests(PreflightTestCase):
+    """#2089: the bare dotnet-sdk cask installs the newest .NET, which global.json refuses."""
+
+    def test_a_missing_sdk_names_the_10_0_cask(self):
+        for sdk, detail in ((None, "brew install --cask dotnet-sdk@10"),
+                            ("11.0.101", "found: 11.0.101 . brew install --cask dotnet-sdk@10")):
+            with self.subTest(sdk=sdk):
+                result = self.preflight(Case(self, dotnet=sdk, index=INDEX), env=INTENDED)
+                self.assertMissing(result, 1)
+                self.assertIn(row("MISSING", ".NET SDK 10.0", detail), result.lines)
+                self.assertNotIn(RUNTIME_LABEL, result.stdout)
+
+    def test_the_brewfile_installs_the_10_0_cask(self):
+        casks = re.findall(r'^cask "(dotnet[^"]*)"', (ROOT / "Brewfile").read_text(), re.MULTILINE)
+        self.assertEqual(["dotnet-sdk@10"], casks)
 
 
 CACHE_LABEL = "Terraform provider cache"
