@@ -1,6 +1,6 @@
 # ADR-0036: Scan every image in ECR and in CI, attest it with BuildKit, and defer signing until a verifier other than the signer exists
 
-- **Status:** Accepted. **Amended 2026-12-30 by [ADR-0050](0050-watch-every-dependency-daily-and-move-it-to-a-deadline-set-by-what-a-stale-one-can-harm.md):** decision 5's monthly read by the pins sweep is replaced by a daily scheduled job.
+- **Status:** Accepted. **Amended 2026-12-31 by [ADR-0050](0050-watch-every-dependency-daily-and-move-it-to-a-deadline-set-by-what-a-stale-one-can-harm.md):** decision 5's monthly read by the pins sweep is replaced by a daily scheduled job.
 - **Date:** 2026-11-12
 - **Deciders:** integrator, on Adam's answers to #779, recorded in
   https://github.com/adammedford/spa-platform/issues/779#issuecomment-6767167834
