@@ -354,7 +354,7 @@ jobs:
         # companion runs every row of .claude/workflows/fixtures/closing-references.json through the
         # reader's stdin form, the locales rows again under C.UTF-8, and one case for each refusal
         # and each input it cannot judge, with no git and no gh; the land.sh companion below runs
-        # the rows again through the lookup form.
+        # four rows through the lookup form: row 55, and the three locales rows under C.UTF-8.
         run: python3 -I tools/closing_references_tests.py
 
       - name: The commit-message reader finds later dates and carries the closing-reference answer whole

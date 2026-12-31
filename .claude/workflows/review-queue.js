@@ -118,6 +118,19 @@ export const meta = {
 // a hold on something else, so a removed row in a holding record answers nothing, and the next review
 // mutates the test again as held. On a stated, nominated or candidate mutation it is a could-not-run.
 //
+// A stated mutation the Mutate phase will not run (#2077). The cap cuts some, and a second mutation of
+// a test already listed is dropped, since the list is deduplicated by test. Neither goes unrun unsaid:
+// held and stated mutations come before the nominations, so the script knows both kinds before the axes
+// start (statedLeft). The Spec agent runs each one alone in a throwaway worktree and answers it in its
+// claims, and the verdict prompt, the comment and the return's statedToSpec name them. In a delta review
+// one outside the range stays unrun, and the same three (statedOutsideRange) name it as that.
+//
+// The claim that the local check passed (#2077). In both reviews of #2055 the Spec agent ran
+// tools/check.sh --full on the head to answer it, for over ten minutes each time. CI alone cannot
+// answer it, since no CI job runs path ownership, the merge rules or every companion, so the axes and
+// the verdict answer it from a saved log of this head and fork point, or carry it as not verified
+// (checkClaimRule).
+//
 // A stated mutation as the body states it (#1327). On #1316 three things read a sound break as not
 // reproduced. A cell listing tests in a bracket, '<file> (<label>: test_a, test_b)', or as the
 // inventory hands it over without one, '<label>: test_a, test_b' or 'test_a, test_b' (#1423), is one mutation
@@ -939,7 +952,22 @@ const heldChangeRoute = (n, inv) => `A held steering change: a verified "Undecid
 3. If GitHub cannot be reached or the create fails, number is 0 and error says why; name it in outstanding too. Nothing queues it: a review keeps no pending-writes file.
 changeRequests: one entry per held steering change, with title, number, found and error ("" when filed or found). [] when the review holds none.`
 
-const axisPrompt = (axis, n, inv, d) => `You are the ${axis} axis of a review of pull request #${n}: ${inv.title}. You are a fresh agent and wrote none of its commits.
+// How a claim that the local check passed is answered (#2077): from a saved log, never by a run.
+const checkClaimRule = (inv) => `A claim that the local check passed (\`tools/check.sh\`, with or without --full): never run tools/check.sh on the branch under review to answer it, a diff that edits tools/check.sh included. It is verified: true only from a saved log, under ${REPO}/.scratch/implement/log/<issue>/ or ${REPO}/.scratch/overnight/log/, whose first line is \`HEAD=${inv.head}\`, whose last line starts \`check: pass:\`, and whose \`landing-subjects:\` line names this review's fork point ${inv.forkPoint} as its base. When two logs name the head, the one judged against the fork point decides; a log that names only origin/main as its base does not establish the claim. With no such log it is verified: false, and how names the CI jobs that passed on the head and those that were skipped (${inv.ci.map((c) => `${c.name} ${c.state}`).join(', ') || 'none reported'}): CI alone cannot verify it, since no CI job runs path ownership, the merge rules or every test companion. When a changed script has a companion that .github/workflows/ci.yml does not name, you may run that one companion in a throwaway worktree. A targeted run in a throwaway worktree that proves a finding stays allowed, tools/check.sh --full on a companion's double included.`
+// A stated mutation in one line, for a prompt and for the comment. unrun is why the Mutate phase leaves
+// it out, absent on one it runs.
+const statedText = (m) => `${m.test || '(no test named)'}: ${m.mutation || m.quote || '(no break stated)'}${m.environment ? ` (run in ${m.environment})` : ''}${m.unrun ? ` [${m.unrun}]` : ''}`
+// What each axis is told of the body's stated mutations (#2077): which are the Mutate phase's, and which
+// are the Spec agent's to run.
+const statedBrief = (axis, n, inv, st) => {
+  const list = (ms) => ms.map((m) => `\n- ${statedText(m)}`).join('')
+  const rest = !st.toSpec.length ? ''
+    : axis !== 'Spec' ? `\nThe Mutate phase will not run these, and the Spec axis does, so do not run them either:${list(st.toSpec)}`
+    : `\nThe Mutate phase will not run these, so you do. Run each one alone, in a throwaway worktree of its own detached at ${inv.head} and removed before the next: make the one break, run only the project named, in the container image when one is named, and read whether the test went red.${st.toSpec.map((m, i) => `\n- ${statedText(m)}; project ${m.project || '(find it from the test)'}; the body says ${JSON.stringify(m.quote || '')}; worktree ${WTROOT}/pr-${n}-spec-${i + 1}`).join('')}\nPut one entry in claims for each: verified: true only when the test it names went red, how with the command and the counts, failed of total. One that stayed green is verified: false and a verified finding too; one you could not run is verified: false, how saying why.`
+  return `The author's stated mutations. The Mutate phase runs ${st.toMutate.length ? `these after the axes, so do not run them:${list(st.toMutate)}` : 'none of them.'}${rest}${st.outside.length ? `\nThese are outside the range of this delta review and stay unrun:${list(st.outside)}` : ''}`
+}
+
+const axisPrompt = (axis, n, inv, d, st) => `You are the ${axis} axis of a review of pull request #${n}: ${inv.title}. You are a fresh agent and wrote none of its commits.
 
 ${HOUSE}
 
@@ -956,6 +984,8 @@ The pull request, as the inventory read it (${DIR(n)}/inventory.json holds the w
 - the author's claims: ${inv.bodyClaims.length ? inv.bodyClaims.map((c) => JSON.stringify(c)).join('; ') : '(none)'}
 
 ${d ? deltaBrief(d) : `Read the diff yourself with the review guide's commands (\`git -C ${REPO} diff ${inv.forkPoint}...${inv.head}\`).`} A diff with no code in it, docs-only or tracker-only, is reviewed all the same: no pull request is exempt by what it touches.
+${checkClaimRule(inv)}
+${statedBrief(axis, n, inv, st)}
 ${axis === 'Standards'
     ? 'Hold the diff to CODING_STANDARDS.md, AGENTS.md, CLAUDE.md and OWNERSHIP.md; a path-ownership refusal or a diff outside one owner\'s set is a finding of its own. Name in nominations every assertion you suspect cannot fail: its test by the test name alone, with nothing after it, and the assertion itself in why.'
     : `Hold the diff to the spec sources the review guide's table names: the plan row, the issue's body and comments, the contracts and pipeline table, the test and evidence ids the row names, the ticket's change requests and ADRs. ${changeRequestSources(inv)} ${STEERING_AUTHORITY} The pull request body is the author's claim, not the spec: put every claim in claims, verified or not, and how.`}
@@ -969,9 +999,10 @@ ${AXIS_GUIDE} Its "The bar for a finding" and "Landing or holding" decide.
 
 Read ${DIR(n)}/inventory.json, ${DIR(n)}/standards.json and ${DIR(n)}/spec.json.
 Take every finding's severity for yourself: a sub-agent's "looks wrong" is sometimes the contract's own design. You may run one further targeted check in a throwaway worktree, never the solution. Mark each finding verified or suspected and say how it was checked. Carry the author's claims with whether each was verified and how.
+${checkClaimRule(inv)}
 The script writes the review record from what you return, and keeps it short (#967). Its ## Spec is the table ${SPEC_HEAD}, one row per acceptance box, from boxes: one entry per acceptance box (each \`- [ ]\` or \`- [x]\` line) of the ticket the pull request cites, read with \`cd ${REPO} && gh issue view <n> --json body\`. box is the box's text, of which the table shows the first words; verdict is one of ${BOX_VERDICTS.join(', ')} (carried: left standing for after the merge, as a follow-up or an outstanding entry); evidence is one pointer, a test name, a path with a line, or a command's last line; note is "" unless the verdict needs more than that pointer, and then the fewest words that say why. A pull request whose ticket has no boxes gives []. The findings and the claims follow the table. Its ## Mutations is the table ${MUTATION_HEAD}, written from the rows below: Broken the test and what was broken, Failed of total the counts, Result one word of ${['reproduced', 'did-not-fail', 'could-not-run'].map((k) => RESULT_WORDS[k]).join(', ')} (${RESULT_WORDS.removed}, for a held row only), Log the output file once. A row's why is printed only when it did not reproduce, so do not narrate the rows again in summary or findings.
 ${stale.length ? `The script compared every head the description states with the head the inventory read, and the commit-message reader searched the description and the commit messages for a date later than the run's (${DATE}); each of these is a verified Spec finding the comment already carries, so weigh it in verdict and outstanding and do not list it again in findings:\n${stale.map((f) => `- ${f.title}. ${f.checked}`).join('\n')}\n` : ''}The mutation rows, each output file under ${DIR(n)}/ (first line the head, last line the result):
-${mut.rows.length ? mut.rows.map((r) => `- ${r.test} (${r.kind}): ${r.result}, ${r.failed} of ${r.total} failed.${r.caughtBy.length ? (r.checksOnly ? ` On a Node companion, red on the fail() messages ${r.caughtBy.join(', ')}: a caught row, which holds unless you put ${JSON.stringify(r.test)} in caughtAccepted.` : ` Caught by ${r.caughtBy.join(', ')}, not by ${r.test}.`) : ''} ${r.why}`).join('\n') : '- None ran.'}${mut.rows.some((r) => r.kind === 'held') ? '\nA held row is a test an earlier record held on as did-not-fail and no later record reproduced, mutated again with the break that record named.' : ''}${mut.cut.length ? `\nThe cap (${MUTATION_CAP}) left unmutated: ${mut.cut.join(', ')}.` : ''}${mut.cleared.length ? `\nNot mutated, cleared by an earlier record that reproduced it, its test file and the source it breaks unchanged since that record's head: ${clearedText(mut.cleared)}.` : ''}
+${mut.rows.length ? mut.rows.map((r) => `- ${r.test} (${r.kind}): ${r.result}, ${r.failed} of ${r.total} failed.${r.caughtBy.length ? (r.checksOnly ? ` On a Node companion, red on the fail() messages ${r.caughtBy.join(', ')}: a caught row, which holds unless you put ${JSON.stringify(r.test)} in caughtAccepted.` : ` Caught by ${r.caughtBy.join(', ')}, not by ${r.test}.`) : ''} ${r.why}`).join('\n') : '- None ran.'}${mut.rows.some((r) => r.kind === 'held') ? '\nA held row is a test an earlier record held on as did-not-fail and no later record reproduced, mutated again with the break that record named.' : ''}${mut.cut.length ? `\nThe cap (${MUTATION_CAP}) left unmutated: ${mut.cut.join(', ')}.` : ''}${mut.cleared.length ? `\nNot mutated, cleared by an earlier record that reproduced it, its test file and the source it breaks unchanged since that record's head: ${clearedText(mut.cleared)}.` : ''}${mut.stated.toSpec.length ? `\nStated mutations the Mutate phase did not run, left to the Spec axis: ${mut.stated.toSpec.map(statedText).join('; ')}. Read each one's result in the claims of spec.json and carry it in claims; one that stayed green holds as a did-not-fail row does, one that could not run holds as a could-not-run stated row does, and one spec.json does not answer counts as could-not-run: verified: false, its how saying it was not run.` : ''}${mut.stated.outside.length ? `\nStated mutations left out as outside the range, which nobody ran in this review: ${mut.stated.outside.map(statedText).join('; ')}. Carry each in claims as verified: false, its how saying it is outside the range.` : ''}
 ${mut.holds.length ? `The rows already hold the verdict: ${mut.holds.join('; ')}. Say so in summary.` : ''}
 ${d ? deltaBrief(d) + (d.verdict === 'hold' ? ' Put each of the held record\'s findings in earlierFindings: held true when that record held on it, false when it carried it as a follow-up that did not hold; answered true when the range answers it, false when it does not; finding is the held record\'s title for it, as that record wrote it, and how states only what changed since the held record, in one sentence; never restate its finding or its evidence, which the record links. An unanswered finding the record held on holds, and so does an empty list; an unanswered follow-up does not, and goes in followUps.' : ' earlierFindings is [].') : 'earlierFindings is [].'}
 verdict is hold when a verified finding shows the change does not do what it says, or a test that proves it cannot fail: a did-not-fail row, or a stated or held mutation that did not reproduce. A could-not-run on a stated, held or nominated mutation holds too; one on a candidate nobody suspected is reported and does not. A removed row is a held break whose target the range deleted, so it holds nothing by itself, but it answers the held test only if the deletion is sound: read the commit its why names, and it answers when the removed code could never run (say why) or the same check is still enforced elsewhere (say where), each as a verified finding; otherwise, or if you cannot show either, the held test is unanswered and the verdict is hold. A caught row is a held or candidate break the project caught through other tests while the named test stayed green (#684, #689). It answers the named test only when you verify, as a verified finding, that a test it names guards the break: for a held row, the break the held record named. For a candidate, you must also verify, as a verified finding, why the named test could not go red on that break: either the break lies outside what the named test guards, or the case the break reaches skips where the review runs. Then put the named test in caughtAccepted. The string that goes in caughtAccepted, here and below, is the row's test name without its kind: the mutation list above prints each row as its test name and then its kind in parentheses, and the kind is not part of the name. A candidate that guards the break and stayed green proves nothing: leave it out. A caught row of any kind on a Node companion, a row whose project is an .mjs file or whose file or test cell's leading path is one, whatever project the inventory gives it (#938), is read another way, since such a companion prints no test names, only its checks' fail() messages (#905): read the named checks' source at the head, and when every message the row went red on is one of those checks' own fail() messages, say so as a verified finding and put the named test in caughtAccepted; the check for a candidate's green named test does not apply. On a Node companion, a stated or nominated row that went red on any message of another check is not answered by it: leave it out of caughtAccepted, and the verdict is hold. A held or candidate row there keeps its catch (#684, #689): one that went red on another check's message is answered only when you verify that the check whose fail() printed it guards the break (for a held row, the break the held record named) and, for a candidate, unlike a row red only on its own checks' messages, that its named check went red on its own fail() messages as well or why it could not go red on that break; then put the named test in caughtAccepted. In every other case leave the named test out of caughtAccepted, and the named test is unanswered and the verdict is hold. Otherwise merge. outstanding lists what stays for the merge body's Outstanding: line.
@@ -1270,7 +1301,7 @@ const mutationList = (inv, standards, d, prior = { held: null, clearers: [] }) =
       const read = tests ? { ...s, tests } : prose ? { ...s, prose } : statedName(s, inv.description)
       return borrowed({ ...(byTest.get(read.test) || byTest.get(s.test)), ...read, environment: s.environment || '', kind: 'stated' })
     }),
-    ...((standards && standards.nominations) || []).map((s, i) => borrowed(nominated(s, byTest, i))), // empty-ok: a null Standards axis fails the pull request before mutationList runs, so standards is never null here
+    ...((standards && standards.nominations) || []).map((s, i) => borrowed(nominated(s, byTest, i))), // empty-ok: standards is null only in statedLeft, which runs before the axes and reads no nomination; a null Standards axis fails the pull request before the Mutate phase
     ...candidates.filter(touched).map((c) => ({ ...c, kind: 'candidate' })),
     ...candidates.filter((c) => !touched(c)).map((c) => ({ ...c, kind: 'candidate' })),
   ]
@@ -1293,8 +1324,19 @@ const mutationList = (inv, standards, d, prior = { held: null, clearers: [] }) =
     return !by
   })
   const cutHeld = list.slice(MUTATION_CAP).filter((m) => m.kind === 'held').map((m) => m.test)
-  return { list: list.slice(0, MUTATION_CAP), cut: list.slice(MUTATION_CAP).map((m) => m.test), cutHeld, outside: deduped.filter((m) => !inRange(m)).map((m) => m.test), cleared }
+  // The stated mutations this list leaves unrun (#2077): cut by the cap, a second one of a test already
+  // listed, or one naming no test. The same break of the same test stated twice is one mutation.
+  const ran = list.slice(0, MUTATION_CAP)
+  const breakOf = (m) => JSON.stringify([m.test, String(m.mutation || m.quote || '').replace(/\s+/g, ' ').trim(), m.environment || ''])
+  const told = new Set(ran.map(breakOf))
+  const unrun = all.filter((m) => m.kind === 'stated' && !ran.includes(m) && !told.has(breakOf(m)) && told.add(breakOf(m)))
+    .map((m) => ({ ...m, unrun: !m.test ? 'it names no test' : !inRange(m) ? 'outside the range' : deduped.includes(m) ? `cut by the cap of ${MUTATION_CAP}` : `another mutation of ${m.test} is listed before it` }))
+  const stated = { toMutate: ran.filter((m) => m.kind === 'stated'), toSpec: unrun.filter(inRange), outside: unrun.filter((m) => !inRange(m)) }
+  return { stated, list: ran, cut: list.slice(MUTATION_CAP).map((m) => m.test), cutHeld, outside: deduped.filter((m) => !inRange(m)).map((m) => m.test), cleared }
 }
+// The body's stated mutations, split before the axes start (#2077). The Standards axis's nominations come
+// after every stated one, so they move none of this.
+const statedLeft = (inv, d, prior) => mutationList(inv, null, d, prior).stated
 const clearedText = (cleared) => cleared.map((c) => `${c.test} (cleared by ${c.url})`).join(', ')
 
 // One row per mutation. An agent that dies, returns nothing or returns a result that is none of the
@@ -1494,6 +1536,8 @@ const mutationLines = (mut) => [
   mut.cut.length ? `Not mutated, cut by the cap of ${MUTATION_CAP}: ${mut.cut.join(', ')}.` : `Not mutated: nothing; the cap of ${MUTATION_CAP} cut nothing.`,
   ...(mut.outside.length ? [`Not mutated, outside the range, cleared by the earlier record: ${mut.outside.join(', ')}.`] : []),
   ...(mut.cleared.length ? [`Not mutated, cleared by an earlier record that reproduced it, neither its test file nor the source it breaks changed since that record's head: ${clearedText(mut.cleared)}.`] : []),
+  ...(mut.stated.toSpec.length ? [`Stated mutations the Mutate phase did not run, left to the Spec axis, each answered among the author's claims: ${mut.stated.toSpec.map(statedText).join('; ').replace(/[\r\n]+/g, ' ')}.`] : []),
+  ...(mut.stated.outside.length ? [`Stated mutations nobody ran, outside the range: ${mut.stated.outside.map(statedText).join('; ').replace(/[\r\n]+/g, ' ')}.`] : []),
 ]
 // The line after the head line: the delta's earlier record and range, or why a pull request with an
 // earlier record got a full review.
@@ -1630,7 +1674,7 @@ const rebuildOf = (inv, rg) => {
 const blank = (n) => ({
   number: n, head: '', base: '', baseTip: '', verdict: '', outcome: 'failed', stage: '', recordUrl: '',
   findings: { verified: [], suspected: [] }, mutations: [], notMutated: [], skippedBecauseRecorded: false,
-  headMoved: false, earlierRecords: [], earlierRecord: null, range: null, outsideRange: [], clearedByEarlier: [], commentFile: '',
+  headMoved: false, earlierRecords: [], earlierRecord: null, range: null, outsideRange: [], statedToSpec: [], statedOutsideRange: [], clearedByEarlier: [], commentFile: '',
   followUps: [], changeRequests: [],
 })
 const failed = (res, stage) => ({ ...res, outcome: 'failed', stage, verdict: '', recordUrl: '' })
@@ -1743,9 +1787,13 @@ const reviewOne = async (n, res, at) => {
   }
 
   at.stage = 'review'
+  const prior = priorOf(records, inv, rg)
+  const stated = statedLeft(inv, d, prior)
+  res.statedToSpec = stated.toSpec.map(statedText)
+  res.statedOutsideRange = stated.outside.map(statedText)
   const [standards, spec] = await parallel([
-    () => run(axisPrompt('Standards', n, inv, d), { label: `standards:${n}`, phase: 'Review', schema: AXIS }),
-    () => run(axisPrompt('Spec', n, inv, d), { label: `spec:${n}`, phase: 'Review', schema: AXIS }),
+    () => run(axisPrompt('Standards', n, inv, d, stated), { label: `standards:${n}`, phase: 'Review', schema: AXIS }),
+    () => run(axisPrompt('Spec', n, inv, d, stated), { label: `spec:${n}`, phase: 'Review', schema: AXIS }),
   ])
   // An axis that returned nothing fails the pull request here, with no comment: a hold posted for it
   // would be a record, and a skipRecorded run would then skip the head no axis reviewed.
@@ -1753,13 +1801,13 @@ const reviewOne = async (n, res, at) => {
   if (missing.length) return failed(res, `review: the ${missing.join(' and ')} axis returned nothing`)
 
   at.stage = 'mutate'
-  const { list, cut, cutHeld, outside, cleared } = mutationList(inv, standards, d, priorOf(records, inv, rg))
+  const { list, cut, cutHeld, outside, cleared } = mutationList(inv, standards, d, prior)
   const got = await parallel(list.map((m, i) => async () => {
     if (m.unnamed) return { result: 'could-not-run', why: m.why }
     try { return await run(mutatePrompt(n, inv, m, i + 1), { label: `mutate:${n}:${i + 1}`, phase: 'Mutate', schema: MUTATION }) } catch (e) { return null }
   }))
   const rows = list.flatMap((m, i) => statedRows(m).map((one) => mutationRow(n, one, i + 1, got && got[i])))
-  const mut = { rows, cut, outside, cleared, holds: mutationHolds(rows, cutHeld) }
+  const mut = { rows, cut, outside, cleared, stated, holds: mutationHolds(rows, cutHeld) }
   res.mutations = rows
   res.notMutated = cut
   res.outsideRange = outside

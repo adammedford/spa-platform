@@ -6,6 +6,95 @@ C1, C2, C3 and T where it names them.
 
 ## Sitting C: the deploy and the gate runs
 
+**S, the running images' findings (#2092).** From a standing root, before C1. CI fails a fixable HIGH or
+CRITICAL finding when it builds, but cannot see what the cell runs without AWS credentials (ADR-0016),
+so a sitting reads what ECR found in each running image. The block makes four reads and no change:
+`ecs list-tasks`, `ecs describe-tasks`, `ecr batch-get-image` and `ecr describe-image-scan-findings`.
+Its whole answers go to the record.
+
+```bash
+shown python3 -I - "$R" <<'EOF'
+import json, re, subprocess, sys
+def stop(why): sys.exit(f"stop: {why}")
+def aws(*args, no_scan=False):
+    got = subprocess.run(["aws", *args, "--output", "json"], capture_output=True, text=True)
+    with open(sys.argv[1], "a") as record: record.write(f"$ aws {' '.join(args)}\n{got.stdout}{got.stderr}exit={got.returncode}\n")
+    if no_scan and "(ScanNotFoundException)" in got.stderr: return None
+    if got.returncode != 0: stop(f"aws {' '.join(args[:2])} failed: {got.stderr.strip()}")
+    return json.loads(got.stdout)
+def arm64(repository, digest):   # ECS may report an image index (#788); ECR's findings are read for the linux/arm64 image in it
+    held = aws("ecr", "batch-get-image", "--repository-name", repository, "--image-ids", f"imageDigest={digest}", "--accepted-media-types",
+               "application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json",
+               "application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")["images"]
+    if not held: stop(f"ECR holds no manifest for {repository}@{digest}")
+    got = subprocess.run([sys.executable, "-I", "tools/scripts/cell_documents.py", "digests", "/dev/stdin", digest, "linux/arm64"],
+                         input=held[0]["imageManifest"], capture_output=True, text=True)
+    if got.returncode != 0: stop(got.stderr.strip())
+    return got.stdout.split()[-1]
+tasks = aws("ecs", "list-tasks", "--cluster", "spa-poc")["taskArns"]
+if not tasks: stop("the cluster has no running task")
+described = aws("ecs", "describe-tasks", "--cluster", "spa-poc", "--tasks", *tasks)
+if described["failures"]: stop(f"describe-tasks: {[f.get('reason') for f in described['failures']]}")
+running = sorted({(c["name"], c["image"].split("@")[0], c.get("imageDigest") or "") for t in described["tasks"] for c in t["containers"]})
+severe = unscanned = 0
+for name, image, digest in running:
+    if not digest: stop(f"{name} reports no digest: read again once its task is running")
+    ours = re.fullmatch(r"\d{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/(spa-poc/[^:]+)(:.*)?", image)
+    if ours: digest = arm64(ours.group(1), digest)
+    scan = aws("ecr", "describe-image-scan-findings", "--repository-name", ours.group(1), "--image-id", f"imageDigest={digest}", no_scan=True) if ours else None
+    status = scan["imageScanStatus"]["status"] if scan else None
+    if status != "COMPLETE":
+        why = "not in the cell's ECR repositories" if not ours else f"its scan's status is {status}" if scan else "ECR holds no scan of it"
+        print(f"{name} {digest}: NOT SCANNED: {why}"); unscanned += 1; continue
+    found = scan.get("imageScanFindings") or {}
+    if "findings" not in found and "findingSeverityCounts" not in found: stop(f"{name}: a COMPLETE scan with no findings and no counts")
+    listed = [f for f in found.get("findings", []) if f.get("severity") in ("HIGH", "CRITICAL")]
+    counts = found.get("findingSeverityCounts") or {}
+    count = max(len(listed), counts.get("HIGH", 0) + counts.get("CRITICAL", 0))
+    says = f"{count} HIGH or CRITICAL findings, {len(listed)} of them listed" if count else "ECR reports no HIGH or CRITICAL finding"
+    print(f"{name} {digest}: {says}; every severity: {counts}; scanned {found.get('imageScanCompletedAt')}, vulnerability data of {found.get('vulnerabilitySourceUpdatedAt')}")
+    for f in listed: print(" ", f["severity"], f.get("name"), *(f"{a['key']}={a.get('value')}" for a in f.get("attributes", [])), f.get("uri"))
+    severe += count > 0
+print(f"scan findings: {len(running)} running images: {severe} with HIGH or CRITICAL findings, {unscanned} not scanned")
+EOF
+```
+
+An `exit=0` says every image was read, not that none has a finding: the `scan findings:` line and the
+lines above it do. A `stop:` line is a rule 7 stop, never a missing scan. Then, for each image:
+
+- **A HIGH or CRITICAL finding.** First, does it have a fix? ECR documents a fixed version for enhanced
+  findings only
+  (https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_DescribeImageScanFindings.html), and the
+  cell scans at the basic level, so read the advisory the line ends with, for the package and the
+  distribution release the image is built on. When it does not say, the fix is unknown: report that and
+  ask, and never call it "no fix". With no fix published, report it and go on.
+  With a fix, find out whether `main` has it: `shown tools/image-scan.sh` builds `main`'s two images on this
+  machine and scans them with current vulnerability data, and touches nothing in AWS. Its exit
+  1 on a finding is an answer here, not rule 7's stop. `main` has no fix
+  yet when its output names the finding for that image, accepted or not. `main` has the fix when it read
+  that image and does not name it. A run that ends on `not judged`, or before it read the image, answers
+  neither. Then offer the human (#2079, Q29):
+  - `main` has the fix: a redeploy from `main`: C1, on its own confirm. For the mock API's image run C1's
+    `mock-api.sh` first, whether or not `fixtures/MockApi` changed. Run S again after C1's pass line, once
+    the new image's scan completes; a finding still there is `main` without the fix.
+  - `main` has no fix yet: a teardown: T, on its own confirm.
+
+  S itself changes nothing, and a human who declines both is recorded as declining.
+- **NOT SCANNED.** Report it in those words, never as clean or as no findings. `IN_PROGRESS` and
+  `PENDING` are read again later in the sitting. The bastion runs the public sample image, which ECR here
+  does not hold, so its line is expected. For an image in the cell's repositories any other reason may
+  mean that scan on push has stopped: `infra/modules/cell/storage.tf` sets it through an API marked as
+  being deprecated, and says where the scan moves. Print that ws1 follow-up under "Held". It offers no
+  redeploy and no teardown by itself.
+- **No HIGH or CRITICAL finding.** Report "ECR reports none", with both dates. ECR scans the image when
+  it is pushed, and again only when a scan is started
+  (https://docs.aws.amazon.com/AmazonECR/latest/userguide/image-scanning-basic.html), so a finding
+  published after the scan's date is not in it. Say so when the scan is older than the sitting.
+  Starting a scan is not a read, so S does not do it.
+
+Post S's lines, the decision for each image and what the human chose on #788 while it is open, under
+`## Scan findings`; once it is closed, on #242.
+
 **C1, the deploy (#242).** From a standing root, preview first:
 
 ```bash

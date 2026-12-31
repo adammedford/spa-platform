@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Reads which tickets a pull request's description would close, and refuses a description that
-closes a ticket no non-merge commit names.
+closes a ticket no non-merge commit names, or one whose closing references are not the tickets
+GitHub lists for it.
 
 Owner: integrator. Moved out of tools/land.sh by #1741, ticket 1 of the spec #1701, whose
 interface, statuses and sentences are #1701's "Implementation Decisions" and whose answers Adam
 gave on 2026-12-14 (#1701, "Decided in a session: the open questions", Q1 to Q11). It is the
 closing-reference rule's one implementation: tools/land.sh runs the lookup form, and
 tools/commit_messages.py the stdin form for .claude/workflows/review-queue.js (#1742). Two forms,
-which give the same answer for the same input (the shape #488 gave tools/review_record.py):
+which apply the rule to the same input alike (the shape #488 gave tools/review_record.py); the
+lookup form alone also holds the description to GitHub's list:
 
     python3 -I tools/closing_references.py --pr <number> --base <branch> --head <40-hex head>
     python3 -I tools/closing_references.py  < {"description": "<text>", "commits": ["<message>", ...]}
@@ -19,23 +21,25 @@ which give the same answer for the same input (the shape #488 gave tools/review_
 
 **The lookup form** is what tools/land.sh runs before every merge, with or without --unreviewed.
 It reads the description with `gh pr view <number> --json body --jq .body`, the call land.sh made
-at the same point before this reader existed, and only when the description holds a closing
-reference does it read the commits: a `git cat-file` check that the clone holds the head, a fetch
-of the head by sha when it does not, the way actions/checkout fetches a pull request's commit
-(https://github.com/actions/checkout), then the non-merge messages from origin/<base> to the head.
-It takes the head as given and never reads it again, because land.sh pins its merge to the head it
-read once (ADR-0022 decision 4). gh's and git's output pass undecoded, and their words, which can
-run to several lines, are folded onto the one status-2 line. **The stdin form** takes one row of
-.claude/workflows/fixtures/closing-references.json minus its answer: exactly `description`, a
+at the same point before this reader existed, then GitHub's list of the tickets the description
+closes, whatever the description holds ("What GitHub lists" below), and only when the description
+holds a closing reference does it read the commits: a `git cat-file` check that the clone holds the
+head, a fetch of the head by sha when it does not, the way actions/checkout fetches a pull request's
+commit (https://github.com/actions/checkout), then the non-merge messages from origin/<base> to the
+head. It takes the head as given and never reads it again, because land.sh pins its merge to the
+head it read once (ADR-0022 decision 4). gh's and git's output pass undecoded, and their words,
+which can run to several lines, are folded onto the one status-2 line. **The stdin form** takes one
+row of .claude/workflows/fixtures/closing-references.json minus its answer: exactly `description`, a
 string, and `commits`, a list of strings, the non-merge messages oldest first. An empty list is a
 real range, a pull request whose commits are all merges, and refuses every closing reference. Any
 other key exits 2 naming it. Each string becomes bytes with `surrogateescape`, so a caller that
 decoded git's or gh's bytes the same way hands this form the bytes the lookup form reads; a lone
 surrogate outside U+DC80 to U+DCFF stands for no byte and exits 2 naming its field. Both forms call
 one judging function, private to this module; the status table, the stdin shape and the lookup
-form's arguments are the reader's whole interface (#1701 Q1). One function writes every refusal
-sentence around one subject, "the description of #n" in the lookup form and "the description" in
-the stdin form, so no sentence words its subject its own way.
+form's arguments are the reader's whole interface (#1701 Q1). The stdin form reads nothing but
+standard input, so it makes no check against GitHub's list. One function writes every refusal
+sentence around one subject, "the description of #n" in the lookup form and "the description" in the
+stdin form, so no sentence words its subject its own way.
 
 **Why the rule exists.** A closing reference in the description, such as `Closes #n`, closes ticket
 n when the pull request merges into the default branch:
@@ -93,6 +97,29 @@ read as #n, though a commit names #26" on name each form refused and four that m
 link, the keyword alone on its line and a bold link, none of which closed on GitHub, and a link
 beside a pull request's URL, which is no issue URL.
 
+**What GitHub lists** (#1713, decided in
+https://github.com/adammedford/spa-platform/issues/1713#issuecomment-7723741610). Which forms close
+is observed, so a form this rule does not read could close a ticket unseen, as three did (#578,
+#806, #1147). GitHub states its own answer before the merge, and the lookup form reads it with
+`gh pr view <number> --json closingIssuesReferences` straight after the description, before any
+commit. The two sides are compared as sets of owner/repository and number, so order and repeats
+do not matter, and any difference is refused: a ticket GitHub alone lists, though a commit names
+it, and one the description alone closes. GitHub also lists an issue linked by hand on the pull
+request, and reads no keyword in a pull request whose base is not the default branch (the page
+cited above), so both are refused as differences. A `#n` here is a ticket of the repository
+the pull request is in, which its URL names; the URL is read only when both sides hold a reference,
+since otherwise they are equal, both empty, or differ whatever the repository is called. A form
+refused by the rule keeps its own sentence, which comes before this one.
+
+A list that cannot be read, that is not in the shape gh prints
+(https://github.com/cli/cli/blob/v2.96.0/api/query_builder.go, prClosingIssuesReferences) or that
+cannot be shown complete exits 2. gh reads the list 100 to a page and follows every further page
+(https://github.com/cli/cli/blob/v2.96.0/pkg/cmd/pr/shared/finder.go,
+preloadPrClosingIssuesReferences), but prints no sign that it reached the last. A list ending
+inside a page shows that it did; one whose length is a multiple of 100 is what a gh that stopped
+early would print too, so it is not judged, at the cost of refusing a description that closes
+exactly that many.
+
 **What names a ticket.** `#n` and `issue-n` are matched in a message only where no digit follows, so
 #35 is not found inside #352 nor issue-35 inside issue-352, and `issue-n` only where no letter,
 digit or underscore comes before it.
@@ -105,9 +132,10 @@ space, tab, CR, LF, VT and FF, a digit is `[0-9]`, and every other byte is neith
 LF alone. A long s, a dotted capital I and a digit outside ASCII are no keyword letter and no
 digit, and a CR or VT between the keyword and `#` is whitespace, as rows 69 to 73 of the table pin.
 
-The table's rows run through the stdin form in tools/closing_references_tests.py, and through
-land.sh, so through the lookup form, in tools/land_tests.py. A change to the rule changes this
-reader and the table in one commit, or a companion fails.
+Every row of the table runs through the stdin form in tools/closing_references_tests.py. Four run
+through land.sh, so through the lookup form, in tools/land_tests.py: row 55, and the three rows
+marked `locales` under C.UTF-8 (#1744). A change to the rule changes this reader and the table in
+one commit, or a companion fails.
 Python 3.9 compatible, run under `python3 -I` (D-3 in docs/dependencies.md).
 """
 
@@ -147,7 +175,15 @@ OTHER_REPOSITORY = re.compile(BEFORE + KEYWORD + rb":?" + SPACE + rb"*(" + PART 
 LINK_FORM = re.compile(BEFORE + rb"(" + KEYWORD + rb":?" + SPACE + rb"*[\[<])", re.DOTALL)
 ANY_ISSUE_URL = re.compile(ISSUE_URL)
 
-# A refusal: which sentence, and the bytes it names (the form, the link, or the unnamed tickets).
+# How many entries gh asks GitHub for at a time, the most a GraphQL connection gives:
+# https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api
+PAGE = 100
+# The characters GitHub allows in an owner's login and a repository's name.
+NAME = re.compile(r"[A-Za-z0-9._-]+")
+PULL_REQUEST_URL = re.compile(rb"https://[^/\s]+/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/pull/([0-9]+)")
+
+# A refusal: which sentence, and the bytes it names (the form, the link, the unnamed tickets, or what
+# each side of a difference from GitHub's list holds alone).
 Refusal = Tuple[str, List[bytes]]
 
 
@@ -155,11 +191,14 @@ class Unjudged(Exception):
     """The reader could not judge: the message is its one status-2 line, as bytes."""
 
 
-def judge(description: bytes, read_messages: Callable[[], List[bytes]]
+def judge(description: bytes, read_messages: Callable[[], List[bytes]],
+          against_github: Callable[[List[bytes]], Optional[Refusal]] = lambda closes: None
           ) -> Tuple[List[bytes], Optional[Refusal]]:
     """The closing references of `description` as the digits of each, in its order with repeats
-    kept, and the refusal, or None. `read_messages` is called only when there is a reference, and
-    gives the non-merge messages; it may raise Unjudged."""
+    kept, and the refusal, or None. `against_github` is handed those references, none included, and
+    gives the refusal when GitHub's list differs; the stdin form has no list to hold them to.
+    `read_messages` is called only when there is a reference, and gives the non-merge messages.
+    Either may raise Unjudged."""
     closes: List[bytes] = []
     link = b""
     for line in description.split(b"\n"):
@@ -178,6 +217,9 @@ def judge(description: bytes, read_messages: Callable[[], List[bytes]]
         closes.extend(in_line)
     if link and ANY_ISSUE_URL.search(description):
         return [], ("link", [link])
+    differs = against_github(closes)
+    if differs:
+        return [], differs
     if closes:
         messages = b"\n".join(read_messages())
         unnamed = [n for n in closes
@@ -201,6 +243,11 @@ def sentence(refusal: Refusal, subject: bytes, range_: bytes) -> bytes:
     if kind == "link":
         return (subject + b" closes through a link, " + named[0] + b", beside a GitHub issue URL"
                 + unreadable)
+    if kind == "github":
+        return (subject + b" and GitHub's own list of the tickets it closes (closingIssuesReferences) "
+                b"differ: " + b" and ".join(named) + b", so it does not merge. Write Closes #n for "
+                b"each ticket the pull request completes, and take away any other closing form and "
+                b"any issue linked by hand (docs/agents/landing-work.md -> Land it).")
     return (subject + b" closes" + b"".join(b" #" + n for n in named)
             + b", which no non-merge commit" + range_
             + b" names as #n or issue-n, so it does not merge. Name each in the commit that did its "
@@ -229,8 +276,56 @@ def said(tool: str, completed: subprocess.CompletedProcess) -> bytes:
     return tool.encode() + b" said: " + words
 
 
+def github_list(pr: str) -> List[Tuple[str, str]]:
+    """GitHub's list of the tickets #pr closes, each as (owner/repository, number), whole."""
+    cannot = (f"could not read which tickets GitHub lists #{pr} as closing "
+              f"(closingIssuesReferences), so its closing references cannot be checked; ")
+    view = run(["gh", "pr", "view", pr, "--json", "closingIssuesReferences"])
+    if view.returncode != 0:
+        raise Unjudged(cannot.encode() + said("gh", view) + b".")
+    try:
+        answer = json.loads(view.stdout.decode("utf-8"))
+    except ValueError:
+        raise Unjudged(f"{cannot}gh printed no JSON.".encode()) from None
+    entries = answer.get("closingIssuesReferences") if isinstance(answer, dict) else None
+    if not isinstance(entries, list):
+        raise Unjudged(f"{cannot}gh printed no such list.".encode())
+    tickets = []
+    for i, entry in enumerate(entries):
+        number = entry.get("number") if isinstance(entry, dict) else None
+        repository = entry.get("repository") if isinstance(entry, dict) else None
+        name = repository.get("name") if isinstance(repository, dict) else None
+        owner = repository.get("owner") if isinstance(repository, dict) else None
+        login = owner.get("login") if isinstance(owner, dict) else None
+        # type() rather than isinstance, which takes True for the number 1.
+        if (type(number) is not int or number < 1
+                or not all(isinstance(part, str) and NAME.fullmatch(part) for part in (login, name))):
+            raise Unjudged(f"{cannot}closingIssuesReferences[{i}] is not an issue's number, "
+                           f"repository name and owner login.".encode())
+        tickets.append((f"{login}/{name}", str(number)))
+    if tickets and len(tickets) % PAGE == 0:
+        raise Unjudged(f"{cannot}gh printed {len(tickets)} entries, which ends on a full page of "
+                       f"{PAGE}, so nothing shows that it read the last one.".encode())
+    return tickets
+
+
+def repository_of(pr: str) -> str:
+    """The owner/repository #pr is in, which a closing reference `#n` in its description means."""
+    cannot = (f"could not read which repository #{pr} is in, so its closing references cannot be "
+              f"held to GitHub's list; ").encode()
+    view = run(["gh", "pr", "view", pr, "--json", "url", "--jq", ".url"])
+    if view.returncode != 0:
+        raise Unjudged(cannot + said("gh", view) + b".")
+    url = PULL_REQUEST_URL.fullmatch(view.stdout.rstrip(b"\n"))
+    if not url or url.group(2) != pr.encode():
+        raise Unjudged(cannot + b"gh printed '" + fold(view.stdout) + b"', which is not the URL of #"
+                       + pr.encode() + b".")
+    return url.group(1).decode()
+
+
 def look_up(pr: str, base: str, head: str) -> Tuple[List[bytes], Optional[Refusal]]:
-    """The judgement of #pr's description against the commits from origin/base to head."""
+    """The judgement of #pr's description against GitHub's list of the tickets it closes and the
+    commits from origin/base to head."""
     view = run(["gh", "pr", "view", pr, "--json", "body", "--jq", ".body"])
     if view.returncode != 0:
         raise Unjudged(f"could not read the description of #{pr}, so its closing references "
@@ -238,6 +333,24 @@ def look_up(pr: str, base: str, head: str) -> Tuple[List[bytes], Optional[Refusa
     # As `$(...)` read it in land.sh: `--jq .body` ends the text with a newline, and every trailing
     # newline goes.
     description = view.stdout.rstrip(b"\n")
+    # Read here, before the description is judged, so a list that cannot be read stops a landing
+    # whose description seems to close nothing.
+    listed = github_list(pr)
+
+    def against_github(closes: List[bytes]) -> Optional[Refusal]:
+        # An empty side needs no repository: the sides are equal only when both are.
+        here = repository_of(pr) if closes and listed else ""
+        ours = [(here, n.decode()) for n in closes]
+        github_alone = [f" {repository}#{n}" for repository, n in dict.fromkeys(listed)
+                        if (repository, n) not in ours]
+        ours_alone = [f" #{n}" for repository, n in dict.fromkeys(ours)
+                      if (repository, n) not in listed]
+        sides = []
+        if github_alone:
+            sides.append(f"GitHub alone lists{''.join(github_alone)}".encode())
+        if ours_alone:
+            sides.append(f"the description alone closes{''.join(ours_alone)}".encode())
+        return ("github", sides) if sides else None
 
     def read_messages() -> List[bytes]:
         cannot = (f"could not read the commits of #{pr} up to {head}, so the tickets its closing "
@@ -251,7 +364,7 @@ def look_up(pr: str, base: str, head: str) -> Tuple[List[bytes], Optional[Refusa
             raise Unjudged(cannot + said("git", log) + b".")
         return [log.stdout]
 
-    return judge(description, read_messages)
+    return judge(description, read_messages, against_github)
 
 
 def from_stdin(raw: bytes) -> Tuple[bytes, List[bytes]]:
