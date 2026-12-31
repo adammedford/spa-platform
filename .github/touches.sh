@@ -57,7 +57,8 @@ case "${1:-}" in
   # reading of the suites. Before adding one, or a suite to the job, check the other: the suites read
   # tools/, .github/, .githooks/, contracts/, src/, infra/, the fixtures' apps, SPA and mock API,
   # .claude/settings.json, .claude/workflows/overnight.js and its fixtures/, README.md, OWNERSHIP.md,
-  # docs/roadmap.md, docs/plan/, docs/agents/tracker-policy.md and the root's build and git files.
+  # docs/roadmap.md, docs/dependencies.md, docs/plan/, docs/agents/tracker-policy.md, Brewfile and the
+  # root's build and git files.
   # awk and not grep, because the one exception, tracker-policy.md, needs a second pattern, and one
   # awk has one exit status. It reads the list to its end, and an empty list is a yes.
   scripts)
