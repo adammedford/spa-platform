@@ -6,6 +6,35 @@ E6 with E7 and E8 inside its hour, then E9, E11, E12 and ET. Never resume. After
 identify live commands, wait for a safe stop and offer ET only, using the original pin. A new
 attempt starts at E0 with a fresh bundle.
 
+## The decisions behind the rows
+
+Before judging a row, drafting E12 or proposing a change to #1011, read Adam's
+[Confirm](https://github.com/adammedford/spa-platform/issues/1071#issuecomment-6664726277), lines
+Q31 to Q46. They answer questions 1 to 16 of #1011's grill, so Q41 answers question 11. Read each
+beside its question under "Questions for Adam" on #1011, which the Confirm does not repeat. A line
+that opens "yes" confirms the recommendation there with the terms the line adds. Q36, Q41 and Q44
+replace it. Q39 has no line: question 9's recommendation is confirmed as it stood.
+
+Later decisions change some of these, and the latest holds. Some are on the ticket that raised them:
+
+- [#1933](https://github.com/adammedford/spa-platform/issues/1933#issuecomment-8074825515): O1 may
+  accept a record exactly one hop short at an engine's redirect limit.
+- [#1932](https://github.com/adammedford/spa-platform/issues/1932#issuecomment-8019062098): O2's and
+  O3's calls go to `/pad`.
+- [#1967](https://github.com/adammedford/spa-platform/issues/1967#issuecomment-8054983410): how many
+  attempts a refresh's write gets, which is the budget in O2's criterion.
+- [#1968](https://github.com/adammedford/spa-platform/issues/1968#issuecomment-8054983698): what O2's
+  confirmation of the gates and leases depends on.
+- Q40 has rows 7 to 11 inside O8's hour. Only rows 7 and 8 still run there. Row 10 runs before row 1
+  (Q43), and rows 9 and 11 run after the hour (#1940), as this guide orders them.
+
+The rest are on #961 and #1011. This lists every comment `@adammedford` posted there but the rows'
+posts. Read each one that decides something, and follow its links:
+
+```bash
+for n in 961 1011; do gh api --paginate "repos/{owner}/{repo}/issues/$n/comments" --jq '.[] | select(.user.login == "adammedford" and (.body | test("^## E[0-9T]") | not)) | "\(.created_at[:10]) \(.html_url) \(.body | split("\n")[0][:110])"'; done
+```
+
 ## Record and stops
 
 Show every expanded command, its effect and its levers before asking for approval. Each approval

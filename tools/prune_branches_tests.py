@@ -107,6 +107,12 @@ case "$1 $2" in
     [ ! -e "$fixtures/merged/$name" ] || /bin/cat -- "$fixtures/merged/$name"
     exit 0 ;;
   "pr view")
+    # GitHub's list of the tickets the description closes, asked for with no --jq (#1713): none, as
+    # the description below has no Closes line.
+    if [ "$#" -eq 5 ] && [ "$4 $5" = "--json closingIssuesReferences" ]; then
+      echo '{{"closingIssuesReferences":[]}}'
+      exit 0
+    fi
     [ "$#" -eq 7 ] && [ "$4" = --json ] && [ "$6" = --jq ] || unexpected
     case "$5 $7" in
       "state .state") echo OPEN ;;
