@@ -586,8 +586,9 @@ class RuntimePatchRowTests(PreflightTestCase):
     def test_the_highest_10_0_runtime_installed_is_the_one_compared(self):
         # The host runs an app on the highest patch installed:
         # https://learn.microsoft.com/en-us/dotnet/core/versions/selection#framework-dependent-apps-roll-forward
-        # The highest is listed first here, so the last line listed is not it, nor is the last by name.
-        self.assertEqual(self.current("10.0.16"), self.check("9.0.20", "10.0.16", "10.0.9", "11.0.1"))
+        # The highest 10.0 patch stands between two others, so it is neither the first listed nor the
+        # last. By name it is the second, so neither end of that order is it either.
+        self.assertEqual(self.current("10.0.16"), self.check("9.0.20", "10.0.9", "10.0.16", "10.0.10", "11.0.1"))
 
     def test_only_the_base_runtime_is_compared(self):
         # ASP.NET Core's own patches are listed beside it. A double with a later one, and an index that

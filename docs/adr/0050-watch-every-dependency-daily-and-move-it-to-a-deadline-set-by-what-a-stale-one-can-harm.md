@@ -1,7 +1,7 @@
 # ADR-0050: Watch every dependency daily with no agent, and move it to a deadline set by what a stale one can harm
 
 - **Status:** Accepted. Amends ADR-0036 decision 5.
-- **Date:** 2026-12-30
+- **Date:** 2026-12-31
 - **Deciders:** Adam, on #2079 Q1 to Q32, recorded in https://github.com/adammedford/spa-platform/issues/2079#issuecomment-8230399669
 - **Plan ref:** No decision row. Roadmap gap MR-7 (`docs/roadmap.md`) and GAP-9 (`docs/gaps.md`), the cadence half; spec #2079.
 
