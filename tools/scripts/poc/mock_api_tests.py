@@ -60,8 +60,9 @@ class TheMockApiIsBuiltPushedAndRecorded(cell.CompanionTestCase):
         self.assertEqual("linux/arm64", argv[argv.index("--platform") + 1])
         self.assertEqual(str(case.repo / "fixtures/MockApi/Dockerfile"), argv[argv.index("--file") + 1])
         self.assertEqual(str(case.repo), argv[-1])
-        for option in ("--push", "--pull", "--sbom=true", "--provenance=mode=max"):
+        for option in ("--push", "--pull", "--provenance=mode=max"):
             self.assertIn(option, argv)
+        self.assertEqual(f"type=sbom,generator={cell.image_pin('SBOM_GENERATOR_IMAGE')}", argv[argv.index("--attest") + 1])
         # Into the outputs document's ecrMockApi repository.
         self.assertTrue(found[0]["tag"].startswith(cell.ECR_MOCK_API + ":"), found[0]["tag"])
 

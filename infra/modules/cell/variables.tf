@@ -567,9 +567,10 @@ variable "bastion" {
 variable "bastion_image" {
   description = <<-EOT
     The bastion container's image: the sample image, public.ecr.aws/nginx/nginx-unprivileged, by
-    digest (#1167, sub-question 3.1), which tools/scripts/poc/platform-tfvars.sh already resolves for
-    gateway_image. Held to gateway_image's rule, a digest reference and never a tag, so an apply
-    never moves the running bastion. Empty, the default, is allowed only while bastion is false.
+    digest (#1167, sub-question 3.1), which tools/scripts/poc/platform-tfvars.sh writes from
+    tools/scripts/image-pins.env, as it does gateway_image (#2087). Held to gateway_image's rule, a
+    digest reference and never a tag, so an apply never moves the running bastion. Empty, the
+    default, is allowed only while bastion is false.
   EOT
   type        = string
   default     = ""

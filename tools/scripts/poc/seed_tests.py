@@ -999,7 +999,8 @@ class TheReferenceScriptsNameNoCell(unittest.TestCase):
 
     def test_the_reference_scripts_are_the_ones_the_spec_names(self):
         # drill.sh and drill-task.sh: the compromise drill, which takes two cells as arguments (#1790).
-        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "drill-task.sh", "drill.sh", "logs.sh",
+        # image-pins.env: the public images, which deploy.sh's build reads its SBOM generator from (#2087).
+        self.assertEqual(["cell-common.sh", "cell_documents.py", "deploy.sh", "drill-task.sh", "drill.sh", "image-pins.env", "logs.sh",
                           "rollback.sh", "teardown.sh", "tunnel.sh", "verify-release-immutability.sh",
                           "verify-teardown.sh", "verify-tunnel.sh"], [path.name for path in REFERENCE])
 
