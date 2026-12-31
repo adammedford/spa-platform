@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Which half of the repository a change touches. Owner: integrator.
 #
-#     git diff --name-only <base>...<head> | .github/touches.sh build       # exit 0 when .NET changed
-#     git diff --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/, contracts/ or the floor changed
-#     git diff --name-only <base>...<head> | .github/touches.sh workflows   # exit 0 when .claude/workflows/ changed
-#     git diff --name-only <base>...<head> | .github/touches.sh scripts     # exit 0 when a path the bash 3.2 suites may read changed
+#     git diff --no-renames --name-only <base>...<head> | .github/touches.sh build       # exit 0 when .NET changed
+#     git diff --no-renames --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/, contracts/ or the floor changed
+#     git diff --no-renames --name-only <base>...<head> | .github/touches.sh workflows   # exit 0 when .claude/workflows/ changed
+#     git diff --no-renames --name-only <base>...<head> | .github/touches.sh scripts     # exit 0 when a path the bash 3.2 suites may read changed
 #
 # tools/check.sh, which .githooks/pre-push runs, skips the build and Terraform when a change touches
 # neither half, and .github/workflows/ci.yml skips the same two jobs for the same reason. Those were
