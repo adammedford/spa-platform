@@ -490,7 +490,7 @@ class ScriptsJobTests(unittest.TestCase):
         "fixtures/TestIdp/TestIdp.csproj", ".gitignore", "tests/.gitignore", "tests/e2e/Dockerfile",
         ".claude/settings.json", ".claude/workflows/overnight.js",
         ".claude/workflows/fixtures/closing-references.json", "README.md", "OWNERSHIP.md",
-        "docs/roadmap.md", "docs/plan/04-tests.md", "docs/agents/tracker-policy.md",
+        "docs/roadmap.md", "docs/dependencies.md", "Brewfile", "docs/plan/04-tests.md", "docs/agents/tracker-policy.md",
         "Directory.Build.props", "Directory.Packages.props", "SpaPlatform.slnx", "global.json",
         "nuget.config", ".globalconfig", ".editorconfig", ".dockerignore", ".gitattributes",
         ".terraform-version")

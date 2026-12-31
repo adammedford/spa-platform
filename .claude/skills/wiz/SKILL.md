@@ -233,7 +233,7 @@ The open boxes are what this sitting can still tick; a box already ticked is not
 `blocked_by` edge names a ticket whose work gates a row (#63 waits on #242 for P-05 alone, Q78); say
 which rows it holds and offer the rest. Then say which root is standing:
 
-- **Standing**, a service with a running task: C1, C2, C3, W, R, T, N, C4, C5.
+- **Standing**, a service with a running task: S, C1, C2, C3, W, R, T, N, C4, C5.
 - **Absent**, no service: N first, then C2 onwards; R needs two gateway builds, so after one
   deploy from nothing it is "not run: one gateway build" (#242's Q70) unless the human deploys again
   at a later commit that changes `src/`. W's four walks need one build only and run either way.
@@ -352,7 +352,7 @@ Each sitting is a file beside this one. Once Stage 0 has settled which runs, rea
 before the first stage:
 
 - **Sitting E**, the G9 fragments run (#1011): `e.md`, with C and D as referenced there.
-- **Sitting C**, the deploy and the gate runs: `c.md`. It holds C1 to C5, W, R, T and N.
+- **Sitting C**, the deploy and the gate runs: `c.md`. It holds S, C1 to C5, W, R, T and N.
 - **Sitting D**, the G6 continuity run (#348): `d.md`, then `c.md`, whose N, C1, C2, C3 and T
   D's steps run. It holds D0 to D10.
 

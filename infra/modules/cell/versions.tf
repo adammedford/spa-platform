@@ -8,7 +8,7 @@
 # which storage.tf sets, arrived in 6.37.0 (the provider's CHANGELOG, #46917). An
 # older provider cannot create the bucket in the account regional namespace, so init
 # refuses one by this constraint rather than validate failing later on an unknown
-# argument (change request 1.5a). The roots pin 6.68.0 in their lock files.
+# argument (change request 1.5a). The roots pin a later 6.x in their lock files.
 
 terraform {
   required_version = ">= 1.11.0"

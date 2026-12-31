@@ -1003,6 +1003,17 @@ class HalfSearchTests(CheckTestCase):
                 self.assertNotJudged(half, case.run("--full", "--port", PORT))
 
 
+class MovedFileTests(CheckTestCase):
+    def test_a_file_moved_out_of_a_half_runs_that_half(self):
+        # The review of #2120: git lists a move by its new path alone unless told not to.
+        case = Case(self, extra={"infra/roots/a/extra.tf": "# a file that moves, long enough to be seen as one\n"})
+        case.git("mv", "infra/roots/a/extra.tf", "docs/extra.tf", cwd=case.work)
+        case.git("commit", "-q", "-m", "Move extra.tf", cwd=case.work)
+        result = case.run("--full", "--port", PORT)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual(FULL_PYTHON_CHECKS + terraform_checks() + TERRAFORM_TESTS, case.calls())
+
+
 class BothHalvesTests(CheckTestCase):
     """--both-halves: both halves run whatever the diff touches. On main the diff against
     origin/main is empty, and #68's second box asks for the full mode green there."""

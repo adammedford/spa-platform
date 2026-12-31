@@ -29,7 +29,7 @@ carry a real gh. `GIT_DIR` or `CDPATH` inherited would change what git or `cd` d
 **Real git; a double for gh and for python3.** Every git call land.sh makes works offline, so each
 case builds a bare `origin` and a clone of it in its throwaway directory and lets the refusals meet
 git itself. gh is the one call that leaves the machine, so each case's bin holds a strict gh double:
-it answers the four `pr view` shapes land.sh and its readers use, the two `api` listings of the
+it answers the six `pr view` shapes land.sh and its readers use, the two `api` listings of the
 pull request's comments and reviews (from the case's own fixtures), the `api` reads of an issue a
 Closes line names and of its comments (from the case's `issues`, or an issue with no labels and no
 comments for one it does not name, #530), the `api` listing of the open issues (from the case's
@@ -107,9 +107,11 @@ reads of gh and git. Its hand-written ClosesTests keep what only a real run show
 message never counts, the head fetched by sha before its commits are read, --unreviewed lifting
 nothing, unreadable commits and an unreadable description refused, the unnamed tickets' and the
 owner/repo form's sentences in the lookup form's wording) and the pure-rule cases #745 left in
-place. A change to the reader earns this companion through the line below, since the lookup form is
-proved only here, and so does a change to the table, since four of its rows run here; a change to
-the table also earns every workflow companion through its directory.
+place. GitHubListTests holds the lookup form's check against GitHub's own list of the tickets the
+description closes (#1713), which the stdin form never makes. A change to the reader earns this
+companion through the line below, since the lookup form is proved only here, and so does a change to
+the table, since four of its rows run here; a change to the table also earns every workflow companion
+through its directory.
 
 Checkout inputs: .claude/workflows/fixtures/closing-references.json tools/closing_references.py
 
@@ -172,6 +174,8 @@ VIEW_STATE = ["pr", "view", PR, "--json", "state", "--jq", ".state"]
 VIEW_BASE = ["pr", "view", PR, "--json", "baseRefName", "--jq", ".baseRefName"]
 VIEW_HEAD = ["pr", "view", PR, "--json", "headRefOid", "--jq", ".headRefOid"]
 VIEW_BODY = ["pr", "view", PR, "--json", "body", "--jq", ".body"]
+VIEW_CLOSING = ["pr", "view", PR, "--json", "closingIssuesReferences"]
+VIEW_URL = ["pr", "view", PR, "--json", "url", "--jq", ".url"]
 LIST_COMMENTS = ["api", "repos/{owner}/{repo}/issues/" + PR + "/comments", "--paginate", "--slurp"]
 LIST_REVIEWS = ["api", "repos/{owner}/{repo}/pulls/" + PR + "/reviews", "--paginate", "--slurp"]
 LIST_OPEN_ISSUES = ["api", "repos/{owner}/{repo}/issues?state=open&per_page=100", "--paginate", "--slurp"]
@@ -188,12 +192,38 @@ LIST_FILED = ["issue", "list", "--state", "all", "--limit", "500", "--search",
 # What land.sh asks gh before it reads the review records, and with them, in order. A description
 # with Closes lines adds, between the two, the decision reader's calls for each ticket (#530):
 # get_issue(n), then list_issue_comments(n) for a change request.
-READS_HEAD = [VIEW_STATE, VIEW_BASE, VIEW_HEAD, VIEW_BODY]
+# GitHub's list of the tickets the description closes comes straight after the description, whatever
+# the description holds (#1713); the pull request's URL, which names this repository, is read only
+# when the description and GitHub's list each hold a reference, so READS_CLOSING is a landing's
+# whose Closes lines GitHub lists too.
+READS_HEAD = [VIEW_STATE, VIEW_BASE, VIEW_HEAD, VIEW_BODY, VIEW_CLOSING]
+READS_CLOSING = READS_HEAD + [VIEW_URL]
 READS_RECORDS = READS_HEAD + [LIST_COMMENTS, LIST_REVIEWS]
 # What it asks after the records and before the merge: the open issues, for the overnight answers
 # that wait on the landing (#531), then the comments of each `Overnight <date>` issue among them.
 READS_ANSWERS = [LIST_OPEN_ISSUES]
 READS_FILED = READS_RECORDS + [LIST_FILED]
+
+
+REPOSITORY = "adammedford/spa-platform"
+
+
+def listed(n: object, repository: str = REPOSITORY) -> dict:
+    """One entry of `gh pr view --json closingIssuesReferences`, in the shape gh 2.96.0 prints it:
+    https://github.com/cli/cli/blob/v2.96.0/api/query_builder.go, prClosingIssuesReferences."""
+    owner, name = repository.split("/")
+    return {"id": f"I_{n}", "number": n,
+            "repository": {"id": "R_1", "name": name, "owner": {"id": "U_1", "login": owner}},
+            "url": f"https://github.com/{repository}/issues/{n}"}
+
+
+def as_github_lists(description: str) -> list[dict]:
+    """GitHub's list for a description whose every closing reference is a keyword before `#n`, for
+    the cases that are not about the list: each ticket once, as GitHub lists it. A case about the
+    list writes its own."""
+    numbers = re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*#([0-9]+)", description,
+                         re.ASCII | re.IGNORECASE)
+    return [listed(int(n)) for n in dict.fromkeys(numbers)]
 
 
 def get_issue(n: int) -> list[str]:
@@ -289,7 +319,7 @@ GH_DOUBLE = """#!/bin/bash
 # A double for gh, written by tools/land_tests.py for one case. It answers only the calls
 # tools/land.sh makes, none of which comes after its merge, in the shapes gh's manual gives them:
 #
-#   gh pr view <number> --json <field> --jq <expression>     https://cli.github.com/manual/gh_pr_view
+#   gh pr view <number> --json <field> [--jq <expression>]   https://cli.github.com/manual/gh_pr_view
 #   gh api <endpoint> --paginate --slurp                     https://cli.github.com/manual/gh_api
 #   gh issue list --state all --limit 500 --search <query> --json <fields> --jq <expression>
 #                                                            https://cli.github.com/manual/gh_issue_list
@@ -307,6 +337,10 @@ reviews={reviews}
 filed={filed}
 view_fails={view_fails}
 body_fails={body_fails}
+closing={closing}
+closing_fails={closing_fails}
+url={url}
+url_fails={url_fails}
 api_fails={api_fails}
 list_fails={list_fails}
 server={server}
@@ -362,8 +396,16 @@ case "$1" in
     [ "$#" -ge 3 ] && [ "$3" = "$pr" ] || unexpected
     case "$2" in
       view)
-        [ "$#" -eq 7 ] && [ "$4" = --json ] && [ "$6" = --jq ] || unexpected
+        [ "$#" -ge 5 ] && [ "$4" = --json ] || unexpected
         if [ -n "$view_fails" ]; then printf '%s\\n' "$view_fails" >&2; exit 1; fi
+        # GitHub's list of the tickets the description closes, the one view asked for with no --jq:
+        # the JSON object as gh prints it, from the case's file (#1713).
+        if [ "$#" -eq 5 ] && [ "$5" = closingIssuesReferences ]; then
+          if [ -n "$closing_fails" ]; then printf '%s\\n' "$closing_fails" >&2; exit 1; fi
+          /bin/cat -- "$closing"
+          exit 0
+        fi
+        [ "$#" -eq 7 ] && [ "$6" = --jq ] || unexpected
         case "$5 $7" in
           "state .state") printf '%s\\n' "$state" ;;
           "baseRefName .baseRefName") printf '%s\\n' "$base" ;;
@@ -372,6 +414,10 @@ case "$1" in
           "body .body")
             if [ -n "$body_fails" ]; then printf '%s\\n' "$body_fails" >&2; exit 1; fi
             /bin/cat -- "$description" ;;
+          # The pull request's URL, which names the repository it is in (#1713).
+          "url .url")
+            if [ -n "$url_fails" ]; then printf '%s\\n' "$url_fails" >&2; exit 1; fi
+            printf '%s\\n' "$url" ;;
           # The k-th read of the head answers the k-th of $heads, and the last one after that, so
           # a case can move the head between two reads the way a push during the run would.
           "headRefOid .headRefOid")
@@ -531,7 +577,7 @@ class Case:
                  view_fails: str = "", api_fails: str = "", list_fails: str = "",
                  description: str = "", issues: dict | None = None,
                  open_issues: list | None = None, search_fails: str = "", gh: bool = True,
-                 python3: bool = True, body_fails: str = ""):
+                 python3: bool = True, body_fails: str = "", closing: object = None):
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         # Resolved, because bash's pwd reports the physical path when the caller's PWD is not
@@ -563,7 +609,7 @@ class Case:
                        filed=filed, view_fails=view_fails, api_fails=api_fails,
                        list_fails=list_fails, description=description, issues=issues,
                        open_issues=open_issues, search_fails=search_fails,
-                       body_fails=body_fails)
+                       body_fails=body_fails, closing=closing)
         if python3:
             self.write_python3(past_merge=False)
 
@@ -590,7 +636,9 @@ class Case:
               filed: list[str] | None = None, view_fails: str = "", api_fails: str = "",
               list_fails: str = "", server: str = "", description: str = "",
               issues: dict | None = None, open_issues: list | None = None,
-              search_fails: str = "", body_fails: str = ""):
+              search_fails: str = "", body_fails: str = "", closing: object = None,
+              closing_fails: str = "", url: str = f"https://github.com/{REPOSITORY}/pull/{PR}",
+              url_fails: str = ""):
         """Writes the gh double, the two listings, the filed titles, the description and the issues
         it answers from. Given a `server`, a clone of origin, its merge goes through; without one
         the merge fails, as every case outside PostMergeTests, ClosesTests and DecisionCitationTests
@@ -601,7 +649,10 @@ class Case:
         tickets a Closes line names (#530) and for the Overnight issues among `open_issues`, the
         open issues listing (#531), which `search_fails` makes fail with that message.
         `body_fails` makes the read of the description fail with the text, and no other read
-        (#1741)."""
+        (#1741). `closing` is GitHub's list of the tickets the description closes (#1713): a list of
+        `listed` entries, the bytes gh prints, or, by default, what as_github_lists gives the
+        description; `closing_fails` makes that read fail. `url` is the pull request's, and
+        `url_fails` makes its read fail."""
         # One page each, as `gh api --paginate --slurp` wraps them (`gh api --help`).
         listings = {"comments": CLEARS if comments is None else comments, "reviews": reviews or []}
         for name, entries in listings.items():
@@ -613,6 +664,11 @@ class Case:
             (issues_dir / f"{number}-comments.json").write_text(
                 json.dumps([fixture.get("comments", [])]))
         (self.dir / "description").write_bytes(f"{description}\n".encode())
+        if closing is None:
+            closing = as_github_lists(description)
+        if not isinstance(closing, bytes):
+            closing = json.dumps({"closingIssuesReferences": closing}).encode() + b"\n"
+        (self.dir / "closing.json").write_bytes(closing)
         (self.dir / "open_issues.json").write_text(json.dumps([open_issues or []]))
         (self.dir / "filed").write_text("".join(f"{title}\n" for title in filed or []))
         self.write_executable("gh", GH_DOUBLE.format(
@@ -622,6 +678,9 @@ class Case:
             reviews=shlex.quote(str(self.dir / "reviews.json")),
             filed=shlex.quote(str(self.dir / "filed")),
             view_fails=shlex.quote(view_fails), body_fails=shlex.quote(body_fails),
+            closing=shlex.quote(str(self.dir / "closing.json")),
+            closing_fails=shlex.quote(closing_fails), url=shlex.quote(url),
+            url_fails=shlex.quote(url_fails),
             api_fails=shlex.quote(api_fails),
             list_fails=shlex.quote(list_fails),
             server=shlex.quote(server), during_merge=shlex.quote(str(self.dir / "during-merge")),
@@ -709,7 +768,8 @@ class MergingCase(Case):
     def __init__(self, test: unittest.TestCase, *, base: str = "main",
                  commits: tuple[str, ...] = ("The change under review",), description: str = "",
                  issues: dict | None = None, api_fails: str = "", open_issues: list | None = None,
-                 search_fails: str = ""):
+                 search_fails: str = "", **github: object):
+        """`github` is passed on to serve: `closing`, `closing_fails`, `url` and `url_fails`."""
         super().__init__(test, base=base)
         for name in ROADMAP_FILES:
             target = self.work / name
@@ -747,6 +807,7 @@ class MergingCase(Case):
         self.api_fails = api_fails
         self.open_issues = open_issues
         self.search_fails = search_fails
+        self.github = github
         self.push_branch()
         self.write_python3(past_merge=True)
 
@@ -758,7 +819,7 @@ class MergingCase(Case):
         self.serve(base=self.base, heads=(self.head,), comments=[record_comment(self.head, "merge")],
                    server=str(self.server), description=self.description, issues=self.issues,
                    api_fails=self.api_fails, open_issues=self.open_issues,
-                   search_fails=self.search_fails)
+                   search_fails=self.search_fails, **self.github)
 
     def during_merge(self, script: str):
         """Has the gh double run `script` under /bin/sh while it merges, before the merge commit is
@@ -1634,7 +1695,7 @@ class ClosesTests(LandTestCase):
         order, with origin as it was."""
         self.assertRefused(case, result,
                            f"the description of #{PR} closes {' '.join(unnamed)}, which no non-merge",
-                           READS_HEAD)
+                           READS_CLOSING)
         self.assertEqual({"main": case.base_tip, MergingCase.BRANCH: case.head}, case.origin_refs())
 
     def test_a_ticket_no_commit_names_is_refused_reviewed_or_not(self):
@@ -1730,7 +1791,7 @@ class ClosesTests(LandTestCase):
         self.assertEqual([], result.land_lines())
         # Each closed ticket's labels are read between the description and the records (#530);
         # none is a change request, so no comments are.
-        self.assertEqual(READS_HEAD + [get_issue(177), get_issue(252), get_issue(388)]
+        self.assertEqual(READS_CLOSING + [get_issue(177), get_issue(252), get_issue(388)]
                          + [LIST_COMMENTS, LIST_REVIEWS] + READS_ANSWERS
                          + [["pr", "merge", PR, "--merge", "--match-head-commit", case.head,
                              "--subject", self.SUBJECT, "--body",
@@ -1817,7 +1878,7 @@ class ClosesTests(LandTestCase):
         case = Case(self, description="Closes #352")
         result = case.run(PR, *case.with_body, "--subject", "Merge task 9.9: x")
         self.assertRefused(case, result, f"could not read the commits of #{PR} up to {HEAD}",
-                           READS_HEAD)
+                           READS_CLOSING)
 
     def test_a_description_gh_cannot_read_ends_in_one_line_with_gh_s_words(self):
         # The one behaviour #1741 changes: before the reader, set -e ended land.sh with gh's words
@@ -1825,7 +1886,7 @@ class ClosesTests(LandTestCase):
         case = Case(self, body_fails="HTTP 502: Bad Gateway\n(https://api.github.com/graphql)")
         result = case.run(PR, *case.with_body, "--subject", "Merge task 9.9: x")
         self.assertRefused(case, result, "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
-                           READS_HEAD)
+                           [VIEW_STATE, VIEW_BASE, VIEW_HEAD, VIEW_BODY])
         self.assertEqual(1, len(result.land_lines()), result.stderr)
         self.assertTrue(result.land_lines()[0].startswith(
             f"land: could not judge the closing references of #{PR}: "), result.stderr)
@@ -1868,6 +1929,163 @@ for index in LOCALE_ROWS:
 del index, test_row, test_row_in_utf8
 
 
+class GitHubListTests(LandTestCase):
+    """The description's closing references against GitHub's own list of the tickets it closes,
+    `gh pr view <pr> --json closingIssuesReferences` (#1713, "Decided in a session: checking
+    GitHub's closing references"): any difference refuses, and a list that cannot be read, is not in
+    gh's shape or cannot be shown complete is no judgement. Every case runs MergingCase, whose merge
+    would go through: each ticket a case names, on either side, a commit names too, so without the
+    check under test the landing merges."""
+
+    SUBJECT = "Merge task issue-1713: a change GitHub lists tickets for"
+    COMMITS = ("The work for #35, #352 and #388",)
+
+    def case(self, description: str, **github: object) -> MergingCase:
+        return MergingCase(self, commits=self.COMMITS, description=description, **github)
+
+    def run_case(self, case: MergingCase) -> Result:
+        return case.run(PR, *case.with_body, "--subject", self.SUBJECT)
+
+    def assertStopped(self, case: MergingCase, opening: str, calls: list[list[str]],
+                      *fragments: str):
+        """One `land:` line, opening as given and holding each fragment; exactly `calls` asked of
+        gh, so no merge; origin as it was; and the head never fetched, so no commit was read."""
+        result = self.run_case(case)
+        self.assertRefused(case, result, opening, calls)
+        self.assertEqual(1, len(result.stderr.splitlines()), result.stderr)
+        self.assertTrue(result.stderr.startswith(f"land: {opening}"), result.stderr)
+        for fragment in fragments:
+            self.assertIn(fragment, result.stderr)
+        self.assertEqual({"main": case.base_tip, MergingCase.BRANCH: case.head}, case.origin_refs())
+        held = subprocess.run(["git", "cat-file", "-e", f"{case.head}^{{commit}}"], cwd=case.work,
+                              env=case.env(), capture_output=True)
+        self.assertNotEqual(0, held.returncode, "land.sh fetched the head before it judged the list")
+
+    def assertDiffers(self, case: MergingCase, calls: list[list[str]], *fragments: str):
+        """Refused, the reader's status 1."""
+        self.assertStopped(case, f"the closing references of #{PR} are refused: the description of "
+                                 f"#{PR} and GitHub's own list", calls, *fragments)
+
+    def assertUnjudged(self, case: MergingCase, calls: list[list[str]], *fragments: str):
+        """Not judged, the reader's status 2."""
+        self.assertStopped(case, f"could not judge the closing references of #{PR}: ", calls,
+                           *fragments)
+
+    def assertMerged(self, case: MergingCase, calls: list[list[str]], *tickets: int):
+        """Merged, with `calls` asked first and then each closed ticket's labels, in the order and
+        with the repeats of the reader's output."""
+        result = self.run_case(case)
+        self.assertEqual(0, result.status, result.stderr)
+        self.assertEqual([], result.land_lines())
+        reads = calls + [get_issue(n) for n in tickets] + [LIST_COMMENTS, LIST_REVIEWS] + READS_ANSWERS
+        self.assertEqual(reads, case.calls()[:-1])
+        self.assertEqual(["pr", "merge"], case.calls()[-1][:2])
+        self.assertEqual([case.base_tip, case.head], case.on_origin("main").parents)
+
+    def test_two_empty_lists_merge_and_the_list_is_read_straight_after_the_description(self):
+        self.assertMerged(self.case("Ticket: #352", closing=[]), READS_HEAD)
+
+    def test_equal_sets_merge_in_the_description_order_with_repeats_kept(self):
+        # GitHub lists in another order, and repeats another entry.
+        case = self.case("Fixes #388, closes #35\nResolves #388",
+                         closing=[listed(35), listed(388), listed(35)])
+        self.assertMerged(case, READS_CLOSING, 388, 35, 388)
+
+    def test_a_ticket_only_github_lists_is_refused_though_a_commit_names_it(self):
+        self.assertDiffers(self.case("Closes #352", closing=[listed(352), listed(35)]),
+                           READS_CLOSING, f"GitHub alone lists {REPOSITORY}#35,")
+
+    def test_a_ticket_only_the_description_closes_is_refused(self):
+        self.assertDiffers(self.case("Closes #352\nCloses #35", closing=[listed(352)]),
+                           READS_CLOSING, "the description alone closes #35,")
+
+    def test_an_empty_list_on_either_side_alone_is_refused(self):
+        # A form the reader does not know, a relative link here, is what the check is for.
+        for description, closing, fragment in (
+                ("Fixes [the bug](../issues/352)", [listed(352)],
+                 f"GitHub alone lists {REPOSITORY}#352,"),
+                ("Closes #352", [], "the description alone closes #352,")):
+            with self.subTest(description=description):
+                self.assertDiffers(self.case(description, closing=closing), READS_HEAD, fragment)
+
+    def test_a_partial_overlap_is_refused_naming_each_side(self):
+        self.assertDiffers(self.case("Closes #352\nCloses #35", closing=[listed(352), listed(388)]),
+                           READS_CLOSING, f"GitHub alone lists {REPOSITORY}#388",
+                           "the description alone closes #35,")
+
+    def test_the_same_number_in_another_repository_is_refused(self):
+        for other in ("octo-org/spa-platform", "adammedford/octo-repo"):
+            with self.subTest(other=other):
+                self.assertDiffers(self.case("Closes #352", closing=[listed(352, other)]),
+                                   READS_CLOSING, f"GitHub alone lists {other}#352",
+                                   "the description alone closes #352,")
+
+    def test_a_list_gh_cannot_read_is_no_judgement(self):
+        # With and without a reference in the description: neither merges on a list never read.
+        for description in ("Closes #352", "Ticket: #352"):
+            with self.subTest(description=description):
+                case = self.case(description, closing_fails="HTTP 502: Bad Gateway\n(graphql)")
+                self.assertUnjudged(case, READS_HEAD, "gh said: HTTP 502: Bad Gateway (graphql)")
+
+    def test_a_list_not_in_gh_s_shape_is_no_judgement(self):
+        # Each beside an entry that alone would equal the description's set, so an entry skipped
+        # rather than refused would merge.
+        def entry(**changes: object) -> dict:
+            return {**listed(352), **changes}
+        def repository(**changes: object) -> dict:
+            return entry(repository={**listed(352)["repository"], **changes})
+        whole: list[tuple[str, bytes]] = [
+            ("nothing", b""), ("not JSON", b"closingIssuesReferences"),
+            ("not UTF-8", b'{"closingIssuesReferences": [], "x": "\xe9"}'),
+            ("not an object", b"[]"), ("no list", b"{}"),
+            ("null", b'{"closingIssuesReferences": null}'),
+            ("an object", b'{"closingIssuesReferences": {}}')]
+        entries: list[tuple[str, object]] = [
+            ("not an object", "352"), ("no number", {"repository": listed(352)["repository"]}),
+            ("a number as text", entry(number="352")), ("a boolean", entry(number=True)),
+            ("zero", entry(number=0)), ("no repository", {"number": 352}),
+            ("a repository that is not an object", entry(repository=REPOSITORY)),
+            ("no name", repository(name=None)), ("an empty name", repository(name="")),
+            ("a name with a line break", repository(name="spa-platform\n")),
+            ("no owner", repository(owner=None)), ("no login", repository(owner={"id": "U_1"})),
+            ("an empty login", repository(owner={"login": ""}))]
+        for why, printed in whole:
+            with self.subTest(why=why):
+                self.assertUnjudged(self.case("Ticket: #352", closing=printed), READS_HEAD,
+                                    "closingIssuesReferences")
+        for why, bad in entries:
+            with self.subTest(entry=why):
+                self.assertUnjudged(self.case("Closes #352", closing=[listed(352), bad]), READS_HEAD,
+                                    "closingIssuesReferences[1]")
+
+    def test_a_list_ending_on_a_full_page_is_no_judgement(self):
+        # 100 to a page: a list of 100, or 200, may be one gh stopped reading, whose next page
+        # holds a ticket the reader missed too. The entries are counted before repeats go.
+        for count in (100, 200):
+            with self.subTest(count=count):
+                self.assertUnjudged(self.case("Closes #352", closing=[listed(352)] * count),
+                                    READS_HEAD, f"{count} entries")
+
+    def test_a_list_ending_inside_a_page_is_judged(self):
+        # One short of a page, and a further page gh went on to read: both whole.
+        for count in (99, 101):
+            with self.subTest(count=count):
+                self.assertMerged(self.case("Closes #352", closing=[listed(352)] * count),
+                                  READS_CLOSING, 352)
+
+    def test_a_further_page_s_ticket_is_compared(self):
+        self.assertDiffers(self.case("Closes #352", closing=[listed(352)] * 100 + [listed(35)]),
+                           READS_CLOSING, f"GitHub alone lists {REPOSITORY}#35,")
+
+    def test_a_repository_that_cannot_be_read_is_no_judgement(self):
+        self.assertUnjudged(self.case("Closes #352", url_fails="HTTP 502: Bad Gateway"),
+                            READS_CLOSING, "gh said: HTTP 502: Bad Gateway")
+        for url in ("", f"https://github.com/{REPOSITORY}", f"https://github.com/{REPOSITORY}/pull/6"):
+            with self.subTest(url=url):
+                self.assertUnjudged(self.case("Closes #352", url=url), READS_CLOSING,
+                                    "is not the URL of")
+
+
 class DecisionCitationTests(LandTestCase):
     """The merge body against the decisions the closed change requests owe (#530): a `Closes #n`
     naming a change request whose latest decision by the human's account accepts with `ADR: no`
@@ -1903,7 +2121,7 @@ class DecisionCitationTests(LandTestCase):
         return case.run(*arguments)
 
     def reads(self) -> list[list[str]]:
-        return READS_HEAD + [get_issue(self.REQUEST), list_issue_comments(self.REQUEST)]
+        return READS_CLOSING + [get_issue(self.REQUEST), list_issue_comments(self.REQUEST)]
 
     def assertCitationRefused(self, case: MergingCase, result: Result):
         """Refused before the records are read, naming the request and the URL to cite, with
@@ -1955,7 +2173,7 @@ class DecisionCitationTests(LandTestCase):
             with self.subTest(request=name):
                 case = self.case(body=body, **fixture)
                 # An issue without the label is not asked for its comments.
-                reads = READS_HEAD + [get_issue(self.REQUEST)] if name == "no label" else None
+                reads = READS_CLOSING + [get_issue(self.REQUEST)] if name == "no label" else None
                 self.assertProceeded(case, self.run_case(case), body, reads)
 
     def test_a_decision_in_the_form_from_another_account_is_not_read(self):
@@ -1970,7 +2188,7 @@ class DecisionCitationTests(LandTestCase):
         case = self.case(body="Verified.", api_fails="gh: Server Error (HTTP 502)")
         result = self.run_case(case)
         self.assertRefused(case, result, f"could not read the decision of #{self.REQUEST}",
-                           READS_HEAD + [get_issue(self.REQUEST)])
+                           READS_CLOSING + [get_issue(self.REQUEST)])
         self.assertIn("HTTP 502", result.stderr)
 
 
@@ -2099,7 +2317,7 @@ class OvernightAnswersTests(LandTestCase):
              "need no lane?",
              f"land: #{NIGHT} {NIGHT_TITLE} Q3 names #{PR}, no Confirm covers it: (#495 Q1) Should this "
              f"land with #{PR}, whose merge body cites it?"], self.waiting_lines(result))
-        self.assertEqual(READS_HEAD + [get_issue(495), LIST_COMMENTS, LIST_REVIEWS, LIST_OPEN_ISSUES,
+        self.assertEqual(READS_CLOSING + [get_issue(495), LIST_COMMENTS, LIST_REVIEWS, LIST_OPEN_ISSUES,
                                        list_issue_comments(NIGHT),
                                        ["pr", "merge", PR, "--merge", "--match-head-commit", case.head,
                                         "--subject", self.SUBJECT, "--body",

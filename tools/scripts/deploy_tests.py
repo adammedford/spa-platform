@@ -10,7 +10,7 @@ The proof cell's entry file sets every case's entry values (#1348), so a change 
 companion. So does a change to any cell script: one case reads them all for Terraform's output piped
 past terraform_shown (#1993).
 
-Checkout inputs: infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json infra/modules/cell/storage.tf tools/scripts/*.sh
+Checkout inputs: global.json infra/envs/poc/cell.env infra/envs/poc/outputs-fields.json infra/modules/cell/storage.tf tools/scripts/*.sh
 
 Run: python3 -I tools/scripts/deploy_tests.py
 """

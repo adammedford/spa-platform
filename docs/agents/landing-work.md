@@ -219,7 +219,8 @@ rides in the merge commit rather than staying on the pull request. A named pipe 
 substitution, `--body-file <(...)`, works as well; `-` does not, because the script keeps standard
 input for the confirmation it asks when no `--subject` is given. If the row landed without
 being finished, add an `Outstanding:` line saying what it still owes, and an
-`Outstanding test ids:` line for any test id the row names that is not yet proven. When a
+`Outstanding test ids:` line listing the test ids the row names that are not yet proven.
+Both lines are required. Write `Outstanding test ids: none` when none remain. When a
 `Closes #n` line names a change request whose decision says `ADR: no`, the body states the why and
 cites the decision comment's URL (`docs/agents/tracker-policy.md` → "Landing"); `tools/land.sh`
 refuses a body that lacks the URL, naming the request and the URL to cite (#530), and the why

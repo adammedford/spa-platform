@@ -465,7 +465,9 @@ else
 fi
 
 if git rev-parse --verify --quiet "$base^{commit}" > /dev/null; then
-  changed="$(git diff --name-only "$base"...HEAD)"
+  # --no-renames, as CI's step has it: without it a moved file is listed by its new path alone, and
+  # the half it left is not judged.
+  changed="$(git diff --no-renames --name-only "$base"...HEAD)"
 else
   base=""
 fi
@@ -1006,8 +1008,8 @@ companion_names() {
 # of them, 456 s, depended on neither file (#2104, which narrows #193's Q8 and #237's bounds):
 #   - tools/check.sh, when it changed. It earns its own companion, which is CI's, and each companion
 #     whose "Checkout inputs:" line names it, below. A companion that comes to read this script
-#     declares it there; a case in tools/check_tests.py fails one that names it in a string and does
-#     not. .github/steering_tests.py reads this script, as it reads every tracked text file, and
+#     declares it there; a case in tools/check_tests.py fails one that names it in a string, does not
+#     declare it and is not in that file's CHECK_NAMED_ONLY, with its reason. .github/steering_tests.py reads this script, as it reads every tracked text file, and
 #     declares nothing on purpose: this check runs .github/steering.py on the tree in every run, and
 #     CI runs that companion on every change. tools/image_check_tests.py copies this script with
 #     every tracked file, but reads nothing in it, and the gateway's image is built from none of
