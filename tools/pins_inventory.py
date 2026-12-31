@@ -83,6 +83,11 @@ printed, so its reader can say so, and the exit is 1.
   workflow gives setup-terraform, whose key is `terraform`. A `terraform_version:` that is neither
   the floor's step nor a version this can find in the file fails, `unread-terraform-version`.
 
+A tag that names a build, `1.30.9-trixie`, is compared with the releases that carry the same suffix.
+A version that cannot be compared, a prerelease or `latest` among them, or one whose release dates
+list nothing to compare it with, stays `not-checked` with no due date and is a finding,
+`uncompared-version`.
+
 Which family holds an action or an image is the policy's `claims`. One that no family claims fails
 the command, as a missing tier does, and so does a tracked package manifest this script does not
 read: `unclaimed-action`, `unclaimed-image` and `unclaimed-manifest`, each with its file and line.
@@ -233,6 +238,7 @@ FAIL_TEXT = {"no-family": "package {package} is in no family, so it has no tier"
 # From Python 3.11 date.fromisoformat reads other shapes too, so the shape is held here, as in
 # tools/nuget_audit_accepted.py.
 DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+PRERELEASE_WORDS = {"alpha", "beta", "canary", "dev", "edge", "nightly", "pre", "preview", "rc", "snapshot"}
 
 
 class Halt(Exception):
@@ -258,6 +264,17 @@ def parse_version(text: str):
     while len(nums) < 3:
         nums.append(0)
     return tuple(nums)
+
+
+def variant(text: str) -> str:
+    """The suffix that names an image's build, `-trixie` in 1.30.9-trixie, or "" when there is none.
+    A prerelease's suffix is no build, and neither is one holding a digit, such as `-alpine3.22`: its
+    next release need not carry the same one."""
+    suffix = text.strip().partition("-")[2]
+    words = suffix.split("-")
+    if not all(re.match(r"^[a-z]+$", w) for w in words) or PRERELEASE_WORDS.intersection(words):
+        return ""
+    return "-" + suffix
 
 
 def newest_stable(versions, bound_major=None):
@@ -877,17 +894,29 @@ def terraform_versions(tree: Tree):
     return [rows[k] for k in sorted(rows)], findings
 
 
-def judge(row, known):
-    """A row's newest release and status, from the versions its release dates list."""
-    newer = newer_than(known, row["version"], floating=True)
-    row["newest"] = newest_stable(known)
-    if not row["newest"] or parse_version(row["version"]) is None:
+def judge(row, known, line, findings):
+    """A row's newest release and status, from the versions its release dates list. Returns the newer
+    releases, and the newest of them on the version hold's line, or of them all when line is "".
+
+    A tag that names a build is compared with that build's tags alone. A version that cannot be
+    compared is a finding, since a row with no due date otherwise reads as one with nothing due."""
+    suffix = variant(row["version"])
+    full = {v[:len(v) - len(suffix)]: v for v in known if v.endswith(suffix)}
+    pinned = row["version"][:len(row["version"]) - len(suffix)]
+    newer = newer_than(full, pinned, floating=True)
+    newest = newest_stable(full)
+    row["newest"] = full.get(newest, "")
+    readable = parse_version(pinned) is not None
+    if not newest or not readable:
         row["status"] = "not-checked"
     elif not newer:
         row["status"] = "current"
     else:
-        row["status"] = distance(row["version"], newest_stable(newer))
-    return newer
+        row["status"] = distance(pinned, newest_stable(newer))
+    if (not readable and (row["version"] or row.get("digest"))) or (known and not newest):
+        findings.append({"kind": "uncompared-version", "name": row["name"], "version": row["version"]})
+    target = newest_stable([v for v in newer if in_line(v, line)] if line else newer)
+    return [full[v] for v in newer], full.get(target, "")
 
 
 def sdk_row(tree: Tree, releases, framework):
@@ -1017,10 +1046,9 @@ def gather(a, tree: Tree):
         r["family"] = TERRAFORM_CLI_FAMILY["id"]
     for r in used + named + cli:
         source = "hashicorp/terraform" if r in cli else r["name"]
-        newer = judge(r, list((dates or {}).get(source, {})))
         hold = deadlines.hold(r["name"])
-        deadlines.apply(r, r["family"], r["name"], newer,
-                        newest_stable([v for v in newer if in_line(v, hold["line"])] if hold else newer), source=source)
+        newer, target = judge(r, list((dates or {}).get(source, {})), hold["line"] if hold else "", findings)
+        deadlines.apply(r, r["family"], r["name"], newer, target, source=source)
     read_digests(images, load_json(a.image_digests) if a.image_digests else {})
     for r in images:
         deadlines.apply(r, BASE_IMAGE_FAMILY["id"], f"{r['image']}:{r['tag']}", newer_digests(r, dates),
