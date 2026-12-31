@@ -2,7 +2,7 @@
 # Which half of the repository a change touches. Owner: integrator.
 #
 #     git diff --name-only <base>...<head> | .github/touches.sh build       # exit 0 when .NET changed
-#     git diff --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/, contracts/ or the floor changed
+#     git diff --name-only <base>...<head> | .github/touches.sh terraform   # exit 0 when infra/, contracts/, the floor or the poc2 rule changed
 #     git diff --name-only <base>...<head> | .github/touches.sh workflows   # exit 0 when .claude/workflows/ changed
 #     git diff --name-only <base>...<head> | .github/touches.sh scripts     # exit 0 when a path the bash 3.2 suites may read changed
 #
@@ -47,8 +47,9 @@ case "${1:-}" in
   # resource-tags.md; and the cell module's and the PoC platform root's variables and the apps root
   # read the schemas too. The half counts the whole folder rather than a list of those files, which
   # goes stale the next time a suite adds a read; .github/touches_tests.py derives the reads from
-  # infra/ and holds each one here.
-  terraform) pattern='^infra/|^contracts/|^\.terraform-version$|^tools/terraform-floor\.sh$' ;;
+  # infra/ and holds each one here. tools/poc2-links.sh holds infra/envs/poc2 to links in the same
+  # job, so a change to it is judged on the tree (#2107).
+  terraform) pattern='^infra/|^contracts/|^\.terraform-version$|^tools/(terraform-floor|poc2-links)\.sh$' ;;
   # A workflow script, a test companion or a fixture the companions read: the companions share the
   # fixtures, so any change in the folder runs every one of them (#276).
   workflows) pattern='^\.claude/workflows/' ;;
