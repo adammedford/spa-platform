@@ -288,6 +288,7 @@ class Case:
                  profile_region: str = INTENDED_REGION,
                  openssl: str | None = "LibreSSL 3.3.6", gh: str | None = GH_SIGNED_IN,
                  python3: str | None = PYTHON, runtimes: tuple[str, ...] | None = (RUNTIME,),
+                 aspnetcore: tuple[str, ...] | None = None,
                  index: str | None = None, curl_status: int | None = None):
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
@@ -345,10 +346,12 @@ class Case:
             # One SDK a line, its version and then its directory in brackets, and one runtime a line,
             # its name before those two:
             # https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet#options
-            # `runtimes` None is a dotnet that cannot list them.
+            # `runtimes` None is a dotnet that cannot list them. ASP.NET Core has the same versions
+            # unless the case gives it its own.
             listed = "".join(f"{name} {version} [/usr/local/share/dotnet/shared/{name}]\n"
-                             for name in ("Microsoft.AspNetCore.App", "Microsoft.NETCore.App")
-                             for version in runtimes or ())
+                             for name, versions in (("Microsoft.AspNetCore.App", aspnetcore or runtimes),
+                                                    ("Microsoft.NETCore.App", runtimes))
+                             for version in versions or ())
             write_executable(self.bin / "dotnet", double(
                 "dotnet", self.log, "",
                 'if [ "$*" = --list-runtimes ]; then\n'
@@ -564,7 +567,14 @@ class RuntimePatchRowTests(PreflightTestCase):
     def test_the_highest_10_0_runtime_installed_is_the_one_compared(self):
         # The host runs an app on the highest patch installed:
         # https://learn.microsoft.com/en-us/dotnet/core/versions/selection#framework-dependent-apps-roll-forward
-        self.assertEqual(self.current("10.0.16"), self.check("9.0.20", "10.0.9", "10.0.16", "11.0.1"))
+        # The highest is listed first here, so the last line listed is not it, nor is the last by name.
+        self.assertEqual(self.current("10.0.16"), self.check("9.0.20", "10.0.16", "10.0.9", "11.0.1"))
+
+    def test_only_the_base_runtime_is_compared(self):
+        # ASP.NET Core's own patches are listed beside it. A double with a later one, and an index that
+        # asks for it, tells the two apart.
+        case = Case(self, runtimes=("10.0.12",), aspnetcore=("10.0.16",), index=INDEX)
+        self.assertEqual(self.lacking("10.0.12", "10.0.16"), self.runtime_row(self.preflight(case, env=INTENDED)))
 
     def test_an_index_that_does_not_answer_warns(self):
         for status in (6, 22):
