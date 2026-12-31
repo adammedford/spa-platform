@@ -258,7 +258,7 @@ if [ "$MODE" = "check" ]; then
     set -m
     (
       # A switch left from a row would point the test, or what it starts, at a cell.
-      for name in $(compgen -e | grep -E '^SPA_(E2E|G9)_'); do unset "$name"; done
+      for name in ${!SPA_E2E_@} ${!SPA_G9_@}; do unset "$name"; done
       with_private dotnet test --no-build --project "$PROJECT" --explicit only --filter-method "$HEADERS_TEST" \
         --report-xunit-junit --results-directory "$PRIVATE/results"
     ) < /dev/null > "$PRIVATE/headers.out" 2>&1 &
