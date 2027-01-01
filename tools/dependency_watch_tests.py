@@ -273,6 +273,19 @@ class IssueTests(unittest.TestCase):
         case.report()
         self.assertIn("- `tools/new.sh:1: no family claims the image ghcr.io/someone/new`", case.body())
 
+    def test_a_version_that_cannot_be_compared_is_shown(self):
+        case = Case(self, {"tools/scan.sh": f'IMAGE="aquasec/trivy:0.76.0-alpine3.22@{OLD}"\n'})
+        case.given()
+        case.report()
+        self.assertIn("- `the version of aquasec/trivy cannot be compared with its releases: 0.76.0-alpine3.22`", case.body())
+
+    def test_every_finding_the_inventory_makes_is_shown_or_left_out_by_name(self):
+        # An inventory finding added later would otherwise be dropped from the issue unseen.
+        made = set(re.findall(r'"kind": "([a-z-]+[a-z])"', pathlib.Path(watch.pins.__file__).read_text()))
+        self.assertIn("uncompared-version", made)
+        left_out = {"missing-project", "no-release-date", "unreferenced", "versioned-reference"}
+        self.assertEqual(left_out, made - set(watch.SHOWN))
+
     def test_an_inventory_that_prints_nothing_leaves_the_issue_as_it_was_and_fails(self):
         case = Case(self, {"tools/dependency_policy.json": "{"})
         case.given()

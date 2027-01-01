@@ -114,8 +114,8 @@ READ_AT = re.compile(r"^Read at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)", re.M)
 STATE = re.compile(r"^<!-- dependency-watch-state (\{.*\}) -->\s*$", re.M)
 
 # Whose releases an image follows on GitHub, and the package its advisories are filed under, "" where
-# GitHub's database has none. The nginx image is left out: its tag names a distribution, 1.30.9-trixie,
-# which the inventory cannot order.
+# GitHub's database has none. The nginx image is left out: the inventory compares its tag, 1.30.9-trixie,
+# with the tags that carry the same suffix, and a release on GitHub carries none.
 UPSTREAMS = {
     "aquasec/trivy": ("aquasecurity/trivy", "releases", "go", "github.com/aquasecurity/trivy"),
     "docker/buildkit-syft-scanner": ("docker/buildkit-syft-scanner", "releases", "", ""),
@@ -567,6 +567,7 @@ SHOWN = {**pins.FAIL_TEXT, "hold-past-review": "the version hold {name} was due 
          "extension-expired": "the extension of {pin} on issue {issue} expired on {expires}",
          "unpinned-action": "the action {action} is pinned to no commit", "unpinned-image": "the image {image} is pinned to no digest",
          "unversioned-action": "the action {action} names no version beside its commit",
+         "uncompared-version": "the version of {name} cannot be compared with its releases: {version}",
          "unpinned-base-image": "{dockerfile}: the base image {image} is pinned to no digest"}
 
 
