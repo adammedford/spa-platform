@@ -109,9 +109,16 @@ class ClassifierTests(unittest.TestCase):
                 self.assertEqual(0, self.classify("terraform", [path]))
                 self.assertEqual(1, self.classify("build", [path]))
 
+    def test_the_poc2_rule_triggers_the_terraform_half(self):
+        # The Terraform job holds infra/envs/poc2 to links through this file, so a change to it alone
+        # must run that job on the tree (#2107).
+        self.assertEqual(0, self.classify("terraform", ["tools/poc2-links.sh"]))
+        self.assertEqual(1, self.classify("build", ["tools/poc2-links.sh"]))
+
     def test_neighbours_of_those_paths_trigger_neither_half(self):
         for path in ("docs/.terraform-version", ".terraform-version.bak", "tools/terraform-floor.sh.orig",
-                     "tools/scripts/terraform-floor.sh"):
+                     "tools/scripts/terraform-floor.sh", "tools/poc2-links.sh.orig",
+                     "tools/scripts/poc2-links.sh", "tools/part-row-merges.sh"):
             with self.subTest(path=path):
                 self.assertEqual(1, self.classify("terraform", [path]))
 

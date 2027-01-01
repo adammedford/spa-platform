@@ -57,11 +57,13 @@ there.
 
 Run: python3 -I tools/preflight_tests.py
 
-Checkout inputs: Brewfile
+Checkout inputs: Brewfile tools/dependency_watch.py tools/pins_inventory.py
 """
 
 from __future__ import annotations
 
+import datetime
+import importlib.util
 import json
 import os
 import pathlib
@@ -77,6 +79,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "preflight.sh"
 FLOOR_HELPER = ROOT / "tools" / "terraform-floor.sh"
 PROJECT_ENV = ROOT / "tools" / "aws-project.env"
+spec = importlib.util.spec_from_file_location("dependency_watch", ROOT / "tools" / "dependency_watch.py")
+dependency_watch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dependency_watch)
 BASH = "/bin/bash"
 REQUIRE_BASH = "SCRIPT_TESTS_REQUIRE_BASH"
 
@@ -248,14 +253,21 @@ esac
 """
 
 GH_HEADER = """#
-# tools/preflight.sh asks it one thing, `gh auth status`, which exits 0 when every account gh knows
+# tools/preflight.sh asks it `gh auth status`, which exits 0 when every account gh knows
 # is signed in, and 1, with the problem on standard error, when one is not:
 # https://cli.github.com/manual/gh_auth_status
+# tools/dependency_watch.py lists the open issues through it, one array of pages (`gh api --help`,
+# --slurp). A signed-out gh, or a case with no listing, answers with a failure.
 """
 
 GH_BODY = """if [ "$*" = "auth status" ]; then
   [ "$signed_in" = yes ] && exit 0
   printf 'You are not logged into any GitHub hosts. To log in, run: gh auth login\\n' >&2
+  exit 1
+fi
+if [ "$*" = "api --paginate --slurp repos/{owner}/{repo}/issues?state=open&per_page=100" ]; then
+  [ "$signed_in" = yes ] && [ -f "$issues" ] && exec /bin/cat "$issues"
+  printf 'gh: HTTP 401\n' >&2
   exit 1
 fi
 unexpected
@@ -289,7 +301,8 @@ class Case:
                  openssl: str | None = "LibreSSL 3.3.6", gh: str | None = GH_SIGNED_IN,
                  python3: str | None = PYTHON, runtimes: tuple[str, ...] | None = (RUNTIME,),
                  aspnetcore: tuple[str, ...] | None = None,
-                 index: str | None = None, curl_status: int | None = None):
+                 index: str | None = None, curl_status: int | None = None,
+                 issues: list | None = None, watch: bool = True):
         scratch = tempfile.TemporaryDirectory()
         test.addCleanup(scratch.cleanup)
         # Resolved, because bash's pwd reports the physical path when the caller's PWD is not
@@ -316,6 +329,10 @@ class Case:
         self.script = self.tools / "preflight.sh"
         shutil.copyfile(SCRIPT, self.script)
         shutil.copyfile(FLOOR_HELPER, self.tools / "terraform-floor.sh")
+        for name in ("dependency_watch.py", "pins_inventory.py") if watch else ():
+            shutil.copyfile(ROOT / "tools" / name, self.tools / name)
+        if issues is not None:
+            (self.dir / "issues.json").write_text(json.dumps([issues]))
         (self.repo / ".terraform-version").write_text(floor_file)
         if project_env is SHIPPED:
             shutil.copyfile(PROJECT_ENV, self.tools / "aws-project.env")
@@ -391,7 +408,8 @@ class Case:
         if gh is not None:
             write_executable(self.bin / "gh", double(
                 "gh", self.log, GH_HEADER,
-                f"signed_in={'yes' if gh == GH_SIGNED_IN else 'no'}\n" + GH_BODY))
+                f"signed_in={'yes' if gh == GH_SIGNED_IN else 'no'}\n"
+                f"issues={shlex.quote(str(self.dir / 'issues.json'))}\n" + GH_BODY))
         if python3 is not None:
             # `python3 --version` prints "Python <version>": https://docs.python.org/3/using/cmdline.html#cmdoption-V
             # An empty version stands for a python3 that reports none, as macOS's /usr/bin/python3
@@ -399,8 +417,9 @@ class Case:
             answer = (answering("--version", f"Python {python3}\n") if python3 else
                       answering("--version", "", "xcode-select: note: No developer tools were found, "
                                 "requesting install.\n", 1))
-            # The index's reader is python3 -I -c, part of the script under test, so it runs for real.
-            real = (f'if [ "$1 $2" = "-I -c" ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
+            # The index's reader is python3 -I -c, part of the script under test, and the dependency
+            # watch's is the tool copied beside it, so both run for real.
+            real = (f'case "$1 $2" in "-I -c" | "-I "*/dependency_watch.py) exec {shlex.quote(sys.executable)} "$@" ;; esac\n'
                     if python3 else "")
             write_executable(self.bin / "python3", double("python3", self.log, "", real + answer))
 
@@ -1132,6 +1151,45 @@ class LandingToolRowTests(PreflightTestCase):
         result = self.preflight(case, env=INTENDED)
         self.assertMissing(result, 1)
         self.assertIn(row("MISSING", self.PYTHON_ROW, "found: unknown. xcode-select --install"), result.lines)
+
+
+class DependencyWatchRowTests(PreflightTestCase):
+    """The standing issue's time of read (#2085). Each case keeps the machine ready, so exit 0, or one
+    item short, so exit 1: the row changes neither."""
+
+    def watched(self, issues: list | None, **changes) -> str:
+        """The row's line, after a run on a ready machine and one on a machine with no openssl."""
+        rows = []
+        for ready in (True, False):
+            case = Case(self, issues=issues, **changes, **({} if ready else {"openssl": None}))
+            result = self.preflight(case, env=INTENDED)
+            self.assertReady(result) if ready else self.assertMissing(result, 1)
+            rows += [line for line in result.lines if "Dependency watch" in line]
+        self.assertEqual(2, len(rows), rows)
+        self.assertEqual(rows[0], rows[1])
+        return rows[0]
+
+    def issue(self, days: float, **changes) -> dict:
+        at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+        return {"number": 2100, "title": dependency_watch.TITLE, "user": {"login": dependency_watch.BOT},
+                "author_association": "NONE", "body": f"Read at {at:{dependency_watch.TIME}}, at commit abc.\n", **changes}
+
+    def test_a_read_two_days_old_does_not_warn(self):
+        self.assertRegex(self.watched([self.issue(2)]), r"^  ok       Dependency watch +#2100 was read at \S+Z$")
+
+    def test_a_read_four_days_old_warns(self):
+        self.assertRegex(self.watched([self.issue(4)]), r"^  warn     Dependency watch +#2100 was read at \S+Z, over 3 days ago\.")
+
+    def test_a_missing_issue_warns(self):
+        self.assertRegex(self.watched([]), r"^  warn     Dependency watch +no open issue ")
+
+    def test_an_unreadable_one_warns(self):
+        self.assertRegex(self.watched([self.issue(1, body="nothing")]), r"^  warn     Dependency watch +#2100 has no time of read$")
+        self.assertRegex(self.watched(None), r"^  warn     Dependency watch +its standing issue could not be read: gh api ")
+
+    def test_a_reader_that_is_not_there_warns(self):
+        self.assertRegex(self.watched([self.issue(1)], watch=False),
+                         r"^  warn     Dependency watch +its standing issue could not be read\. It needs python3, and gh signed in$")
 
 
 class InterpreterTests(unittest.TestCase):

@@ -125,6 +125,21 @@ else
   missing "GitHub CLI" "brew install gh, then gh auth login"
 fi
 
+# The daily dependency watch cannot report its own absence: GitHub disables a scheduled workflow in a
+# public repository after 60 days with no activity there (#2085):
+# https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows
+# So this reads when its standing issue was last written. tools/dependency_watch.py finds the issue and
+# judges the time, prints one line, and exits 0 only for a read of the last three days. Always a
+# warning, never a missing item: it says nothing about this machine. A python3 that reports no version
+# is not asked, since macOS's asks to install the developer tools each time it runs.
+watch=""
+if [ -n "${pyv:-}" ] &&
+   watch="$(python3 -I "$tools_dir/dependency_watch.py" age --repo "$tools_dir/.." 2>/dev/null)" && [ -n "$watch" ]; then
+  ok "Dependency watch" "$watch"
+else
+  warn "Dependency watch" "${watch:-its standing issue could not be read. It needs python3, and gh signed in}"
+fi
+
 # Whether the installed 10.0 runtime has every security release, by Microsoft's release index for the
 # channel (#2089): the tests here run on this runtime, not on the gateway image's. The index marks
 # each release `security` and names the runtime it carried, null when it carried an SDK alone:

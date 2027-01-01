@@ -55,7 +55,7 @@ keys are the ones it reads.
 shape, so a landing that rewords the real index turns no case here red; one case reads the real
 index over the real contracts and source, so a real index the line cannot read does.
 
-Checkout inputs: contracts/README.md
+Checkout inputs: contracts/README.md tools/dependency_watch.py tools/pins_inventory.py
 
 The cases run at the same time on the threads of tools/companion_runner.py; each keeps to its own
 throwaway directory and passes its own environment to what it runs.
@@ -143,6 +143,10 @@ ADR_FILES = {"docs/adr/README.md": "# Decisions\n", "docs/adr/0026-example.md": 
 spec = importlib.util.spec_from_file_location("ticket_shape", ROOT / "tools" / "ticket_shape.py")
 ticket_shape = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ticket_shape)
+spec = importlib.util.spec_from_file_location("dependency_watch", ROOT / "tools" / "dependency_watch.py")
+dependency_watch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dependency_watch)
+WATCH_FILES = ("tools/dependency_watch.py", "tools/pins_inventory.py")
 SHAPE_FIELDS = ticket_shape.FIELDS
 WORKFLOW = ROOT / ".claude" / "workflows" / "overnight.js"
 BASH = "/bin/bash"
@@ -156,12 +160,13 @@ TOOLS = ("git", "ps", "tar", "mktemp", "mkdir", "rm")
 
 # The lines, by name, in the order the ticket gives them.
 LINES = ["fetch", "tracked", "workflow", "run", "shell", "forecast", "demoted", "claims", "shape",
-         "adr", "decision", "frozen", "moves", "unblocks"]
+         "adr", "decision", "frozen", "moves", "unblocks", "watch"]
 # The lines that fail with the forecast, since each reads collect's answer.
 WITH_FORECAST = ("forecast", "claims", "shape", "adr", "decision", "frozen", "moves", "unblocks")
 
 LIST_TRIAGE = ["issue", "list", "--state", "open", "--label", "needs-triage", "--limit", "500",
                "--json", "number"]
+LIST_OPEN = ["api", "--paginate", "--slurp", "repos/{owner}/{repo}/issues?state=open&per_page=100"]
 
 
 def timeline_call(number: int) -> list[str]:
@@ -250,6 +255,12 @@ if argv == {list_triage!r}:
         print("gh: could not resolve to a Repository", file=sys.stderr)
         sys.exit(1)
     print((canned / "triage.json").read_text())
+    sys.exit(0)
+if argv == {list_open!r}:
+    if not (canned / "open-issues.json").exists():
+        print("gh: HTTP 502", file=sys.stderr)
+        sys.exit(1)
+    print((canned / "open-issues.json").read_text())
     sys.exit(0)
 if len(argv) == 4 and argv[:3] == ["api", "--paginate", "--slurp"]:
     found = re.fullmatch(r"repos/\\{{owner\\}}/\\{{repo\\}}/issues/([0-9]+)/comments\\?per_page=100", argv[3])
@@ -340,7 +351,7 @@ class Result:
         """Each precondition line as (verdict, name, evidence)."""
         found = []
         for line in self.lines:
-            match = re.match(r"^(pass|fail): ([a-z]+): (.*)$", line)
+            match = re.match(r"^(pass|fail|warn): ([a-z]+): (.*)$", line)
             if match:
                 found.append(match.groups())
         return found
@@ -386,9 +397,10 @@ class Case:
         runner.link_tool(self.bin / "python3", PYTHON)
         gh = self.bin / "gh"
         gh.write_text(GH_DOUBLE.format(python=PYTHON, calls=str(self.gh_calls), canned=str(self.canned),
-                                       list_triage=LIST_TRIAGE, fields=SHAPE_FIELDS))
+                                       list_triage=LIST_TRIAGE, list_open=LIST_OPEN, fields=SHAPE_FIELDS))
         gh.chmod(0o755)
         self.triage([])
+        self.watched(1)
         # Each forecast ticket's issue, clean by default, so the shape line passes listing none.
         for each in TICKETS if tickets is None else tickets:
             label = each["status"] if each["status"] in ("needs-triage", "ready-for-human") else "ready-for-agent"
@@ -419,6 +431,9 @@ class Case:
         copy = self.checkout / "tools" / "overnight_preflight.sh"
         copy.write_bytes(SCRIPT.read_bytes())
         copy.chmod(0o755)
+        # The dependency watch's reader and the inventory it imports, beside the script and untracked.
+        for name in WATCH_FILES:
+            (self.checkout / name).write_bytes((ROOT / name).read_bytes())
 
     # --- setup ---
 
@@ -461,6 +476,12 @@ class Case:
         for number, events in (timelines or {}).items():
             # One page, as `gh api --paginate --slurp` wraps them.
             (self.canned / f"timeline-{number}.json").write_text(json.dumps([events]))
+
+    def watched(self, days: float, **changes):
+        """The open issues, one page: the dependency watch's standing issue alone, read `days` ago."""
+        (self.canned / "open-issues.json").write_text(json.dumps([[
+            {"number": 2100, "title": dependency_watch.TITLE, "user": {"login": dependency_watch.BOT}, "author_association": "NONE",
+             "body": f"Read at {ago(24 * days)}, at commit abc.\n", **changes}]]))
 
     def issue(self, number: int, label: str, body: str, also: tuple = ()):
         """What `gh issue view <number> --json` answers, with the label the issue carries now and
@@ -829,6 +850,59 @@ class ForecastTests(PreflightTestCase):
         self.assertNotIn("maxParallel is", result.lines[-2])
 
 
+class WatchTests(PreflightTestCase):
+    """The dependency watch's line (#2085): it warns, and changes no exit code and no argument."""
+
+    def judged(self, case: Case) -> tuple[str, str]:
+        """The line, after a run that passes and one with a tracked change, which fails on that alone."""
+        passing = case.run()
+        self.assertOrder(passing)
+        self.assertOnlyFails(passing)
+        (case.checkout / "README.md").write_text("An edit.\n")
+        failing = case.run()
+        self.assertOnlyFails(failing, "tracked")
+        self.assertEqual(passing.arguments(), failing.arguments())
+        self.assertEqual(passing.row("watch"), failing.row("watch"))
+        return passing.row("watch")
+
+    def test_a_read_two_days_old_passes(self):
+        case = Case(self)
+        case.watched(2)
+        verdict, evidence = self.judged(case)
+        self.assertEqual("pass", verdict)
+        self.assertRegex(evidence, r"^#2100 was read at \S+Z$")
+
+    def test_a_read_four_days_old_warns(self):
+        case = Case(self)
+        case.watched(4)
+        verdict, evidence = self.judged(case)
+        self.assertEqual("warn", verdict)
+        self.assertRegex(evidence, r"^#2100 was read at \S+Z, over 3 days ago\..*It does not block the launch$")
+
+    def test_a_missing_issue_warns(self):
+        case = Case(self)
+        case.watched(1, title="Another issue")
+        verdict, evidence = self.judged(case)
+        self.assertEqual("warn", verdict)
+        self.assertIn("no open issue", evidence)
+
+    def test_an_unreadable_one_warns(self):
+        case = Case(self)
+        case.watched(1, body="nothing")
+        self.assertEqual(("warn", "#2100 has no time of read. It does not block the launch"), self.judged(case))
+        case = Case(self)
+        (case.canned / "open-issues.json").unlink()
+        verdict, evidence = self.judged(case)
+        self.assertEqual("warn", verdict)
+        self.assertIn("could not be read: gh api", evidence)
+
+    def test_a_reader_that_is_not_there_warns(self):
+        case = Case(self)
+        (case.checkout / WATCH_FILES[0]).unlink()
+        self.assertEqual(("warn", "the standing issue of the dependency watch could not be read. It does not block the launch"),
+                         self.judged(case))
+
+
 class DemotedTests(PreflightTestCase):
     def test_a_ticket_demoted_in_the_last_day_is_a_skip_candidate_and_older_ones_are_not(self):
         case = Case(self)
@@ -852,7 +926,7 @@ class DemotedTests(PreflightTestCase):
                                    r"hours and are skip candidates: 6\.9 \(#358, removed \S+Z\); "
                                    r"issue-363 \(#363, removed \S+Z\)$")
         self.assertEqual([LIST_TRIAGE] + [timeline_call(n) for n in (358, 361, 362, 363)]
-                         + [view_call(n) for n in (10, 11, 12, 358)],
+                         + [view_call(n) for n in (10, 11, 12, 358)] + [LIST_OPEN],
                          [call["argv"] for call in case.gh()])
         self.assertEqual({str(case.checkout)}, {call["cwd"] for call in case.gh()})
 

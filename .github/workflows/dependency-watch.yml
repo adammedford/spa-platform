@@ -1,0 +1,96 @@
+# The daily dependency watch. Owner: integrator, written for #2083 (ADR-0050; #2079 Q2, Q11, Q12).
+#
+# It rewrites one standing issue with every version pin, its newest release and its due date, and
+# comments there when a row changed. tools/dependency_watch.py's header says what is read and what is
+# written; this file only runs it. No agent runs here and no AWS credential is held (ADR-0016). It
+# files no other issue, and it is report-only: a missed deadline does not fail it (#2079 Q21).
+#
+# - A `schedule` fires on the default branch's latest commit alone, and GitHub pauses it after 60 days
+#   with no activity in the repository
+#   (https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule).
+#   The job cannot report its own absence, so tools/preflight.sh warns when the issue goes stale.
+# - `workflow_dispatch` runs it by hand. The checkout names main, so a run started from another branch
+#   still reports main and runs main's script.
+# - One run at a time: two at once could each find no issue and open one.
+# - The token goes to the two steps that call gh and to no other, and the checkout does not keep it.
+# - The restore, the listing and the image builds run third-party code, so they run before the token's
+#   last step and never hold it.
+# - What the registries and the advisory database answer goes from the script into files and from
+#   there to gh on standard input. Nothing here expands any of it into shell.
+#
+# tools/dependency_watch_tests.py holds the permissions, the triggers and the token's steps.
+
+name: Dependency watch
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+# A permission left out of this block is set to none
+# (https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/controlling-permissions-for-github_token).
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependency-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Dependency watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Read each dependency's releases
+        # A source that does not answer fails nothing here: its rows say "not read".
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/dependency_watch.py gather --repo . --out "$RUNNER_TEMP/dependency-watch"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          global-json-file: global.json
+
+      - name: List the solution's vulnerable packages
+        # #2084. SpaPackageAdvisoriesFail is false, as in CodeQL's builds: an advisory is what this reads,
+        # not a reason to stop. It is in the environment, where MSBuild reads properties too, because the
+        # listing restores again by itself and takes no property: on 2026-12-30 a planted high advisory
+        # failed that second restore and left no listing. The listing is moved into place only when it is
+        # whole, and a restore or a listing that fails is reported as not read.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          SpaPackageAdvisoriesFail: 'false'
+        run: |
+          set -euo pipefail
+          dotnet restore SpaPlatform.slnx
+          dotnet list SpaPlatform.slnx package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"
+          mkdir -p "$RUNNER_TEMP/dependency-watch"
+          mv "$RUNNER_TEMP/vulnerable.json" "$RUNNER_TEMP/dependency-watch/vulnerable.json"
+
+      - name: Build and scan the gateway's and the mock API's images
+        # #2084, #2079 Q16. The scan's own exit is CI's business: here a finding is reported, and a scan
+        # that did not judge both images is reported as not read, from the lines it printed.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dependency-watch"
+          tools/image-scan.sh 2>&1 | tee "$RUNNER_TEMP/dependency-watch/image-scan.txt"
+
+      - name: Rewrite the standing issue
+        # After a step above failed too: what it did not write is reported as not read.
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I tools/dependency_watch.py report --repo . --inputs "$RUNNER_TEMP/dependency-watch"
