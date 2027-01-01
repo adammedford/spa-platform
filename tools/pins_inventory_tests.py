@@ -597,14 +597,15 @@ class DeadlineRules(Case):
         r = self.repo()
         r.pin_at("Microsoft.AspNetCore.Authentication.OpenIdConnect", "10.0.12")
         r.write("infra/envs/a/.terraform.lock.hcl", 'provider "registry.terraform.io/hashicorp/aws" {\n  version     = "6.68.0"\n}\n')
-        tag, now = "mcr.microsoft.com/dotnet/sdk:10.0-noble", "sha256:" + "1" * 64
+        tag, now, between = "mcr.microsoft.com/dotnet/sdk:10.0-noble", "sha256:" + "1" * 64, "sha256:" + "2" * 64
         releases = {"latest-sdk": "10.0.402", "latest-runtime": "10.0.13", "latest-release-date": "2026-12-20",
                     "releases": [{"release-version": "10.0.13", "release-date": "2026-12-20", "security": True}]}
         data = self.inventory(r, releases=releases, image_digests={tag: now}, provider_versions={"hashicorp/aws": ["6.68.0", "6.69.1"]}, terraform=True,
-                              release_dates={tag: {now: released("2026-12-21", True)}, "hashicorp/aws": {"6.69.1": released("2026-12-01")}})
+                              release_dates={tag: {between: released("2026-12-18"), now: released("2026-12-21", True)}, "hashicorp/aws": {"6.69.1": released("2026-12-01")}})
         self.assertEqual(("check", "10.0.13", "2027-01-03"), tuple(data["sdk"][k] for k in ("tier", "target", "due")))
         moved = next(x for x in data["baseImages"] if x["dockerfile"] == GATEWAY_DOCKERFILE and x["stage"] == "build")
-        self.assertEqual(("shipped", now, "2027-01-04"), tuple(moved[k] for k in ("tier", "target", "due")))
+        # The clock starts at the digest the tag named between the pinned one and today's.
+        self.assertEqual(("shipped", now, between, "2027-01-01"), (moved["tier"], moved["target"], moved["oldestNewer"]["version"], moved["due"]))
         self.assertEqual(("check", "6.69.1", "2027-03-01"), tuple(data["terraform"][0][k] for k in ("tier", "target", "due")))
 
     def test_the_table_ends_each_row_with_its_tier_and_due_date(self):
@@ -631,13 +632,18 @@ class Policy(Case):
         self.assertEqual([(h["name"], h["review"]) for h in HOLDS], kinds("2027-06-29"))
 
     def test_an_extension_moves_the_due_date_until_it_expires_and_is_then_reported_by_name(self):
-        lists, dates = {"Yarp.ReverseProxy": ["2.3.0", "2.4.0"]}, {"Yarp.ReverseProxy": {"2.4.0": released("2026-12-01", True)}}
+        other = "Microsoft.Playwright"
+        lists = {"Yarp.ReverseProxy": ["2.3.0", "2.4.0"], other: ["1.63.0", "1.64.0"]}
+        dates = {"Yarp.ReverseProxy": {"2.4.0": released("2026-12-01", True)}, other: {"1.64.0": released("2026-12-01", True)}}
         seen = {}
         for day in ("2027-01-19", "2027-01-20"):
             r = self.repo()
             r.pin_at("Yarp.ReverseProxy", "2.3.0")
+            r.pin_at(other, "1.63.0")
             r.policy(extensions=[self.extension()])
             data = self.inventory(r, lists, today=day, release_dates=dates)
+            # A pin the extension does not name keeps its own due date.
+            self.assertEqual(("2026-12-31", True, 0), tuple(self.pin(data, other)[k] for k in ("due", "overdue", "extension")))
             row = self.pin(data, "Yarp.ReverseProxy")
             seen[day] = (row["due"], row["overdue"], row["extension"], [(f["pin"], f["issue"]) for f in data["findings"] if f["kind"] == "extension-expired"])
         self.assertEqual({"2027-01-19": ("2027-01-19", False, 77, []), "2027-01-20": ("2026-12-15", True, 0, [("Yarp.ReverseProxy", 77)])}, seen)
@@ -776,6 +782,34 @@ class ActionsImagesAndTerraform(Case):
         self.assertEqual({("aquasec/trivy", "0.76.1"), ("public.ecr.aws/nginx/nginx-unprivileged", ""), ("motoserver/moto", "5.2.4"),
                           ("hadolint/hadolint", "v2.15.1"), ("aquasec/trivy", "0.70.0"), ("mcr.microsoft.com/dotnet/sdk", "")}, self.names(data, "images"))
         self.assertEqual(self.DIGEST_, next(x["digest"] for x in data["images"] if x["version"] == "0.76.1"))
+
+    def image(self, version, listed):
+        """The sample image's row at a tag, and what the inventory says it could not compare."""
+        name = "public.ecr.aws/nginx/nginx-unprivileged"
+        r = self.repo()
+        r.write("tools/scripts/image-pins.env", f"SAMPLE_IMAGE={name}:{version}@{self.DIGEST_}\n")
+        data = self.inventory(r, release_dates={name: listed})
+        row = next(x for x in data["images"] if x["name"] == name)
+        return row, [(f["name"], f["version"]) for f in data["findings"] if f["kind"] == "uncompared-version"]
+
+    def test_a_tag_that_names_a_build_is_compared_with_that_builds_releases(self):
+        listed = {"1.30.9-trixie": released("2026-09-01"), "1.30.10-trixie": released("2026-10-01", True), "1.30.11-trixie": released("2026-12-01"),
+                  "1.30.10": released("2026-09-15"), "1.32.0": released("2026-09-20"), "1.32.0-trixie-perl": released("2026-09-20")}
+        row, uncompared = self.image("1.30.9-trixie", listed)
+        self.assertEqual(("behind-patch", "1.30.11-trixie", "1.30.11-trixie", "1.30.10-trixie", True, True),
+                         (row["status"], row["newest"], row["target"], row["oldestNewer"]["version"], row["security"], row["overdue"]))
+        self.assertEqual([], uncompared)
+        row, uncompared = self.image("1.30.11-trixie", listed)
+        self.assertEqual(("current", "", ""), (row["status"], row["target"], row["due"]))
+        self.assertEqual([], uncompared)
+
+    def test_a_version_that_cannot_be_compared_is_a_finding(self):
+        listed = {"1.30.10": released("2026-10-01", True)}
+        for version in ("1.30.9-trixie", "1.30.9-rc", "1.30.9-alpine3.22", "latest"):
+            with self.subTest(version=version):
+                row, uncompared = self.image(version, dict(listed, **{} if version == "1.30.9-trixie" else {version: released("2026-09-01")}))
+                self.assertEqual(("not-checked", ""), (row["status"], row["due"]))
+                self.assertEqual([("public.ecr.aws/nginx/nginx-unprivileged", version)], uncompared)
 
     def test_an_unclaimed_image_fails_with_its_file_and_line(self):
         self.fails({"tools/a.sh": 'x=1\nP="planted/one:1.0"\ndocker run --rm python:3.12 true\n', "tools/b.py": 'IMAGE = "redis:7"\n',
