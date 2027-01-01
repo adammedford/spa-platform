@@ -3,6 +3,29 @@
 What a workstation, the AWS account and the build need, in the order the tasks need them.
 Checked on 11 October 2026. `tools/preflight.sh` reports which of these a machine is missing.
 
+## How a version moves
+
+[ADR-0050](adr/0050-watch-every-dependency-daily-and-move-it-to-a-deadline-set-by-what-a-stale-one-can-harm.md) is the policy, and this file is the register it is applied to. Decision 2 holds the dependency
+tiers and the deadline each sets, decision 3 the three dated exceptions (an acceptance, an extension
+and a version hold), and decision 5 what a move of an evidence-tied package must pass. `GLOSSARY.md`
+defines the terms. A move changes its row here in the same pull request.
+
+### Version holds
+
+Each was recorded on 30 December 2026 and is reviewed by the date given, at most 180 days later.
+
+| Version hold | Decision | Review by | Note |
+| --- | --- | --- | --- |
+| JsonSchema.Net 8.0.5 | D-1, below | 2027-06-28 | 9.x ships under a maintenance-fee licence. 8.x has had no release since 9.0.0 on 2026-02-01; 8.0.5, of 2025-12-28, is its last |
+| .NET 10 | #2079 Q5 | 2027-06-28 | Revisited when .NET 12 ships. That is after this date, so this review renews the version hold or ends it |
+| The Terraform floor | #2079 Q25; "The Terraform floor", below | 2027-06-28 | The oldest version supported, not the one an apply runs |
+
+### No NuGet lock files
+
+Versions are exact in `Directory.Packages.props`, `nuget.config` names one package source, and
+`tools/restore_floor_tests.py` checks that no restore graph resolves a package below its central
+version pin, so there is none (#2079 Q24). Adding a second package source reopens this.
+
 ## Needed on day one
 
 Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g0`.
@@ -34,6 +57,17 @@ Day one is tasks I-1, I-2, 1.0, 1.6a and 5.4, plus the first G0 run in `spikes/g
 | hadolint, the Dockerfile linter | 2.19.0 (29 December 2026), pinned as `hadolint/hadolint:v2.19.0@sha256:bc75d960fda2b159d4cb351f4c0858bc96b0084ec2620de1dd64a8311f2aa202`, read on 30 December 2026 | n/a: `tools/dockerfile-lint.sh` runs the pinned image through Docker | #785 | `tools/check.sh --full` runs the script on a change to a Dockerfile, `.hadolint.yaml` or the script, and CI's Documents job on every push. GPL-3.0; only run, never shipped. Its companion reads the pin from the script and finds it here |
 | Trivy, the image scanner | 0.77.0 (1 December 2026), pinned as `aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36`, read on 30 December 2026 | n/a: `tools/image-scan.sh` runs the pinned image through Docker | #785 | #779's answer 1. CI's Build and test job runs the script; `tools/image_scan.py` applies answer 2's threshold and `.github/image-scan-accepted.json` holds the accepted findings. Apache-2.0; only run, never shipped. Its vulnerability database is downloaded at each CI run. Its companion reads the pin from the script and finds it here |
 
+### Images another workstream names
+
+The version of each is in the file named, and is not repeated here.
+
+| Image | Where its version is | Note |
+| --- | --- | --- |
+| moto, `motoserver/moto` | `tools/bench/startup.py`, `MOTO_IMAGE` | The startup benchmark's stand-in for AWS |
+| The sample and bastion image, `public.ecr.aws/nginx/nginx-unprivileged` | `tools/scripts/image-pins.env`, `SAMPLE_IMAGE` | The platform root's first apply and the tunnel's hop. `tools/scripts/poc/platform-tfvars.sh` writes the digest this file pins (#2087) |
+| The AWS CLI image, `public.ecr.aws/aws-cli/aws-cli` | `tools/scripts/image-pins.env`, `AWS_CLI_IMAGE` | The compromise drill's task. `tools/scripts/poc/platform-tfvars.sh` writes the digest this file pins (#2087) |
+| BuildKit's SBOM generator, `docker/buildkit-syft-scanner` | `tools/scripts/image-pins.env`, `SBOM_GENERATOR_IMAGE` | Writes the SBOM attestation (ADR-0036 decision 3) |
+
 **Playwright's browser installer.** The documented step is `pwsh bin/Debug/net10.0/playwright.ps1 install`, which needs PowerShell. That script only calls `Microsoft.Playwright.Program.Main`, and the suites make the same call, so PowerShell stays off this list: `tests/e2e/Stack/Chromium.cs` and `fixtures/Fixtures.Tests/HeadlessBrowser.cs` install Chromium, and `tests/e2e/Stack/FragmentsBrowsers.cs` installs the engines a deployed fragments drive names.
 
 ## Where agents can run
@@ -47,34 +81,32 @@ All pinned in `Directory.Packages.props`. Each pinned version was confirmed to e
 
 | Package | Version | Licence | Expected in | Note |
 | --- | --- | --- | --- | --- |
-| Microsoft.AspNetCore.Authentication.OpenIdConnect | 10.0.12 | MIT | `Platform.Identity`, and `Platform.Abstractions` since task I-3 | Depends on IdentityModel 8.19.2, the version the G0 source build ran on. `IIdpProfile` is written in terms of `OpenIdConnectOptions` and the handler's `RedirectContext`, so the contract cannot be expressed without it; every project referencing `Platform.Abstractions` therefore carries it transitively. It is the stock handler, not the token-management package A-04 restricts. |
+| Microsoft.AspNetCore.Authentication.OpenIdConnect | 10.0.16 | MIT | `Platform.Identity`, and `Platform.Abstractions` since task I-3 | The newest 10.0 patch, confirmed on nuget.org on 30 December 2026 (#2093). Depends on IdentityModel 8.19.2, the version the G0 source build ran on. `IIdpProfile` is written in terms of `OpenIdConnectOptions` and the handler's `RedirectContext`, so the contract cannot be expressed without it; every project referencing `Platform.Abstractions` therefore carries it transitively. It is the stock handler, not the token-management package A-04 restricts. |
 | Duende.AccessTokenManagement.OpenIdConnect | 4.2.0 | Apache-2.0 | `Platform.Identity` only (A-04) | Has a `net10.0` build. Brings Duende.IdentityModel 8.1.0, HybridCache and Http.Resilience. G0 item 4 passed on it on 11 October 2026. |
 | Duende.IdentityModel | 8.1.0 | Apache-2.0 | Fallback for G0 item 4, which passed without it | Already a transitive dependency of the package above |
 | Yarp.ReverseProxy | 2.3.0 | MIT | `Platform.Proxy` | The newest release. Its newest target is `net8.0`; G0 item 5 ran it on .NET 10.0.12 on 11 October 2026. |
-| AWSSDK.S3 | 4.0.101.6 | Apache-2.0 | `Platform.Registry`, `spactl` |  |
-| AWSSDK.SimpleSystemsManagement | 4.0.104.2 | Apache-2.0 | `Platform.Registry`, `Platform.Hosting` | Parameter Store |
-| AWSSDK.Signin | 4.0.101.13 | Apache-2.0 | `spactl` | The project's profile signs in with `login_session`, which the AWS CLI and Terraform resolve on their own and the .NET SDK resolves only with this assembly; without it every provider in the credential chain fails with `Assembly AWSSDK.Signin could not be found or loaded` (#206). Its `AWSSDK.Core` floor is 4.0.102.9, the Core the solution already resolves, so it moves no other version. It brings `BouncyCastle.Cryptography` 2.6.2 (MIT) in transitively, a package new to the solution. |
-| AWSSDK.DynamoDBv2 | 4.0.108 | Apache-2.0 | `Platform.Identity` | The Phase 2 session store (P2-1). Confirmed on nuget.org on 2026-10-19. Lifts the transitive `AWSSDK.Core` to 4.0.102.12 in the graphs that carry it, `Platform.Identity` and the gateway. |
-| Amazon.AspNetCore.DataProtection.SSM | 4.0.3 | Apache-2.0 (the package's LICENSE file; its nuspec names no expression) | `Platform.Hosting` | The shared key ring (P2-2). Confirmed on nuget.org on 2026-10-19, and on 2026-10-21 as still the newest. Brings `AWSSDK.Extensions.NETCore.Setup` 4.0.3.25, transitive. Needs no KMS package: Parameter Store encrypts on the server. It registers `XmlDeletableKeyManager` as `IKeyManager` with `AddSingleton`, replacing the framework's `XmlKeyManager`, so a test that substitutes `IKeyManager` registers after it. `Platform.Hosting` also references `AWSSDK.SimpleSystemsManagement` directly, or its graph floors that SDK at 4.0.7.3 and `AWSSDK.Core` at 4.0.3.17. Its `Microsoft.AspNetCore.DataProtection` 10.0.7 floor asks for `System.Security.Cryptography.Xml` and `.Pkcs` 10.0.7, which carry ten GitHub advisories, nine of them high. Both are pinned at 10.0.16 (#1673), the rows below, because CI fails a high advisory in any graph. The pin changes only the five graphs that resolve them: `Platform.Hosting` and four test hosts. The gateway and the mock API prune both and run the shared framework's copy, which the image's runtime patch covers. |
-| OpenTelemetry.Extensions.Hosting | 1.19.1 | Apache-2.0 | `Platform.Telemetry` |  |
-| OpenTelemetry.Instrumentation.AspNetCore | 1.19.0 | Apache-2.0 | `Platform.Telemetry` |  |
-| OpenTelemetry.Instrumentation.Http | 1.19.0 | Apache-2.0 | `Platform.Telemetry` |  |
-| OpenTelemetry.Exporter.OpenTelemetryProtocol | 1.19.1 | Apache-2.0 | `Platform.Telemetry` |  |
-| OpenTelemetry.Exporter.InMemory | 1.19.1 | Apache-2.0 | Telemetry tests | F-11 |
-| Microsoft.AspNetCore.Authentication.JwtBearer | 10.0.12 | MIT | `fixtures/MockApi` |  |
+| AWSSDK.S3 | 4.1.100.3 | Apache-2.0 | `Platform.Registry`, `spactl` | The five AWS pins move together, because each sets a floor on `AWSSDK.Core` (#2098); all five were the newest on nuget.org on 30 December 2026. This one asks for Core 4.1.100.4, which every graph that carries it resolves, the gateway's and `spactl`'s among them |
+| AWSSDK.SimpleSystemsManagement | 4.1.100.1 | Apache-2.0 | `Platform.Registry`, `Platform.Hosting` | Parameter Store |
+| AWSSDK.Signin | 4.1.100.1 | Apache-2.0 | `spactl` | The project's profile signs in with `login_session`, which the AWS CLI and Terraform resolve on their own and the .NET SDK resolves only with this assembly; without it every provider in the credential chain fails with `Assembly AWSSDK.Signin could not be found or loaded` (#206). |
+| AWSSDK.DynamoDBv2 | 4.1.100.1 | Apache-2.0 | `Platform.Identity` | The Phase 2 session store (P2-1). From `AWSSDK.Core` 4.0.103 a client with no retry setting makes 4 attempts at a DynamoDB call, not 11: both were counted on 30 December 2026, at this pin and at 4.0.108, against a server that answers 500 (#2098) |
+| Amazon.AspNetCore.DataProtection.SSM | 4.1.0 | Apache-2.0 (the package's LICENSE file; its nuspec names no expression) | `Platform.Hosting` | The shared key ring (P2-2). Brings `AWSSDK.Extensions.NETCore.Setup` 4.1.0.6, transitive. Needs no KMS package: Parameter Store encrypts on the server. It registers `XmlDeletableKeyManager` as `IKeyManager` with `AddSingleton`, replacing the framework's `XmlKeyManager`, so a test that substitutes `IKeyManager` registers after it. `Platform.Hosting` also references `AWSSDK.SimpleSystemsManagement` directly, or its graph takes that SDK at 4.1.2.3, the floor this package sets. Its `Microsoft.AspNetCore.DataProtection` 10.0.16 floor brings `System.Security.Cryptography.Xml` and `.Pkcs` 10.0.16, past the ten advisories #1673 pinned both for, so #2098 removed the two pins: without them the same five graphs, `Platform.Hosting` and four test hosts, still resolve 10.0.16. The gateway and the mock API prune both and run the shared framework's copy, which the image's runtime patch covers. |
+| OpenTelemetry.Extensions.Hosting | 1.22.0 | Apache-2.0 | `Platform.Telemetry` | The five OpenTelemetry pins move together (#2099); 1.22.0 was the newest of each on nuget.org on 30 December 2026. On .NET 10 `OpenTelemetry.Api` asks for `System.Diagnostics.DiagnosticSource` 11.0.0 (MIT), transitive, so the gateway carries that copy in place of the shared framework's |
+| OpenTelemetry.Instrumentation.AspNetCore | 1.22.0 | Apache-2.0 | `Platform.Telemetry` |  |
+| OpenTelemetry.Instrumentation.Http | 1.22.0 | Apache-2.0 | `Platform.Telemetry` |  |
+| OpenTelemetry.Exporter.OpenTelemetryProtocol | 1.22.0 | Apache-2.0 | `Platform.Telemetry` |  |
+| OpenTelemetry.Exporter.InMemory | 1.22.0 | Apache-2.0 | Telemetry tests | F-11 |
+| Microsoft.AspNetCore.Authentication.JwtBearer | 10.0.16 | MIT | `fixtures/MockApi` | Moves with the OpenID Connect handler (#2093) |
 | Microsoft.IdentityModel.JsonWebTokens | 8.19.2 | MIT | `fixtures/TestIdp`, `Platform.Identity` | Signing for the test identity provider, and the client assertion under `PrivateKeyJwt` (change request P2-6). Already in `Platform.Identity`'s closure through the handler package. |
 | Microsoft.Bcl.Cryptography | 10.0.16 | MIT | No project references it: every graph that resolves `Microsoft.IdentityModel.Tokens` 8.19.2, the gateway's and the mock API's among them | Pinned for CVE-2026-128145 (HIGH), which the image scan (#779) finds in 10.0.2, the version IdentityModel 8.19.2 asks for; fixed in 10.0.16 (#1645). IdentityModel 8.25.0, the newest, still asks for 10.0.2, so the fix is the pin, not an IdentityModel upgrade. It reaches the graphs through `CentralPackageTransitivePinningEnabled` in `Directory.Packages.props`, which makes every `PackageVersion` the floor of that package where it is only transitive ([NuGet: transitive pinning](https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management#transitive-pinning)); on 10 December 2026 that moved no other package in any project's `obj/project.assets.json`. Confirmed on nuget.org on 10 December 2026. |
-| System.Security.Cryptography.Pkcs | 10.0.16 | MIT | No project references it: the five graphs that resolve `Microsoft.AspNetCore.DataProtection` (`Platform.Hosting`, `Platform.Hosting.Tests`, `Gateway.TestHarness`, `Gateway.IntegrationTests`, `Gateway.SecurityTests`) resolve it transitively | Pinned for GHSA-846f-f764-76mx (high) and GHSA-2fmv-rv2c-59x7 (GitHub medium, NU1902), which name 10.0.7, the version `System.Security.Cryptography.Xml` 10.0.7 asks for; fixed in 10.0.10 or 10.0.13 (#1673). 10.0.16 matches the `Microsoft.Bcl.Cryptography` pin it depends on. Transitive pinning lifts it, as for `Microsoft.Bcl.Cryptography` above; on 14 December 2026 the pins moved no other package in any project's `obj/project.assets.json`. The gateway and the mock API prune it and run the shared framework's copy. Confirmed on nuget.org on 14 December 2026. |
-| System.Security.Cryptography.Xml | 10.0.16 | MIT | No project references it: the same five graphs resolve it transitively | Pinned for eight GitHub advisories, all high, which name 10.0.7, the version `Microsoft.AspNetCore.DataProtection` 10.0.7 asks for: GHSA-23rf-6693-g89p, GHSA-7hqp-7c5m-4vq6, GHSA-8q5v-6pqq-x66h, GHSA-c399-9853-6jmj, GHSA-cvvh-rhrc-wg4q, GHSA-g8r8-53c2-pm3f, GHSA-mmjf-rqrv-855v and GHSA-r955-8q5j-3h83; fixed in 10.0.10 or 10.0.13 (#1673). 10.0.16 matches the `Microsoft.Bcl.Cryptography` pin it depends on. Transitive pinning lifts it. The gateway and the mock API prune it and run the shared framework's copy. Confirmed on nuget.org on 14 December 2026. |
-| xunit.v3 | 4.0.2 | Apache-2.0 | Every `*Tests` project | Added by `Directory.Build.props`. Runs on Microsoft Testing Platform v2. |
-| xunit.v3.extensibility.core | 4.0.2 | Apache-2.0 | `Platform.Testing` | The attributes without the runner. xUnit refuses `xunit.v3` on a library that is not an executable and names this instead. Already a transitive dependency of `xunit.v3`. |
-| xunit.v3.assert | 4.0.2 | Apache-2.0 | `Platform.Testing` | `Assert`, for the store contract suites that each implementation subclasses (task 3.4). Same 4.0.2 set. |
-| Microsoft.AspNetCore.Mvc.Testing | 10.0.12 | MIT | `Gateway.TestHarness` |  |
-| Microsoft.Extensions.TimeProvider.Testing | 10.10.0 | MIT | `Platform.Testing`, `Fixtures.Tests` | The fake clock |
+| xunit.v3 | 4.0.4 | Apache-2.0 | Every `*Tests` project | The newest on nuget.org on 30 December 2026, as are the two below (#2101). Added by `Directory.Build.props`. Runs on Microsoft Testing Platform v2. |
+| xunit.v3.extensibility.core | 4.0.4 | Apache-2.0 | `Platform.Testing` | The attributes without the runner. xUnit refuses `xunit.v3` on a library that is not an executable and names this instead. Already a transitive dependency of `xunit.v3`. |
+| xunit.v3.assert | 4.0.4 | Apache-2.0 | `Platform.Testing` | `Assert`, for the store contract suites that each implementation subclasses (task 3.4). Same 4.0.4 set. |
+| Microsoft.AspNetCore.Mvc.Testing | 10.0.16 | MIT | `Gateway.TestHarness` | Moves with the OpenID Connect handler (#2093) |
+| Microsoft.Extensions.TimeProvider.Testing | 10.11.1 | MIT | `Platform.Testing`, `Fixtures.Tests` | The fake clock. The newest 10.x on nuget.org on 30 December 2026 (#2101) |
 | Microsoft.Playwright | 1.63.0 | MIT | `tests/e2e`, `Fixtures.Tests` |  |
 | JsonSchema.Net | 8.0.5 | MIT | Schema tests, `Fixtures.Tests`, `Platform.Registry` (the gateway and `spactl`) | Decision D-1, decided |
-| Meziantou.Analyzer | 3.0.317 | MIT | Every project in the solution, through `Directory.Build.props`; analyzer only | ADR-0035 decision 9 (#607). 3.0.317 was released on 2026-10-25, the stable release that made it eligible under the 18-month rule; 3.0.318 is newer, and moves through the pins sweep's whole-solution trial. |
-| Microsoft.VisualStudio.Threading.Analyzers | 18.12.1 | MIT | Every project in the solution, through `Directory.Build.props`; analyzer only | ADR-0035 decision 9 (#607). 18.12.1 was released on 2026-10-12, the newest stable release and the one that made it eligible under the 18-month rule. |
+| Meziantou.Analyzer | 3.0.367 | MIT | Every project in the solution, through `Directory.Build.props`; analyzer only | ADR-0035 decision 9 (#607). 3.0.317 was released on 2026-10-25, the stable release that made it eligible under the 18-month rule. 3.0.367 was the newest on nuget.org on 30 December 2026; its four new rules that are on by default, MA0244 and MA0246 to MA0248, found nothing in the solution, so none is a pending rule (#2101). |
+| Microsoft.VisualStudio.Threading.Analyzers | 18.13.4 | MIT | Every project in the solution, through `Directory.Build.props`; analyzer only | ADR-0035 decision 9 (#607). 18.12.1, released on 2026-10-12, made it eligible under the 18-month rule. 18.13.4 was the newest on nuget.org on 30 December 2026 (#2101). |
 | Microsoft.CodeAnalysis.BannedApiAnalyzers | 5.6.0 | MIT | Every project in the solution, through `Directory.Build.props`; analyzer only | ADR-0035 decisions 9 and 10 (#607). 5.6.0 was released on 2026-07-02, the newest stable release and the one that made it eligible under the 18-month rule. It reads the four root `BannedSymbols.*.txt` lists of #608, which `Directory.Build.props` attaches in the strict tier only, each list to the projects ADR-0035 decision 10 names, so not every strict-tier project carries all four (decision 3 defines the tiers); the relaxed tier carries no list, so there it reports nothing. |
 
 The skeleton adds `xunit.v3` to every `*Tests` project and the three analyzer packages to every project. Each owner adds the other references to their own project files as the work needs them.
@@ -87,7 +119,7 @@ Five GitHub advisories cover `System.Security.Cryptography.Xml` and `System.Secu
 `>= 10.0.0, <= 10.0.12` and are fixed in 10.0.13 (GHSA-7hqp-7c5m-4vq6, GHSA-c399-9853-6jmj,
 GHSA-r955-8q5j-3h83, GHSA-846f-f764-76mx, GHSA-2fmv-rv2c-59x7). The gateway prunes both packages
 from its restore graph and runs the framework's own copy, so in the gateway only a runtime patch
-clears them; the graphs that resolve the packages take the 10.0.16 pins (#1673) (#216, #222, #273).
+clears them; the graphs that resolve the packages take 10.0.16 from the key ring package (#2098) (#216, #222, #273).
 
 Each is read with `dotnet --list-runtimes`, the image's from inside it:
 
@@ -155,8 +187,8 @@ and change every `uses:` of it and its row here together.
 | Item | Version | Note |
 | --- | --- | --- |
 | Terraform CLI | 1.11.0, the floor, and 1.17.3 (2 December 2026), the current release | The plan needs 1.11 or later. CI's Terraform job runs format, validate and `terraform test` on each, and the required `Terraform` check passes only when both do (#2091). `.terraform-version` names the floor and the job's matrix in `.github/workflows/ci.yml` the current release; `tools/check.sh` runs the floor. An apply runs the `terraform` on PATH, which `brew install hashicorp/tap/terraform` makes the current release |
-| Provider `hashicorp/aws` | 6.68.0, published 7 October 2026 | Constrain to `~> 6.0`. MPL-2.0 |
-| Provider `hashicorp/random` | 3.9.1 | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. Checked 13 October 2026 by `terraform init`, which resolved `~> 3.7` to 3.9.1 |
+| Provider `hashicorp/aws` | In each `.terraform.lock.hcl` under `infra/` | Constrain to `~> 6.0`. MPL-2.0 |
+| Provider `hashicorp/random` | In the `.terraform.lock.hcl` of the two directories this row names | Constrain to `~> 3.7`. MPL-2.0. Task 1.1's test-user passwords, in `infra/modules/idp-cognito` and `infra/envs/poc/idp` only. The constraint was checked on 13 October 2026 by `terraform init` |
 
 The AWS provider documents both Cognito features task 1.8 relies on: the `refresh_token_rotation` block on `aws_cognito_user_pool_client`, and the `aws_cognito_managed_login_branding` resource.
 

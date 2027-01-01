@@ -487,15 +487,15 @@ read the file in the ssh login the route names, and then removes it.
 3. `infra/envs/poc/platform/terraform.tfvars` (git-ignored: on a fresh checkout copy
    `terraform.tfvars.example` to it first): back it up first (`cp -p` to `terraform.tfvars.bak`),
    then `shown tools/scripts/poc/platform-tfvars.sh --bastion` (#470, #1397), which rewrites
-   `issuers` from the identity root's outputs and pins `gateway_image` to the sample image by its
-   current digest, with `health_check_path = "/"` and `gateway_writable_root = true` (#1380: the
+   `issuers` from the identity root's outputs and pins `gateway_image` to the sample image by the
+   digest `tools/scripts/image-pins.env` names (#2087), with `health_check_path = "/"` and `gateway_writable_root = true` (#1380: the
    sample image cannot start on the gateway's read-only root), sets `bastion = true` and pins
    `bastion_image` by the same digest, and leaves the file as it was unless every value is well
    formed. The bastion is the tunnel's hop (#1168): without it `deploy.sh` and `tunnel.sh` refuse
    the root, so the root's first apply declares it, in sitting C and in D0 alike, and it runs, and
    is billed, until T tears the cell down. Show its output: it names which keys changed and prints
-   no value but the digest. When it exits 1 on the digest lookup (ECR Public can answer 429, and an
-   empty digest was written once by hand), run it again as
+   no value but the digest. When it exits 1 because `image-pins.env` is missing or
+   malformed, stop and fix that file. To run another digest than the one pinned, run it as
    `shown tools/scripts/poc/platform-tfvars.sh --bastion --sample-digest sha256:<64 hex>` with the
    digest the human supplies. `images.auto.tfvars` and the mock API's `mock-api.auto.tfvars` must be absent
    (`teardown.sh` removes both, with every `*.auto.tfvars` in the root; a plain `terraform destroy`
