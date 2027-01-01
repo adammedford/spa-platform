@@ -553,7 +553,15 @@ class Check(Case):
 
     def test_no_dotnet_fails_naming_the_recorded_headers(self) -> None:
         (self.bin / "dotnet").unlink()
-        done = self.row("--check")
+        # A machine may have a dotnet of its own in /usr/bin, as CI's Linux runner does, so this case's
+        # PATH holds links to every system tool but that one.
+        system = self.dir / "system"
+        system.mkdir()
+        for folder in ("/usr/bin", "/bin"):
+            for tool in pathlib.Path(folder).iterdir():
+                if tool.name != "dotnet" and not (system / tool.name).is_symlink():
+                    (system / tool.name).symlink_to(tool)
+        done = self.row("--check", PATH=f"{self.bin}:{system}")
         self.assertFailed(done, "recorded headers")
         self.assertIn("no dotnet command is on PATH", done.stdout)
 
